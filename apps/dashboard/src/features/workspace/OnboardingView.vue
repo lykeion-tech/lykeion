@@ -520,61 +520,67 @@ async function logOut() {
         </template>
         <template v-else-if="step === 'Customize'">
           <h2>Customize</h2>
-          <h3>Skills</h3>
-          <p class="sub">Instruction packs agents can use while working on your studies.</p>
-          <CapabilityList
-            :query="''"
-            :loading="skills.isPending.value"
-            :error="skills.error.value?.message"
-            :count="skills.data.value?.length ?? 0"
-            @retry="skills.refetch()"
-          >
-            <article
-              v-for="skill in skills.data.value ?? []"
-              :key="skill.id"
-              class="onboarding-card"
-            >
-              <b>{{ skill.name }}</b>
-              <p>{{ skill.description }}</p>
-            </article>
-          </CapabilityList>
-          <h3>Connectors</h3>
-          <p class="sub">Connections agents can use to reach scientific databases and tools.</p>
-          <CapabilityList
-            :query="''"
-            noun="connectors"
-            :loading="connectors.isPending.value || customConnectors.isPending.value"
-            :error="connectors.error.value?.message || customConnectors.error.value?.message"
-            :count="
-              (connectors.data.value?.length ?? 0) + (customConnectors.data.value?.length ?? 0)
-            "
-            @retry="
-              connectors.refetch();
-              customConnectors.refetch();
-            "
-          >
-            <article
-              v-for="connector in connectors.data.value ?? []"
-              :key="connector.name"
-              class="onboarding-card"
-            >
-              <div>
-                <b>{{ connector.name }}</b>
-                <p>{{ connector.purpose }}</p>
-                <small v-if="!connector.enabled">{{ connector.reason }}</small>
-              </div>
-            </article>
-            <article
-              v-for="connector in customConnectors.data.value ?? []"
-              :key="connector.id"
-              class="onboarding-card"
-            >
-              <div>
-                <b>{{ connector.name }}</b>
-                <p>Custom · {{ connector.transport === 'url' ? 'Remote URL' : 'Command' }}</p>
-              </div>
-            </article>
-          </CapabilityList>
+          <div class="capability-columns">
+            <section aria-labelledby="customize-skills">
+              <h3 id="customize-skills">Skills</h3>
+              <p class="sub">Instruction packs agents can use while working on your studies.</p>
+              <CapabilityList
+                :query="''"
+                :loading="skills.isPending.value"
+                :error="skills.error.value?.message"
+                :count="skills.data.value?.length ?? 0"
+                @retry="skills.refetch()"
+              >
+                <article
+                  v-for="skill in skills.data.value ?? []"
+                  :key="skill.id"
+                  class="onboarding-card"
+                >
+                  <b>{{ skill.name }}</b>
+                  <p>{{ skill.description }}</p>
+                </article>
+              </CapabilityList>
+            </section>
+            <section aria-labelledby="customize-connectors">
+              <h3 id="customize-connectors">Connectors</h3>
+              <p class="sub">Connections agents can use to reach scientific databases and tools.</p>
+              <CapabilityList
+                :query="''"
+                noun="connectors"
+                :loading="connectors.isPending.value || customConnectors.isPending.value"
+                :error="connectors.error.value?.message || customConnectors.error.value?.message"
+                :count="
+                  (connectors.data.value?.length ?? 0) + (customConnectors.data.value?.length ?? 0)
+                "
+                @retry="
+                  connectors.refetch();
+                  customConnectors.refetch();
+                "
+              >
+                <article
+                  v-for="connector in connectors.data.value ?? []"
+                  :key="connector.name"
+                  class="onboarding-card"
+                >
+                  <div>
+                    <b>{{ connector.name }}</b>
+                    <p>{{ connector.purpose }}</p>
+                    <small v-if="!connector.enabled">{{ connector.reason }}</small>
+                  </div>
+                </article>
+                <article
+                  v-for="connector in customConnectors.data.value ?? []"
+                  :key="connector.id"
+                  class="onboarding-card"
+                >
+                  <div>
+                    <b>{{ connector.name }}</b>
+                    <p>Custom · {{ connector.transport === 'url' ? 'Remote URL' : 'Command' }}</p>
+                  </div>
+                </article>
+              </CapabilityList>
+            </section>
+          </div>
         </template>
         <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
       </section>
@@ -761,7 +767,7 @@ async function logOut() {
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
-.content > :is(h2, h3, .sub),
+.content > :is(h2, .sub),
 .content :deep(.published-profile > h4) {
   text-align: center;
 }
@@ -881,6 +887,18 @@ async function logOut() {
 .content :deep(.library-filters),
 .content :deep(.library-caption) {
   display: none;
+}
+.capability-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.capability-columns h3 {
+  margin-bottom: 6px;
+}
+.capability-columns :is(h3, .sub) {
+  text-align: center;
 }
 .onboarding-card {
   display: flex;
