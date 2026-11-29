@@ -185,6 +185,7 @@ func personalClash(personal codexConfig, o ExecOptions) string {
 }
 
 func parseCodex(model string) parser {
+	terminalFailure := false
 	return func(line []byte, emit emitMessage, res *Result) (bool, error) {
 		var ev struct {
 			Type     string `json:"type"`
@@ -251,6 +252,10 @@ func parseCodex(model string) parser {
 			u.CacheWriteTokens += v.CacheWrite
 			u.OutputTokens += v.Output
 			res.Usage = []Usage{u}
+			// The stream may report a reconnect before completing successfully.
+			if !terminalFailure {
+				res.Err, res.Reason = nil, ""
+			}
 			upper := pricing.ConservativeUpperBound(model, u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens)
 			message := "Standard API list-price estimate with no Fast tier requested; not ChatGPT billed spend."
 			if upper {
@@ -261,6 +266,7 @@ func parseCodex(model string) parser {
 			emit(Message{Type: "status", Content: raw(map[string]any{"type": "accounting", "model": model, "policy": "api_list_price_estimate", "priced": priced, "conservative_upper_bound": upper, "message": message})})
 			return true, nil
 		case "turn.failed":
+			terminalFailure = true
 			detail := ev.Error.Message
 			if detail == "" {
 				detail = "Codex turn failed without details"
@@ -270,12 +276,18 @@ func parseCodex(model string) parser {
 			res.Err = errors.New(detail)
 			return true, nil
 		case "error":
+			if terminalFailure {
+				break
+			}
 			detail := ev.Message
 			if detail == "" {
 				detail = "Codex error without details"
+				res.Reason = ""
 			} else {
 				res.Reason = classify(detail)
 			}
+			reconnect := strings.HasPrefix(strings.ToLower(strings.TrimSpace(ev.Message)), "reconnecting")
+			terminalFailure = !reconnect && res.Reason != ReasonProviderNetwork
 			res.Err = errors.New(detail)
 		default:
 			emit(Message{Type: "log", Content: cp})

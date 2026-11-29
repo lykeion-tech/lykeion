@@ -212,8 +212,8 @@ func TestCorrectedValueReplyNamesThePriorItem(t *testing.T) {
 	}
 	// A new, unrelated value must not answer the failed item.
 	h := HandIn{Status: "done", Answer: "new value", Values: []Value{{Name: "Other", Value: "0.43", File: "fit.py"}}, Replies: []Reply{{Item: "slope", Action: "corrected", Reason: "Replaced."}}}
-	if _, problems := Convert(Experimentation, true, h, studyEvidence(), prev); len(problems) == 0 {
-		t.Fatal("unrelated value accepted as a correction")
+	if _, problems := Convert(Experimentation, true, h, studyEvidence(), prev); !slices.Contains(problems, "reply 1: corrected, but no item slope is in this hand-in") {
+		t.Fatalf("missing replacement: %q", problems)
 	}
 	h = HandIn{Status: "done", Answer: "conflicting replies", Values: []Value{{Name: "Slope", Value: "0.43", File: "fit.py"}}, Replies: []Reply{
 		{Item: "slope", Action: "corrected", Reason: "Recalculated."},
@@ -225,6 +225,59 @@ func TestCorrectedValueReplyNamesThePriorItem(t *testing.T) {
 	h.Replies = h.Replies[:1]
 	if _, problems := Convert(Experimentation, true, h, studyEvidence(), Review{Failed: map[string]string{"slope": "r1", " SLOPE ": "r2"}}); len(problems) == 0 {
 		t.Fatal("an ambiguous name was accepted as a correction")
+	}
+}
+
+func TestNewExperimentationValueCannotReplyToAnEarlierReview(t *testing.T) {
+	const name = "sample mean"
+	h := HandIn{Status: "done", Answer: "Computed the sample mean.",
+		Values:  []Value{{Name: name, Value: "0.43", File: "fit.py"}},
+		Replies: []Reply{{Item: name, Action: "corrected", Reason: "Recalculated."}},
+	}
+	const want = `reply 1: no earlier failed Experimentation value named "sample mean" is available to correct. Remove this reply and keep the value in values.`
+	if recs, probs := Convert(Experimentation, true, h, studyEvidence(), Review{}); len(recs) != 0 || !slices.Equal(probs, []string{want}) {
+		t.Fatalf("records %v, problems %q, want %q", kinds(recs), probs, want)
+	}
+	h.Replies = nil
+	recs, probs := Convert(Experimentation, true, h, studyEvidence(), Review{})
+	if len(probs) != 0 || !slices.Equal(kinds(recs), []string{"value", "summary"}) || body(t, recs[0])["name"] != name {
+		t.Fatalf("hand-in without the reply: records %v, problems %q", kinds(recs), probs)
+	}
+}
+
+func TestExperimentationOutputKeyExplainsTheSavedFilename(t *testing.T) {
+	const key, name = "o7", "outputs/summary.csv"
+	file := rec(board.Experimentation, "output", key, map[string]any{"name": name})
+	gone := time.Now()
+	superseded := file
+	superseded.SupersededAt = &gone
+	h := HandIn{Status: "done", Answer: "The sample was counted.", Outputs: []string{key}}
+	const missing = "output 1: o7 was not saved in this study"
+	for _, tc := range []struct {
+		label   string
+		records []db.Record
+		problem string
+	}{
+		{"live key", []db.Record{file}, `output 1: "o7" is a saved output key. Use the exact filename "outputs/summary.csv" in outputs.`},
+		{"literal filename takes precedence", []db.Record{file, rec(board.Experimentation, "output", "o8", map[string]any{"name": key})}, ""},
+		{"missing", nil, missing},
+		{"non-output", []db.Record{rec(board.Experimentation, "run", key, map[string]any{"name": name})}, missing},
+		{"rerun output", []db.Record{rec(board.Validation, "rerun_output", key, map[string]any{"name": name})}, missing},
+		{"superseded output", []db.Record{superseded}, missing},
+		{"different case", []db.Record{rec(board.Experimentation, "output", "O7", map[string]any{"name": name})}, missing},
+		{"ambiguous key", []db.Record{file, rec(board.Experimentation, "output", key, map[string]any{"name": "other.csv"})}, missing},
+		{"key also identifies a non-output", []db.Record{file, rec(board.Experimentation, "run", key, map[string]any{"name": name})}, missing},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			recs, probs := Convert(Experimentation, true, h, NewEvidence(tc.records), Review{})
+			if tc.problem == "" {
+				if len(probs) != 0 || !slices.Equal(kinds(recs), []string{"outputs", "summary"}) {
+					t.Fatalf("literal filename: records %v, problems %q", kinds(recs), probs)
+				}
+			} else if len(recs) != 0 || !slices.Equal(probs, []string{tc.problem}) {
+				t.Fatalf("records %v, problems %q, want %q", kinds(recs), probs, tc.problem)
+			}
+		})
 	}
 }
 
@@ -323,9 +376,9 @@ func TestConvertModeRules(t *testing.T) {
 		name, mode, as, vs, fs string
 		want                   []string
 	}{
-		{"verdicts in runs mode", "runs", assessOK, verdictOK, "", []string{"this study has recorded runs: hand in assessments, not verdicts"}},
-		{"flagged in runs mode", "runs", assessOK, "", flaggedOK, []string{"this study has recorded runs: hand in assessments, not verdicts"}},
-		{"assessments in claims mode", "claims", assessOK, verdictOK, "", []string{"this study has no recorded runs: hand in verdicts, not assessments"}},
+		{"verdicts in runs mode", "runs", assessOK, verdictOK, "", []string{"this study has standing hypotheses and an Experimentation hand-in. Hand in assessments, or use could_not_do if the needed evidence is unavailable"}},
+		{"flagged in runs mode", "runs", assessOK, "", flaggedOK, []string{"this study has standing hypotheses and an Experimentation hand-in. Hand in assessments, or use could_not_do if the needed evidence is unavailable"}},
+		{"assessments in claims mode", "claims", assessOK, verdictOK, "", []string{"this study uses claim review. Hand in verdicts or flagged errors"}},
 		{"unknown hypothesis", "runs", `{"hypothesis":"Slope falls","measurement":"slope","control":null,"observed":null,"test":null}`, "", "",
 			[]string{"assessment 1: hypothesis Slope falls matches no hypothesis of this study", "hypothesis \"Slope rises with dose\" has no assessment"}},
 		{"unknown measurement", "runs", `{"hypothesis":"Slope rises with dose","measurement":"intercept","control":"none","observed":null,"test":null}`, "", "",

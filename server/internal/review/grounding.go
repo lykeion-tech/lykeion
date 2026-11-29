@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -24,6 +25,7 @@ type GroundingInput struct {
 	Declined       map[string]string // normalised paper id -> the Team's reason for declining it
 	Carried        []Item            // items that passed on an earlier attempt
 	Attempt        int
+	PaperText      func(db.Record, sources.Hit) (string, error) // verified, cited text for a resolved paper
 }
 
 // maxCandidates bounds the uncited recall hits Jev screens.
@@ -55,9 +57,21 @@ func criteriaQuestions(criteria []string) map[string]string {
 // screen asks Jev every criterion about one source, with the question's
 // fenced context first. Jev reads only the source itself, never who declared it.
 // after is more fenced context appended to the state.
-func screen(ctx context.Context, a Asker, qs map[string]string, framing []string, label, title, text, abstract, after string) ([]Check, error) {
-	state := ItemState("Grounding", label+"\n"+title+"\n"+text, append(slices.Clone(framing), abstract), MaxState) + after
-	ps, err := a.Noul(ctx, state, qs)
+func screen(ctx context.Context, a Asker, qs map[string]string, framing []string, label, title, text, abstract, fullText, after string) ([]Check, error) {
+	evidence := append(slices.Clone(framing), abstract)
+	state := ItemState("Grounding", label+"\n"+title+"\n"+text, evidence, MaxState)
+	// Fit optional text after the original context has taken its share.
+	remaining := min(fence.Max-16, MaxState-len(state)-len(after)-fenceOverhead)
+	if fullText != "" && remaining > 0 {
+		provider, cut := excerpt(fullText, remaining)
+		if provider != "" {
+			if cut {
+				provider += "\n[cut]"
+			}
+			state += fence.Untrusted("Retrieved paper text", provider)
+		}
+	}
+	ps, err := a.Noul(ctx, state+after, qs)
 	if err != nil {
 		return nil, err
 	}
@@ -128,45 +142,201 @@ did do does during each for from had has have how if in into is it its may might
 should so such than that the their them then there these they this those through to under up was we were what when where
 whether which while who whom why will with within without would`)
 
-// keywords are the question's words, punctuation removed and stopwords
-// left out, at most 8 of them.
+const (
+	maxSearchRunes = 480
+	maxRecallTerms = 8
+)
+
+var recallTableSeparator = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$`)
+
+// keywordWords are the question's words with punctuation and stopwords removed.
+func keywordWords(q string) []string {
+	words := strings.FieldsFunc(strings.ToLower(q), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return slices.DeleteFunc(words, func(w string) bool { return slices.Contains(stopwords, w) })
+}
+
 func keywords(q string) string {
-	var out []string
-	for _, w := range strings.FieldsFunc(strings.ToLower(q), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		if len(out) == 8 {
-			break
-		}
-		if !slices.Contains(stopwords, w) {
-			out = append(out, w)
-		}
-	}
-	return strings.Join(out, " ")
+	words := keywordWords(q)
+	return strings.Join(words[:min(len(words), maxRecallTerms)], " ")
 }
 
 // Keep OpenAlex recall focused on the opening question. The full brief is
-// still used for judging evidence.
-func recallQuery(brief, question string) string {
-	const maxSearchRunes = 480
-	query := strings.TrimSpace(brief)
+// still used for judging evidence. The second result preserves paragraph
+// boundaries within the primary search.
+func recallQuery(brief, question string) (query string, prose string) {
+	query = strings.TrimSpace(brief)
 	runes := []rune(query)
 	if len(runes) <= maxSearchRunes {
-		return query
+		return query, query
 	}
 	if question = strings.TrimSpace(question); question != "" {
 		query = question
 	}
+	explicit := strings.HasPrefix(query, "Question:")
 	query = strings.TrimSpace(strings.TrimPrefix(query, "Question:"))
 	runes = []rune(query)
-	if len(runes) <= maxSearchRunes {
-		return query
+	prose = query
+	if len(runes) > maxSearchRunes {
+		prose = string(runes[:maxSearchRunes])
+		if end := strings.IndexByte(prose, '?'); end >= 0 {
+			prose = prose[:end+1]
+		} else if end := strings.LastIndexFunc(prose, unicode.IsSpace); end > 0 {
+			prose = prose[:end]
+		}
+		query = strings.Join(strings.Fields(prose), " ")
 	}
-	prefix := string(runes[:maxSearchRunes])
-	if end := strings.IndexByte(prefix, '?'); end >= 0 {
-		prefix = prefix[:end+1]
-	} else if end := strings.LastIndexFunc(prefix, unicode.IsSpace); end > 0 {
-		prefix = prefix[:end]
+	if explicit {
+		prose = ""
 	}
-	return strings.Join(strings.Fields(prefix), " ")
+	return query, prose
+}
+
+// recallParagraphs collects early prose from the bounded primary search.
+func recallParagraphs(prose string) (paragraphs []string, structured bool) {
+	const maxParagraphs = 3
+	var paragraph []string
+	flush := func() {
+		if len(paragraph) == 0 {
+			return
+		}
+		if len(paragraphs) < maxParagraphs {
+			text := strings.Join(paragraph, " ")
+			if len(keywordWords(text)) > 0 {
+				paragraphs = append(paragraphs, text)
+			}
+		}
+		paragraph = paragraph[:0]
+	}
+	lines := strings.Split(prose, "\n")
+	fence, table := "", false
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "```"), strings.HasPrefix(line, "~~~"):
+			fence = line[:len(line)-len(strings.TrimLeft(line, line[:1]))]
+			table, structured = false, true
+			flush()
+		case strings.HasPrefix(line, "|"),
+			table && strings.Contains(line, "|"),
+			strings.Contains(line, "|") && i+1 < len(lines) && recallTableSeparator.MatchString(lines[i+1]):
+			table, structured = true, true
+			flush()
+		case line == "":
+			table = false
+			flush()
+		default:
+			table = false
+			if line = strings.TrimSpace(strings.TrimLeft(line, "#")); line != "" {
+				paragraph = append(paragraph, line)
+			}
+		}
+	}
+	flush()
+	return paragraphs, structured
+}
+
+// recallKeywords shares fallback terms across early prose paragraphs.
+func recallKeywords(query, prose string) string {
+	if prose == "" {
+		return keywords(query)
+	}
+	paragraphs, structured := recallParagraphs(prose)
+	switch len(paragraphs) {
+	case 0:
+		return ""
+	case 1:
+		return keywords(paragraphs[0])
+	}
+	if query == prose && !structured {
+		return keywords(query)
+	}
+	if strings.ContainsRune(paragraphs[0], '?') {
+		return keywords(paragraphs[0])
+	}
+	var terms []string
+	take := func(p string, n int) {
+		for _, word := range keywordWords(p) {
+			if n == 0 {
+				break
+			}
+			if !slices.Contains(terms, word) {
+				terms = append(terms, word)
+				n--
+			}
+		}
+	}
+	for i, paragraph := range paragraphs {
+		remaining, count := maxRecallTerms-len(terms), len(paragraphs)-i
+		limit := (remaining + count - 1) / count
+		if limit == 0 {
+			break
+		}
+		before := len(terms)
+		first, rest, hasRest := strings.Cut(paragraph, ". ")
+		if hasRest {
+			take(first, (limit+1)/2)
+			take(rest, limit-(len(terms)-before))
+		}
+		take(paragraph, limit-(len(terms)-before))
+
+		// Let one recurring term surface beyond the paragraph's opening words.
+		// First occurrence breaks ties and the remaining slots retain context.
+		words := keywordWords(paragraph)
+		frequency := map[string]int{}
+		for _, word := range words {
+			frequency[word]++
+		}
+		repeated, best := "", 1
+		for _, word := range words {
+			if frequency[word] > best && !slices.Contains(terms, word) {
+				repeated, best = word, frequency[word]
+			}
+		}
+		if repeated != "" {
+			if len(terms)-before == limit {
+				terms = terms[:len(terms)-1]
+			}
+			terms = append(terms, repeated)
+		}
+	}
+	return strings.Join(terms, " ")
+}
+
+func recallFallback(query, prose, description string) string {
+	// Short studies are searched with their title and description. Give the
+	// description most of the fallback, keeping title terms for referents.
+	description = strings.TrimSpace(description)
+	title, hasTitle := strings.CutSuffix(query, "\n\n"+description)
+	if prose != query || description == "" || !hasTitle {
+		return recallKeywords(query, prose)
+	}
+	paragraphs, _ := recallParagraphs(description)
+	if len(paragraphs) > 0 {
+		if opening, _, hasQuestion := strings.Cut(paragraphs[0], "?"); hasQuestion {
+			paragraphs = []string{opening}
+		}
+	}
+	bodyWords := keywordWords(strings.Join(paragraphs, " "))
+	titleWords := keywordWords(title)
+	if titleLimit := max(2, maxRecallTerms-len(bodyWords)); len(titleWords) > max(3, titleLimit) {
+		// Fill the remaining slots from the title. When it needs trimming,
+		// its final terms can name the subject after an opening qualifier.
+		titleWords = titleWords[len(titleWords)-titleLimit:]
+	}
+	bodyLimit := maxRecallTerms - len(titleWords)
+	if len(bodyWords) > maxRecallTerms {
+		// The end can name the measurement after an introductory clause.
+		tail := bodyLimit / 2
+		bodyWords = slices.Concat(bodyWords[:bodyLimit-tail], bodyWords[len(bodyWords)-tail:])
+	}
+	bodyWords = bodyWords[:min(len(bodyWords), bodyLimit)]
+	return strings.Join(append(bodyWords, titleWords...), " ")
 }
 
 // Grounding reviews a Grounding column: the server's checks on each source,
@@ -266,7 +436,14 @@ func Grounding(ctx context.Context, a Asker, s Sources, in GroundingInput) (Resu
 		if ItemStatus(it.Checks) == Pass && a == nil {
 			r.AwaitJudgment(&it)
 		} else if ItemStatus(it.Checks) == Pass {
-			cs, err := screen(ctx, a, qs, asking, it.Label, title, text, abstract, "")
+			var fullText string
+			if rec.Kind == KindPaper && in.PaperText != nil {
+				fullText, err = in.PaperText(rec, hit)
+				if err != nil {
+					return Result{}, err
+				}
+			}
+			cs, err := screen(ctx, a, qs, asking, it.Label, title, text, abstract, fullText, "")
 			if err != nil {
 				return Result{}, err
 			}
@@ -280,10 +457,10 @@ func Grounding(ctx context.Context, a Asker, s Sources, in GroundingInput) (Resu
 
 	// If the search finds nothing, retry with keywords. An empty search is
 	// reported in the Result and does not fail the column.
-	query := recallQuery(in.Question, in.RecallQuestion)
+	query, prose := recallQuery(in.Question, in.RecallQuestion)
 	hits, err := s.Search(ctx, query)
 	if err == nil && len(hits) == 0 {
-		if k := keywords(query); k != "" && k != query {
+		if k := recallFallback(query, prose, in.RecallQuestion); k != "" && k != query {
 			query = k
 			hits, err = s.Search(ctx, query)
 		}
@@ -310,7 +487,7 @@ func Grounding(ctx context.Context, a Asker, s Sources, in GroundingInput) (Resu
 			continue
 		}
 		n++
-		cs, err := screen(ctx, a, qs, asking, label, h.Title, "", h.Abstract, commentsBlock)
+		cs, err := screen(ctx, a, qs, asking, label, h.Title, "", h.Abstract, "", commentsBlock)
 		if err != nil {
 			return Result{}, err
 		}

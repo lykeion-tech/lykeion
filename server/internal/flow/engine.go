@@ -141,6 +141,10 @@ func (e *Engine) Advance(ctx context.Context, ws, id uuid.UUID) error {
 			!slices.ContainsFunc(runs, func(r db.AgentRun) bool { return leads(r.Role) }) {
 			return e.Start(ctx, tx, c)
 		}
+		resuming, err := e.continueDelegation(ctx, tx, c, runs)
+		if err != nil || resuming {
+			return err
+		}
 		pending, err := e.followUp(ctx, tx, c, runs)
 		if err != nil || pending {
 			return err

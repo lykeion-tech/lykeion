@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/board"
+	"lykeion/server/internal/records"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/statcheck"
 )
@@ -567,6 +568,7 @@ func Parse(k Kind, raw []byte) (HandIn, []string) {
 		// them in the same attempt instead of spending review rounds.
 		add((v.Field == nil) == (v.Measure == nil), "values %d: field and measure go together: set both for an accepted hypothesis measure, or leave both null for a supporting value such as a standard error or a label", i+1)
 		add(v.Field == nil || isNumber(v.Value), "values %d: a bound value must be a number; leave field and measure null for a label such as %q", i+1, v.Value)
+		add(!v.hasBinding() || records.ValidScriptOutputPath(v.File), "values %d: for file, use the exact outputs/*.json path recorded by the script. Output record keys are invalid.", i+1)
 	}
 	for i, c := range h.Concerns {
 		add(c.Item != "" && within(c.Concern, 2000), "concerns %d: name the item and give a concern of 1 to 2000 characters", i+1)

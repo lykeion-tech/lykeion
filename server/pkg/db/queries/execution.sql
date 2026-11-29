@@ -132,17 +132,21 @@ SELECT * FROM agent_run WHERE id = @id AND workspace_id = @workspace_id;
 SELECT * FROM agent_run WHERE id = @id AND workspace_id = @workspace_id FOR UPDATE;
 
 -- name: InsertAgentRunMessage :exec
-INSERT INTO agent_run_message (workspace_id, agent_run_id, attempt, seq, type, tool, content)
-VALUES (@workspace_id, @agent_run_id, @attempt, @seq, @type, @tool, @content)
+INSERT INTO agent_run_message (workspace_id, agent_run_id, attempt, seq, type, tool, content, raw_content)
+VALUES (@workspace_id, @agent_run_id, @attempt, @seq, @type, @tool, @content, sqlc.narg(raw_content))
 ON CONFLICT (agent_run_id, attempt, seq) DO NOTHING;
 
 -- name: AgentRunMessagesAfter :many
-SELECT * FROM agent_run_message WHERE workspace_id = @workspace_id AND agent_run_id = @agent_run_id AND attempt = @attempt AND seq > @after
+SELECT workspace_id, agent_run_id, attempt, seq, type, tool,
+  COALESCE(raw_content, content::json)::json AS content, created_at
+FROM agent_run_message WHERE workspace_id = @workspace_id AND agent_run_id = @agent_run_id AND attempt = @attempt AND seq > @after
 ORDER BY seq LIMIT 500;
 
 -- Every attempt's messages after the cursor (@after_attempt, @after), in order.
 -- name: AgentRunMessagesAll :many
-SELECT * FROM agent_run_message WHERE workspace_id = @workspace_id AND agent_run_id = @agent_run_id
+SELECT workspace_id, agent_run_id, attempt, seq, type, tool,
+  COALESCE(raw_content, content::json)::json AS content, created_at
+FROM agent_run_message WHERE workspace_id = @workspace_id AND agent_run_id = @agent_run_id
   AND (attempt, seq) > (@after_attempt::int, @after::int)
 ORDER BY attempt, seq LIMIT 500;
 
@@ -211,7 +215,9 @@ SELECT EXISTS (
 )::boolean;
 
 -- name: AgentRunMessage :one
-SELECT * FROM agent_run_message
+SELECT workspace_id, agent_run_id, attempt, seq, type, tool,
+  COALESCE(raw_content, content::json)::json AS content, created_at
+FROM agent_run_message
 WHERE workspace_id = @workspace_id AND agent_run_id = @agent_run_id AND attempt = @attempt AND seq = @seq;
 
 -- name: LockRemovedHarnessQueue :many

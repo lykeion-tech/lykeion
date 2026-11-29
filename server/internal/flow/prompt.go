@@ -172,14 +172,14 @@ func itemsPrompt(column string) string {
 			"Jev checks that each prediction is specific enough to be proven wrong and that its cited evidence supports it (a cited source must itself report the effect you predict, so a prediction stronger or more precise than its sources fails), " +
 			"and fails a hypothesis whose cited evidence already holds the answer: never look up this study's own answer.\n"
 	case board.Experimentation:
-		return "- `outputs`: the names of the files in `outputs/` the results come from. At least one is required: the table or figure your values come from.\n" +
+		return "- `outputs`: the names of the files in `outputs/` the results come from. For files already saved by a member, copy the exact filename shown by `list_outputs`. At least one is required: the table or figure your values come from.\n" +
 			"- `values`: each reported measurement or observed outcome: `name` says what it measures, `value` is the exact number or outcome label, and `file` names the saved output file or the execution reference returned by `run_script` if its printed output shows the value. When naming a saved output, set `run` to the exact execution reference returned by the script that produced the measurement, especially when the agent ran multiple scripts. Otherwise pass null. " +
 			"For a numeric hypothesis measure from a script-attested JSON file, set `field` to the JSON Pointer to its number and `measure` to the accepted ID. Report the saved number in the declared unit. Leave both null for unbound values or when the script tool cannot attest outputs. " +
 			"For a frozen numeric comparison, save and bind the raw measurement and any named control to the same measure. For other named outcomes, have the script calculate which outcome occurred and print or save its exact registered label. Hand that label in as a separate value with a name specific to the hypothesis, alongside any numeric measurements. If no registered outcome was observed, say why without inventing one.\n" +
 			replies +
 			"Jev checks that each number is described correctly; a number described wrongly is flagged as a warning.\n"
 	case board.Validation:
-		return "- `assessments`, when the study has hypotheses and recorded script runs in Experimentation: one for every hypothesis of the study, with `hypothesis` (its text, exactly as it was handed in), " +
+		return "- `assessments`, when the study has standing hypotheses and an Experimentation hand-in: one for every hypothesis of the study, with `hypothesis` (its text, exactly as it was handed in), " +
 			"`measurement` (the name of the recorded value that measures it: the effect itself, such as a difference, or the treated group's raw value. For a bound value, use the hypothesis's declared measure. For named outcomes, use the recorded outcome value if there is no separate numeric measurement), " +
 			"`control` (the name of the recorded value holding the control group's raw value, when `measurement` is the treated group's raw value; null when `measurement` is already the effect), " +
 			"`test` (the statistical test exactly as a recorded script run printed it: `kind` is t, F, chi2, r or z, with `statistic`, `df1`, `df2` (null when the test has none), `p` and `p_bound` (=, < or >); null when there is none. Lykeion looks for its statistic and p in the rerun's output, so a test no run printed makes the hypothesis invalid) " +
@@ -285,7 +285,7 @@ func Protocol(role, column, scopeFrom string, m *pack.Manifest, templates ...str
 		b.WriteString("\nHow you run the column:\n" +
 			"1. Decide the next task and give it to the member who fits it with `ask_member`. Say only what the member cannot read in the study for themselves.\n" +
 			"2. Wait for the result with `member_result`. It waits up to 10 minutes; while the member is still `working`, call it again. One member works at a time, so wait for one member's result before you ask the next.\n" +
-			"3. A member hands in the same fields you do. Copy the items you keep into your own hand-in, edited as needed: only your hand-in counts. Pass along the exact saved output key when referring to a member's file.\n" +
+			"3. A member hands in the same fields you do. Copy the items you keep into your own hand-in, edited as needed: only your hand-in counts. Use the exact saved output key to read a member's file or direct another member to that saved version.\n" +
 			"4. When no member fits a task, do it yourself.\n" +
 			"5. When the column delivers what it must, end with your hand-in.\n" +
 			"6. A member that hands in `ask` brings you its question. Decide it yourself if you can; if only the researcher can, end with your own `ask` hand-in, naming the member in `from_member`. " +

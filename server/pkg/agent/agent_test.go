@@ -196,6 +196,52 @@ EOF`)
 	}
 }
 
+func TestCodexReconnectBeforeTerminalEvent(t *testing.T) {
+	const stream = `{"type":"thread.started","thread_id":"recovered-session"}
+{"type":"error","message":"Reconnecting... waiting for network (Connection failed: error sending request)"}
+{"type":"item.completed","item":{"type":"agent_message","text":"{\"status\":\"done\"}"}}`
+	const complete = `{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":7}}`
+	for _, tc := range []struct {
+		name, tail, suffix, wantError string
+		wantUsage                     bool
+	}{
+		{name: "recovered", tail: complete, wantUsage: true},
+		{name: "incomplete", wantError: "Reconnecting"},
+		{name: "turn_failed", tail: "{\"type\":\"turn.failed\",\"error\":{\"message\":\"turn was refused\"}}\n" + complete, wantError: "turn was refused", wantUsage: true},
+		{name: "nonzero_exit", tail: complete, suffix: "exit 1", wantError: "agent exit", wantUsage: true},
+		{name: "invalid_input", tail: `{"type":"error","message":"Input exceeds the maximum length of 1048576 characters."}` + "\n" + complete, wantError: "Input exceeds the maximum length", wantUsage: true},
+		{name: "unsupported_input", tail: `{"type":"error","message":"Unsupported input item type: additional_tools (parameter=input)"}` + "\n" + complete, wantError: "Unsupported input item type", wantUsage: true},
+		{name: "invalid_usage", tail: `{"type":"turn.completed","usage":{"input_tokens":-1}}`, wantError: "invalid Codex usage"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transcript := stream
+			if tc.tail != "" {
+				transcript += "\n" + tc.tail
+			}
+			bin := script(t, "cat <<'EOF'\n"+transcript+"\nEOF\n"+tc.suffix)
+			s, err := (Codex{Bin: bin}).Execute(t.Context(), "Return a neutral result.", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, res := collect(t, s)
+			if tc.wantError == "" {
+				if res.Err != nil || res.Reason != "" || res.Output != `{"status":"done"}` || res.SessionID != "recovered-session" {
+					t.Fatalf("expected usable result: %+v", res)
+				}
+			} else if res.Err == nil || !strings.Contains(res.Err.Error(), tc.wantError) {
+				t.Fatalf("expected %q: %+v", tc.wantError, res)
+			}
+			if tc.wantUsage {
+				if len(res.Usage) != 1 || res.Usage[0].InputTokens != 60 || res.Usage[0].CacheReadTokens != 40 || res.Usage[0].OutputTokens != 7 {
+					t.Fatalf("incorrect usage: %+v", res.Usage)
+				}
+			} else if len(res.Usage) != 0 {
+				t.Fatalf("unexpected usage: %+v", res.Usage)
+			}
+		})
+	}
+}
+
 func TestCodexTurnFailed(t *testing.T) {
 	bin := script(t, `echo '{"type":"turn.failed","error":{"message":"rate limited"}}'`)
 	s, _ := Codex{Bin: bin}.Execute(context.Background(), "p", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir()})

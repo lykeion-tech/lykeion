@@ -592,8 +592,12 @@ func TestCorrectedValueNeedsTheLeadsExplicitReply(t *testing.T) {
 	l.jev(t, 200, levels(nil))
 	a := l.agent(t, "Codex tester", "codex", "", "")
 	c := l.scoped(t, "experimentation", "experimentation", a)
-	old := l.put(t, c.ID, "experimentation", 1, "value", "agent", map[string]any{"name": "slope", "value": "0.42", "file": "fit.py"})
-	l.put(t, c.ID, "experimentation", 1, "review", "server", review.Result{Column: "experimentation", Items: []review.Item{{Key: old, Kind: "value", Label: "0.42: slope", Identity: old + " 0.42", Status: review.Fail}}})
+	var failed []review.Item
+	for _, name := range []string{"slope", "offset"} {
+		key := l.put(t, c.ID, "experimentation", 1, "value", "agent", map[string]any{"name": name, "value": "0.42", "file": "fit.py"})
+		failed = append(failed, review.Item{Key: key, Kind: "value", Label: "0.42: " + name, Identity: key + " 0.42", Status: review.Fail})
+	}
+	l.put(t, c.ID, "experimentation", 1, "review", "server", review.Result{Column: "experimentation", Items: failed})
 	c = l.move(t, c.ID, "experimentation", 2)
 	l.e.Kick(l.ws, c.ID)
 	ctx := context.Background()
@@ -617,13 +621,21 @@ func TestCorrectedValueNeedsTheLeadsExplicitReply(t *testing.T) {
 	})
 	unanswered := l.putBy(t, run, "value", map[string]any{"name": "slope", "value": "0.43", "file": "fit.py"})
 	rv, err := l.e.readReview(context.Background(), l.ws, c)
-	if err != nil || len(rv.carried) != 1 || rv.carried[0].Status != review.Fail {
+	if err != nil || len(rv.carried) != 2 || rv.carried[0].Status != review.Fail || rv.carried[1].Status != review.Fail {
 		t.Fatalf("unanswered: %+v, %v", rv.carried, err)
 	}
 	if _, err := l.env.Owner.Exec(ctx, `UPDATE record SET superseded_at = now() WHERE card_id = $1 AND key = $2`, c.ID, unanswered); err != nil {
 		t.Fatal(err)
 	}
-	raw := []byte(`{"status":"done","answer":"Corrected the slope.","values":[{"name":"slope","value":"0.43","file":"fit.py"}],"outputs":[],"replies":[{"item":"0.42: slope","action":"corrected","reason":"Recalculated."}]}`)
+	correction := handin.HandIn{Status: "done", Answer: "Corrected the measurements."}
+	for _, item := range failed {
+		correction.Values = append(correction.Values, handin.Value{Name: item.Identity, Value: "0.43", File: "fit.py"})
+		correction.Replies = append(correction.Replies, handin.Reply{Item: item.Identity, Action: "corrected", Reason: "Recalculated."})
+	}
+	raw, err := json.Marshal(map[string]any{"status": correction.Status, "answer": correction.Answer, "values": correction.Values, "replies": correction.Replies})
+	if err != nil {
+		t.Fatal(err)
+	}
 	hs := handin.HandIns{Runs: l.e.AgentRuns, SentBack: l.e.SentBack}
 	if problems, err := hs.SubmitWithMessageSeq(ctx, l.owner, ref, run.ID, raw, 0); err != nil || len(problems) != 0 {
 		t.Fatalf("submit: %v %v", problems, err)
@@ -637,8 +649,13 @@ func TestCorrectedValueNeedsTheLeadsExplicitReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := judge(nil)
-	if err != nil || len(result.Items) != 1 || result.Items[0].Status != review.Pass || result.Items[0].Checks[0].Detail == "" {
+	if err != nil || len(result.Items) != 2 {
 		t.Fatalf("corrected value review: %+v, %v", result.Items, err)
+	}
+	for _, item := range result.Items {
+		if item.Status != review.Pass || len(item.Checks) == 0 || item.Checks[0].Detail == "" {
+			t.Fatalf("corrected value did not pass: %+v", item)
+		}
 	}
 }
 
@@ -664,6 +681,7 @@ func TestCorrectedValueRequiresAnUnambiguousLeadHandIn(t *testing.T) {
 		{"other run", hand, func() db.Record { v := value; v.AgentRunID = &other; return v }()},
 		{"wrong round", func() db.Record { h := hand; h.Round = 1; return h }(), value},
 		{"different value", hand, func() db.Record { v := value; v.Body = []byte(`{"name":"slope","value":"999"}`); return v }()},
+		{"different record name", hand, func() db.Record { v := value; v.Body = []byte(`{"name":"0.42: slope","value":"0.43"}`); return v }()},
 		{"no reply", func() db.Record {
 			h := hand
 			h.Body = []byte(`{"hand_in":{"status":"done","values":[{"name":"slope","value":"0.43"}],"replies":[]}}`)
@@ -675,6 +693,17 @@ func TestCorrectedValueRequiresAnUnambiguousLeadHandIn(t *testing.T) {
 				t.Fatal("untrusted or unanswered correction accepted")
 			}
 		})
+	}
+	unrelatedHand, unrelatedValue := hand, value
+	unrelatedHand.Body = []byte(strings.Replace(string(hand.Body), `"name":"slope"`, `"name":"unrelated"`, 1))
+	unrelatedValue.Body = []byte(`{"name":"unrelated","value":"0.43"}`)
+	if correctedValue(item, prev, []db.Record{old, unrelatedHand}, []db.Record{unrelatedValue}, db.Card{Round: 2}, attempts) {
+		t.Fatal("same-number unrelated declaration answered the failed item")
+	}
+	keylessItem, keylessOld := item, old
+	keylessItem.Key, keylessOld.Key = "", ""
+	if correctedValue(keylessItem, review.Result{Items: []review.Item{keylessItem}}, []db.Record{keylessOld, unrelatedHand}, []db.Record{unrelatedValue}, db.Card{Round: 2}, attempts) {
+		t.Fatal("an unknown name answered a keyless failed item")
 	}
 	second := valueRec("r3", "value", map[string]any{"name": "slope", "value": "0.5"})
 	prev.Items = append(prev.Items, review.Item{Key: "r3", Kind: "value", Label: "0.5: slope", Identity: "r3 0.5", Status: review.Fail})

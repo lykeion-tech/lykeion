@@ -362,6 +362,8 @@ When the question asks for a quantity rather than whether something holds, hand 
 
 For a numeric hypothesis, declare a measure with an ID, a name and a unit. Save the number in a JSON output from the experiment script, then cite that script execution and the exact JSON field in the hand-in. The server checks the binding without TypeSafe. Review labels values without a binding as unbound and still checks their existing execution evidence.
 
+If the study continues to Validation, Experimentation must register a bound measurement for each standing estimate. A source transcription can be saved and attributed as an observation. If the required measurement cannot be produced within the study's scope, keep the observation and explain the missing evidence in a \`could_not_do\` hand-in so the owner can decide how to proceed.
+
 ## Check evidence before continuing
 
 Compare the study's outputs with its question and scope. Use [evidence and results](/docs/evidence-and-results/) to inspect files, notebook records and review. The demonstration study in these guides has Grounding hand-ins and is waiting for scoring.

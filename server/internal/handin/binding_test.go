@@ -45,7 +45,7 @@ func TestHypothesisMeasureRoundTrip(t *testing.T) {
 
 func TestExperimentationBindingRoundTrip(t *testing.T) {
 	const raw = `{"status":"done","answer":"Measured.", "outputs":["outputs/metrics.json"],"values":[
-		{"name":"Primary","value":"0.42","file":"outputs/metrics.json","field":"/summary/a~1b/~0c/0","measure":"accuracy","run":"run:x7"},
+		{"name":"Primary","value":"0.42","file":"outputs/subdir/metrics.json","field":"/summary/a~1b/~0c/0","measure":"accuracy","run":"run:x7"},
 		{"name":"Root","value":"9","file":"outputs/metrics.json","field":"","measure":"count"},
 		{"name":"Legacy","value":"4","file":"fit.txt","measure":null,"field":null}]}`
 	h := parsed(t, Experimentation, raw)
@@ -54,7 +54,7 @@ func TestExperimentationBindingRoundTrip(t *testing.T) {
 		t.Fatalf("records %v, problems %v", kinds(recs), probs)
 	}
 	first := body(t, recs[1])
-	if first["value"] != "0.42" || first["file"] != "outputs/metrics.json" ||
+	if first["value"] != "0.42" || first["file"] != "outputs/subdir/metrics.json" ||
 		first["field"] != "/summary/a~1b/~0c/0" || first["measure"] != "accuracy" ||
 		!slices.Equal(first["cites"].([]any), []any{"run:x7"}) {
 		t.Fatalf("stored binding = %v", first)
@@ -67,6 +67,9 @@ func TestExperimentationBindingRoundTrip(t *testing.T) {
 		t.Fatalf("absent pointer acquired a value: %v", recs[3])
 	}
 	for _, tc := range []struct{ old, invalid, want string }{
+		{`"file":"outputs/subdir/metrics.json"`, `"file":"o7"`, "use the exact outputs/*.json path recorded by the script"},
+		{`"file":"outputs/subdir/metrics.json"`, `"file":"outputs/subdir/metrics.csv"`, "use the exact outputs/*.json path recorded by the script"},
+		{`"file":"outputs/subdir/metrics.json"`, `"file":"outputs/subdir/../metrics.json"`, "use the exact outputs/*.json path recorded by the script"},
 		{`"/summary/a~1b/~0c/0"`, `"summary"`, "field must be a JSON Pointer"},
 		{`"/summary/a~1b/~0c/0"`, `"/metric~3"`, "field must be a JSON Pointer"},
 		{`"/summary/a~1b/~0c/0"`, `"/metric~"`, "field must be a JSON Pointer"},

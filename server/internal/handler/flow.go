@@ -111,6 +111,9 @@ func (h *H) memberResult(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if yielded, err := h.Engine.YieldDelegatingLeader(r.Context(), tx, writer(role), leader, run); err != nil || yielded {
+			return err
+		}
 		if comments, err = service.ClaimNewComments(r.Context(), tx, leader, service.DeliveredMemberResult); err != nil || run.Status != "completed" {
 			return err
 		}

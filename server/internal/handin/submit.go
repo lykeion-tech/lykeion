@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -12,6 +14,7 @@ import (
 	"lykeion/server/internal/board"
 	"lykeion/server/internal/pack"
 	"lykeion/server/internal/records"
+	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -201,13 +204,23 @@ func (s *HandIns) SubmitWithEnvironment(ctx context.Context, user uuid.UUID, ref
 		}
 		var prev Review
 		binding := k == Experimentation && h.Status == "done" && slices.ContainsFunc(h.Values, Value.hasBinding)
-		if binding || lead && s.SentBack != nil {
+		experimentDone := lead && k == Experimentation && h.Status == "done"
+		checkMeasurements := false
+		emptyHypotheses := lead && k == Hypotheses && h.Status == "done" && len(h.Hypotheses) == 0
+		if binding || experimentDone || emptyHypotheses || lead && s.SentBack != nil {
 			c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: w.Card})
 			if err != nil {
 				return err
 			}
 			if binding && c.LegacyColumn == t.BoardColumn {
 				probs = append(probs, "this Experimentation round uses legacy scoring and cannot check structured bindings. Set field and measure to null for this round")
+				return nil
+			}
+			checkMeasurements = experimentDone && c.ScopeTo == board.Validation && c.BoardColumn == t.BoardColumn &&
+				c.Round == t.Round && c.LegacyColumn != t.BoardColumn && c.State == board.Working && c.Ending == "" && c.Flag == ""
+			if emptyHypotheses && c.BoardColumn == t.BoardColumn && c.Round == t.Round && c.LegacyColumn != t.BoardColumn &&
+				c.State == board.Working && c.Ending == "" && c.Flag == "" && !hasHypothesisReviewInput(study, t.Round) {
+				probs = append(probs, `hypotheses: include a cited hypothesis or a cited descriptive estimate. For a descriptive question, use prediction_shape "estimate" with a defined measure and method.`)
 				return nil
 			}
 			if lead && s.SentBack != nil {
@@ -224,6 +237,16 @@ func (s *HandIns) SubmitWithEnvironment(ctx context.Context, user uuid.UUID, ref
 		recs, more := Convert(k, lead, h, ev, prev)
 		if probs = append(probs, more...); len(probs) > 0 {
 			return nil
+		}
+		if checkMeasurements {
+			missing, err := missingValidationMeasurements(study, recs, t.Round)
+			if err != nil {
+				return err
+			}
+			if len(missing) > 0 {
+				probs = append(probs, fmt.Sprintf("values: Validation requires a registered measurement for %s. To claim a reproduced measurement, name the accepted measure ID, the exact JSON field and the script run that produced it. You can keep a source transcription as an attributed observation in your answer and saved output. If the study cannot produce the required measurement within its scope, hand in could_not_do with the reason for the owner.", strings.Join(missing, ", ")))
+				return nil
+			}
 		}
 		var converted []uuid.UUID
 		for _, r := range recs {
@@ -243,6 +266,63 @@ func (s *HandIns) SubmitWithEnvironment(ctx context.Context, user uuid.UUID, ref
 		return nil, service.ErrConflict
 	}
 	return probs, err
+}
+
+// missingValidationMeasurements checks registration only. Experimentation and
+// Validation still verify the actual run, file, field and reproducibility.
+func missingValidationMeasurements(study []db.Record, converted []NewRecord, round int32) ([]string, error) {
+	var required []string
+	for _, r := range StandingHypotheses(study) {
+		h := records.Body[review.HypothesisBody](r)
+		if review.IsEstimate(h) && h.Measure != nil && h.Measure.Valid() &&
+			!slices.Contains(required, h.Measure.ID) {
+			required = append(required, h.Measure.ID)
+		}
+	}
+	if len(required) == 0 {
+		return nil, nil
+	}
+	study = slices.Clone(study)
+	for _, r := range converted {
+		if r.Kind != "value" && r.Kind != review.KindWithdrawn {
+			continue
+		}
+		body, err := json.Marshal(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		study = append(study, db.Record{BoardColumn: board.Experimentation, Round: round, Kind: r.Kind, Body: body})
+	}
+	present := make(map[string]bool)
+	for _, r := range service.NewStanding(study).Values {
+		v := records.Body[review.ValueBody](r)
+		if v.Measure != nil && v.Field != nil {
+			present[*v.Measure] = true
+		}
+	}
+	return slices.DeleteFunc(required, func(id string) bool { return present[id] }), nil
+}
+
+// hasHypothesisReviewInput follows item review's current-round and carry-forward inputs.
+func hasHypothesisReviewInput(study []db.Record, round int32) bool {
+	if slices.ContainsFunc(study, func(r db.Record) bool {
+		return r.BoardColumn == board.Hypotheses && r.Round == round && r.Kind == review.KindHypothesis
+	}) {
+		return true
+	}
+	for _, r := range slices.Backward(study) {
+		if r.BoardColumn != board.Hypotheses || r.Round != round-1 || r.Kind != "review" {
+			continue
+		}
+		var prev review.Result
+		if json.Unmarshal(r.Body, &prev) != nil {
+			return true // Leave malformed previous reviews to the existing review reader.
+		}
+		return slices.ContainsFunc(prev.Items, func(it review.Item) bool {
+			return it.Kind != review.KindOutputs && (it.Status == review.Pass || it.Status == review.Unclear || it.Status == review.Fail)
+		})
+	}
+	return false
 }
 
 // submitReport records a report run's hand-in as the run's hand_in record and
@@ -285,17 +365,31 @@ func delegatedEnvironmentFailure(ctx context.Context, tx *store.Tx, leader db.Ag
 	if member.CardID == nil || *member.CardID != *leader.CardID || member.BoardColumn != leader.BoardColumn || member.Round != leader.Round || member.Status != "completed" || slices.Contains([]string{"", "leader", "agent", "auditor", "objector", "rerun"}, member.Role) {
 		return false, nil
 	}
+	originalLeader, originalAttempt, originalMember := leader.ID, leader.Attempt, memberID
+	for _, record := range study {
+		if record.Kind != service.DelegationWaitRecord || record.Role != "server" || record.SupersededAt != nil ||
+			record.CardID != *leader.CardID || record.BoardColumn != leader.BoardColumn || record.Round != leader.Round ||
+			record.AgentRunID == nil || *record.AgentRunID != leader.ID {
+			continue
+		}
+		link := records.Body[service.DelegationLink](record)
+		if link.MemberRunID == memberID && link.LeaderRunID != uuid.Nil && link.LeaderRunID != leader.ID && link.ContinuationAttempt == leader.Attempt &&
+			link.LeaderAttempt > 0 && link.LeaderAttempt == link.YieldedAttempt {
+			originalLeader, originalAttempt = link.LeaderRunID, link.LeaderAttempt
+			if link.OriginalMemberRunID != nil {
+				originalMember = *link.OriginalMemberRunID
+			}
+			break
+		}
+	}
 	delegated, attested := false, false
 	for _, record := range study {
 		if record.BoardColumn != leader.BoardColumn || record.Round != leader.Round || record.AgentRunID == nil {
 			continue
 		}
-		if record.Kind == "delegation" && *record.AgentRunID == leader.ID {
-			var body struct {
-				AgentRunID    uuid.UUID `json:"agent_run_id"`
-				LeaderAttempt int32     `json:"leader_attempt"`
-			}
-			if json.Unmarshal(record.Body, &body) == nil && body.AgentRunID == memberID && body.LeaderAttempt == leader.Attempt {
+		if record.Kind == "delegation" && *record.AgentRunID == originalLeader {
+			link := records.Body[service.DelegationLink](record)
+			if link.MemberRunID == originalMember && link.LeaderAttempt == originalAttempt {
 				delegated = true
 			}
 		}
