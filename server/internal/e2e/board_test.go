@@ -153,6 +153,10 @@ func (l *boardLab) run(t *testing.T) context.CancelFunc {
 
 // runOn starts a daemon with one harness and the engine tick.
 func (l *boardLab) runOn(t *testing.T, harness, script string) context.CancelFunc {
+	return l.runWithSlots(t, harness, script, 5)
+}
+
+func (l *boardLab) runWithSlots(t *testing.T, harness, script string, slots int) context.CancelFunc {
 	ctx, cancel := context.WithCancel(context.Background())
 	source, err := os.ReadFile(script)
 	must(t, err)
@@ -161,7 +165,7 @@ func (l *boardLab) runOn(t *testing.T, harness, script string) context.CancelFun
 	done := make(chan error, 1)
 	go func() {
 		done <- daemon.Run(ctx, daemon.Config{Server: l.url, Token: l.token, StateDir: t.TempDir(), Home: l.home, Device: "test",
-			Harnesses: map[string]string{harness: fake}, Slots: 5, Poll: 200 * time.Millisecond, Heartbeat: time.Second, Flush: 200 * time.Millisecond})
+			Harnesses: map[string]string{harness: fake}, Slots: slots, Poll: 200 * time.Millisecond, Heartbeat: time.Second, Flush: 200 * time.Millisecond})
 	}()
 	tickDone := make(chan struct{})
 	go func() {

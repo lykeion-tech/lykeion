@@ -264,17 +264,22 @@ func TestAgentRunMessagesPaginationRequiresRunAndAttempt(t *testing.T) {
 	if got := s.call(t, "POST", "/api/daemon/agent-runs/"+id+"/start", tok, "", ref, nil); got != 204 {
 		t.Fatalf("start: %d", got)
 	}
-	msg := map[string]any{"workspace_id": w.ID, "runtime_id": rts[0].ID, "attempt": claimed[0].AgentRun.Attempt, "messages": []map[string]any{{"seq": 1, "type": "text", "content": "hello"}, {"seq": 2, "type": "text", "content": "world"}}}
+	const output = "world\x00β"
+	msg := map[string]any{"workspace_id": w.ID, "runtime_id": rts[0].ID, "attempt": claimed[0].AgentRun.Attempt, "messages": []map[string]any{{"seq": 1, "type": "text", "content": "hello"}, {"seq": 2, "type": "text", "content": output}}}
 	if got := s.call(t, "POST", "/api/daemon/agent-runs/"+id+"/messages", tok, "", msg, nil); got != 204 {
 		t.Fatalf("messages: %d", got)
 	}
 	var out []struct {
 		Seq     int32
 		Attempt int32
+		Content string
 	}
 	path := "/api/agent-runs/" + id + "/messages"
-	if got := s.call(t, "GET", path+"?after=1&attempt=1", jwt, w.ID, nil, &out); got != 200 || len(out) != 1 || out[0].Seq != 2 || out[0].Attempt != 1 {
+	if got := s.call(t, "GET", path+"?after=1&attempt=1", jwt, w.ID, nil, &out); got != 200 || len(out) != 1 || out[0].Seq != 2 || out[0].Attempt != 1 || out[0].Content != output {
 		t.Fatalf("paginated: %d %+v", got, out)
+	}
+	if got := s.call(t, "GET", path, jwt, w.ID, nil, &out); got != 200 || len(out) != 2 || out[0].Content != "hello" || out[1].Content != output {
+		t.Fatalf("all attempts: %d %+v", got, out)
 	}
 	if got := s.call(t, "GET", path+"?after=-1", jwt, w.ID, nil, nil); got != 400 {
 		t.Fatalf("negative after: %d", got)

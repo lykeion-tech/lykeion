@@ -4,6 +4,8 @@ import (
 	"maps"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 type askOut struct {
@@ -267,4 +269,290 @@ func TestMemberResultIgnoresAnEarlierAttemptsHandIn(t *testing.T) {
 	if c != 200 || out.Status != "failed" || out.Reason != "the member's run ended without a hand-in" {
 		t.Fatalf("result %d %+v", c, out)
 	}
+}
+
+func TestDelegationWaitResumesOnceAfterRetryAndPreservesAttestation(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		retryLeader bool
+	}{{"attests_original_ticket", false}, {"rejects_after_leader_retry", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, leader := codexTeamLab(t)
+			code, ask := l.ask(t, leader.token, "member-1", "Run a Python analysis.")
+			if code != 201 || ask.Ticket == "" {
+				t.Fatalf("delegate: %d %+v", code, ask)
+			}
+			var refusal struct{ Error string }
+			if c := l.s.call(t, "POST", "/api/role/records", leader.token, "", map[string]any{
+				"kind": "delegation_wait", "body": map[string]any{"agent_run_id": ask.Ticket, "leader_run_id": leader.id, "leader_attempt": 1},
+			}, &refusal); c != 400 || !strings.Contains(refusal.Error, "written by the server") {
+				t.Fatalf("role write: %d %+v", c, refusal)
+			}
+			if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET created_at=now()-interval '1 minute' WHERE id=$1", ask.Ticket); err != nil {
+				t.Fatal(err)
+			}
+			if c, out := l.result(t, leader.token, ask.Ticket); c != 200 || out.Status != "working" {
+				t.Fatalf("yield poll: %d %+v", c, out)
+			}
+			if c, _ := l.result(t, leader.token, ask.Ticket); c != 401 {
+				t.Fatalf("yielded leader token remains usable: %d", c)
+			}
+			if n := l.s.count(t, "SELECT count(*) FROM agent_run WHERE id=$1 AND status='cancelled'", leader.id); n != 1 {
+				t.Fatal("leader did not release its slot")
+			}
+			member := l.claim(t)
+			if member.id != ask.Ticket {
+				t.Fatalf("claimed %s, want %s", member.id, ask.Ticket)
+			}
+			l.fail(t, member, "runtime_offline")
+			advance := func() {
+				t.Helper()
+				if err := l.s.H.Engine.Advance(t.Context(), uuid.MustParse(l.ws), uuid.MustParse(l.card.ID)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			advance()
+			if n := l.s.count(t, "SELECT count(*) FROM agent_run WHERE card_id=$1 AND role='leader'", l.card.ID); n != 1 {
+				t.Fatalf("retrying member prematurely resumed leader: %d runs", n)
+			}
+			if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET retry_after=NULL WHERE id=$1", member.id); err != nil {
+				t.Fatal(err)
+			}
+			member = l.claim(t)
+			if member.id != ask.Ticket {
+				t.Fatalf("retry changed ticket: %s", member.id)
+			}
+			hand := grounding()
+			hand["status"], hand["reason"], hand["blocked_by_environment"] = "could_not_do", "No Python environment.", "python"
+			in := maps.Clone(member.ref)
+			in["hand_in"], in["environment_failures"] = hand, []string{"python"}
+			var out handInOut
+			if code := l.s.call(t, "POST", "/api/daemon/agent-runs/"+member.id+"/hand-in", l.personal, "", in, &out); code != 200 || !out.Accepted {
+				t.Fatalf("member hand-in: %d %+v", code, out)
+			}
+			l.complete(t, member)
+			advance()
+			advance()
+			next := l.claim(t)
+			if next.id == leader.id || next.role != "leader" || next.scope != leader.scope || !strings.Contains(next.prompt, ask.Ticket) {
+				t.Fatalf("unexpected continuation %s, scope %s", next.id, next.scope)
+			}
+			if n := l.s.count(t, "SELECT count(*) FROM agent_run WHERE card_id=$1 AND role='leader'", l.card.ID); n != 2 {
+				t.Fatalf("got %d leader runs after settlement", n)
+			}
+			if c, out := l.result(t, next.token, ask.Ticket); c != 200 || out.Status != "done" || out.HandIn["agent_run_id"] != ask.Ticket {
+				t.Fatalf("continued leader result: %d %+v", c, out)
+			}
+			if tc.retryLeader {
+				l.fail(t, next, "runtime_offline")
+				if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET retry_after=NULL WHERE id=$1", next.id); err != nil {
+					t.Fatal(err)
+				}
+				retry := l.claim(t)
+				if retry.id != next.id {
+					t.Fatalf("leader retry changed runs: %s", retry.id)
+				}
+				next = retry
+			}
+			hand["blocked_by_member_run"] = ask.Ticket
+			in = maps.Clone(next.ref)
+			in["hand_in"] = hand
+			out = handInOut{}
+			code = l.s.call(t, "POST", "/api/daemon/agent-runs/"+next.id+"/hand-in", l.personal, "", in, &out)
+			if code != 200 || out.Accepted == tc.retryLeader {
+				t.Fatalf("continued leader hand-in: %d %+v", code, out)
+			}
+			if tc.retryLeader && !strings.Contains(strings.Join(out.Problems, " "), "no matching attested failure") {
+				t.Fatalf("leader retry did not report the missing attestation: %+v", out)
+			}
+		})
+	}
+}
+
+func TestDelegationWaitCancellation(t *testing.T) {
+	for _, stopCard := range []bool{false, true} {
+		name := "cancel_member"
+		if stopCard {
+			name = "stop_card"
+		}
+		t.Run(name, func(t *testing.T) {
+			l, leader := groundingLab(t)
+			code, ask := l.ask(t, leader.token, "member-1", "Find papers.")
+			if code != 201 {
+				t.Fatalf("delegate: %d %+v", code, ask)
+			}
+			if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET created_at=now()-interval '1 minute' WHERE id=$1", ask.Ticket); err != nil {
+				t.Fatal(err)
+			}
+			if c, out := l.result(t, leader.token, ask.Ticket); c != 200 || out.Status != "working" {
+				t.Fatalf("yield poll: %d %+v", c, out)
+			}
+			if stopCard {
+				if c := l.s.call(t, "POST", "/api/cards/"+l.card.ID+"/stop", l.jwt, l.ws, map[string]string{"reason": "Stop this study."}, nil); c != 200 {
+					t.Fatalf("stop study: %d", c)
+				}
+			} else {
+				if c := l.s.call(t, "POST", "/api/agent-runs/"+ask.Ticket+"/cancel", l.jwt, l.ws, nil, nil); c != 204 {
+					t.Fatalf("cancel member: %d", c)
+				}
+			}
+			if err := l.s.H.Engine.Advance(t.Context(), uuid.MustParse(l.ws), uuid.MustParse(l.card.ID)); err != nil {
+				t.Fatal(err)
+			}
+			if stopCard {
+				if n := l.s.count(t, "SELECT count(*) FROM agent_run WHERE card_id=$1 AND role='leader'", l.card.ID); n != 1 {
+					t.Fatalf("stopped card got %d leader runs", n)
+				}
+				return
+			}
+			next := l.claim(t)
+			if c, out := l.result(t, next.token, ask.Ticket); c != 200 || out.Status != "failed" || !strings.Contains(out.Reason, "cancelled") {
+				t.Fatalf("cancelled member result: %d %+v", c, out)
+			}
+		})
+	}
+}
+
+func (l *teamLab) waitOnQueuedMember(t *testing.T, leader teamRun, ticket string) {
+	t.Helper()
+	if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET created_at=now()-interval '1 minute' WHERE id=$1", ticket); err != nil {
+		t.Fatal(err)
+	}
+	if c, out := l.result(t, leader.token, ticket); c != 200 || out.Status != "working" {
+		t.Fatalf("yield poll: %d %+v", c, out)
+	}
+	if c, _ := l.result(t, leader.token, ticket); c != 401 {
+		t.Fatalf("yielded leader token remains usable: %d", c)
+	}
+}
+
+func (l *teamLab) advanceDelegation(t *testing.T) {
+	t.Helper()
+	if err := l.s.H.Engine.Advance(t.Context(), uuid.MustParse(l.ws), uuid.MustParse(l.card.ID)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (l *teamLab) reportPythonFailure(t *testing.T, run teamRun, ticket string, accept bool) {
+	t.Helper()
+	hand := grounding()
+	hand["status"], hand["reason"], hand["blocked_by_environment"] = "could_not_do", "No Python environment.", "python"
+	in := maps.Clone(run.ref)
+	in["hand_in"] = hand
+	if ticket == "" {
+		in["environment_failures"] = []string{"python"}
+	} else {
+		hand["blocked_by_member_run"] = ticket
+	}
+	var out handInOut
+	code := l.s.call(t, "POST", "/api/daemon/agent-runs/"+run.id+"/hand-in", l.personal, "", in, &out)
+	if code != 200 || out.Accepted != accept || (!accept && !strings.Contains(strings.Join(out.Problems, " "), "no matching attested failure")) {
+		t.Fatalf("environment report: %d %+v", code, out)
+	}
+}
+
+func TestDelegationWaitOnPriorAttemptTicket(t *testing.T) {
+	for _, name := range []string{"known_attempt", "legacy_attemptless"} {
+		t.Run(name, func(t *testing.T) {
+			l, leader := codexTeamLab(t)
+			code, ask := l.ask(t, leader.token, "member-1", "Run a Python analysis.")
+			if code != 201 {
+				t.Fatalf("delegate: %d %+v", code, ask)
+			}
+			if name == "legacy_attemptless" {
+				if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE record SET body=body-'leader_attempt' WHERE agent_run_id=$1 AND kind='delegation'", leader.id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l.fail(t, leader, "runtime_offline")
+			if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET retry_after=NULL WHERE id=$1", leader.id); err != nil {
+				t.Fatal(err)
+			}
+			reclaim := l.claim(t)
+			if reclaim.id != leader.id || reclaim.ref["attempt"] == leader.ref["attempt"] || !strings.Contains(reclaim.prompt, ask.Ticket) {
+				t.Fatalf("leader retry lost the ticket: %+v", reclaim)
+			}
+			l.waitOnQueuedMember(t, reclaim, ask.Ticket)
+			member := l.claim(t)
+			if member.id != ask.Ticket {
+				t.Fatalf("claimed %s, want %s", member.id, ask.Ticket)
+			}
+			l.reportPythonFailure(t, member, "", true)
+			l.complete(t, member)
+			l.advanceDelegation(t)
+			next := l.claim(t)
+			if next.role != "leader" || !strings.Contains(next.prompt, ask.Ticket) {
+				t.Fatal("leader was not continued on the prior ticket")
+			}
+			l.reportPythonFailure(t, next, ask.Ticket, false)
+		})
+	}
+}
+
+func TestDelegationWaitFollowsAuthorizedMachineRecovery(t *testing.T) {
+	l, leader := codexTeamLab(t)
+	code, ask := l.ask(t, leader.token, "member-1", "Run a Python analysis.")
+	if code != 201 {
+		t.Fatalf("delegate: %d %+v", code, ask)
+	}
+	l.waitOnQueuedMember(t, leader, ask.Ticket)
+	original := l.claim(t)
+	l.reportPythonFailure(t, original, "", true)
+	// Model the server's shared-access revocation after a hand-in, before settlement.
+	if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET status='cancelled',cancel_reason='runtime_access_revoked' WHERE id=$1", original.id); err != nil {
+		t.Fatal(err)
+	}
+	l.advanceDelegation(t)
+	if n := l.s.count(t, "SELECT count(*) FROM agent_run WHERE card_id=$1 AND role='leader'", l.card.ID); n != 1 {
+		t.Fatalf("premature continuation: %d leaders", n)
+	}
+	if c := l.s.call(t, "PATCH", "/api/cards/"+l.card.ID+"/machine", l.jwt, l.ws, map[string]any{"machine": "mine"}, nil); c != 200 {
+		t.Fatalf("machine switch: %d", c)
+	}
+	replacement := l.claim(t)
+	if replacement.id == original.id || replacement.role != original.role {
+		t.Fatalf("unexpected member recovery: %s %s", replacement.id, replacement.role)
+	}
+	l.reportPythonFailure(t, replacement, "", true)
+	l.complete(t, replacement)
+	l.advanceDelegation(t)
+	next := l.claim(t)
+	if next.role != "leader" || !strings.Contains(next.prompt, replacement.id) || strings.Contains(next.prompt, original.id) {
+		t.Fatal("continued leader prompt did not follow the replacement")
+	}
+	l.reportPythonFailure(t, next, original.id, false)
+	l.reportPythonFailure(t, next, replacement.id, true)
+}
+
+func TestDelegationWaitPreservesEarlierAttestationAcrossYields(t *testing.T) {
+	l, first := codexTeamLab(t)
+	// The first hand-in is attested, but its leader is yielded while waiting.
+	leader := first
+	var firstTicket string
+	for range 2 {
+		code, ask := l.ask(t, leader.token, "member-1", "Run a Python analysis.")
+		if code != 201 {
+			t.Fatalf("delegate: %d %+v", code, ask)
+		}
+		if firstTicket == "" {
+			firstTicket = ask.Ticket
+		}
+		l.waitOnQueuedMember(t, leader, ask.Ticket)
+		member := l.claim(t)
+		if member.id != ask.Ticket {
+			t.Fatalf("claimed %s, want %s", member.id, ask.Ticket)
+		}
+		l.reportPythonFailure(t, member, "", true)
+		l.complete(t, member)
+		l.advanceDelegation(t)
+		next := l.claim(t)
+		if next.role != "leader" || next.id == leader.id {
+			t.Fatal("expected a new leader after each yield")
+		}
+		leader = next
+	}
+	if !strings.Contains(leader.prompt, firstTicket) {
+		t.Fatal("prompt lost the first member ticket")
+	}
+	l.reportPythonFailure(t, leader, firstTicket, true)
 }

@@ -16,7 +16,19 @@ type Writer struct {
 
 // ServerKinds are the record kinds only the server writes: no role command
 // stores one, except the auditor's own `audit`.
-var ServerKinds = []string{"delegation", "self_step", "summary", "audit", "score", "outcome", "call", "tools", "run", "output", "rerun_output", "python_version", "review", "server_checks", "hand_in", "declined", "comment_delivery", "rerun", "objection", "validation_status", "route_back"}
+var ServerKinds = []string{"delegation", DelegationWaitRecord, "self_step", "summary", "audit", "score", "outcome", "call", "tools", "run", "output", "rerun_output", "python_version", "review", "server_checks", "hand_in", "declined", "comment_delivery", "rerun", "objection", "validation_status", "route_back"}
+
+// DelegationWaitRecord links a yielded leader or its continuation to the original delegation.
+const DelegationWaitRecord = "delegation_wait"
+
+type DelegationLink struct {
+	OriginalMemberRunID *uuid.UUID `json:"original_member_run_id,omitempty"`
+	MemberRunID         uuid.UUID  `json:"agent_run_id"`
+	LeaderRunID         uuid.UUID  `json:"leader_run_id,omitempty"`
+	LeaderAttempt       int32      `json:"leader_attempt"`
+	YieldedAttempt      int32      `json:"yielded_attempt,omitempty"`
+	ContinuationAttempt int32      `json:"continuation_attempt,omitempty"`
+}
 
 // FreeKinds are the agent-written kinds that need no citation; every other
 // agent-written kind is a fact kind.

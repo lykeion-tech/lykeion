@@ -325,3 +325,178 @@ func TestRoleRecordsRequireHandInForHypothesisMeasure(t *testing.T) {
 	body["measure"] = map[string]string{"id": "accuracy", "name": "Accuracy", "unit": "percent"}
 	post(http.StatusBadRequest)
 }
+
+func TestEmptyHypothesesHandInCanBeCorrectedInTheSameAttempt(t *testing.T) {
+	l := newTeamLab(t, 0)
+	lead := l.claim(t)
+	hand := map[string]any{"status": "done", "answer": "We can describe the proportion of blue marbles.", "hypotheses": []any{}}
+	out := l.handIn(t, lead, hand)
+	if out.Accepted || !strings.Contains(strings.Join(out.Problems, "\n"), "cited descriptive estimate") {
+		t.Fatalf("empty finished hand-in: %+v", out)
+	}
+	if n := l.kinds(t, "hand_in", "summary", "hypothesis"); n != 0 {
+		t.Fatalf("rejected hand-in persisted %d records", n)
+	}
+
+	l.record(t, lead, 0, "call", "c1", map[string]any{"server": "sources", "tool": "search", "answer": "doi:10.1001/marbles"}, &lead.id)
+	hand["hypotheses"] = []map[string]any{{
+		"text": "Proportion of blue marbles in the sample", "prediction_shape": "estimate",
+		"measure": map[string]string{"id": "blue_fraction", "name": "Blue marble proportion", "unit": "fraction"},
+		"method":  "Divide the number of blue marbles by the total number counted.",
+		"cites":   []string{"doi:10.1001/marbles"},
+	}}
+	if out := l.handIn(t, lead, hand); !out.Accepted || len(out.Problems) != 0 {
+		t.Fatalf("same-attempt cited estimate: %+v", out)
+	}
+	if n := l.kinds(t, "hand_in", "summary", "hypothesis"); n != 3 {
+		t.Fatalf("accepted estimate persisted %d records, want one of each", n)
+	}
+}
+
+func TestEmptyHypothesesHandInScope(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		accepted bool
+	}{
+		{"solo", false},
+		{"member", true},
+		{"ask", true},
+		{"could_not_do", true},
+		{"current item", true},
+		{"superseded item", false},
+		{"redo carrying a passed item", true},
+		{"redo withdrawing a failed item", true},
+		{"redo with an empty review", false},
+		{"older run", true},
+		{"legacy column", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var l *teamLab
+			if tc.name == "solo" {
+				l = newAgentLabOn(t, "hypotheses")
+			} else {
+				l = newTeamLab(t, 0)
+			}
+			run := l.claim(t)
+			hand := map[string]any{"status": "done", "answer": "A summary of the marble sample.", "hypotheses": []any{}}
+			save := func(q string, args ...any) {
+				t.Helper()
+				if _, err := l.s.Env.Owner.Exec(t.Context(), q, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch tc.name {
+			case "member":
+				if code, _ := l.ask(t, run.token, "member-1", "Describe the sample."); code != 201 {
+					t.Fatalf("delegate: %d", code)
+				}
+				run = l.claim(t)
+			case "ask":
+				hand["status"] = "ask"
+				hand["decision"] = map[string]any{"kind": "scope", "title": "Choose a sample", "body": "Which sample should count?", "options": []map[string]string{
+					{"id": "pool", "label": "Pool both", "consequence": "Estimate across both samples."},
+					{"id": "first", "label": "Use the first", "consequence": "Estimate for the first sample."},
+				}}
+			case "could_not_do":
+				hand["status"], hand["reason"] = "could_not_do", "The source file is unavailable."
+			case "current item", "superseded item":
+				l.record(t, run, 0, "hypothesis", "h1", map[string]any{"text": "Blue marbles are more common."}, &run.id)
+				if tc.name == "superseded item" {
+					save("UPDATE record SET superseded_at=now() WHERE agent_run_id=$1 AND kind='hypothesis'", run.id)
+				}
+			case "redo carrying a passed item", "redo withdrawing a failed item", "redo with an empty review":
+				save("UPDATE card SET round=2, redos=1 WHERE id=$1", l.card.ID)
+				save("UPDATE agent_run SET round=2 WHERE id=$1", run.id)
+				prev := map[string]any{"column": "hypotheses"}
+				if tc.name != "redo with an empty review" {
+					const key, label = "r1", "Blue marbles are more common."
+					status := "pass"
+					if tc.name == "redo withdrawing a failed item" {
+						status = "fail"
+						hand["replies"] = []map[string]string{{"item": label, "action": "withdrawn", "reason": "The sample cannot support that comparison."}}
+					}
+					l.record(t, run, 1, "hypothesis", key, map[string]any{"text": label}, &run.id)
+					prev["items"] = []map[string]string{{"key": key, "kind": "hypothesis", "label": label, "status": status}}
+				}
+				l.record(t, run, 1, "review", "review1", prev, nil)
+			case "older run":
+				save("UPDATE card SET round=2 WHERE id=$1", l.card.ID)
+			case "legacy column":
+				save("UPDATE card SET legacy_column='hypotheses' WHERE id=$1", l.card.ID)
+			}
+			out := l.handIn(t, run, hand)
+			if out.Accepted != tc.accepted || !tc.accepted && !strings.Contains(strings.Join(out.Problems, "\n"), "cited descriptive estimate") {
+				t.Fatalf("hand-in: %+v", out)
+			}
+		})
+	}
+}
+
+func TestExperimentationHandInRequiresStandingEstimateForValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope  string
+		prediction   string
+		priorBinding bool
+		wantAccepted bool
+	}{
+		{name: "measured validation", scope: "validation"},
+		{name: "output only", scope: "experimentation", wantAccepted: true},
+		{name: "prior measurement stands", scope: "validation", priorBinding: true, wantAccepted: true},
+		{name: "qualitative outcome", scope: "validation", prediction: `"prediction":{"shape":"outcomes","outcomes":["visible","hidden"],"chosen":"visible"},"control":{"none":"No control is needed."}`, wantAccepted: true},
+		{name: "frozen comparison with named control", scope: "validation", prediction: `"prediction":{"shape":"outcomes","outcomes":["lower","equal","higher"],"chosen":"higher"},"comparison":{"control":"Baseline height","less":"lower","equal":"equal","greater":"higher"},"control":{"text":"A reference sample"}`, wantAccepted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newAgentLabOn(t, "experimentation")
+			const output = "inspection.txt"
+			save := func(q string, args ...any) {
+				t.Helper()
+				if _, err := l.s.Env.Owner.Exec(t.Context(), q, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			save("UPDATE card SET scope_to = $2 WHERE id = $1", l.card.ID, tc.scope)
+			run := l.claim(t)
+			prediction := tc.prediction
+			if prediction == "" {
+				prediction = `"prediction":{"shape":"estimate"},"method":"Inspect the supplied scale."`
+			}
+			for _, item := range []struct{ kind, role, key, body string }{
+				{"hypothesis", "agent", "r1", `{"text":"Register the sample height.","measure":{"id":"height","name":"Sample height","unit":"cm"},"cites":["call:c1"],` + prediction + `}`},
+				{"review", "server", "review1", `{"items":[{"key":"r1","kind":"hypothesis","status":"pass"}]}`},
+				{"outcome", "server", "outcome1", `{"verdict":"pass"}`},
+			} {
+				save(`INSERT INTO record (workspace_id,card_id,board_column,round,kind,role,key,body)
+					SELECT workspace_id,id,'hypotheses',1,$2,$3,$4,$5 FROM card WHERE id=$1`, l.card.ID, item.kind, item.role, item.key, json.RawMessage(item.body))
+			}
+			if tc.priorBinding {
+				l.record(t, run, 0, "run", "x1", map[string]any{"tool": "run_script", "exit_status": 0}, &run.id)
+				l.record(t, run, 0, "value", "r2", map[string]any{
+					"name": "Measured height", "value": "3", "file": "outputs/scalar.json", "field": "/height", "measure": "height", "cites": []string{"run:x1"},
+				}, &run.id)
+			}
+			l.record(t, run, 0, "output", "o1", map[string]any{"name": output}, &run.id)
+			hand := map[string]any{"status": "done", "answer": "The observation is recorded in the saved file.", "outputs": []string{output}, "values": []any{}}
+			out := l.handIn(t, run, hand)
+			if out.Accepted != tc.wantAccepted {
+				t.Fatalf("hand-in: %+v, want accepted = %v", out, tc.wantAccepted)
+			}
+			if tc.wantAccepted {
+				return
+			}
+			problem := strings.Join(out.Problems, "\n")
+			if !strings.Contains(problem, "height") || !strings.Contains(problem, "could_not_do") || !strings.Contains(problem, "observation") {
+				t.Fatalf("missing actionable prerequisite feedback: %s", problem)
+			}
+			if n := l.kinds(t, "summary", "hand_in", "outputs"); n != 0 {
+				t.Fatalf("rejected hand-in wrote %d records", n)
+			}
+			hand["status"], hand["reason"] = "could_not_do", "The inspection cannot provide a reproducible measurement."
+			if out := l.handIn(t, run, hand); !out.Accepted {
+				t.Fatalf("same-attempt inability hand-in: %+v", out)
+			}
+			if n := l.kinds(t, "output", "hand_in"); n != 2 {
+				t.Fatalf("saved output and inability hand-in count = %d, want 2", n)
+			}
+		})
+	}
+}

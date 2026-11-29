@@ -444,18 +444,22 @@ func TestCoresearchTranscriptAndSettlement(t *testing.T) {
 	if e := s.H.AgentRuns.Start(t.Context(), owner, ref, run.ID); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.H.AgentRuns.Messages(t.Context(), owner, ref, run.ID, []service.Message{{Seq: 1, Type: "text", Content: json.RawMessage(`"hello"`)}}); e != nil {
+	if e := s.H.AgentRuns.Messages(t.Context(), owner, ref, run.ID, []service.Message{{Seq: 1, Type: "text", Content: json.RawMessage(`"hello\u0000β"`)}}); e != nil {
 		t.Fatal(e)
 	}
 	var steps []db.AgentRunMessage
 	if code := s.call(t, "GET", path+"/turns/"+run.ID.String()+"/steps", b, ws, nil, &steps); code != 200 || len(steps) != 1 {
 		t.Fatalf("%d %+v", code, steps)
 	}
+	var original string
+	if err := json.Unmarshal(steps[0].Content, &original); err != nil || original != "hello\x00β" {
+		t.Fatalf("raw transcript: %q, %v", original, err)
+	}
 	if _, e := s.H.AgentRuns.Complete(t.Context(), owner, ref, run.ID, service.Report{Usage: []agent.Usage{}}); e != nil {
 		t.Fatal(e)
 	}
 	var messages []struct{ Kind, Body, Status string }
-	if code := s.call(t, "GET", path+"/messages", b, ws, nil, &messages); code != 200 || len(messages) != 2 || messages[1].Body != "hello" || messages[1].Status != "completed" {
+	if code := s.call(t, "GET", path+"/messages", b, ws, nil, &messages); code != 200 || len(messages) != 2 || messages[1].Body != "hello�β" || messages[1].Status != "completed" {
 		t.Fatalf("%d %+v", code, messages)
 	}
 }

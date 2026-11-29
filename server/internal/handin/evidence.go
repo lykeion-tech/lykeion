@@ -1,7 +1,9 @@
 package handin
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -46,6 +48,7 @@ func NormID(s string) string {
 // is indexed as pmid:N only there, so a bare number elsewhere in an answer
 // never counts as a PubMed id.
 var pmidField = regexp.MustCompile(`"pmid"\s*:\s*"?(\d{1,9})\b`)
+var pmidNumber = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
 // arxivVersion is the vN a hand-in may add to an arXiv id.
 var arxivVersion = regexp.MustCompile(`v[0-9]+$`)
@@ -67,16 +70,17 @@ func forms(id string) []string {
 // and from which records. Only those records count; an agent's own text is
 // never read.
 type Evidence struct {
-	found     map[string][]string
-	grounding map[string]string
-	saved     map[string]bool     // names of the study's output files
-	exp       []db.Record         // the Experimentation column's live records
-	attached  map[string][]string // a study's attached file's name → the calls that read it, call:KEY
-	hyps      map[string]bool     // the Hypotheses column's hypothesis texts, trimmed
-	estimates map[string]bool     // the texts of those that are estimates
-	values    map[string]bool     // names of the Experimentation column's values
-	expSaved  map[string]bool     // names of the files Experimentation saved
-	standing  []db.Record         // the hypotheses that still stand
+	found       map[string][]string
+	grounding   map[string]string
+	outputByKey map[string]string   // live record key to output name, empty for ambiguous or non-output keys
+	saved       map[string]bool     // names of the study's output files
+	exp         []db.Record         // the Experimentation column's live records
+	attached    map[string][]string // a study's attached file's name → the calls that read it, call:KEY
+	hyps        map[string]bool     // the Hypotheses column's hypothesis texts, trimmed
+	estimates   map[string]bool     // the texts of those that are estimates
+	values      map[string]bool     // names of the Experimentation column's values
+	expSaved    map[string]bool     // names of the files Experimentation saved
+	standing    []db.Record         // the hypotheses that still stand
 	// Mode is how Validation checks the study, set by the caller: "runs" when
 	// Experimentation's lead handed in, else "claims".
 	Mode string
@@ -144,9 +148,15 @@ func StandingHypotheses(study []db.Record) []db.Record {
 // NewEvidence indexes the live records among recs, from every column.
 // A call's answer is searched as stored, which is cut at records.MaxCallAnswer.
 func NewEvidence(recs []db.Record) Evidence {
-	e := Evidence{found: map[string][]string{}, grounding: map[string]string{}, saved: map[string]bool{},
+	e := Evidence{found: map[string][]string{}, grounding: map[string]string{}, saved: map[string]bool{}, outputByKey: map[string]string{},
 		attached: map[string][]string{}, hyps: map[string]bool{}, estimates: map[string]bool{}, values: map[string]bool{}, expSaved: map[string]bool{},
 		standing: StandingHypotheses(recs)}
+	fetches := make(map[string][]db.Record)
+	for _, r := range recs {
+		if r.Kind == "fetch" && r.SupersededAt == nil {
+			fetches[r.Key] = append(fetches[r.Key], r)
+		}
+	}
 	for _, r := range recs {
 		if r.SupersededAt != nil {
 			continue
@@ -165,6 +175,8 @@ func NewEvidence(recs []db.Record) Evidence {
 		}
 		var b struct {
 			Answer     string   `json:"answer"`
+			AnswerSHA  string   `json:"answer_sha256"`
+			Truncated  bool     `json:"truncated"`
 			Error      string   `json:"error"`
 			Results    []string `json:"results"`
 			SourceID   string   `json:"source_id"`
@@ -179,21 +191,31 @@ func NewEvidence(recs []db.Record) Evidence {
 				Shape string `json:"shape"`
 			} `json:"prediction"`
 			Args struct {
-				Name string `json:"name"`
+				Name     string `json:"name"`
+				SourceID string `json:"source_id"`
 			} `json:"args"`
 		}
-		_ = json.Unmarshal(r.Body, &b)
+		decoded := json.Unmarshal(r.Body, &b) == nil
+		if r.Key != "" {
+			if _, exists := e.outputByKey[r.Key]; !exists && r.Kind == "output" && decoded {
+				e.outputByKey[r.Key] = b.Name
+			} else {
+				e.outputByKey[r.Key] = ""
+			}
+		}
 		switch r.Kind {
 		case "call":
 			if b.Error != "" {
 				continue
 			}
 			ref := "call:" + r.Key
-			for _, t := range tokens(b.Answer) {
-				e.add(t, ref)
-			}
-			for _, m := range pmidField.FindAllStringSubmatch(b.Answer, -1) {
-				e.add("pmid:"+m[1], ref)
+			if b.Server != "sources" || !e.hostedSources(r, b.Tool, b.Answer, b.Args.SourceID, b.AnswerSHA, b.Truncated, fetches[b.Args.SourceID]) {
+				for _, t := range tokens(b.Answer) {
+					e.add(t, ref)
+				}
+				for _, m := range pmidField.FindAllStringSubmatch(b.Answer, -1) {
+					e.add("pmid:"+m[1], ref)
+				}
 			}
 			if b.Server == records.AttachmentServer && b.Args.Name != "" {
 				e.attached[b.Args.Name] = append(e.attached[b.Args.Name], ref)
@@ -226,6 +248,162 @@ func NewEvidence(recs []db.Record) Evidence {
 		}
 	}
 	return e
+}
+
+func (e Evidence) hostedSources(r db.Record, tool, answer, requestedID, answerSHA string, truncated bool, fetches []db.Record) bool {
+	ref := "call:" + r.Key
+	switch tool {
+	case "search_literature":
+		e.literatureHits(answer, ref, truncated && hasSourceBlob(r, answerSHA))
+	case "fetch_text":
+		if strings.HasPrefix(NormID(requestedID), "geo:") {
+			return false
+		}
+		var out struct {
+			SourceID string `json:"source_id"`
+			Text     string
+		}
+		var digest string
+		if json.Unmarshal([]byte(answer), &out) == nil {
+			if out.Text == "" {
+				return true
+			}
+			digest = fmt.Sprintf("%x", sha256.Sum256([]byte(out.Text)))
+		} else if truncated && hasSourceBlob(r, answerSHA) {
+			out.SourceID = cutFetchSourceID(answer)
+		} else {
+			return true
+		}
+		if strings.HasPrefix(NormID(out.SourceID), "geo:") {
+			return false
+		}
+		if out.SourceID == "" || (requestedID != "" && out.SourceID != requestedID) {
+			return true
+		}
+		e.addSourceID(out.SourceID, ref)
+		if digest != "" {
+			e.add(pairedFetchDOI(r, out.SourceID, digest, fetches), ref)
+		}
+	default:
+		// Older sources calls used unstructured answers.
+		return false
+	}
+	return true
+}
+
+func (e Evidence) addSourceID(id, ref string) {
+	e.add(id, ref)
+	n := NormID(id)
+	if pmid, ok := strings.CutPrefix(n, "europepmc:med:"); ok && pmidNumber.MatchString(pmid) {
+		e.add("pmid:"+pmid, ref)
+	}
+}
+
+type literatureHit struct{ ID, DOI, PMID string }
+
+func (e Evidence) literatureHits(answer, ref string, storedCut bool) {
+	var out struct{ Results []literatureHit }
+	if json.Unmarshal([]byte(answer), &out) == nil {
+		for _, hit := range out.Results {
+			e.addLiteratureHit(hit, ref)
+		}
+		return
+	}
+	if !storedCut {
+		return
+	}
+	// The hosted search envelope contains a single top-level results array.
+	// A cut may omit its tail. Only complete, structured hits earn credit.
+	d := json.NewDecoder(strings.NewReader(answer))
+	for _, want := range []any{json.Delim('{'), "results", json.Delim('[')} {
+		if token, err := d.Token(); err != nil || token != want {
+			return
+		}
+	}
+	for d.More() {
+		var hit literatureHit
+		if d.Decode(&hit) != nil {
+			return
+		}
+		e.addLiteratureHit(hit, ref)
+	}
+}
+
+func (e Evidence) addLiteratureHit(hit literatureHit, ref string) {
+	e.addSourceID(hit.ID, ref)
+	e.add(hit.DOI, ref)
+	if pmidNumber.MatchString(hit.PMID) {
+		e.add("pmid:"+hit.PMID, ref)
+	}
+}
+
+func hasSourceBlob(r db.Record, digest string) bool {
+	return len(digest) == sha256.Size*2 && r.BlobKey == r.WorkspaceID.String()+"/"+r.CardID.String()+"/"+digest
+}
+
+// A stored envelope can be cut inside text. Read the preceding top-level fields,
+// never IDs in the text itself.
+func cutFetchSourceID(answer string) string {
+	d := json.NewDecoder(strings.NewReader(answer))
+	if start, err := d.Token(); err != nil || start != json.Delim('{') {
+		return ""
+	}
+	var sourceID string
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			break
+		}
+		switch key {
+		case "source_id":
+			if d.Decode(&sourceID) != nil {
+				return ""
+			}
+		case "text":
+			return sourceID
+		default:
+			var skip json.RawMessage
+			if d.Decode(&skip) != nil {
+				return ""
+			}
+		}
+	}
+	return ""
+}
+
+// Hosted fetch metadata is keyed by the exact requested ID and written separately
+// by the provider handler. A generic role record gets a sequential key instead.
+func pairedFetchDOI(call db.Record, id, digest string, fetches []db.Record) string {
+	var alias string
+	var paired bool
+	for _, fetch := range fetches {
+		if call.AgentRunID == nil || fetch.AgentRunID == nil || *call.AgentRunID != *fetch.AgentRunID ||
+			call.WorkspaceID != fetch.WorkspaceID || call.CardID != fetch.CardID ||
+			call.BoardColumn != fetch.BoardColumn || call.Round != fetch.Round {
+			continue
+		}
+		var meta struct {
+			SourceID string `json:"source_id"`
+			DOI      string
+			SHA256   string
+		}
+		if json.Unmarshal(fetch.Body, &meta) != nil || meta.SourceID != id ||
+			meta.SHA256 != digest || !hasSourceBlob(fetch, meta.SHA256) {
+			continue
+		}
+		doi := NormID(meta.DOI)
+		native := NormID(id)
+		if !strings.HasPrefix(doi, "doi:10.") ||
+			(strings.HasPrefix(native, "doi:") && doi != native) ||
+			(strings.HasPrefix(native, "arxiv:") && !slices.Contains(forms(id), doi)) {
+			doi = ""
+		}
+		if paired && alias != doi {
+			return ""
+		}
+		paired, alias = true, doi
+	}
+	return alias
 }
 
 func (e Evidence) add(id, ref string) {

@@ -58,7 +58,9 @@ func (q *Queries) AddCardSpend(ctx context.Context, arg AddCardSpendParams) erro
 }
 
 const agentRunMessage = `-- name: AgentRunMessage :one
-SELECT workspace_id, agent_run_id, attempt, seq, type, tool, content, created_at FROM agent_run_message
+SELECT workspace_id, agent_run_id, attempt, seq, type, tool,
+  COALESCE(raw_content, content::json)::json AS content, created_at
+FROM agent_run_message
 WHERE workspace_id = $1 AND agent_run_id = $2 AND attempt = $3 AND seq = $4
 `
 
@@ -69,14 +71,25 @@ type AgentRunMessageParams struct {
 	Seq         int32     `json:"seq"`
 }
 
-func (q *Queries) AgentRunMessage(ctx context.Context, arg AgentRunMessageParams) (AgentRunMessage, error) {
+type AgentRunMessageRow struct {
+	WorkspaceID uuid.UUID       `json:"workspace_id"`
+	AgentRunID  uuid.UUID       `json:"agent_run_id"`
+	Attempt     int32           `json:"attempt"`
+	Seq         int32           `json:"seq"`
+	Type        string          `json:"type"`
+	Tool        string          `json:"tool"`
+	Content     json.RawMessage `json:"content"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+func (q *Queries) AgentRunMessage(ctx context.Context, arg AgentRunMessageParams) (AgentRunMessageRow, error) {
 	row := q.db.QueryRow(ctx, agentRunMessage,
 		arg.WorkspaceID,
 		arg.AgentRunID,
 		arg.Attempt,
 		arg.Seq,
 	)
-	var i AgentRunMessage
+	var i AgentRunMessageRow
 	err := row.Scan(
 		&i.WorkspaceID,
 		&i.AgentRunID,
@@ -91,7 +104,9 @@ func (q *Queries) AgentRunMessage(ctx context.Context, arg AgentRunMessageParams
 }
 
 const agentRunMessagesAfter = `-- name: AgentRunMessagesAfter :many
-SELECT workspace_id, agent_run_id, attempt, seq, type, tool, content, created_at FROM agent_run_message WHERE workspace_id = $1 AND agent_run_id = $2 AND attempt = $3 AND seq > $4
+SELECT workspace_id, agent_run_id, attempt, seq, type, tool,
+  COALESCE(raw_content, content::json)::json AS content, created_at
+FROM agent_run_message WHERE workspace_id = $1 AND agent_run_id = $2 AND attempt = $3 AND seq > $4
 ORDER BY seq LIMIT 500
 `
 
@@ -102,7 +117,18 @@ type AgentRunMessagesAfterParams struct {
 	After       int32     `json:"after"`
 }
 
-func (q *Queries) AgentRunMessagesAfter(ctx context.Context, arg AgentRunMessagesAfterParams) ([]AgentRunMessage, error) {
+type AgentRunMessagesAfterRow struct {
+	WorkspaceID uuid.UUID       `json:"workspace_id"`
+	AgentRunID  uuid.UUID       `json:"agent_run_id"`
+	Attempt     int32           `json:"attempt"`
+	Seq         int32           `json:"seq"`
+	Type        string          `json:"type"`
+	Tool        string          `json:"tool"`
+	Content     json.RawMessage `json:"content"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+func (q *Queries) AgentRunMessagesAfter(ctx context.Context, arg AgentRunMessagesAfterParams) ([]AgentRunMessagesAfterRow, error) {
 	rows, err := q.db.Query(ctx, agentRunMessagesAfter,
 		arg.WorkspaceID,
 		arg.AgentRunID,
@@ -113,9 +139,9 @@ func (q *Queries) AgentRunMessagesAfter(ctx context.Context, arg AgentRunMessage
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AgentRunMessage
+	var items []AgentRunMessagesAfterRow
 	for rows.Next() {
-		var i AgentRunMessage
+		var i AgentRunMessagesAfterRow
 		if err := rows.Scan(
 			&i.WorkspaceID,
 			&i.AgentRunID,
@@ -137,7 +163,9 @@ func (q *Queries) AgentRunMessagesAfter(ctx context.Context, arg AgentRunMessage
 }
 
 const agentRunMessagesAll = `-- name: AgentRunMessagesAll :many
-SELECT workspace_id, agent_run_id, attempt, seq, type, tool, content, created_at FROM agent_run_message WHERE workspace_id = $1 AND agent_run_id = $2
+SELECT workspace_id, agent_run_id, attempt, seq, type, tool,
+  COALESCE(raw_content, content::json)::json AS content, created_at
+FROM agent_run_message WHERE workspace_id = $1 AND agent_run_id = $2
   AND (attempt, seq) > ($3::int, $4::int)
 ORDER BY attempt, seq LIMIT 500
 `
@@ -149,8 +177,19 @@ type AgentRunMessagesAllParams struct {
 	After        int32     `json:"after"`
 }
 
+type AgentRunMessagesAllRow struct {
+	WorkspaceID uuid.UUID       `json:"workspace_id"`
+	AgentRunID  uuid.UUID       `json:"agent_run_id"`
+	Attempt     int32           `json:"attempt"`
+	Seq         int32           `json:"seq"`
+	Type        string          `json:"type"`
+	Tool        string          `json:"tool"`
+	Content     json.RawMessage `json:"content"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
 // Every attempt's messages after the cursor (@after_attempt, @after), in order.
-func (q *Queries) AgentRunMessagesAll(ctx context.Context, arg AgentRunMessagesAllParams) ([]AgentRunMessage, error) {
+func (q *Queries) AgentRunMessagesAll(ctx context.Context, arg AgentRunMessagesAllParams) ([]AgentRunMessagesAllRow, error) {
 	rows, err := q.db.Query(ctx, agentRunMessagesAll,
 		arg.WorkspaceID,
 		arg.AgentRunID,
@@ -161,9 +200,9 @@ func (q *Queries) AgentRunMessagesAll(ctx context.Context, arg AgentRunMessagesA
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AgentRunMessage
+	var items []AgentRunMessagesAllRow
 	for rows.Next() {
-		var i AgentRunMessage
+		var i AgentRunMessagesAllRow
 		if err := rows.Scan(
 			&i.WorkspaceID,
 			&i.AgentRunID,
@@ -850,8 +889,8 @@ func (q *Queries) HoldAgentRun(ctx context.Context, arg HoldAgentRunParams) erro
 }
 
 const insertAgentRunMessage = `-- name: InsertAgentRunMessage :exec
-INSERT INTO agent_run_message (workspace_id, agent_run_id, attempt, seq, type, tool, content)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO agent_run_message (workspace_id, agent_run_id, attempt, seq, type, tool, content, raw_content)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (agent_run_id, attempt, seq) DO NOTHING
 `
 
@@ -863,6 +902,7 @@ type InsertAgentRunMessageParams struct {
 	Type        string          `json:"type"`
 	Tool        string          `json:"tool"`
 	Content     json.RawMessage `json:"content"`
+	RawContent  json.RawMessage `json:"raw_content"`
 }
 
 func (q *Queries) InsertAgentRunMessage(ctx context.Context, arg InsertAgentRunMessageParams) error {
@@ -874,6 +914,7 @@ func (q *Queries) InsertAgentRunMessage(ctx context.Context, arg InsertAgentRunM
 		arg.Type,
 		arg.Tool,
 		arg.Content,
+		arg.RawContent,
 	)
 	return err
 }

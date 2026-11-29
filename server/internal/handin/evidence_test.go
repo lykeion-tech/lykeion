@@ -1,10 +1,15 @@
 package handin
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"lykeion/server/internal/board"
 	"lykeion/server/internal/records"
@@ -148,5 +153,162 @@ func TestEvidenceFindsPubMedIdsInCallAnswers(t *testing.T) {
 		if s := e.Sources(id); s != nil {
 			t.Errorf("%s found in %v", id, s)
 		}
+	}
+}
+
+func TestHostedFetchDoesNotCreditBibliography(t *testing.T) {
+	const source = "europepmc:PMC41"
+	answer := `{"source_id":"europepmc:PMC41","full_text":true,"text":"References: https://doi.org/10.1001/beta"}`
+	call, _ := records.CallBody("sources", "fetch_text", map[string]string{"source_id": source}, answer, false)
+	evidence := NewEvidence([]db.Record{rec(board.Grounding, "call", "c1", call)})
+	if refs := evidence.Sources("10.1001/beta"); len(refs) != 0 {
+		t.Fatalf("bibliography DOI was credited to hosted fetch: %v", refs)
+	}
+	if refs := evidence.Sources(source); !slices.Contains(refs, "call:c1") {
+		t.Fatalf("returned source not credited: %v", refs)
+	}
+}
+
+func TestHostedFetchCreditsOnlyScopedProviderAliases(t *testing.T) {
+	const source = "europepmc:MED:241"
+	const doi = "10.1001/alpha"
+	for _, tc := range []struct {
+		name   string
+		change func(*db.Record, *db.Record)
+		cited  bool
+	}{
+		{name: "same work", cited: true},
+		{name: "stored envelope", change: func(call, _ *db.Record) {
+			body := hostedFetchBody(t, source, strings.Repeat("x", records.MaxCallAnswer))
+			call.Body, _ = json.Marshal(body)
+			call.BlobKey = testSourceBlob(*call, body["answer_sha256"].(string))
+		}},
+		{name: "wrong producer", change: func(_, fetched *db.Record) {
+			run := uuid.New()
+			fetched.AgentRunID = &run
+		}},
+		{name: "wrong card", change: func(_, fetched *db.Record) {
+			fetched.CardID = uuid.New()
+		}},
+		{name: "wrong text digest", change: func(_, fetched *db.Record) {
+			digest := fmt.Sprintf("%x", sha256.Sum256([]byte("Different text.")))
+			fetched.Body, _ = json.Marshal(map[string]string{"source_id": source, "doi": doi, "sha256": digest})
+			fetched.BlobKey = testSourceBlob(*fetched, digest)
+		}},
+		{name: "generic record key", change: func(_, fetched *db.Record) {
+			fetched.Key = "r7"
+		}},
+		{name: "superseded", change: func(_, fetched *db.Record) {
+			now := time.Now()
+			fetched.SupersededAt = &now
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := "Study observations."
+			if tc.name == "stored envelope" {
+				doc = strings.Repeat("x", records.MaxCallAnswer)
+			}
+			call := rec(board.Grounding, "call", "c1", hostedFetchBody(t, source, doc))
+			ws, card, run := uuid.New(), uuid.New(), uuid.New()
+			call.WorkspaceID, call.CardID, call.AgentRunID = ws, card, &run
+			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(doc)))
+			fetched := rec(board.Grounding, "fetch", source, map[string]any{"source_id": source, "doi": doi, "sha256": digest})
+			fetched.WorkspaceID, fetched.CardID, fetched.AgentRunID = ws, card, &run
+			fetched.BlobKey = testSourceBlob(fetched, digest)
+			if tc.change != nil {
+				tc.change(&call, &fetched)
+			}
+			evidence := NewEvidence([]db.Record{call, fetched})
+			if refs := evidence.Sources(doi); slices.Contains(refs, "call:c1") != tc.cited {
+				t.Fatalf("credit for provider DOI = %v, want citable = %v", refs, tc.cited)
+			}
+			if refs := evidence.Sources("pmid:241"); !slices.Contains(refs, "call:c1") {
+				t.Fatalf("MED source should be citable as its PMID: %v", refs)
+			}
+		})
+	}
+}
+
+func hostedFetchBody(t *testing.T, id, doc string) map[string]any {
+	t.Helper()
+	answer, err := json.Marshal(map[string]any{"source_id": id, "full_text": true, "text": doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := records.CallBody("sources", "fetch_text", map[string]string{"source_id": id}, string(answer), false)
+	return body
+}
+
+func testSourceBlob(r db.Record, digest string) string {
+	return r.WorkspaceID.String() + "/" + r.CardID.String() + "/" + digest
+}
+
+func TestHostedDiscoveryUsesStructuredIdentities(t *testing.T) {
+	const search = `{"results":[{"id":"europepmc:MED:241","doi":"10.1001/alpha","pmid":"241","abstract":"Cites doi:10.1001/beta"}]}`
+	evidence := NewEvidence([]db.Record{
+		rec(board.Grounding, "call", "search", map[string]any{"server": "sources", "tool": "search_literature", "answer": search}),
+	})
+	for id, want := range map[string]string{
+		"europepmc:MED:241": "call:search", "10.1001/alpha": "call:search", "pmid:241": "call:search",
+	} {
+		if refs := evidence.Sources(id); !slices.Equal(refs, []string{want}) {
+			t.Errorf("%s sources = %v, want [%s]", id, refs, want)
+		}
+	}
+	for _, id := range []string{"10.1001/beta"} {
+		if refs := evidence.Sources(id); len(refs) != 0 {
+			t.Errorf("unrelated %s was credited: %v", id, refs)
+		}
+	}
+}
+
+func TestHostedDatasetStillUsesLegacyEvidence(t *testing.T) {
+	doc := strings.Repeat("long metadata ", records.MaxCallAnswer)
+	cut, _ := records.CallBody("sources", "open_dataset", nil, `{"accession":"GDS40","structure":"Sample GSM41 `+doc+`"}`, false)
+	evidence := NewEvidence([]db.Record{
+		rec(board.Grounding, "call", "open", cut),
+		rec(board.Grounding, "call", "dataset", map[string]any{"server": "sources", "tool": "search_datasets", "answer": `{"results":[{"id":"GDS42"}]}`}),
+		rec(board.Grounding, "call", "metadata", hostedFetchBody(t, "geo:GSM41", "Parent GSE43 identified in metadata.")),
+	})
+	for id, ref := range map[string]string{"GDS40": "call:open", "GSM41": "call:open", "GDS42": "call:dataset", "GSE43": "call:metadata"} {
+		if refs := evidence.Sources(id); !slices.Contains(refs, ref) {
+			t.Errorf("%s evidence = %v, want %s", id, refs, ref)
+		}
+	}
+}
+
+func TestHostedCutLiteratureSearchKeepsCompleteHits(t *testing.T) {
+	body, _ := records.CallBody("sources", "search_literature", nil, `{"results":[{"id":"europepmc:MED:241","doi":"10.1001/alpha"},{"id":"europepmc:MED:242","abstract":"doi:10.1001/beta `+strings.Repeat("x", records.MaxCallAnswer)+`"}]}`, false)
+	call := rec(board.Grounding, "call", "c1", body)
+	call.BlobKey = testSourceBlob(call, body["answer_sha256"].(string))
+	evidence := NewEvidence([]db.Record{call})
+	if refs := evidence.Sources("10.1001/alpha"); !slices.Contains(refs, "call:c1") {
+		t.Errorf("complete hit missing: %v", refs)
+	}
+	for _, id := range []string{"europepmc:MED:242", "10.1001/beta"} {
+		if refs := evidence.Sources(id); len(refs) > 0 {
+			t.Errorf("unverified hit %s credited: %v", id, refs)
+		}
+	}
+}
+
+func TestHostedArxivSearchAndFetchHaveDifferentPublicationEvidence(t *testing.T) {
+	const preprint = "arxiv:2301.12345"
+	const journal = "10.1001/journal"
+	const text = "Preprint content."
+	ws, card, run := uuid.New(), uuid.New(), uuid.New()
+	call := rec(board.Grounding, "call", "c1", hostedFetchBody(t, preprint+"v1", text))
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
+	fetched := rec(board.Grounding, "fetch", preprint+"v1", map[string]any{"source_id": preprint + "v1", "doi": journal, "sha256": digest})
+	call.WorkspaceID, call.CardID, call.AgentRunID = ws, card, &run
+	fetched.WorkspaceID, fetched.CardID, fetched.AgentRunID = ws, card, &run
+	fetched.BlobKey = testSourceBlob(fetched, digest)
+	search := rec(board.Grounding, "call", "c2", map[string]any{"server": "sources", "tool": "search_literature", "answer": `{"results":[{"id":"arxiv:2301.12345","doi":"10.1001/journal"}]}`})
+	evidence := NewEvidence([]db.Record{call, fetched, search})
+	if refs := evidence.Sources(preprint); !slices.Contains(refs, "call:c1") {
+		t.Errorf("latest preprint access missing: %v", refs)
+	}
+	if refs := evidence.Sources(journal); slices.Contains(refs, "call:c1") || !slices.Contains(refs, "call:c2") {
+		t.Errorf("journal identifier should be discovered only by search: %v", refs)
 	}
 }

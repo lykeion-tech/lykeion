@@ -185,6 +185,8 @@ func (e *Engine) readReviewInputs(ctx context.Context, ws uuid.UUID, c db.Card, 
 			case r.Kind == "output":
 				rv.work = append(rv.work, r)
 				rv.saved = append(rv.saved, records.Body[struct{ Name string }](r).Name)
+			case c.BoardColumn == board.Grounding && (r.Kind == "call" || r.Kind == "fetch"):
+				rv.work = append(rv.work, r)
 			case r.Round != c.Round:
 				if r.Kind == review.KindOutputs {
 					declared = &r
@@ -338,6 +340,9 @@ func (rv *reviewing) addStandingInput(recs []db.Record, item review.Item) bool {
 // correctedValue accepts only a lead's recorded hand-in explicitly answering
 // the failed value and re-declaring it in that same run.
 func correctedValue(item review.Item, prev review.Result, recs, work []db.Record, c db.Card, attempts map[uuid.UUID]int32) bool {
+	if item.Key == "" {
+		return false
+	}
 	norm := func(s string) string { return strings.Join(strings.Fields(handin.NormID(s)), " ") }
 	aliases := map[string]string{}
 	for _, it := range prev.Items {
@@ -373,7 +378,6 @@ func correctedValue(item review.Item, prev review.Result, recs, work []db.Record
 	if i < 0 || norm(valueOf(recs[i]).Name) == "" {
 		return false
 	}
-	name := norm(valueOf(recs[i]).Name)
 	for _, r := range recs {
 		if r.Kind != "hand_in" || r.Round != c.Round || !handin.Leads(r.Role) || r.AgentRunID == nil {
 			continue
@@ -394,7 +398,8 @@ func correctedValue(item review.Item, prev review.Result, recs, work []db.Record
 			continue
 		}
 		for _, v := range body.HandIn.Values {
-			if norm(v.Name) != name {
+			name := norm(v.Name)
+			if aliases[name] != item.Key {
 				continue
 			}
 			if slices.ContainsFunc(work, func(w db.Record) bool {
@@ -591,6 +596,158 @@ func recordKey(cite string) string {
 	return cite
 }
 
+// groundingPaperText pairs a cited door call with the matching hosted fetch.
+func groundingPaperText(ctx context.Context, blobs storage.Storage, recs []db.Record) func(db.Record, sources.Hit) (string, error) {
+	byKey := map[string][]db.Record{}
+	for _, r := range recs {
+		if r.SupersededAt == nil && (r.Kind == "call" || r.Kind == "fetch") {
+			byKey[r.Key] = append(byKey[r.Key], r)
+		}
+	}
+	return func(paper db.Record, hit sources.Hit) (string, error) {
+		body := records.Body[review.PaperBody](paper)
+		var unavailable error
+		for _, cite := range body.Cites {
+			key, ok := strings.CutPrefix(cite, "call:")
+			if !ok || key == "" || len(byKey[key]) != 1 {
+				continue
+			}
+			call := byKey[key][0]
+			if call.Kind != "call" || call.AgentRunID == nil || call.CardID != paper.CardID ||
+				call.WorkspaceID != paper.WorkspaceID || call.BoardColumn != paper.BoardColumn {
+				continue
+			}
+			var b struct {
+				Server, Tool, Answer, Error string
+				AnswerSHA256                string `json:"answer_sha256"`
+				Args                        struct {
+					SourceID string `json:"source_id"`
+				}
+			}
+			if json.Unmarshal(call.Body, &b) != nil || b.Server != "sources" || b.Tool != "fetch_text" || b.Error != "" {
+				continue
+			}
+			answer := b.Answer
+			if call.BlobKey != "" {
+				if blobs == nil || len(b.AnswerSHA256) != 2*sha256.Size ||
+					strings.Trim(b.AnswerSHA256, "0123456789abcdef") != "" ||
+					call.BlobKey != call.WorkspaceID.String()+"/"+call.CardID.String()+"/"+b.AnswerSHA256 ||
+					!matchesGroundingFetch(byKey[b.Args.SourceID], call, b.Args.SourceID, "", body.ID, hit) {
+					continue
+				}
+				calls, err := LoadCalls(ctx, blobs, []db.Record{call})
+				if err != nil {
+					unavailable = errors.Join(unavailable, fmt.Errorf("read cited paper %s: %w", key, lookupErr(errSourceLookup, err)))
+					continue
+				}
+				loaded := calls[key]
+				if loaded.Unreadable || !strings.HasPrefix(loaded.Answer, answer) {
+					continue
+				}
+				answer = loaded.Answer
+			}
+			var fetched sources.FetchOut
+			if hashText(answer) != b.AnswerSHA256 || json.Unmarshal([]byte(answer), &fetched) != nil ||
+				fetched.SourceID != b.Args.SourceID || !fetched.FullText || fetched.Retracted || fetched.Text == "" {
+				continue
+			}
+			if matchesGroundingFetch(byKey[fetched.SourceID], call, fetched.SourceID, hashText(fetched.Text), body.ID, hit) {
+				return fetched.Text, nil
+			}
+		}
+		return "", unavailable
+	}
+}
+
+func matchesGroundingFetch(recs []db.Record, call db.Record, sourceID, digest, paperID string, hit sources.Hit) bool {
+	provider, _, ok := strings.Cut(sourceID, ":")
+	if !ok || !slices.Contains([]string{"openalex", "europepmc", "arxiv", "doi", "pmid"}, provider) {
+		return false
+	}
+	matched := false
+	for _, r := range recs {
+		// Only the hosted fetch writes with the provider ID as its record
+		// key. Ordinary role-authored records receive r-number keys.
+		if r.Kind != "fetch" || r.AgentRunID == nil || *r.AgentRunID != *call.AgentRunID ||
+			r.CardID != call.CardID || r.WorkspaceID != call.WorkspaceID || r.BoardColumn != call.BoardColumn {
+			continue
+		}
+		var f struct {
+			SourceID           string `json:"source_id"`
+			DOI, SHA256, Error string
+			FullText           bool `json:"full_text"`
+			Retracted          bool
+		}
+		if json.Unmarshal(r.Body, &f) != nil || f.SourceID != sourceID ||
+			len(f.SHA256) != 2*sha256.Size || strings.Trim(f.SHA256, "0123456789abcdef") != "" ||
+			digest != "" && f.SHA256 != digest {
+			continue
+		}
+		if !f.FullText || f.Retracted || f.Error != "" || !groundingSourceMatches(paperID, hit, sourceID, f.DOI) {
+			if digest != "" {
+				return false
+			}
+			continue
+		}
+		matched = true
+	}
+	return matched
+}
+
+func groundingSourceMatches(paperID string, hit sources.Hit, sourceID, doi string) bool {
+	stableID := func(id string) string {
+		id = handin.NormID(id)
+		if pmid, ok := strings.CutPrefix(id, "europepmc:med:"); ok {
+			return "pmid:" + pmid
+		}
+		return id
+	}
+	sourceID, doi = stableID(sourceID), stableID(doi)
+	paperID = stableID(paperID)
+	arxiv := func(id string) string {
+		id = handin.NormID(id)
+		if suffix, ok := strings.CutPrefix(id, "doi:10.48550/arxiv."); ok {
+			return handin.NormID("arxiv:" + suffix)
+		}
+		if strings.HasPrefix(id, "arxiv:") {
+			return id
+		}
+		return ""
+	}
+	// An arXiv record can include a journal DOI for a different version.
+	declared := arxiv(paperID)
+	fetched, fetchedDOI := arxiv(sourceID), arxiv(doi)
+	resolved, resolvedDOI := arxiv(hit.ID), arxiv(hit.DOI)
+	if declared != "" {
+		return (fetched == declared || fetchedDOI == declared) &&
+			(fetched == "" || fetched == declared) && (fetchedDOI == "" || fetchedDOI == declared) &&
+			(resolved == "" || resolved == declared) && (resolvedDOI == "" || resolvedDOI == declared)
+	}
+	if fetched != "" || fetchedDOI != "" || resolved != "" || resolvedDOI != "" {
+		return false
+	}
+	ids := []string{paperID, stableID(hit.ID), stableID(hit.DOI)}
+	if hit.PMID != "" {
+		ids = append(ids, "pmid:"+hit.PMID)
+	}
+	matched := false
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		for _, candidate := range []string{sourceID, doi} {
+			if candidate == id {
+				matched = true
+			} else if strings.HasPrefix(id, "doi:") && strings.HasPrefix(candidate, "doi:") ||
+				strings.HasPrefix(id, "pmid:") && strings.HasPrefix(candidate, "pmid:") ||
+				strings.HasPrefix(id, "europepmc:pmc") && strings.HasPrefix(candidate, "europepmc:pmc") {
+				return false
+			}
+		}
+	}
+	return matched
+}
+
 // prepareReview pins the inputs used by both deterministic checks and judgment.
 func (e *Engine) prepareReview(ctx context.Context, ws uuid.UUID, in scoring, rv reviewing) (func(review.Asker) (review.Result, error), error) {
 	switch in.card.BoardColumn {
@@ -600,9 +757,11 @@ func (e *Engine) prepareReview(ctx context.Context, ws uuid.UUID, in scoring, rv
 		}
 		p := &reviewPass{e: e, ws: ws, card: in.card, renewed: e.now()}
 		src := &reviewSources{lookup: lookup{e.Sources, p}}
+		paperText := groundingPaperText(ctx, e.Blobs, rv.work)
 		return func(a review.Asker) (review.Result, error) {
 			return review.Grounding(ctx, a, src, review.GroundingInput{Question: asked(in.card), RecallQuestion: in.card.Question,
-				Comments: rv.comments, Declined: rv.declined, Items: rv.items, Carried: rv.carried, Attempt: in.attempt})
+				Comments: rv.comments, Declined: rv.declined, Items: rv.items, Carried: rv.carried, Attempt: in.attempt,
+				PaperText: paperText})
 		}, nil
 	case board.Hypotheses:
 		return func(a review.Asker) (review.Result, error) {

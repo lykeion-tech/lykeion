@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,9 +16,88 @@ import (
 
 	"lykeion/server/internal/store"
 	"lykeion/server/internal/testutil"
+	"lykeion/server/migrations"
 	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
+
+func TestAgentRunMessagesRoundTripNullCharacter(t *testing.T) {
+	f := setup(t)
+	f.enqueue(t, 1, "claude")
+	ref := f.runtime(t, f.Owner, "test", "claude")
+	ctx := t.Context()
+	runs, err := f.T.Claim(ctx, f.Owner, []RuntimeRef{ref}, 1)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("claim: %v, got %d runs", err, len(runs))
+	}
+	id := runs[0].AgentRun.ID
+	if err := f.T.Start(ctx, f.Owner, ref, id); err != nil {
+		t.Fatal(err)
+	}
+	const payload = `{"item":{"aggregated_output":"a\u0000β and literal \\u0000","count":900719925474099312345,"ok":true,"data":[null,42],"labels":{"a\u0000":1,"a�":2}}}`
+	const plain = `"literal \\u0000"`
+	messages := []Message{
+		{Seq: 1, Type: "tool_result", Content: []byte(payload)},
+		{Seq: 2, Type: "text", Content: []byte(plain)},
+		{Seq: 3, Type: "text", Content: []byte(`"preview \u0000β"`)},
+	}
+	for range 2 {
+		if err := f.T.Messages(ctx, f.Owner, ref, id, messages); err != nil {
+			t.Fatalf("persist tool result: %v", err)
+		}
+	}
+	err = f.T.Store.InWorkspace(ctx, f.WS, f.Owner, func(tx *store.Tx) error {
+		rows, err := tx.Q.AgentRunMessagesAfter(ctx, db.AgentRunMessagesAfterParams{WorkspaceID: f.WS, AgentRunID: id, Attempt: 1})
+		if err != nil {
+			return err
+		}
+		if len(rows) != len(messages) || string(rows[1].Content) != plain {
+			return fmt.Errorf("unexpected transcript after retry: %+v", rows)
+		}
+		var content struct {
+			Item struct {
+				Output string      `json:"aggregated_output"`
+				Count  json.Number `json:"count"`
+				OK     bool        `json:"ok"`
+				Data   []any       `json:"data"`
+				Labels map[string]int
+			}
+		}
+		if err := json.Unmarshal(rows[0].Content, &content); err != nil {
+			return err
+		}
+		if content.Item.Output != "a\x00β and literal \\u0000" || content.Item.Count.String() != "900719925474099312345" ||
+			!content.Item.OK || len(content.Item.Data) != 2 || content.Item.Data[0] != nil || content.Item.Data[1] != float64(42) ||
+			content.Item.Labels["a\x00"] != 1 || content.Item.Labels["a�"] != 2 {
+			return fmt.Errorf("stored content changed: %s", rows[0].Content)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var excerpt string
+	if err := f.Env.Owner.QueryRow(ctx, "SELECT agent_run_excerpt($1, $2, 1, false)", f.WS, id).Scan(&excerpt); err != nil || excerpt != "preview �β" {
+		t.Fatalf("excerpt = %q, %v", excerpt, err)
+	}
+	down, err := migrations.FS.ReadFile("0095_agent_run_message_raw_content.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Env.Owner.Exec(ctx, string(down)); err == nil {
+		t.Fatal("downgrade succeeded despite the presence of original transcript data")
+	}
+	if _, err := f.Env.Owner.Exec(ctx, "DELETE FROM agent_run_message WHERE raw_content IS NOT NULL"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Env.Owner.Exec(ctx, string(down)); err != nil {
+		t.Fatalf("downgrade without original transcript data: %v", err)
+	}
+	var remaining string
+	if err := f.Env.Owner.QueryRow(ctx, "SELECT content::text FROM agent_run_message WHERE agent_run_id=$1 AND seq=2", id).Scan(&remaining); err != nil || remaining != plain {
+		t.Fatalf("legacy content after downgrade = %q, %v", remaining, err)
+	}
+}
 
 func usd(v float64) *float64 { return &v }
 
@@ -466,28 +546,40 @@ func TestCancel(t *testing.T) {
 func TestLateReportOfACancelledRunCountsUsageOnce(t *testing.T) {
 	f := setup(t)
 	f.enqueue(t, 1, "claude")
-	ref := f.runtime(t, f.Owner, "d1", "claude")
-	ctx := context.Background()
-	got, err := f.T.Claim(ctx, f.Owner, []RuntimeRef{ref}, 1)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("claim: %v, got %d runs", err, len(got))
-	}
-	id := got[0].AgentRun.ID
-	if err := f.T.Start(ctx, f.Owner, ref, id); err != nil {
-		t.Fatal(err)
-	}
+	ctx := t.Context()
+	ref, id := f.claimStart(t, f.runtime(t, f.Owner, "d1", "claude"))
 	if err := f.T.Cancel(ctx, f.WS, f.Owner, id); err != nil {
 		t.Fatal(err)
 	}
-	late := Report{Error: "cancelled", FailureReason: "runtime_offline", Usage: []agent.Usage{{Model: "m", OutputTokens: 7, CostUSD: usd(0.3)}}}
-	for i := 0; i < 2; i++ { // the outbox may deliver it twice
-		tk, err := f.T.Fail(ctx, f.Owner, ref, id, late)
-		if err != nil || tk.Status != "cancelled" {
-			t.Fatalf("late report %d: %s %v", i, tk.Status, err)
+	late := Report{Error: "cancelled", FailureReason: "runtime_offline", Model: "observed", Mode: "sandboxed", PolicyDigest: "policy",
+		Usage: []agent.Usage{{Model: "usage-model", OutputTokens: 7, CostUSD: usd(0.3)}}}
+	stale := ref
+	stale.Attempt++
+	if _, err := f.T.Fail(ctx, f.Owner, stale, id, late); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale attempt: %v", err)
+	}
+	wrong := f.runtime(t, f.Owner, "different-daemon", "claude")
+	wrong.Attempt = ref.Attempt
+	if _, err := f.T.Fail(ctx, f.Owner, wrong, id, late); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("wrong runtime before receipt: %v", err)
+	}
+	if _, err := f.T.Fail(ctx, uuid.New(), ref, id, late); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("unauthorized reporter: %v", err)
+	}
+	assertReport := func(tk db.AgentRun, err error) {
+		t.Helper()
+		if err != nil || tk.Status != "cancelled" || tk.LateUsageAt == nil || tk.CostUsd != 0.3 ||
+			tk.Model != late.Model || tk.ProfileMode != late.Mode || tk.PolicyDigest != late.PolicyDigest {
+			t.Fatalf("late receipt: status=%q late_usage=%v cost=%v model=%q mode=%q digest=%q err=%v",
+				tk.Status, tk.LateUsageAt, tk.CostUsd, tk.Model, tk.ProfileMode, tk.PolicyDigest, err)
 		}
 	}
-	if _, err := f.T.Complete(ctx, f.Owner, ref, id, late); err != nil {
-		t.Fatal(err)
+	assertReport(f.T.Fail(ctx, f.Owner, ref, id, late))
+	assertReport(f.T.Fail(ctx, f.Owner, ref, id, late))
+	assertReport(f.T.Complete(ctx, f.Owner, ref, id, Report{Model: "replay-model", Mode: "private", PolicyDigest: "replay-policy",
+		Usage: []agent.Usage{{Model: "replay-model", CostUSD: usd(1)}}}))
+	if _, err := f.T.Fail(ctx, f.Owner, wrong, id, late); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("wrong runtime after receipt: %v", err)
 	}
 	var updates int
 	if err := f.Env.Owner.QueryRow(ctx, "SELECT count(*) FROM event WHERE workspace_id = $1 AND type = 'agent_run.usage_updated' AND payload->>'agent_run_id' = $2", f.WS, id.String()).Scan(&updates); err != nil {
@@ -498,15 +590,18 @@ func TestLateReportOfACancelledRunCountsUsageOnce(t *testing.T) {
 	}
 	var spent, cost float64
 	var rows int
-	var status string
+	var status, model, mode, digest string
 	if err := f.Env.Owner.QueryRow(ctx, "SELECT spent_usd FROM card WHERE id = $1", f.Card).Scan(&spent); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Env.Owner.QueryRow(ctx, "SELECT status, cost_usd FROM agent_run WHERE id = $1", id).Scan(&status, &cost); err != nil {
+	if err := f.Env.Owner.QueryRow(ctx, "SELECT status, cost_usd, model, profile_mode, policy_digest FROM agent_run WHERE id = $1", id).Scan(&status, &cost, &model, &mode, &digest); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.Env.Owner.QueryRow(ctx, "SELECT count(*) FROM agent_run_usage WHERE agent_run_id = $1", id).Scan(&rows); err != nil {
 		t.Fatal(err)
+	}
+	if model != late.Model || mode != late.Mode || digest != late.PolicyDigest {
+		t.Fatalf("persisted model=%q mode=%q digest=%q", model, mode, digest)
 	}
 	if status != "cancelled" || spent != 0.3 || cost != 0.3 || rows != 1 || f.settledCount() != 1 {
 		t.Fatalf("status %s, spent %v, cost %v, rows %d, settled %d", status, spent, cost, rows, f.settledCount())
@@ -601,8 +696,8 @@ func TestCancelBeforeStartNeverAcceptsUsage(t *testing.T) {
 	if err := f.T.Cancel(ctx, f.WS, f.Owner, id); err != nil {
 		t.Fatal(err)
 	}
-	result, err := f.T.Complete(ctx, f.Owner, ref, id, Report{Usage: []agent.Usage{{Model: "m", CostUSD: usd(2)}}})
-	if err != nil || result.CostUsd != 0 || result.Status != "cancelled" {
+	result, err := f.T.Complete(ctx, f.Owner, ref, id, Report{Model: "not-run", Mode: "sandboxed", PolicyDigest: "not-applied", Usage: []agent.Usage{{Model: "m", CostUSD: usd(2)}}})
+	if err != nil || result.CostUsd != 0 || result.Status != "cancelled" || result.Model != "" || result.ProfileMode != "" || result.PolicyDigest != "" {
 		t.Fatalf("late %+v %v", result, err)
 	}
 	var spent float64
@@ -1097,8 +1192,9 @@ func TestCancelledTailBeforeUsageAndAttemptFence(t *testing.T) {
 	if !errors.Is(f.T.Messages(ctx, f.Owner, stale, id, ms), ErrConflict) {
 		t.Fatal("accepted wrong attempt")
 	}
-	if _, err = f.T.Complete(ctx, f.Owner, ref, id, Report{}); err != nil {
-		t.Fatal(err)
+	out, err := f.T.Complete(ctx, f.Owner, ref, id, Report{Usage: []agent.Usage{{Model: "only-in-usage", CostUSD: usd(0.1)}}})
+	if err != nil || out.Model != "" {
+		t.Fatalf("late report without an effective model: model=%q err=%v", out.Model, err)
 	}
 	if !errors.Is(f.T.Messages(ctx, f.Owner, ref, id, ms), ErrConflict) {
 		t.Fatal("accepted tail after final usage")

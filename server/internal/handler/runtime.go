@@ -215,7 +215,7 @@ func (h *H) agentRunMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var out []db.AgentRunMessage
+	var out any = []db.AgentRunMessagesAfterRow{}
 	var badQuery bool
 	err := h.inWS(r, func(tx *store.Tx, ws, _ uuid.UUID) error {
 		run, err := tx.Q.GetAgentRun(r.Context(), db.GetAgentRunParams{ID: id, WorkspaceID: ws})
@@ -240,7 +240,10 @@ func (h *H) agentRunMessages(w http.ResponseWriter, r *http.Request) {
 				badQuery = true
 				return nil
 			}
-			out, err = tx.Q.AgentRunMessagesAfter(r.Context(), db.AgentRunMessagesAfterParams{WorkspaceID: ws, AgentRunID: id, Attempt: int32(n), After: int32(after)})
+			rows, err := tx.Q.AgentRunMessagesAfter(r.Context(), db.AgentRunMessagesAfterParams{WorkspaceID: ws, AgentRunID: id, Attempt: int32(n), After: int32(after)})
+			if rows != nil {
+				out = rows
+			}
 			return err
 		}
 		// Without an attempt, every attempt's messages in order, so an earlier
@@ -254,7 +257,10 @@ func (h *H) agentRunMessages(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 		}
-		out, err = tx.Q.AgentRunMessagesAll(r.Context(), db.AgentRunMessagesAllParams{WorkspaceID: ws, AgentRunID: id, AfterAttempt: int32(afterAttempt), After: int32(after)})
+		rows, err := tx.Q.AgentRunMessagesAll(r.Context(), db.AgentRunMessagesAllParams{WorkspaceID: ws, AgentRunID: id, AfterAttempt: int32(afterAttempt), After: int32(after)})
+		if rows != nil {
+			out = rows
+		}
 		return err
 	})
 	if err != nil {
@@ -264,9 +270,6 @@ func (h *H) agentRunMessages(w http.ResponseWriter, r *http.Request) {
 	if badQuery {
 		writeErr(w, 400, "valid after, after_attempt and attempt required")
 		return
-	}
-	if out == nil {
-		out = []db.AgentRunMessage{}
 	}
 	writeJSON(w, 200, out)
 }

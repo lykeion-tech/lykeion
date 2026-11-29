@@ -1620,6 +1620,28 @@ func runningOn(t db.AgentRun, ref RuntimeRef) bool {
 	return t.Attempt == ref.Attempt && t.Status == "running" && t.RuntimeID != nil && *t.RuntimeID == ref.RuntimeID
 }
 
+// PostgreSQL text and JSONB cannot contain U+0000. Keep a faithful JSON copy
+// when the excerpt and Coresearch text projections need replacement characters.
+func messageStorage(content json.RawMessage) (projection, original json.RawMessage) {
+	projection = content
+	for i := 0; i+1 < len(content); i++ {
+		if content[i] != '\\' {
+			continue
+		}
+		if bytes.HasPrefix(content[i:], []byte(`\u0000`)) {
+			if original == nil {
+				original = content
+				projection = bytes.Clone(content)
+			}
+			copy(projection[i:], `\ufffd`)
+			i += len(`\u0000`) - 1
+		} else {
+			i++ // Skip the escaped character, including an escaped backslash.
+		}
+	}
+	return projection, original
+}
+
 func (s *AgentRuns) Messages(ctx context.Context, user uuid.UUID, ref RuntimeRef, run uuid.UUID, ms []Message) error {
 	return s.onAgentRun(ctx, user, ref, func(tx *store.Tx) error {
 		t, err := lockAttempt(ctx, tx, ref, run)
@@ -1662,8 +1684,9 @@ func (s *AgentRuns) Messages(ctx context.Context, user uuid.UUID, ref RuntimeRef
 					}
 				}
 			}
+			projection, original := messageStorage(m.Content)
 			if err := tx.Q.InsertAgentRunMessage(ctx, db.InsertAgentRunMessageParams{WorkspaceID: ref.WorkspaceID, AgentRunID: run,
-				Attempt: ref.Attempt, Seq: m.Seq, Type: m.Type, Tool: m.Tool, Content: m.Content}); err != nil {
+				Attempt: ref.Attempt, Seq: m.Seq, Type: m.Type, Tool: m.Tool, Content: projection, RawContent: original}); err != nil {
 				return err
 			}
 		}
@@ -1772,6 +1795,11 @@ func (s *AgentRuns) settle(ctx context.Context, user uuid.UUID, ref RuntimeRef, 
 				return err
 			}
 		}
+		if r.Mode != "" || r.Model != "" {
+			if err := tx.Q.RecordAgentRunProfile(ctx, db.RecordAgentRunProfileParams{WorkspaceID: ref.WorkspaceID, ID: run, ProfileMode: r.Mode, PolicyDigest: r.PolicyDigest, Model: r.Model}); err != nil {
+				return err
+			}
+		}
 		if t.Status == "cancelled" {
 			if err := tx.Q.RecordLateUsage(ctx, db.RecordLateUsageParams{WorkspaceID: ref.WorkspaceID, ID: run, CostUsd: spent}); err != nil {
 				return err
@@ -1787,11 +1815,6 @@ func (s *AgentRuns) settle(ctx context.Context, user uuid.UUID, ref RuntimeRef, 
 		}
 		if err := tx.Q.DeleteAgentRunTokens(ctx, db.DeleteAgentRunTokensParams{WorkspaceID: ref.WorkspaceID, AgentRunID: run}); err != nil {
 			return err
-		}
-		if r.Mode != "" || r.Model != "" {
-			if err := tx.Q.RecordAgentRunProfile(ctx, db.RecordAgentRunProfileParams{WorkspaceID: ref.WorkspaceID, ID: run, ProfileMode: r.Mode, PolicyDigest: r.PolicyDigest, Model: r.Model}); err != nil {
-				return err
-			}
 		}
 		switch {
 		case ok:

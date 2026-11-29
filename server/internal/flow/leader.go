@@ -407,6 +407,10 @@ func (e *Engine) Resume(ctx context.Context, tx *store.Tx, c db.Card) error {
 	if err != nil {
 		return err
 	}
+	leader, wait, link, err := pendingDelegation(ctx, tx, c, runs)
+	if err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := runs[i]
@@ -461,6 +465,18 @@ func (e *Engine) Resume(ctx context.Context, tx *store.Tx, c db.Card) error {
 				return err
 			}
 			if err := service.CopyRunCommentSnapshot(ctx, tx, r.ID, run); err != nil {
+				return err
+			}
+		}
+		if wait.ID != uuid.Nil && link.MemberRunID == r.ID {
+			if link.OriginalMemberRunID == nil {
+				link.OriginalMemberRunID = &r.ID
+			}
+			link.MemberRunID = run.ID
+			if err := tx.Q.SupersedeRecord(ctx, db.SupersedeRecordParams{WorkspaceID: tx.WS, ID: wait.ID}); err != nil {
+				return err
+			}
+			if err := writeDelegationWait(ctx, tx, c, leader.ID, link); err != nil {
 				return err
 			}
 		}

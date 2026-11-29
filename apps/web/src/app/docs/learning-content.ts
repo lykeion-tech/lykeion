@@ -41,7 +41,7 @@ export const stages = [
     agents:
       'Independent reviewers test the findings; inspect the assigned roles and actual review record.',
     evidence: 'Review explanations, checks and unresolved objections.',
-    gate: 'Without recorded runs, the server checks quoted passages against their sources and Jev judges claims independently of the Team’s verdict. With recorded runs, the server derives hypothesis statuses from assessments and reproduced measurements; upheld objections can lower them.',
+    gate: 'For standing hypotheses after an Experimentation hand-in, the server derives hypothesis statuses from assessments and reproduced measurements. Upheld objections can lower them. In claim review, the server checks quotations against their sources, and Jev judges each claim independently of the Team’s verdict.',
     result:
       'With recorded runs, an invalid status sends the study back to Experimentation once. Another invalid result waits for its owner. This return is separate from an ordinary item redo. Without recorded runs, claim review follows the item-review outcomes.',
   },

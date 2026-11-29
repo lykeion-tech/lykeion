@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"lykeion/server/internal/sources"
 	db "lykeion/server/pkg/db/generated"
@@ -233,6 +234,30 @@ func TestNoCriteriaUsesTheQuestion(t *testing.T) {
 	}
 }
 
+func TestGroundingFullTextPreservesExistingScreeningContext(t *testing.T) {
+	const condition = "Require calibration against a mechanical reference."
+	const methods = "Methods used an optical encoder."
+	after := "\nFollow-up context.\n" + strings.Repeat("y", 15000)
+	framing := []string{strings.Repeat("x", 25000) + condition}
+	for _, fullText := range []string{"", methods, methods + strings.Repeat("é", MaxState)} {
+		a := &fakeAsker{}
+		if _, err := screen(t.Context(), a, map[string]string{"criterion:1": "Was the reference calibrated?"}, framing,
+			"paper-id", "Paper title", "Researcher rationale", "Provider abstract", fullText, after); err != nil {
+			t.Fatal(err)
+		}
+		state := a.noul[0].State
+		for _, want := range []string{condition, "paper-id\nPaper title\nResearcher rationale", "Provider abstract"} {
+			if !strings.Contains(state, want) {
+				t.Fatalf("missing %q with %d bytes of optional text", want, len(fullText))
+			}
+		}
+		if (fullText != "") != strings.Contains(state, methods) || !strings.HasSuffix(state, after) ||
+			len(state) > MaxState || !utf8.ValidString(state) {
+			t.Fatalf("incorrect optional evidence or fence budget with %d bytes of optional text", len(fullText))
+		}
+	}
+}
+
 func TestGroundingStateIsBlind(t *testing.T) {
 	a := &fakeAsker{choice: "source:1"}
 	in := GroundingInput{Question: "q", Criteria: crit3,
@@ -414,8 +439,116 @@ func TestGroundingRecallShortensOnlyTheSearch(t *testing.T) {
 func TestRecallQueryKeepsAnOpeningStatementThatMatchesTheTitle(t *testing.T) {
 	opening := "Measure tree cooling in Quito."
 	brief := opening + "\n\n" + strings.Repeat("Compare comparable pedestrian routes. ", 80)
-	if query := recallQuery(brief, brief); !strings.HasPrefix(query, opening) || len([]rune(query)) > 480 {
+	if query, _ := recallQuery(brief, brief); !strings.HasPrefix(query, opening) || len([]rune(query)) > 480 {
 		t.Fatalf("unexpected recall query %q", query)
+	}
+}
+
+func TestGroundingRecallFallbackUsesEarlyResearchProse(t *testing.T) {
+	const preamble = "Archive intake instructions require standardized templates, submission reports, numbered deliverables, naming rules, and review approval."
+	appendix := "| appendixmarker | schedule | milestones |\n| --- | --- | --- |\n\n```text\ncodemarker code samples\n" +
+		strings.Repeat("APPENDIX DETAIL ", 30) + "\n```\n\nprivatebeyondsearch"
+	const intro = "Compare standardized observations across multiple linked datasets. "
+	for _, tc := range []struct{ topic, phrase string }{
+		{"Fin whale acoustics reveal seasonal variation in offshore calls.", "fin whale"},
+		{"Clay liner diffusion governs solute transport through compacted barriers.", "clay liner"},
+	} {
+		t.Run(tc.phrase, func(t *testing.T) {
+			for _, opening := range [][]string{{preamble, intro + tc.topic}, {intro + tc.topic, preamble}} {
+				description := strings.Join(append(slices.Clone(opening), appendix), "\n\n")
+				brief := "Displayheadingtoken\n\n" + description
+				s, a := twoPapers(), &fakeAsker{}
+				r, err := Grounding(t.Context(), a, s, GroundingInput{Question: brief, RecallQuestion: description,
+					Items: []db.Record{paper(t, "p1", "doi:10.1/a")}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				primary, _ := recallQuery(brief, description)
+				if len(s.queries) != 2 || s.queries[0] != primary || strings.Contains(primary, "privatebeyondsearch") {
+					t.Fatalf("expected the existing bounded primary search and one fallback, got %q", s.queries)
+				}
+				fallback := s.queries[1]
+				if !strings.Contains(fallback, tc.phrase) || len(strings.Fields(fallback)) > 8 ||
+					strings.Contains(fallback, "appendixmarker") || strings.Contains(fallback, "codemarker") || strings.Contains(fallback, "displayheadingtoken") {
+					t.Fatalf("fallback %q lost %q or included unrelated material", fallback, tc.phrase)
+				}
+				for _, term := range strings.Fields(fallback) {
+					if !strings.Contains(strings.ToLower(primary), term) {
+						t.Fatalf("fallback term %q was outside the primary search", term)
+					}
+				}
+				if r.Recall == nil || r.Recall.Query != fallback || Decide(r, 0) != DecidePass ||
+					len(a.noul) != 1 || !strings.Contains(a.noul[0].State, "appendixmarker") {
+					t.Fatalf("recall or judgment context changed: recall %+v, decision %s, calls %d", r.Recall, Decide(r, 0), len(a.noul))
+				}
+			}
+		})
+	}
+}
+
+func TestGroundingRecallFallbackFindsARepeatedSubjectInsideAParagraph(t *testing.T) {
+	const intro = "Archive intake requires a standardized template and a submission report."
+	const research = "Compare administrative schedules across collection sites. The resulting inventory needs consistent reporting. The seismometer captures tremors. Calibrate the seismometer against recorded displacement when tremors occur."
+	description := intro + "\n\n" + research + "\n\n| appendixmarker | schedule |\n" + strings.Repeat("| Appendix detail | planned |\n", 20)
+	s := twoPapers()
+	r, err := Grounding(t.Context(), &fakeAsker{}, s, GroundingInput{Question: description, RecallQuestion: description,
+		Items: []db.Record{paper(t, "p1", "doi:10.1/a")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.queries) != 2 || r.Recall == nil || r.Recall.Query != s.queries[1] {
+		t.Fatalf("queries %q, recall %+v", s.queries, r.Recall)
+	}
+	terms := strings.Fields(s.queries[1])
+	if !slices.Contains(terms, "seismometer") || !slices.Contains(terms, "compare") || slices.Contains(terms, "tremors") || slices.Contains(terms, "appendixmarker") || len(terms) > 8 {
+		t.Fatalf("fallback %q lost the repeated subject or its context", s.queries[1])
+	}
+}
+
+func TestRecallKeywordsUseProseAroundMarkdown(t *testing.T) {
+	const code = "```text\nscriptmarker first line\n\nscriptmarker second line\n```"
+	const table = "| tablemarker | heading |\n| --- | --- |\n| tablemarker | cell |"
+	for _, tc := range []struct {
+		name, prose, want string
+	}{
+		{"leading fence", code + "\n\nCoral reef acoustics measure underwater sound.", "coral reef acoustics measure underwater sound"},
+		{"leading table", table + "\n\nCoral reef acoustics measure underwater sound.", "coral reef acoustics measure underwater sound"},
+		{"only structure", code + "\n\n" + table, ""},
+		{"truncated fence", "```text\nscriptmarker\n\nscriptmarker", ""},
+		{"adjacent fence", "Coral reef acoustics measure underwater sound.\n" + code, "coral reef acoustics measure underwater sound"},
+		{"adjacent table without leading pipe", "Coral reef acoustics measure underwater sound.\nHeading | Notes\n--- | ---\ntablemarker | tablemarker", "coral reef acoustics measure underwater sound"},
+		{"adjacent table between prose paragraphs", "Coral reef acoustics measure underwater sound.\nHeading | Notes\n--- | ---\ntablemarker | tablemarker\nHydrophones separate wave noise across recording sites.", "coral reef acoustics measure hydrophones separate wave noise"},
+		{"heading", "### Coral reef acoustics\nMeasure underwater sound.", "coral reef acoustics measure underwater sound"},
+		{"single prose paragraph", "Archive intake follows documented schedules. Intake observations compare sites across instruments. Intake concludes.", "archive intake follows documented schedules intake observations compare"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := recallKeywords(strings.Join(strings.Fields(tc.prose), " "), tc.prose); got != tc.want {
+				t.Fatalf("fallback %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGroundingRecallSkipsFallbackForStructuredOnlyBrief(t *testing.T) {
+	const brief = "```text\nscriptmarker\n\nscriptmarker\n```"
+	s := twoPapers()
+	r, err := Grounding(t.Context(), &fakeAsker{}, s, GroundingInput{Question: brief,
+		Items: []db.Record{paper(t, "p1", "doi:10.1/a")}})
+	if err != nil || !slices.Equal(s.queries, []string{brief}) || r.Recall == nil || r.Recall.Query != brief {
+		t.Fatalf("queries %q, recall %+v, err %v", s.queries, r.Recall, err)
+	}
+}
+
+func TestGroundingRecallKeepsLabeledOpeningQuestion(t *testing.T) {
+	question := "Question: Quantify tree shade across residential routes during summer afternoons."
+	brief := question + "\n\n" + strings.Repeat("Use matched pedestrian routes near the study sites. ", 20)
+	s := twoPapers()
+	if _, err := Grounding(t.Context(), &fakeAsker{}, s, GroundingInput{Question: brief, RecallQuestion: brief,
+		Items: []db.Record{paper(t, "p1", "doi:10.1/a")}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.queries) != 2 || s.queries[1] != "quantify tree shade across residential routes summer afternoons" {
+		t.Fatalf("queries %q", s.queries)
 	}
 }
 
@@ -531,5 +664,49 @@ func TestADeclineThatStoodIsNotMissedAgain(t *testing.T) {
 		if _, ok := n.Questions["out_of_scope"]; ok {
 			t.Fatal("Jev was asked about a decline that stood again")
 		}
+	}
+}
+
+func TestGroundingShortRecallBalancesTitleAndDescription(t *testing.T) {
+	const administrative = "Standard intake review template project tracking summary report"
+	for _, tc := range []struct {
+		name, title, description, want string
+	}{
+		{"acoustics", administrative, "Measure fin whale acoustics across deep ocean environments.", "fin whale acoustics"},
+		{"diffusion", administrative, "Compare clay liner diffusion across model boundary conditions.", "clay liner diffusion"},
+		{"subject after framing", administrative, "Prepare standardized comparative analysis across earlier methods and available records for clay liner diffusion.", "clay liner diffusion"},
+		{"question before deliverable", administrative, "Using the supplied data and agreed comparison plan, can we estimate clay liner diffusion?\n\nSave the requested answer as a plain text artifact.", "clay liner diffusion"},
+		{"title only", "Fin whale acoustics", "", "fin whale acoustics"},
+		{"title provides referent", "Fin whale acoustics", "Compare measurements across multiple matched locations during seasonal collection campaigns.", "fin whale"},
+		{"question title coral", "How does seasonal variation affect coral bleaching?", "Compare measurements across multiple matched locations during seasonal collection campaigns.", "coral bleaching"},
+		{"question title glacier", "How does seasonal variation affect glacier retreat?", "Compare measurements across multiple matched locations during seasonal collection campaigns.", "glacier retreat"},
+		{"statement title coral", "Seasonal variation in coral bleaching", "Compare measurements across multiple matched locations during seasonal collection campaigns.", "coral bleaching"},
+		{"statement title glacier", "Seasonal variation in glacier retreat", "Compare measurements across multiple matched locations during seasonal collection campaigns.", "glacier retreat"},
+		{"title fits with short body", "Coral bleaching under seasonal variation", "Compare sites.", "compare sites coral bleaching seasonal variation"},
+		{"other title fits with short body", "Glacier retreat under seasonal variation", "Compare sites.", "compare sites glacier retreat seasonal variation"},
+		{"title repeated inline", "Fin whale acoustics", "Fin whale acoustics during seasonal collection campaigns.", "fin whale acoustics"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			brief := tc.title
+			if tc.description != "" {
+				brief = tc.description
+				if !strings.HasPrefix(tc.description, tc.title) {
+					brief = tc.title + "\n\n" + tc.description
+				}
+			}
+			s, a := twoPapers(), &fakeAsker{}
+			_, err := Grounding(t.Context(), a, s, GroundingInput{Question: brief, RecallQuestion: tc.description,
+				Items: []db.Record{paper(t, "p1", "doi:10.1/a")}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(s.queries) != 2 || s.queries[0] != brief || !strings.Contains(s.queries[1], tc.want) ||
+				len(strings.Fields(s.queries[1])) > 8 || strings.Contains(s.queries[1], "artifact") {
+				t.Fatalf("queries %q, wanted full brief and fallback including %q", s.queries, tc.want)
+			}
+			if len(a.noul) == 0 || !strings.Contains(a.noul[0].State, brief) {
+				t.Fatal("Jev did not receive the full brief")
+			}
+		})
 	}
 }

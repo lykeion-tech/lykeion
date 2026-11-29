@@ -244,7 +244,12 @@ func (c *converter) experimentation(h HandIn) {
 		c.problem("a done Experimentation hand-in needs at least one value or output")
 	}
 	for i, o := range h.Outputs {
-		if !c.ev.Saved(o) && !slices.ContainsFunc(h.Values, func(v Value) bool { return v.hasBinding() && v.File == o }) {
+		if c.ev.Saved(o) || slices.ContainsFunc(h.Values, func(v Value) bool { return v.hasBinding() && v.File == o }) {
+			continue
+		}
+		if name := c.ev.outputByKey[o]; name != "" {
+			c.problem("output %d: %q is a saved output key. Use the exact filename %q in outputs.", i+1, o, name)
+		} else {
 			c.problem("output %d: %s was not saved in this study", i+1, o)
 		}
 	}
@@ -300,14 +305,14 @@ func (c *converter) experimentation(h HandIn) {
 func (c *converter) validation(h HandIn) {
 	if c.ev.Mode == "runs" {
 		if len(h.Verdicts) > 0 || len(h.FlaggedErrs) > 0 {
-			c.problem("this study has recorded runs: hand in assessments, not verdicts")
+			c.problem("this study has standing hypotheses and an Experimentation hand-in. Hand in assessments, or use could_not_do if the needed evidence is unavailable")
 		}
 		if len(h.Assessments) == 0 {
 			c.problem("a done Validation hand-in needs at least one assessment")
 		}
 	} else {
 		if len(h.Assessments) > 0 {
-			c.problem("this study has no recorded runs: hand in verdicts, not assessments")
+			c.problem("this study uses claim review. Hand in verdicts or flagged errors")
 		}
 		if len(h.Verdicts) == 0 && len(h.FlaggedErrs) == 0 {
 			c.problem("a done Validation hand-in needs at least one verdict or flagged error")
@@ -454,6 +459,14 @@ func (c *converter) replies(rs []Reply, prev Review) {
 				continue
 			}
 			if !c.declared[id] {
+				_, sentBack := failed[id]
+				if c.column == board.Experimentation && !sentBack && slices.ContainsFunc(c.recs, func(rec NewRecord) bool {
+					v, ok := rec.Body.(review.ValueBody)
+					return ok && identity(v.Name) == id
+				}) {
+					c.problem("reply %d: no earlier failed Experimentation value named %q is available to correct. Remove this reply and keep the value in values.", i+1, r.Item)
+					continue
+				}
 				c.problem("reply %d: corrected, but no item %s is in this hand-in", i+1, r.Item)
 			}
 		case "declined":

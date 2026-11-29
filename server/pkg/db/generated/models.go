@@ -122,6 +122,7 @@ type AgentRunMessage struct {
 	Tool        string          `json:"tool"`
 	Content     json.RawMessage `json:"content"`
 	CreatedAt   time.Time       `json:"created_at"`
+	RawContent  json.RawMessage `json:"raw_content"`
 }
 
 type AgentRunReceipt struct {

@@ -27,7 +27,7 @@ const modeRuns = "runs"
 
 // modeLines tell a Validation run which items its hand-in holds.
 var modeLines = map[string]string{
-	modeRuns: "This study has hypotheses and recorded script runs in Experimentation: hand in an `assessments` entry for every hypothesis, not verdicts or flagged errors.",
+	modeRuns: "This study has standing hypotheses and an Experimentation hand-in. Hand in an `assessments` entry for every hypothesis, using recorded measurements. If the needed evidence is unavailable, explain why in a `could_not_do` hand-in.",
 	"claims": "This study's hypotheses are not checked against recorded runs: hand in `verdicts` and `flagged_errors`, not assessments.",
 }
 

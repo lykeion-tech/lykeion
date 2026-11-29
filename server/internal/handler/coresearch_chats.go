@@ -282,7 +282,7 @@ func coresearchTurnRun(r *http.Request, tx *store.Tx, ws uuid.UUID, c db.Coresea
 	return out, e
 }
 func (h *H) coresearchSteps(w http.ResponseWriter, r *http.Request) {
-	out := []db.AgentRunMessage{}
+	out := []db.AgentRunMessagesAfterRow{}
 	e := h.inWS(r, func(tx *store.Tx, ws, who uuid.UUID) error {
 		c, e := coresearchChat(r, tx, ws, who, false, false)
 		if e != nil {
@@ -312,7 +312,7 @@ func (h *H) coresearchSteps(w http.ResponseWriter, r *http.Request) {
 	})
 	if coresearchAnswer(w, r, e) {
 		if out == nil {
-			out = []db.AgentRunMessage{}
+			out = []db.AgentRunMessagesAfterRow{}
 		}
 		writeJSON(w, 200, out)
 	}
