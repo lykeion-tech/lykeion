@@ -11,6 +11,32 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.0': [
+    {
+      title: 'Studies run further on their own',
+      description:
+        'Teams get a hand-in problem back while they can still fix it, and a leader waiting on a member frees its machine slot for that member. A planning stage that can’t proceed gets one automatic redo, so fewer studies stop to wait for you.',
+      icon: 'team',
+      color: 'blue',
+      details: ['Immediate fixes', 'Team hand-offs', 'Automatic redo'],
+    },
+    {
+      title: 'Ask how much, not only whether',
+      description:
+        'For a descriptive question, a Team can hand in an estimate with a defined measure and method. Jev reviews the method, and Validation reproduces the measurement before the study reports it.',
+      icon: 'search',
+      color: 'green',
+      details: ['Estimate', 'Reviewed method', 'Reproduced measurement'],
+    },
+    {
+      title: 'Claims checked against what agents read',
+      description:
+        'Jev checks Grounding claims against the full text an agent fetched through Sources. Each reported number points to the script run and JSON field that produced it.',
+      icon: 'check',
+      color: 'violet',
+      details: ['Fetched full text', 'Checked claims', 'Traced numbers'],
+    },
+  ],
   '0.1.15': [
     {
       title: 'Draft a To-do from Slack',
