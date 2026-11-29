@@ -38,9 +38,9 @@ for (const { renderer, previous } of [
     expect(bounds.y + bounds.height / 2).toBeCloseTo(viewport.height / 2, 0);
 
     const titles = [
-      'Draft a To-do from Slack',
-      'Organize studies together',
-      'Browse skills installed on your machine',
+      'Studies run further on their own',
+      'Ask how much, not only whether',
+      'Claims checked against what agents read',
     ];
     for (const [index, title] of titles.entries()) {
       await expect(dialog.getByRole('heading', { name: title })).toBeVisible();
