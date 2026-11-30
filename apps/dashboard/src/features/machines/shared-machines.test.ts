@@ -766,10 +766,23 @@ describe('Shared machines', () => {
   });
   it('creates a study without a machine override', async () => {
     const f = fetching();
-    const t = await mount(CreateStudy, () => ({}));
+    const t = await mount(CreateStudy, () => ({}), '/', (c) =>
+      c.setQueryData(keys.agents('w'), [
+        {
+          id: 'a1',
+          name: 'Solo agent',
+          visibility: 'workspace',
+          owner_id: 'u1',
+          stage: 'grounding',
+          archived_at: null,
+        },
+      ]),
+    );
     try {
       expect(t.text()).not.toContain('Machines');
       await t.fill('Describe your study', 'Question');
+      await t.click(/^Assignees$/);
+      await t.click(/^SSolo agent$/);
       await t.submit();
       const body = bodies(f).find((c) => c.path === '/api/cards')!.body;
       expect(body).not.toHaveProperty('machine');

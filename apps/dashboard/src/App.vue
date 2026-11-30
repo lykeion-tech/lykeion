@@ -48,6 +48,7 @@ import { createDaemonSession, daemonSessionKey } from './lib/daemon-session';
 import { keys } from './api/keys';
 import { useCoresearchFiles, useCoresearchProject } from './features/coresearch/api';
 import { useAristotle } from './features/coresearch/aristotle';
+import { lastPage } from './state/last-page';
 import ConversationRail from './features/coresearch/ConversationRail.vue';
 import SidebarBrand, { brandSwitches } from './ui/SidebarBrand.vue';
 import AristotleWindow from './features/aristotle-window/AristotleWindow.vue';
@@ -441,7 +442,7 @@ watch(
         if (state.accepted && route.path === '/signin') {
           const invite = readText('lykeion.invite', 'session');
           const slack = takeSlackLink();
-          const target = slack || (invite ? '/invite/' + encodeURIComponent(invite) : '/coresearch');
+          const target = slack || (invite ? '/invite/' + encodeURIComponent(invite) : lastPage());
           switchingAccount.value = true;
           await router.replace(target);
           if (!current()) return;
@@ -1373,10 +1374,14 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--surface) 35%, transparent);
   margin: 4px -4px;
 }
+/* The same inset on both sides, so the menu sits centred in the sidebar. */
 .workspace-popup {
-  left: 8px;
+  left: var(--sidebar-end-inset);
   bottom: 48px;
-  width: min(calc(var(--sidebar-width) - var(--sidebar-end-inset) - 8px), calc(100vw - 16px));
+  width: min(
+    calc(var(--sidebar-width) - 2 * var(--sidebar-end-inset)),
+    calc(100vw - 2 * var(--sidebar-end-inset))
+  );
   max-height: calc(100dvh - 60px);
   overflow-y: auto;
 }

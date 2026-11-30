@@ -26,6 +26,8 @@ type StudyDraftIn struct {
 	StartDate  *time.Time `json:"start_date"`
 	Deadline   *time.Time `json:"deadline"`
 	Priority   string     `json:"priority"`
+	// Report false skips the drafted study's end-of-study report; absent means true.
+	Report     *bool `json:"report"`
 	saveToTodo bool
 }
 
@@ -167,7 +169,7 @@ func (h *H) draftStudy(ctx context.Context, tx *store.Tx, ws, user uuid.UUID, in
 		if err != nil {
 			return err
 		}
-		if err := tx.CreateStudyDraft(ctx, ap.ID, store.StudyDraft{ResearchID: in.ResearchID, StartDate: in.StartDate, Deadline: in.Deadline, Priority: in.Priority, SaveToTodo: in.saveToTodo}); err != nil {
+		if err := tx.CreateStudyDraft(ctx, ap.ID, store.StudyDraft{ResearchID: in.ResearchID, StartDate: in.StartDate, Deadline: in.Deadline, Priority: in.Priority, SaveToTodo: in.saveToTodo, NoReport: in.Report != nil && !*in.Report}); err != nil {
 			return err
 		}
 		apID = ap.ID

@@ -75,6 +75,31 @@ func TestFinishWorkflowKeepsDone(t *testing.T) {
 	}
 }
 
+func TestFinishWithoutReportQueuesNone(t *testing.T) {
+	l := newLab(t)
+	l.legacy = true
+	l.jev(t, 200, levels(nil))
+	a := l.agent(t, "Curie", "claude", "", "You are Curie.")
+	c := l.scoped(t, "grounding", "grounding", a)
+	if _, err := l.env.Owner.Exec(context.Background(), "UPDATE card SET report = false WHERE id = $1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	l.done(t, c.ID)
+	if items := l.inbox(t, c.ID, "done"); len(items) != 1 {
+		t.Fatalf("done items: %v", items)
+	}
+	if got := l.reportRecipients(t, c.ID); len(got) != 0 {
+		t.Fatalf("report recipients %v", got)
+	}
+	var builds int
+	if err := l.env.Owner.QueryRow(context.Background(), "SELECT count(*) FROM report_build WHERE card_id = $1", c.ID).Scan(&builds); err != nil {
+		t.Fatal(err)
+	}
+	if builds != 0 {
+		t.Fatalf("report builds %d", builds)
+	}
+}
+
 func TestStoppedStudyRaisesNoReport(t *testing.T) {
 	l := newLab(t)
 	c, item := l.heldStudy(t)

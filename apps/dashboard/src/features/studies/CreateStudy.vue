@@ -99,6 +99,8 @@ async function pick(event: Event) {
   await files.add(picked);
 }
 const assignee = ref<Picked | null>(props.assignee ? { ...props.assignee } : null);
+// Leaving the study to the built-in Teams is a choice made in the Assignees menu.
+const builtIn = ref(false);
 function initialRange(): Range {
   if (props.coresearchDraft) return { from: props.coresearchDraft.stage, to: props.coresearchDraft.stage };
   const a = props.assignee;
@@ -138,6 +140,20 @@ function dropWorkflow() {
   range.value = initialRange();
 }
 const todo = ref(false);
+// Whether the finished study writes its report; To-do, Workflow and Coresearch drafts don't carry the choice.
+const writesReport = ref(true);
+const showsReport = computed(() => !props.coresearchDraft && !todo.value && !workflowSlug.value);
+const reportOptions = [
+  {
+    value: true,
+    label: 'Draft paper',
+    hint: 'Writes the study report at the end, ready to draft a paper in Cowrite.',
+  },
+  { value: false, label: 'No paper', hint: 'The study ends with its last stage.' },
+];
+const sendsReport = computed(() =>
+  showsReport.value && !writesReport.value ? { report: false } : {},
+);
 const proposalStage = computed(() => {
   switch (range.value.from) {
     case 'hypotheses':
@@ -277,6 +293,7 @@ const blocked = computed(
     (mode.value === 'agent'
       ? !agentPrompt.value.trim() || !draftingAgent.value || files.items.value.length > 0
       : !question.value.trim() ||
+        (!assignee.value && !builtIn.value) ||
         unstaged.value ||
         !!todoIssue.value ||
         ((todo.value || props.coresearchDraft) && !proposalAssignee.value) ||
@@ -351,6 +368,7 @@ async function submit() {
           start_date: startDate.value ? `${startDate.value}T00:00:00Z` : null,
           deadline: deadline.value ? new Date(`${deadline.value}T23:59:59`).toISOString() : null,
           priority: priority.value,
+          ...sendsReport.value,
         },
         undefined,
         { workspace },
@@ -379,6 +397,7 @@ async function submit() {
     ...(assignee.value ? { assignee: assignee.value } : {}),
     ...(workflowSlug.value ? { workflow: workflowSlug.value } : {}),
     ...(sendsRange.value || workflowSlug.value ? { scope: range.value } : {}),
+    ...sendsReport.value,
   };
   try {
     await api<Card>('POST', '/api/cards', fields, undefined, { workspace });
@@ -570,6 +589,7 @@ onUnmounted(() => {
             v-model="assignee"
             v-model:range="range"
             v-model:todo="todo"
+            v-model:built-in="builtIn"
             one-agent
             :single-stage="!!coresearchDraft"
             default-label="Assignees"
@@ -593,6 +613,41 @@ onUnmounted(() => {
               <Icon name="close" :size="12" />
             </button>
           </span>
+          <div v-if="showsReport" class="property-anchor">
+            <button
+              type="button"
+              class="property-pill"
+              aria-label="Draft paper"
+              :aria-expanded="menu === 'report'"
+              @click="openMenu('report')"
+            >
+              <Icon name="file" :size="14" /><span>{{
+                writesReport ? 'Draft paper' : 'No paper'
+              }}</span>
+            </button>
+            <div
+              v-if="menu === 'report'"
+              class="composer-menu compact-menu report-menu"
+              role="menu"
+              aria-label="Draft paper"
+            >
+              <button
+                v-for="option in reportOptions"
+                :key="option.label"
+                type="button"
+                role="menuitemradio"
+                :aria-checked="writesReport === option.value"
+                @click="
+                  writesReport = option.value;
+                  closeMenu();
+                "
+              >
+                <span class="report-option"
+                  ><span>{{ option.label }}</span><small>{{ option.hint }}</small></span
+                ><Icon v-if="writesReport === option.value" name="check" :size="14" />
+              </button>
+            </div>
+          </div>
           <div class="property-anchor">
             <button
               type="button"
@@ -1062,6 +1117,29 @@ onUnmounted(() => {
 .project-pill span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.report-menu {
+  width: 300px;
+}
+.report-menu > button {
+  align-items: flex-start;
+  gap: 8px;
+  white-space: normal;
+}
+.report-option {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.report-menu > button > :deep(svg) {
+  flex: none;
+  margin-top: 2px;
+}
+.report-menu small {
+  margin-left: 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 .project-menu {
   top: calc(100% + 6px);

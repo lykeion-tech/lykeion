@@ -141,3 +141,6 @@ RETURNING *;
 
 -- name: SetCoresearchRunAgent :one
 UPDATE agent_run SET agent_id = @agent_id WHERE workspace_id = @workspace_id AND id = @id AND kind = 'coresearch' RETURNING *;
+
+-- name: SetCoresearchProjectSource :exec
+UPDATE coresearch_project SET source_card_id = @source_card_id::uuid WHERE workspace_id = app_workspace() AND id = @id;

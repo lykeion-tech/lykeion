@@ -12,6 +12,7 @@ import {
   watch,
 } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
+import { useRoute } from 'vue-router';
 import { Square } from '@lucide/vue';
 import Icon from '../../ui/Icon.vue';
 import StudyPullRequests from './StudyPullRequests.vue';
@@ -22,6 +23,7 @@ import StudyReview from './StudyReview.vue';
 import StudyNotebook from './StudyNotebook.vue';
 import StudyDescriptionControls from './StudyDescriptionControls.vue';
 import StudyParticipants from './StudyParticipants.vue';
+import StudyPaperCard from './StudyPaperCard.vue';
 import CommentFiles from './CommentFiles.vue';
 import CommentFilePicker from './CommentFilePicker.vue';
 import { uploadAttachment } from '../../api/queries';
@@ -213,6 +215,7 @@ const me = useMe();
 const { pins, togglePin } = usePins();
 
 const c = computed(() => card.data.value);
+const route = useRoute();
 const agentsWorking = computed(
   () =>
     c.value?.state === 'working' &&
@@ -258,6 +261,21 @@ const resourceReads = computed(() =>
 );
 const readErrors = computed(() => resourceReads.value.filter((read) => read.error));
 const transcriptPending = computed(() => resourceReads.value.some((read) => read.pending));
+// The study scrolls inside .transcript-scroll, so the router's window scroll can't reach
+// #paper-draft. Activity renders above the card as it loads, so scroll once it has loaded,
+// and only once per visit so later refetches don't move the page.
+let scrolledToPaper = '';
+watch(
+  () => [route.hash, c.value?.id, c.value?.has_report, transcriptPending.value] as const,
+  async ([hash, id, hasReport, pending]) => {
+    if (hash !== '#paper-draft') scrolledToPaper = '';
+    if (hash !== '#paper-draft' || !id || !hasReport || pending || scrolledToPaper === id) return;
+    scrolledToPaper = id;
+    await nextTick();
+    document.getElementById('paper-draft')?.scrollIntoView({ block: 'start' });
+  },
+  { immediate: true },
+);
 function jevOutcomeClass(text: string) {
   const outcome = text.slice(text.lastIndexOf(' · ') + 3);
   if (outcome.startsWith('good to go')) return 'jev-pass';
@@ -676,6 +694,7 @@ function pin() {
           <RouterLink v-if="c.has_report" class="report-link" :to="'/decisions/report/' + id"
             >Go to the report</RouterLink
           >
+          <StudyPaperCard v-if="c.has_report" :card-id="id" :study-number="c.number" />
           <section
             v-if="generatedFiles.length"
             class="generated-files"
@@ -835,14 +854,16 @@ function pin() {
             <label for="study-research">Project</label>
             <div class="v">
               <span class="property-icon"><Icon name="folder" :size="13" /></span>
-              <SelectPicker>
+              <SelectPicker align="end">
                 <select
                   id="study-research"
                   aria-label="Project"
                   :value="c.research_id ?? ''"
                   :disabled="propertyBusy || researches.isPending.value"
                   @change="
-                    saveProperty({ research_id: ($event.target as HTMLSelectElement).value || null })
+                    saveProperty({
+                      research_id: ($event.target as HTMLSelectElement).value || null,
+                    })
                   "
                 >
                   <option value="">No project</option>
@@ -2006,6 +2027,20 @@ function pin() {
 .property-assignee .v,
 .property-project .v {
   flex-wrap: nowrap;
+}
+/* The picker fills the row and reads like the other property values until hovered. */
+.property-project .v > .select-picker {
+  flex: 1;
+}
+.property-project :deep(.select-picker-trigger) {
+  min-height: 28px;
+  gap: 4px;
+  padding: 4px;
+  border-color: transparent;
+  background: transparent;
+}
+.property-project :deep(.select-picker-trigger:hover) {
+  background: var(--hover);
 }
 .property-assignee .v {
   align-items: flex-start;

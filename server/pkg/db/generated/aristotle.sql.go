@@ -415,6 +415,36 @@ func (q *Queries) InsertCoresearchTurnReceipt(ctx context.Context, arg InsertCor
 	return err
 }
 
+const latestCowriteConversation = `-- name: LatestCowriteConversation :one
+SELECT c.id, c.workspace_id, c.owner_id, c.agent_id, c.project_id, c.chat_id, c.title, c.is_welcome, c.snapshot_harness, c.snapshot_model, c.snapshot_instructions, c.created_at, c.updated_at, c.research_id, c.pinned_at, c.archived_at FROM coresearch_conversation c JOIN coresearch_chat ch ON ch.workspace_id=c.workspace_id AND ch.id=c.chat_id
+WHERE c.workspace_id=app_workspace() AND c.owner_id=app_user() AND c.project_id= $1 AND ch.mode='cowrite' AND c.archived_at IS NULL
+ORDER BY c.updated_at DESC,c.id DESC LIMIT 1
+`
+
+func (q *Queries) LatestCowriteConversation(ctx context.Context, projectID uuid.UUID) (CoresearchConversation, error) {
+	row := q.db.QueryRow(ctx, latestCowriteConversation, projectID)
+	var i CoresearchConversation
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.OwnerID,
+		&i.AgentID,
+		&i.ProjectID,
+		&i.ChatID,
+		&i.Title,
+		&i.IsWelcome,
+		&i.SnapshotHarness,
+		&i.SnapshotModel,
+		&i.SnapshotInstructions,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ResearchID,
+		&i.PinnedAt,
+		&i.ArchivedAt,
+	)
+	return i, err
+}
+
 const listCoresearchConversations = `-- name: ListCoresearchConversations :many
 SELECT c.id, c.workspace_id, c.owner_id, c.agent_id, c.project_id, c.chat_id, c.title, c.is_welcome, c.snapshot_harness, c.snapshot_model, c.snapshot_instructions, c.created_at, c.updated_at, c.research_id, c.pinned_at, c.archived_at,p.mode,coalesce((
     SELECT left(CASE WHEN p.mode='experiment' AND m.kind='reply'

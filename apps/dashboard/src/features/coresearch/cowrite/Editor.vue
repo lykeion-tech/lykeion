@@ -289,11 +289,9 @@ function jump(line: number) {
   });
   view.focus();
 }
+// The panel focuses its Find field; focusing the view would send typing into the paper.
 function searchFile() {
-  if (view) {
-    openSearchPanel(view);
-    view.focus();
-  }
+  if (view) openSearchPanel(view);
 }
 async function settle(id: string, verdict: 'keep' | 'undo') {
   try {
@@ -421,7 +419,19 @@ onMounted(async () => {
       indentOnInput(),
       StreamLanguage.define(stex),
       syntaxHighlighting(latexHighlight),
-      search(),
+      // At the top, the panel stays clear of the chat composer docked over the bottom.
+      search({ top: true }),
+      EditorState.phrases.of({
+        next: 'Next',
+        previous: 'Previous',
+        all: 'Select all',
+        'match case': 'Match case',
+        regexp: 'Regex',
+        'by word': 'Whole word',
+        replace: 'Replace',
+        'replace all': 'Replace all',
+        close: 'Close search',
+      }),
       autocompletion({
         override: [
           latexCompletions({
@@ -574,6 +584,115 @@ defineExpose({
   <div class="manuscript-editor-shell"><div ref="host" class="manuscript-editor" /></div>
 </template>
 <style>
+/* CodeMirror's find/replace panel, in the dashboard's controls. Its options are
+   checkboxes inside labels; they stay in the DOM (and focusable) but show as chips. */
+.manuscript-editor .cm-panels {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.manuscript-editor .cm-panel.cm-search,
+.manuscript-editor .cm-search .cm-textfield,
+.manuscript-editor .cm-search .cm-button,
+.manuscript-editor .cm-search label {
+  font-family:
+    'Inter Variable',
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-size: 13px;
+}
+.manuscript-editor .cm-panel.cm-search {
+  padding: 8px 40px 8px 10px;
+  line-height: 18px;
+}
+.manuscript-editor .cm-search input,
+.manuscript-editor .cm-search button,
+.manuscript-editor .cm-search label {
+  margin: 3px 6px 3px 0;
+  vertical-align: middle;
+}
+.manuscript-editor .cm-search .cm-textfield {
+  width: 220px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--text);
+}
+.manuscript-editor .cm-search .cm-textfield::placeholder {
+  color: var(--muted);
+}
+.manuscript-editor .cm-search .cm-textfield:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+.manuscript-editor .cm-search .cm-button,
+.manuscript-editor .cm-search label {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  background-image: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.manuscript-editor .cm-search .cm-button:hover,
+.manuscript-editor .cm-search label:hover {
+  background: var(--hover);
+}
+.manuscript-editor .cm-search .cm-button:active {
+  background-image: none;
+}
+/* CodeMirror's own theme shrinks labels to 80% with a more specific selector. */
+.manuscript-editor .cm-editor .cm-panel.cm-search label {
+  font-size: 13px;
+}
+/* Option chips use the theme's accent: --primary-text keeps 4.5:1 as text. */
+.manuscript-editor .cm-search label {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  border-radius: 14px;
+  color: var(--primary-text);
+  white-space: nowrap;
+}
+.manuscript-editor .cm-search label:has(input:checked) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.manuscript-editor .cm-search label:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.manuscript-editor .cm-search input[type='checkbox'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+.manuscript-editor .cm-search [name='close'] {
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 18px;
+  cursor: pointer;
+}
+.manuscript-editor .cm-search [name='close']:hover {
+  background: var(--hover);
+  color: var(--text);
+}
 /* The dashboard turns font synthesis off; the paper's mono face has no italic
    of its own, so comment lines need the synthesised slant L2 draws. */
 .coresearch .manuscript-editor,

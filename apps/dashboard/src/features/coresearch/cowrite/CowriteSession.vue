@@ -51,6 +51,7 @@ import {
   labelsOf,
   parseTexLog,
 } from './lib/manuscript';
+import { shouldAutoBuild } from './lib/auto-build';
 import { docPath, useBuilds, useVersions } from './api';
 import { keys } from '../api';
 import type { Doc, Comment, Change, Version } from './types';
@@ -697,6 +698,17 @@ async function build() {
     compiling.value = false;
   }
 }
+// Compile once per opened paper, after its build list has loaded.
+let autoBuilt = '';
+watch(
+  () => [props.project.id, builds.isSuccess.value] as const,
+  ([id, loaded]) => {
+    if (!loaded || autoBuilt === id) return;
+    autoBuilt = id;
+    if (shouldAutoBuild(latestBuild.value, !!props.project.archived_at)) void build();
+  },
+  { immediate: true },
+);
 </script>
 <template>
   <div class="task-screen coresearch-project-main">

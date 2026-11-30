@@ -1,12 +1,21 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { h, nextTick, ref, type Component } from 'vue';
 import type { ReportNode as Node, StudyReport } from '../../api/types';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
 import ReportNode from './ReportNode.vue';
 import ReportPane from './ReportPane.vue';
+import StudyReportView from './StudyReport.vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { keys } from '../../api/keys';
+import { workspaceId } from '../../api/session';
 
+vi.mock('./ReportGraph.vue', () => ({ default: { render: () => null } }));
 const disposals: (() => void)[] = [];
-afterEach(() => disposals.splice(0).forEach((dispose) => dispose()));
+afterEach(() => {
+  disposals.splice(0).forEach((dispose) => dispose());
+  vi.unstubAllGlobals();
+});
 
 function mount(component: Component, props: () => Record<string, unknown>) {
   const root = node('root');
@@ -234,7 +243,11 @@ it('expands the recorded hand-in and collapses it again', async () => {
 it('opens the matching review tab when a graph node is selected', async () => {
   const selected = ref<string | null>('rec:r1');
   const graphSelection = ref(1);
-  const root = mount(ReportPane, () => ({ report, selected: selected.value, graphSelection: graphSelection.value }));
+  const root = mount(ReportPane, () => ({
+    report,
+    selected: selected.value,
+    graphSelection: graphSelection.value,
+  }));
   await nextTick();
   expect(byText(root, 'Sources').props['aria-selected']).toBe(true);
   selected.value = 'rec:r5';
@@ -252,12 +265,70 @@ it('opens the matching review tab when a graph node is selected', async () => {
 });
 
 it('shows who found a source without a duplicate expandable agent row', async () => {
-  const r: StudyReport = { ...report, nodes: report.nodes.map((n) => n.id === 'rec:r1' ? { ...n, agent: 'Researcher', run_id: 'run-123', column: 'grounding' } : n) };
+  const r: StudyReport = {
+    ...report,
+    nodes: report.nodes.map((n) =>
+      n.id === 'rec:r1' ? { ...n, agent: 'Researcher', run_id: 'run-123', column: 'grounding' } : n,
+    ),
+  };
   const root = mount(ReportPane, () => ({ report: r, selected: 'rec:r1' }));
   press(folds(root).find((n) => textOf(n).includes('Who found it'))!);
   await nextTick();
   expect(textOf(root)).toContain('Studyt');
   expect(textOf(root)).toContain('StageGrounding');
   expect(textOf(root)).not.toContain('run-123');
-  expect(all(root).some((n) => n.tag === 'button' && textOf(n).trim() === 'Researcher')).toBe(false);
+  expect(all(root).some((n) => n.tag === 'button' && textOf(n).trim() === 'Researcher')).toBe(
+    false,
+  );
+});
+
+async function mountReport(extras: string) {
+  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise(() => {})),
+  );
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
+  workspaceId.value = 'lab';
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  client.setQueryData(keys.studyReport('lab', 'c'), { ...report, extras });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
+  });
+  await router.push('/');
+  const root = node('root');
+  const app = createTreeApp({ render: () => h(StudyReportView, { cardId: 'c' }) });
+  app.use(VueQueryPlugin, { queryClient: client });
+  app.use(router);
+  app.mount(root);
+  disposals.push(() => {
+    app.unmount();
+    client.clear();
+  });
+  await nextTick();
+  return root;
+}
+
+it('links the report header to the study paper draft once processed', async () => {
+  const root = await mountReport('ready');
+  const link = all(root).find((n) => n.tag === 'a' && textOf(n).trim() === 'Draft paper');
+  expect(link?.props.href).toBe('/studies/c#paper-draft');
+});
+it('disables the Draft paper button while the report processes', async () => {
+  const root = await mountReport('pending');
+  const button = all(root).find((n) => n.tag === 'button' && textOf(n).includes('Draft paper'))!;
+  expect('disabled' in button.props).toBe(true);
+  expect(button.props['aria-describedby']).toBe('draft-paper-note');
+  const note = all(root).find((n) => n.props.id === 'draft-paper-note')!;
+  expect(textOf(note)).toBe('Available when the report finishes processing');
 });

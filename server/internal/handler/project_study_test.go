@@ -116,3 +116,25 @@ func TestCreateProjectStudyRollsBackWhenItsEventFails(t *testing.T) {
 		t.Fatal("failed creation left a card or event behind")
 	}
 }
+
+func TestCreateStudyRecordsReportChoice(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	token := s.signIn(t, "report-choice@lab.org")
+	ws := s.workspace(t, token, "report-choice")
+	var off, on struct {
+		ID string `json:"id"`
+	}
+	if code := s.call(t, "POST", "/api/cards", token, ws.ID, map[string]any{"question": "Does this study need a report?", "report": false}, &off); code != 201 {
+		t.Fatalf("create without report: %d", code)
+	}
+	if code := s.call(t, "POST", "/api/cards", token, ws.ID, map[string]any{"question": "Does this other study need one?"}, &on); code != 201 {
+		t.Fatalf("create: %d", code)
+	}
+	if n := s.count(t, `SELECT count(*) FROM card WHERE id=$1 AND NOT report`, off.ID); n != 1 {
+		t.Fatalf("report=false not saved: %d", n)
+	}
+	if n := s.count(t, `SELECT count(*) FROM card WHERE id=$1 AND report`, on.ID); n != 1 {
+		t.Fatalf("report should default on: %d", n)
+	}
+}
