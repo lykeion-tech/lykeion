@@ -120,7 +120,6 @@ async function create() {
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
-  border-top: 1px solid var(--border);
 }
 .study-paper-template {
   width: 170px;
