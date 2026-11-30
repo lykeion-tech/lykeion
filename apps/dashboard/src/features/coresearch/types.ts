@@ -12,6 +12,7 @@ export interface ProjectRow {
   archived_at: string | null;
   updated_at: string;
   role: 'owner' | 'member';
+  source_card_id?: string | null;
 }
 export interface ChatRow {
   id: string;

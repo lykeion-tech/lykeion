@@ -12,6 +12,7 @@ import {
   watch,
 } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
+import { useRoute } from 'vue-router';
 import { Square } from '@lucide/vue';
 import Icon from '../../ui/Icon.vue';
 import StudyPullRequests from './StudyPullRequests.vue';
@@ -214,6 +215,17 @@ const me = useMe();
 const { pins, togglePin } = usePins();
 
 const c = computed(() => card.data.value);
+// The study scrolls inside .transcript-scroll, so the router's window scroll can't reach #paper-draft.
+const route = useRoute();
+watch(
+  () => [route.hash, c.value?.has_report] as const,
+  async ([hash, hasReport]) => {
+    if (hash !== '#paper-draft' || !hasReport) return;
+    await nextTick();
+    document.getElementById('paper-draft')?.scrollIntoView({ block: 'start' });
+  },
+  { immediate: true },
+);
 const agentsWorking = computed(
   () =>
     c.value?.state === 'working' &&

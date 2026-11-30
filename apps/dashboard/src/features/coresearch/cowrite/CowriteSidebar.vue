@@ -3,11 +3,13 @@ import type { ChatRow } from '../types';
 import type { Conversation } from '../aristotle';
 import ConversationActions from '../ConversationActions.vue';
 import FileMenu from './FileMenu.vue';
+import SourceStudyLink from './SourceStudyLink.vue';
 import Icon from '../../../ui/Icon.vue';
 import { formatAgo } from './lib/pane-time';
 const props = withDefaults(
   defineProps<{
     name: string;
+    sourceCardId?: string | null;
     chats: ChatRow[];
     activeChatId?: string;
     tab?: 'files' | 'chats';
@@ -44,6 +46,7 @@ const row = 'flex h-8 items-center gap-2.5 mx-0.5 rounded-lg px-2 type-body';
       <span class="tsb-project"
         ><span class="tsb-project-name" :title="name">{{ name }}</span></span
       >
+      <SourceStudyLink v-if="sourceCardId" :source-card-id="sourceCardId" />
     </div>
     <section class="tsb-members" aria-label="Members">
       <div class="tsb-members-header">

@@ -182,6 +182,22 @@ const showToggle = computed(() => !(paneOpen.value && (paneFocused.value || narr
             <p v-if="validationSummary" class="type-caption">Validation · {{ validationSummary }}</p>
             <p v-if="report.hand_in" class="type-caption hand-in-by">{{ handInBy }}</p>
           </div>
+          <RouterLink
+            v-if="report.extras !== 'pending'"
+            class="button primary compact draft-paper"
+            :to="'/studies/' + cardId + '#paper-draft'"
+            >Draft paper</RouterLink
+          >
+          <button
+            v-else
+            type="button"
+            class="button primary compact draft-paper"
+            disabled
+            title="Available when the report finishes processing"
+          >
+            Draft paper
+            <span class="draft-paper-note type-caption">Available when the report finishes processing</span>
+          </button>
         </header>
         <details v-if="report.replay" class="report-notice report-replay">
           <summary>Official automatic replay</summary>
@@ -299,8 +315,25 @@ const showToggle = computed(() => !(paneOpen.value && (paneFocused.value || narr
   align-items: flex-start;
   gap: 16px;
 }
+.report-header {
+  flex-wrap: wrap;
+}
+.draft-paper {
+  flex: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.draft-paper-note {
+  display: none;
+}
+.draft-paper:focus-visible .draft-paper-note,
+.draft-paper:hover .draft-paper-note {
+  display: block;
+}
 .report-heading {
   flex: 1;
+  min-width: 240px;
   min-width: 0;
 }
 .report-heading h1 {

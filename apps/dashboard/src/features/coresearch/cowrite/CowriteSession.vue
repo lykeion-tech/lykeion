@@ -704,6 +704,7 @@ async function build() {
       ><CowriteSidebar
         v-model:tab="tab"
         :name="project.name"
+        :source-card-id="project.source_card_id"
         :chats="chats.data.value ?? []"
         :active-chat-id="chat?.id"
         :chat-titles="chatTitles"

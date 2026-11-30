@@ -793,6 +793,10 @@ Each chat appears in one workspace project at a time. Select another project to 
 
 Archived chats also appear under **Archived** in the owner's Coresearch sidebar. Expand the section to open a chat or choose **Unarchive** from its three-dot menu. A chat keeps its project link when archived or restored.
 
+## Draft a paper from a finished study
+
+When a study finishes, its Activity shows a **Paper draft** card. Choose a template and select **Create paper** to open a Cowrite project with the study's question, method, results, figures and recorded sources already filled in. Only you can see it until you invite collaborators. The card is available once the study report finishes processing.
+
 ## Keep work understandable
 
 Use a clear project name and separate conversations when the question changes. The Coresearch list supports renaming and archiving projects; review the archive confirmation before applying it. Returning to an existing project preserves its context better than starting duplicate work.
