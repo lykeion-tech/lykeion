@@ -110,7 +110,9 @@ describe('the study paper draft card', () => {
     expect(textOf(root)).toContain('Open paper');
     expect(textOf(root)).not.toContain('Paper draft');
     const link = all(root).find((n) => textOf(n) === 'Open paper')!;
-    expect(JSON.stringify(link.props)).toContain('/coresearch/conversations/c1');
+    // The Cowrite editor lives on the project route; the conversation route shows only the chat.
+    expect(JSON.stringify(link.props)).toContain('/coresearch/p1');
+    expect(JSON.stringify(link.props)).not.toContain('conversations');
   });
   it('links to the project when the paper has no chat', async () => {
     const { root } = await mount(

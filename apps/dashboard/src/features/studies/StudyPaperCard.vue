@@ -31,11 +31,8 @@ const sources = computed(
   () => report.data.value?.nodes.filter((n) => n.kind === 'paper').length ?? 0,
 );
 const latest = computed(() => papers.data.value?.[0]);
-const openTo = computed(() =>
-  latest.value?.conversation_id
-    ? `/coresearch/conversations/${latest.value.conversation_id}`
-    : `/coresearch/${latest.value?.project_id}`,
-);
+// The Cowrite editor mounts on the project route; the conversation route shows only the chat.
+const openTo = computed(() => `/coresearch/${latest.value?.project_id}`);
 
 async function create() {
   if (busy.value || processing.value) return;
