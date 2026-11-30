@@ -119,5 +119,5 @@ WHERE c.workspace_id=app_workspace() AND c.owner_id=app_user() AND c.id=$1
 
 -- name: LatestCowriteConversation :one
 SELECT c.* FROM coresearch_conversation c JOIN coresearch_chat ch ON ch.workspace_id=c.workspace_id AND ch.id=c.chat_id
-WHERE c.workspace_id=app_workspace() AND c.owner_id=app_user() AND c.project_id= @project_id AND ch.mode='cowrite'
+WHERE c.workspace_id=app_workspace() AND c.owner_id=app_user() AND c.project_id= @project_id AND ch.mode='cowrite' AND c.archived_at IS NULL
 ORDER BY c.updated_at DESC,c.id DESC LIMIT 1;

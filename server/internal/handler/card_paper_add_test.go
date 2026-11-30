@@ -119,6 +119,11 @@ func TestPaperAddCreatesViewerConversation(t *testing.T) {
 	if again := s.addToPaper(t, b, w.ID, second, created.ProjectID, 200); again.ConversationID != out.ConversationID {
 		t.Fatalf("second add %s, first %s", again.ConversationID, out.ConversationID)
 	}
+	// An archived conversation is skipped: a fresh one is created.
+	s.mustUpdate(t, `UPDATE coresearch_conversation SET archived_at = now() WHERE id = $1`, out.ConversationID)
+	if fresh := s.addToPaper(t, b, w.ID, second, created.ProjectID, 200); fresh.ConversationID == out.ConversationID || fresh.ConversationID == created.ConversationID {
+		t.Fatalf("archived conversation reused: %s", fresh.ConversationID)
+	}
 }
 
 func TestPaperAddPrivateProject404(t *testing.T) {
