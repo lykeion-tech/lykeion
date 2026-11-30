@@ -31,7 +31,7 @@ test('built-in stage Teams show and filter by General-purpose domain', async ({ 
   await expect(page.locator('.team-settings')).toContainText('General-purpose');
 });
 
-test('a study with no Team picked gets the built-in Team for its chosen stage', async ({
+test('a study left to the built-in Teams gets the one for its chosen stage', async ({
   page,
 }) => {
   const ws = await builtInWorkspace(page.request);
@@ -65,7 +65,8 @@ test('a study with no Team picked gets the built-in Team for its chosen stage', 
   await expect(menu.getByText('Agents', { exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: /Picker lab agent/ })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Unassigned' })).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Assignees' }).click();
+  await expect(dialog.getByRole('button', { name: /^Create study/ })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
   await dialog.getByRole('button', { name: 'Stages', exact: true }).click();
   const stages = dialog.getByRole('menu', { name: 'Study stages' });
   await stages.getByRole('menuitemcheckbox', { name: 'Hypotheses' }).click();
@@ -141,8 +142,10 @@ test('a workspace without a built-in Team shows why a study can’t start', asyn
     .getByRole('textbox', { name: 'Describe your study' })
     .fill(`Who works this without built-in Teams? ${Date.now()}`);
 
-  await dialog.getByRole('button', { name: /^Create study/ }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('No built-in Team for Grounding');
+  // With no built-in Teams there is nothing to leave the study to, so it waits for an assignee.
+  await dialog.getByRole('button', { name: 'Assignees', exact: true }).click();
+  await expect(dialog.getByRole('menuitem', { name: /^All built-in Teams/ })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /^Create study/ })).toBeDisabled();
 });
 
 test('custom Team settings save profile and workspace access', async ({ page }) => {

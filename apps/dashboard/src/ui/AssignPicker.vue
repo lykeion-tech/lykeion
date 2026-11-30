@@ -33,6 +33,11 @@ const props = defineProps<{
 const assignee = defineModel<Picked | null>({ required: true });
 const range = defineModel<Range>('range', { required: true });
 const todo = defineModel<boolean>('todo');
+// Bound only where leaving the study to the built-in Teams must be an explicit choice.
+const builtIn = defineModel<boolean>('builtIn');
+const offersBuiltIn = computed(
+  () => builtIn.value !== undefined && !props.agentOnly && !props.singleStage,
+);
 const emit = defineEmits<{ open: []; picked: [last: boolean] }>();
 
 const agentList = useAgents();
@@ -91,7 +96,12 @@ const isSet = computed(
 // An Autoresearch must name its assignee; a study left alone gets built-in Teams.
 const name = computed(() => {
   const a = assignee.value;
-  if (!a) return props.agents ? '' : (props.defaultLabel ?? 'Built-in Teams');
+  if (!a)
+    return props.agents
+      ? ''
+      : builtIn.value
+        ? 'Built-in Teams'
+        : (props.defaultLabel ?? 'Built-in Teams');
   if (!('teams' in a)) return agentList.data.value?.find((x) => x.id === a.id)?.name ?? 'Agent';
   if (isSet.value) return 'Your Team set';
   return teamDisplayParts(
@@ -218,6 +228,7 @@ function closeMenu() {
 }
 function assign(value: Picked | null, last = false, isSet = false) {
   stageChosen.value = false;
+  if (builtIn.value !== undefined) builtIn.value = false;
   assignee.value = value;
   setPick.value = isSet ? value : null;
   // One Team keeps its own stage; a set and any other assignee run end to end.
@@ -234,6 +245,11 @@ function assign(value: Picked | null, last = false, isSet = false) {
           : { from: 'grounding', to: 'validation' };
   emit('picked', last);
   closeMenu();
+}
+// The built-in Teams work each stage of the chosen range.
+function assignBuiltIn() {
+  assign(null);
+  builtIn.value = true;
 }
 function toggleStage(stage: Column) {
   if (props.singleStage) {
@@ -302,11 +318,15 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
         type="button"
         class="property-pill assignee-pill"
         :aria-label="
-          !assignee && defaultLabel ? defaultLabel : name ? `Assignee: ${name}` : 'Unassigned'
+          !assignee && !builtIn && defaultLabel
+            ? defaultLabel
+            : name
+              ? `Assignee: ${name}`
+              : 'Unassigned'
         "
         @click="openMenu('assignee')"
       >
-        <span v-if="assignee || !defaultLabel" class="availability-icon">
+        <span v-if="assignee || builtIn || !defaultLabel" class="availability-icon">
           <AvatarDisplay
             v-if="name && !buttonLabel && selectedAvatar"
             :value="selectedAvatar.startsWith('emoji:') ? selectedAvatar.slice(6) : selectedAvatar"
@@ -318,7 +338,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
             ><Aristotle still
           /></span>
           <Icon
-            v-else-if="name && !buttonLabel && assignee?.type === 'team'"
+            v-else-if="name && !buttonLabel && (assignee?.type === 'team' || (builtIn && !assignee))"
             name="team"
             :size="14"
           />
@@ -384,6 +404,15 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
           :key="group.label"
         >
           <p v-if="group.teams.length" class="menu-group">{{ group.label }}</p>
+          <button
+            v-if="group.label === 'Built-in Teams' && group.teams.length && offersBuiltIn"
+            type="button"
+            role="menuitem"
+            @click="assignBuiltIn"
+          >
+            <Icon name="team" :size="14" /><span>All built-in Teams</span
+            ><small>One for each stage</small>
+          </button>
           <button
             v-for="t in group.teams"
             :key="t.id"

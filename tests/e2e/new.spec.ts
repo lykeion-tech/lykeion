@@ -86,6 +86,8 @@ test.describe('new study', () => {
     const chosen = page.locator('.composer-calendar [aria-current="date"]');
     const day = await chosen.getAttribute('data-date');
     await chosen.click();
+    await dialog.getByRole('button', { name: 'Assignees', exact: true }).click();
+    await dialog.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
     await page.screenshot({ path: `${artifacts}/new-study.png`, fullPage: true });
     await dialog.getByRole('textbox', { name: 'Describe your study' }).press('ControlOrMeta+Enter');
     await expect(dialog).toHaveCount(0);
@@ -100,6 +102,8 @@ test.describe('new study', () => {
 
     await page.getByRole('button', { name: 'New', exact: true }).click();
     await dialog.getByRole('textbox', { name: 'Describe your study' }).fill(question);
+    await dialog.getByRole('button', { name: 'Assignees', exact: true }).click();
+    await dialog.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
 
     await dialog.getByRole('button', { name: /Create study/ }).click();
     await expect(dialog.getByRole('status')).toContainText('An active study already asks this');
@@ -231,6 +235,8 @@ test.describe('new study', () => {
     const question = `Built-in Teams, two stages ${Date.now()}`;
     const dialog = await composer(page);
     await dialog.getByRole('textbox', { name: 'Describe your study' }).fill(question);
+    await dialog.getByRole('button', { name: 'Assignees', exact: true }).click();
+    await dialog.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
     await dialog.getByRole('button', { name: 'Stages', exact: true }).click();
     await page.screenshot({ path: `${shots}/stages-pill.png` });
     const menu = dialog.getByRole('menu', { name: 'Study stages' });

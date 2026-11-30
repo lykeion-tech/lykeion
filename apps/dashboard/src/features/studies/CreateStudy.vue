@@ -99,6 +99,8 @@ async function pick(event: Event) {
   await files.add(picked);
 }
 const assignee = ref<Picked | null>(props.assignee ? { ...props.assignee } : null);
+// Leaving the study to the built-in Teams is a choice made in the Assignees menu.
+const builtIn = ref(false);
 function initialRange(): Range {
   if (props.coresearchDraft) return { from: props.coresearchDraft.stage, to: props.coresearchDraft.stage };
   const a = props.assignee;
@@ -291,6 +293,7 @@ const blocked = computed(
     (mode.value === 'agent'
       ? !agentPrompt.value.trim() || !draftingAgent.value || files.items.value.length > 0
       : !question.value.trim() ||
+        (!assignee.value && !builtIn.value) ||
         unstaged.value ||
         !!todoIssue.value ||
         ((todo.value || props.coresearchDraft) && !proposalAssignee.value) ||
@@ -586,6 +589,7 @@ onUnmounted(() => {
             v-model="assignee"
             v-model:range="range"
             v-model:todo="todo"
+            v-model:built-in="builtIn"
             one-agent
             :single-stage="!!coresearchDraft"
             default-label="Assignees"
@@ -613,19 +617,19 @@ onUnmounted(() => {
             <button
               type="button"
               class="property-pill"
-              aria-label="Report hand-in"
+              aria-label="Draft paper"
               :aria-expanded="menu === 'report'"
               @click="openMenu('report')"
             >
               <Icon name="file" :size="14" /><span>{{
-                writesReport ? 'Report hand-in' : 'No report'
+                writesReport ? 'Draft paper' : 'No report'
               }}</span>
             </button>
             <div
               v-if="menu === 'report'"
               class="composer-menu compact-menu report-menu"
               role="menu"
-              aria-label="Report hand-in"
+              aria-label="Draft paper"
             >
               <button
                 v-for="option in reportOptions"

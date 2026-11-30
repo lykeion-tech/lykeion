@@ -139,6 +139,8 @@ test('an empty project shows its board after a study is linked', async ({ page }
   await modal
     .getByPlaceholder('Describe what you want to do, in your own words')
     .fill('How can this project create a durable linked study?');
+  await modal.getByRole('button', { name: 'Assignees', exact: true }).click();
+  await modal.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
 
   await modal.getByRole('button', { name: /^Create study/ }).click();
   await expect(modal).toHaveCount(0);

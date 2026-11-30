@@ -1266,6 +1266,8 @@ describe('no Follows from', () => {
     const t = await mount(CreateStudy, () => ({}), '/', seedStudy);
     try {
       await t.fill('Describe your study', 'Question');
+      await t.click(/^Assignees$/);
+      await t.click(/^SSolo agent$/);
       await t.submit();
       expect(t.text()).toMatch(/An active study already asks this: \S*4/);
       expect(t.text()).not.toContain('Follows from');
@@ -1307,6 +1309,8 @@ describe('hidden services, no study variables', () => {
       expect(t.text()).not.toContain('Study variables');
       expect(t.button(/^Add variable$/)).toBeUndefined();
       await t.fill('Describe your study', 'Question');
+      await t.click(/^Assignees$/);
+      await t.click(/^SSolo agent$/);
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards');
       expect(JSON.parse(String(posted![1]?.body))).not.toHaveProperty('env');
@@ -1326,11 +1330,13 @@ describe('hidden services, no study variables', () => {
     vi.stubGlobal('fetch', fetch);
     const t = await mount(CreateStudy, () => ({}), '/', seedStudy);
     try {
-      expect(t.button(/^Report hand-in$/)).toBeTruthy();
-      await t.click(/^Report hand-in$/);
+      expect(t.button(/^Draft paper$/)).toBeTruthy();
+      await t.click(/^Draft paper$/);
       await t.click(/^No report/);
       expect(t.button(/^No report$/)).toBeTruthy();
       await t.fill('Describe your study', 'Question');
+      await t.click(/^Assignees$/);
+      await t.click(/^SSolo agent$/);
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards');
       expect(JSON.parse(String(posted![1]?.body))).toMatchObject({ report: false });
@@ -1430,7 +1436,7 @@ describe('the one-row New study window', () => {
       expect(t.text()).toContain('Switch to Agent');
       expect(t.input('Study title')?.value).toBe('Manual title');
       await t.click(/^Switch to Agent$/);
-      await t.click(/^Report hand-in$/);
+      await t.click(/^Draft paper$/);
       await t.click(/^No report/);
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/study-drafts');
@@ -1548,12 +1554,47 @@ describe('the one-row New study window', () => {
     const t = await mount(CreateStudy, () => ({}), '/', seedStudy);
     try {
       await t.fill('Describe your study', 'Question');
+      await t.click(/^Assignees$/);
+      await t.click(/My Team/);
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards');
       const body = JSON.parse(String(posted![1]?.body));
       expect(body.study_cli).toBeUndefined();
       expect(body.auditor_cli).toBeUndefined();
       expect(body.machine).toBeUndefined();
+    } finally {
+      t.unmount();
+    }
+  });
+
+  it('keeps Create study disabled until an assignee is picked', async () => {
+    const fetch = posting();
+    vi.stubGlobal('fetch', fetch);
+    const t = await mount(CreateStudy, () => ({}), '/', seedStudy);
+    try {
+      await t.fill('Describe your study', 'Question');
+      expect(t.button(/^Create study/)?.props.disabled).toBe(true);
+      await t.click(/^Assignees$/);
+      await t.click(/^SSolo agent$/);
+      expect(t.button(/^Create study/)?.props.disabled).toBe(false);
+    } finally {
+      t.unmount();
+    }
+  });
+
+  it('creates a study for the built-in Teams once they are chosen', async () => {
+    const fetch = posting();
+    vi.stubGlobal('fetch', fetch);
+    const t = await mount(CreateStudy, () => ({}), '/', seedStudy);
+    try {
+      await t.fill('Describe your study', 'Question');
+      expect(t.button(/^Create study/)?.props.disabled).toBe(true);
+      await t.click(/^Assignees$/);
+      await t.click(/^All built-in Teams/);
+      expect(t.button(/^Create study/)?.props.disabled).toBe(false);
+      await t.submit();
+      const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards');
+      expect(JSON.parse(String(posted![1]?.body))).not.toHaveProperty('assignee');
     } finally {
       t.unmount();
     }
@@ -1567,6 +1608,8 @@ describe('the one-row New study window', () => {
       await t.click(/No priority/);
       await t.click(/^High$/);
       await t.fill('Describe your study', 'Priority study');
+      await t.click(/^Assignees$/);
+      await t.click(/^SSolo agent$/);
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards');
       expect(JSON.parse(String(posted![1]?.body)).priority).toBe('high');

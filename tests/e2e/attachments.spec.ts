@@ -31,6 +31,8 @@ test('attach a CSV to a new study, see it listed, download the same bytes', asyn
   });
   const files = dialog.getByRole('list', { name: 'Files to attach' });
   await expect(files).toContainText('expression.csv');
+  await dialog.getByRole('button', { name: 'Assignees', exact: true }).click();
+  await dialog.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
   await expect(dialog.getByRole('button', { name: 'Create study' })).toBeEnabled();
   await dialog.getByRole('textbox', { name: 'Describe your study' }).press('ControlOrMeta+Enter');
   await expect(dialog).toHaveCount(0);
