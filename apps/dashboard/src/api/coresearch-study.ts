@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/vue-query';
 import { api } from './client';
 import { keys } from './keys';
-import type { StudyProposalContent } from './types';
+import type { CardPaper, StudyProposalContent } from './types';
 
 export interface CoresearchStudyDraft {
   id: string;
@@ -40,4 +40,24 @@ export async function startCoresearchStudy(
       : []),
   ]);
   return receipt.card_id;
+}
+
+export async function createCardPaper(
+  client: QueryClient,
+  workspace: string,
+  cardId: string,
+  template: string,
+): Promise<Pick<CardPaper, 'project_id' | 'conversation_id'>> {
+  const paper = await api<Pick<CardPaper, 'project_id' | 'conversation_id'>>(
+    'POST',
+    `/api/cards/${cardId}/paper`,
+    { template },
+    undefined,
+    { workspace },
+  );
+  await Promise.all([
+    client.invalidateQueries({ queryKey: keys.cardPapers(workspace, cardId) }),
+    client.invalidateQueries({ queryKey: keys.coresearchProjects(workspace) }),
+  ]);
+  return paper;
 }

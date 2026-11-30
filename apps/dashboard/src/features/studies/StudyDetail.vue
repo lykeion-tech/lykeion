@@ -22,6 +22,7 @@ import StudyReview from './StudyReview.vue';
 import StudyNotebook from './StudyNotebook.vue';
 import StudyDescriptionControls from './StudyDescriptionControls.vue';
 import StudyParticipants from './StudyParticipants.vue';
+import StudyPaperCard from './StudyPaperCard.vue';
 import CommentFiles from './CommentFiles.vue';
 import CommentFilePicker from './CommentFilePicker.vue';
 import { uploadAttachment } from '../../api/queries';
@@ -676,6 +677,7 @@ function pin() {
           <RouterLink v-if="c.has_report" class="report-link" :to="'/decisions/report/' + id"
             >Go to the report</RouterLink
           >
+          <StudyPaperCard v-if="c.has_report" :card-id="id" :study-number="c.number" />
           <section
             v-if="generatedFiles.length"
             class="generated-files"
@@ -842,7 +844,9 @@ function pin() {
                   :value="c.research_id ?? ''"
                   :disabled="propertyBusy || researches.isPending.value"
                   @change="
-                    saveProperty({ research_id: ($event.target as HTMLSelectElement).value || null })
+                    saveProperty({
+                      research_id: ($event.target as HTMLSelectElement).value || null,
+                    })
                   "
                 >
                   <option value="">No project</option>

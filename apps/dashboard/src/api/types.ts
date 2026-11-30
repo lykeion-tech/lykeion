@@ -182,6 +182,12 @@ export interface StudyReport {
   checks: 'pending' | 'ready' | 'unavailable' | 'none';
   machine: string;
 }
+export type CardPaper = {
+  project_id: string;
+  conversation_id: string;
+  name: string;
+  created_at: string;
+};
 export interface ReviewItem {
   key: string;
   kind: string;
