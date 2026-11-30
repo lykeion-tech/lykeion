@@ -305,6 +305,7 @@ type Card struct {
 	AuditorCli        *string         `json:"auditor_cli"`
 	StartDate         *time.Time      `json:"start_date"`
 	Priority          string          `json:"priority"`
+	Report            bool            `json:"report"`
 }
 
 type CardTeam struct {
@@ -1173,6 +1174,7 @@ type StudyDraftRequest struct {
 	Completed      bool        `json:"completed"`
 	Priority       string      `json:"priority"`
 	SaveToTodo     bool        `json:"save_to_todo"`
+	Report         bool        `json:"report"`
 }
 
 type StudyProposal struct {

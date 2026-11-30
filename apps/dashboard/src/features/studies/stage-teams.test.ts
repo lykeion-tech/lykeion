@@ -1310,6 +1310,30 @@ describe('hidden services, no study variables', () => {
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards');
       expect(JSON.parse(String(posted![1]?.body))).not.toHaveProperty('env');
+      expect(JSON.parse(String(posted![1]?.body))).not.toHaveProperty('report');
+    } finally {
+      t.unmount();
+    }
+  });
+
+  it('asks for a report by default and sends report false when turned off', async () => {
+    const fetch = vi.fn(
+      async (_path: RequestInfo | URL, init?: RequestInit) =>
+        new Response(init?.method === 'POST' ? '{}' : '[]', {
+          status: init?.method === 'POST' ? 201 : 200,
+        }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const t = await mount(CreateStudy, () => ({}), '/', seedStudy);
+    try {
+      expect(t.button(/^Report hand-in$/)).toBeTruthy();
+      await t.click(/^Report hand-in$/);
+      await t.click(/^No report/);
+      expect(t.button(/^No report$/)).toBeTruthy();
+      await t.fill('Describe your study', 'Question');
+      await t.submit();
+      const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards');
+      expect(JSON.parse(String(posted![1]?.body))).toMatchObject({ report: false });
     } finally {
       t.unmount();
     }
@@ -1406,12 +1430,15 @@ describe('the one-row New study window', () => {
       expect(t.text()).toContain('Switch to Agent');
       expect(t.input('Study title')?.value).toBe('Manual title');
       await t.click(/^Switch to Agent$/);
+      await t.click(/^Report hand-in$/);
+      await t.click(/^No report/);
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/study-drafts');
       expect(posted).toBeTruthy();
       expect(JSON.parse(String(posted![1]?.body))).toMatchObject({
         agent_id: 'a1',
         prompt: 'Draft a study about sleep',
+        report: false,
       });
       expect(fetch.mock.calls.some((call) => call[0] === '/api/cards')).toBe(false);
     } finally {

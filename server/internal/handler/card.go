@@ -42,6 +42,8 @@ type newCard struct {
 	AttachmentIDs []uuid.UUID  `json:"attachment_ids"`
 	Services      []newService `json:"services"`
 	Workflow      *string      `json:"workflow"`
+	// Report false skips the end-of-study report; absent means true.
+	Report *bool `json:"report"`
 }
 
 func validPlanningPriority(priority string) bool {
@@ -572,6 +574,12 @@ func (h *H) createCardTx(r *http.Request, tx *store.Tx, user uuid.UUID, in prepa
 		if err := tx.SetStudyStartDate(r.Context(), card.ID, in.StartDate); err != nil {
 			return err
 		}
+	}
+	if in.Report != nil && !*in.Report {
+		if err := tx.SetStudyReport(r.Context(), card.ID, false); err != nil {
+			return err
+		}
+		card.Report = false
 	}
 	for col, pack := range teams {
 		if err := tx.Q.InsertCardTeam(r.Context(), db.InsertCardTeamParams{WorkspaceID: ws, CardID: card.ID, BoardColumn: col, PackID: pack}); err != nil {

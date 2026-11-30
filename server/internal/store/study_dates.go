@@ -24,6 +24,19 @@ func (t *Tx) SetStudyPriority(ctx context.Context, id uuid.UUID, priority string
 	return err
 }
 
+// SetStudyReport records whether a finished study writes its report.
+func (t *Tx) SetStudyReport(ctx context.Context, id uuid.UUID, report bool) error {
+	_, err := t.raw.Exec(ctx, `UPDATE card SET report=$3 WHERE workspace_id=$1 AND id=$2`, t.WS, id, report)
+	return err
+}
+
+// StudyWritesReport reads the choice fresh, since callers may hold a card loaded without it.
+func (t *Tx) StudyWritesReport(ctx context.Context, id uuid.UUID) (bool, error) {
+	var report bool
+	err := t.raw.QueryRow(ctx, `SELECT report FROM card WHERE workspace_id=$1 AND id=$2`, t.WS, id).Scan(&report)
+	return report, err
+}
+
 func (t *Tx) StudyStartDates(ctx context.Context) (map[uuid.UUID]time.Time, error) {
 	rows, err := t.raw.Query(ctx, `SELECT id, start_date FROM card WHERE workspace_id=$1 AND start_date IS NOT NULL`, t.WS)
 	if err != nil {
