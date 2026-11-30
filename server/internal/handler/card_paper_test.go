@@ -284,3 +284,41 @@ func TestPaperReferencesCarryBibliography(t *testing.T) {
 		t.Fatalf("main.tex style:\n%s", files["main.tex"])
 	}
 }
+
+func TestPaperReportFile(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, _ := s.paperStudy(t, a, w.ID)
+	var out paperCreated
+	if code := s.call(t, "POST", "/api/cards/"+id+"/paper", a, w.ID, map[string]any{"template": "arxiv", "report_file": true}, &out); code != 201 {
+		t.Fatalf("paper: %d", code)
+	}
+	var num int
+	for p, body := range s.paperFiles(t, a, w.ID, out.ProjectID) {
+		if strings.HasPrefix(p, "reports/study-") && strings.HasSuffix(p, ".md") {
+			num++
+			if !strings.Contains(body, "## Sources") || !strings.Contains(body, "figures/plot.png") {
+				t.Fatalf("%s: %q", p, body)
+			}
+		}
+	}
+	if num != 1 {
+		t.Fatalf("report files: %d", num)
+	}
+}
+
+func TestPaperNoReportFileByDefault(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, _ := s.paperStudy(t, a, w.ID)
+	out := s.draftPaper(t, a, w.ID, id)
+	for p := range s.paperFiles(t, a, w.ID, out.ProjectID) {
+		if strings.HasPrefix(p, "reports/") {
+			t.Fatalf("unexpected %s", p)
+		}
+	}
+}

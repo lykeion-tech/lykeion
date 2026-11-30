@@ -37,7 +37,8 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Template string `json:"template"`
+		Template   string `json:"template"`
+		ReportFile bool   `json:"report_file"`
 	}
 	if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusUnprocessableEntity, "invalid request body")
@@ -51,87 +52,17 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	var rep report.Report
-	var recs []db.Record
 	who := user(r)
 	ws, err := uuid.Parse(r.Header.Get("X-Workspace-ID"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "workspace not found")
 		return
 	}
-	noReport := false
-	err = h.memberTx(r, ws, false, func(tx *store.Tx) error {
-		card, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id})
-		if err != nil {
-			return err
-		}
-		has, err := report.Has(r.Context(), tx, card)
-		if err != nil || !has {
-			noReport = true
-			return err
-		}
-		input, err := report.Load(r.Context(), tx, card)
-		if err != nil {
-			return err
-		}
-		recs, rep = input.Records, report.Build(input)
-		return nil
-	})
-	if err != nil {
-		fail(w, r, err)
+	sp, ok := h.loadStudyPaper(w, r, ws, id)
+	if !ok {
 		return
 	}
-	if noReport {
-		writeErr(w, http.StatusConflict, "this study has no report")
-		return
-	}
-	if rep.Extras == "pending" {
-		writeErr(w, http.StatusConflict, "the report is still processing")
-		return
-	}
-
-	// Titles come from a copy: Draft matches citations on the paper id labels.
-	labels := rep
-	labels.Nodes = slices.Clone(rep.Nodes)
-	h.resolveReportPaperTitles(r.Context(), &labels, recs)
-	titles := map[string]string{}
-	for _, n := range labels.Nodes {
-		if n.PaperID != "" && n.Label != n.PaperID {
-			titles[n.PaperID] = n.Label
-		}
-	}
-	var srcs []paperdraft.Source
-	var figures []paperdraft.Figure
-	var notes []string
-	figureBlobs := map[string]coresearch.UploadBlob{}
-	for _, rec := range recs {
-		if rec.SupersededAt != nil {
-			continue
-		}
-		switch rec.Kind {
-		case review.KindPaper:
-			p := records.Body[review.PaperBody](rec)
-			if strings.TrimSpace(p.ID) != "" {
-				srcs = append(srcs, paperdraft.Source{ID: p.ID, Title: titles[p.ID], Text: p.Text})
-			}
-		case "output":
-			var meta struct {
-				Name        string `json:"name"`
-				ContentType string `json:"content_type"`
-			}
-			if json.Unmarshal(rec.Body, &meta) != nil || rec.BlobKey == "" || !paperFigureTypes[meta.ContentType] {
-				continue
-			}
-			blob, err := h.paperFigure(r.Context(), rec.BlobKey)
-			if err != nil {
-				notes = append(notes, "figure "+meta.Name+" was not copied")
-				continue
-			}
-			figureBlobs[rec.Key] = blob
-			figures = append(figures, paperdraft.Figure{Key: rec.Key, Name: meta.Name, ContentType: meta.ContentType, Size: blob.Size})
-		}
-	}
-	h.citeSources(r.Context(), srcs)
+	rep, srcs, figures, notes, figureBlobs := sp.rep, sp.srcs, sp.figures, sp.notes, sp.blobs
 	draft := paperdraft.Draft(paperdraft.Input{Report: rep, Template: tmpl.Files["main.tex"], Figures: figures, Sources: srcs, Notes: notes,
 		Style: paperdraft.StyleFor(tmpl.ID)})
 
@@ -144,6 +75,9 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 	text("main.tex", draft.MainTex)
 	if draft.Bib != "" {
 		text("references.bib", draft.Bib)
+	}
+	if in.ReportFile {
+		text(fmt.Sprintf("reports/study-%d.md", rep.Number), paperdraft.ReportMarkdown(rep, draft.Keys, figures, draft.FigurePaths))
 	}
 	for _, f := range figures {
 		if p, ok := draft.FigurePaths[f.Key]; ok {
@@ -200,6 +134,97 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 	if coresearchAnswer(w, r, err) {
 		writeJSON(w, http.StatusCreated, out)
 	}
+}
+
+// studyPaper is a finished study's report with the sources and figures a
+// paper draws on.
+type studyPaper struct {
+	rep     report.Report
+	srcs    []paperdraft.Source
+	figures []paperdraft.Figure
+	blobs   map[string]coresearch.UploadBlob
+	notes   []string
+}
+
+// loadStudyPaper reads the card's report, cited sources and figure blobs. It
+// answers 404 or 409 itself; false means the response was written.
+func (h *H) loadStudyPaper(w http.ResponseWriter, r *http.Request, ws, card uuid.UUID) (studyPaper, bool) {
+	var rep report.Report
+	var recs []db.Record
+	noReport := false
+	err := h.memberTx(r, ws, false, func(tx *store.Tx) error {
+		card, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: card})
+		if err != nil {
+			return err
+		}
+		has, err := report.Has(r.Context(), tx, card)
+		if err != nil || !has {
+			noReport = true
+			return err
+		}
+		input, err := report.Load(r.Context(), tx, card)
+		if err != nil {
+			return err
+		}
+		recs, rep = input.Records, report.Build(input)
+		return nil
+	})
+	if err != nil {
+		fail(w, r, err)
+		return studyPaper{}, false
+	}
+	if noReport {
+		writeErr(w, http.StatusConflict, "this study has no report")
+		return studyPaper{}, false
+	}
+	if rep.Extras == "pending" {
+		writeErr(w, http.StatusConflict, "the report is still processing")
+		return studyPaper{}, false
+	}
+
+	// Titles come from a copy: Draft matches citations on the paper id labels.
+	labels := rep
+	labels.Nodes = slices.Clone(rep.Nodes)
+	h.resolveReportPaperTitles(r.Context(), &labels, recs)
+	titles := map[string]string{}
+	for _, n := range labels.Nodes {
+		if n.PaperID != "" && n.Label != n.PaperID {
+			titles[n.PaperID] = n.Label
+		}
+	}
+	var srcs []paperdraft.Source
+	var figures []paperdraft.Figure
+	var notes []string
+	figureBlobs := map[string]coresearch.UploadBlob{}
+	for _, rec := range recs {
+		if rec.SupersededAt != nil {
+			continue
+		}
+		switch rec.Kind {
+		case review.KindPaper:
+			p := records.Body[review.PaperBody](rec)
+			if strings.TrimSpace(p.ID) != "" {
+				srcs = append(srcs, paperdraft.Source{ID: p.ID, Title: titles[p.ID], Text: p.Text})
+			}
+		case "output":
+			var meta struct {
+				Name        string `json:"name"`
+				ContentType string `json:"content_type"`
+			}
+			if json.Unmarshal(rec.Body, &meta) != nil || rec.BlobKey == "" || !paperFigureTypes[meta.ContentType] {
+				continue
+			}
+			blob, err := h.paperFigure(r.Context(), rec.BlobKey)
+			if err != nil {
+				notes = append(notes, "figure "+meta.Name+" was not copied")
+				continue
+			}
+			figureBlobs[rec.Key] = blob
+			figures = append(figures, paperdraft.Figure{Key: rec.Key, Name: meta.Name, ContentType: meta.ContentType, Size: blob.Size})
+		}
+	}
+	h.citeSources(r.Context(), srcs)
+	return studyPaper{rep: rep, srcs: srcs, figures: figures, blobs: figureBlobs, notes: notes}, true
 }
 
 // paperFigure hashes an output's blob in one streaming pass, refusing one
