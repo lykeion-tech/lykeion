@@ -854,7 +854,7 @@ function pin() {
             <label for="study-research">Project</label>
             <div class="v">
               <span class="property-icon"><Icon name="folder" :size="13" /></span>
-              <SelectPicker>
+              <SelectPicker align="end">
                 <select
                   id="study-research"
                   aria-label="Project"
@@ -2027,6 +2027,20 @@ function pin() {
 .property-assignee .v,
 .property-project .v {
   flex-wrap: nowrap;
+}
+/* The picker fills the row and reads like the other property values until hovered. */
+.property-project .v > .select-picker {
+  flex: 1;
+}
+.property-project :deep(.select-picker-trigger) {
+  min-height: 28px;
+  gap: 4px;
+  padding: 4px;
+  border-color: transparent;
+  background: transparent;
+}
+.property-project :deep(.select-picker-trigger:hover) {
+  background: var(--hover);
 }
 .property-assignee .v {
   align-items: flex-start;
