@@ -215,17 +215,7 @@ const me = useMe();
 const { pins, togglePin } = usePins();
 
 const c = computed(() => card.data.value);
-// The study scrolls inside .transcript-scroll, so the router's window scroll can't reach #paper-draft.
 const route = useRoute();
-watch(
-  () => [route.hash, c.value?.has_report] as const,
-  async ([hash, hasReport]) => {
-    if (hash !== '#paper-draft' || !hasReport) return;
-    await nextTick();
-    document.getElementById('paper-draft')?.scrollIntoView({ block: 'start' });
-  },
-  { immediate: true },
-);
 const agentsWorking = computed(
   () =>
     c.value?.state === 'working' &&
@@ -271,6 +261,21 @@ const resourceReads = computed(() =>
 );
 const readErrors = computed(() => resourceReads.value.filter((read) => read.error));
 const transcriptPending = computed(() => resourceReads.value.some((read) => read.pending));
+// The study scrolls inside .transcript-scroll, so the router's window scroll can't reach
+// #paper-draft. Activity renders above the card as it loads, so scroll once it has loaded,
+// and only once per visit so later refetches don't move the page.
+let scrolledToPaper = '';
+watch(
+  () => [route.hash, c.value?.id, c.value?.has_report, transcriptPending.value] as const,
+  async ([hash, id, hasReport, pending]) => {
+    if (hash !== '#paper-draft') scrolledToPaper = '';
+    if (hash !== '#paper-draft' || !id || !hasReport || pending || scrolledToPaper === id) return;
+    scrolledToPaper = id;
+    await nextTick();
+    document.getElementById('paper-draft')?.scrollIntoView({ block: 'start' });
+  },
+  { immediate: true },
+);
 function jevOutcomeClass(text: string) {
   const outcome = text.slice(text.lastIndexOf(' · ') + 3);
   if (outcome.startsWith('good to go')) return 'jev-pass';
