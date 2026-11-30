@@ -144,11 +144,3 @@ UPDATE agent_run SET agent_id = @agent_id WHERE workspace_id = @workspace_id AND
 
 -- name: SetCoresearchProjectSource :exec
 UPDATE coresearch_project SET source_card_id = @source_card_id::uuid WHERE workspace_id = app_workspace() AND id = @id;
-
--- name: ListCardPapers :many
-SELECT p.id, p.name, p.created_at, c.id AS conversation_id
-FROM coresearch_project p
-JOIN coresearch_member m ON m.workspace_id=p.workspace_id AND m.project_id=p.id AND m.user_id=app_user()
-LEFT JOIN coresearch_conversation c ON c.id = (SELECT c2.id FROM coresearch_conversation c2 WHERE c2.workspace_id=p.workspace_id AND c2.project_id=p.id ORDER BY c2.created_at,c2.id LIMIT 1)
-WHERE p.workspace_id = @workspace_id AND p.source_card_id = @card_id::uuid AND p.archived_at IS NULL
-ORDER BY p.created_at DESC, p.id;

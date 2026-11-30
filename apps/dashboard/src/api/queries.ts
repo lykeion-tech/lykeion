@@ -32,7 +32,6 @@ import type {
   StudyProposal,
   StudyRecord,
   StudyReport,
-  CardPaper,
   Token,
   Workspace,
 } from './types';
@@ -160,13 +159,6 @@ export const useStudyReport = (cardId: Ref<string | undefined>) =>
       query.state.data?.extras === 'pending' || query.state.data?.checks === 'pending'
         ? 15_000
         : false,
-  });
-export const useCardPapers = (cardId: Ref<string | undefined>) =>
-  useQuery({
-    queryKey: computed(() => keys.cardPapers(ws.value, cardId.value ?? '')),
-    queryFn: async () =>
-      (await api<CardPaper[] | null>('GET', `/api/cards/${cardId.value}/papers`)) ?? [],
-    enabled: computed(() => inWorkspace.value && Boolean(cardId.value)),
   });
 export const useComments = (id: MaybeRefOrGetter<string>) =>
   ofCard<Comment[]>(id, keys.comments, (c) => `/api/cards/${c}/comments`);

@@ -649,52 +649,6 @@ func (q *Queries) InsertCoresearchVersion(ctx context.Context, arg InsertCoresea
 	return i, err
 }
 
-const listCardPapers = `-- name: ListCardPapers :many
-SELECT p.id, p.name, p.created_at, c.id AS conversation_id
-FROM coresearch_project p
-JOIN coresearch_member m ON m.workspace_id=p.workspace_id AND m.project_id=p.id AND m.user_id=app_user()
-LEFT JOIN coresearch_conversation c ON c.id = (SELECT c2.id FROM coresearch_conversation c2 WHERE c2.workspace_id=p.workspace_id AND c2.project_id=p.id ORDER BY c2.created_at,c2.id LIMIT 1)
-WHERE p.workspace_id = $1 AND p.source_card_id = $2::uuid AND p.archived_at IS NULL
-ORDER BY p.created_at DESC, p.id
-`
-
-type ListCardPapersParams struct {
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	CardID      uuid.UUID `json:"card_id"`
-}
-
-type ListCardPapersRow struct {
-	ID             uuid.UUID  `json:"id"`
-	Name           string     `json:"name"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ConversationID *uuid.UUID `json:"conversation_id"`
-}
-
-func (q *Queries) ListCardPapers(ctx context.Context, arg ListCardPapersParams) ([]ListCardPapersRow, error) {
-	rows, err := q.db.Query(ctx, listCardPapers, arg.WorkspaceID, arg.CardID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCardPapersRow
-	for rows.Next() {
-		var i ListCardPapersRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.CreatedAt,
-			&i.ConversationID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listCoresearchChats = `-- name: ListCoresearchChats :many
 SELECT c.id, c.workspace_id, c.project_id, c.owner_id, c.mode, c.cli, c.daemon_id, c.kernel_request, c.kernel_request_seq, c.kernel_state, c.kernel_seen_at, c.created_at, c.kernel_metrics, c.kernel_name, coalesce((SELECT coalesce(r.custom_name,r.device_name) FROM runtime r WHERE r.workspace_id=c.workspace_id AND r.daemon_id=c.daemon_id AND r.owner_id=c.owner_id AND r.harness=c.cli LIMIT 1), '')::text AS machine_name
 FROM coresearch_chat c WHERE c.workspace_id= $1 AND c.project_id= $2 ORDER BY c.created_at,c.id

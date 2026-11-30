@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
-import { useCardPapers, useStudyReport } from '../../api/queries';
+import { useRouter } from 'vue-router';
+import { useStudyReport } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import { createCardPaper } from '../../api/coresearch-study';
 import { useTemplates } from '../coresearch/cowrite/api';
@@ -9,9 +10,9 @@ import SelectPicker from '../../ui/SelectPicker.vue';
 
 const props = defineProps<{ cardId: string; studyNumber: number }>();
 const client = useQueryClient();
+const router = useRouter();
 const cardId = toRef(props, 'cardId');
 const report = useStudyReport(cardId);
-const papers = useCardPapers(cardId);
 const templates = useTemplates();
 const template = ref('arxiv');
 // Until the list loads, offer only the default.
@@ -30,9 +31,6 @@ const figures = computed(
 const sources = computed(
   () => report.data.value?.nodes.filter((n) => n.kind === 'paper').length ?? 0,
 );
-const latest = computed(() => papers.data.value?.[0]);
-// The Cowrite editor mounts on the project route; the conversation route shows only the chat.
-const openTo = computed(() => `/coresearch/${latest.value?.project_id}`);
 
 async function create() {
   if (busy.value || processing.value) return;
@@ -41,7 +39,10 @@ async function create() {
   busy.value = true;
   error.value = '';
   try {
-    await createCardPaper(client, workspace, card, template.value);
+    const paper = await createCardPaper(client, workspace, card, template.value);
+    // The Cowrite editor mounts on the project route; the conversation route shows only the chat.
+    if (workspaceId.value === workspace && props.cardId === card)
+      await router.push(`/coresearch/${paper.project_id}`);
   } catch (e) {
     if (workspaceId.value === workspace && props.cardId === card)
       error.value = (e as Error).message;
@@ -54,7 +55,7 @@ async function create() {
 <template>
   <section id="paper-draft" class="study-paper-card" aria-label="Paper draft">
     <div class="study-paper-body">
-      <p class="study-paper-label">{{ latest ? 'Paper' : 'Paper draft' }}</p>
+      <p class="study-paper-label">Paper draft</p>
       <p>
         A Cowrite project with the question, method, results, figures and recorded sources filled
         in. Only you have access until you invite others.
@@ -82,7 +83,6 @@ async function create() {
           <option v-for="t in options" :key="t.id" :value="t.id">{{ t.label }}</option>
         </select>
       </SelectPicker>
-      <RouterLink v-if="latest" :to="openTo" class="button compact">Open paper</RouterLink>
       <span v-if="processing" class="study-paper-label">
         Available when the report finishes processing
       </span>

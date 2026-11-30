@@ -795,7 +795,7 @@ Archived chats also appear under **Archived** in the owner's Coresearch sidebar.
 
 ## Draft a paper from a finished study
 
-When a study finishes, its Activity shows a **Paper draft** card. Choose a template and select **Create paper** to open a Cowrite project with the study's question, method, results, figures and recorded sources already filled in. Only you can see it until you invite collaborators. The card is available once the study report finishes processing.
+When a study finishes, its Activity shows a **Paper draft** card. Choose a template and select **Create paper** to open a Cowrite project with the study's question, method, results, figures and recorded sources already filled in, compiled to a PDF. Only you can see it until you invite collaborators. The card is available once the study report finishes processing.
 
 ## Keep work understandable
 

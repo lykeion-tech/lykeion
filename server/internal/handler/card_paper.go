@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -214,37 +213,4 @@ func (h *H) paperFigure(ctx context.Context, key string) (coresearch.UploadBlob,
 	}
 	open := func() (io.ReadCloser, error) { return h.Blobs.Get(ctx, key) }
 	return coresearch.UploadBlob{SHA256: fmt.Sprintf("%x", sum.Sum(nil)), Size: n, Open: open}, err
-}
-
-type cardPaperView struct {
-	ProjectID      uuid.UUID  `json:"project_id"`
-	ConversationID *uuid.UUID `json:"conversation_id"`
-	Name           string     `json:"name"`
-	CreatedAt      time.Time  `json:"created_at"`
-}
-
-// cardPapers lists the paper projects drafted from a study that the caller is
-// a member of. Each paper project has one Aristotle conversation, the one
-// cardPaper creates; RLS shows it only to its owner.
-func (h *H) cardPapers(w http.ResponseWriter, r *http.Request) {
-	id, ok := cardID(w, r)
-	if !ok {
-		return
-	}
-	out := []cardPaperView{}
-	err := h.inWS(r, func(tx *store.Tx, ws, _ uuid.UUID) error {
-		if _, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id}); err != nil {
-			return err
-		}
-		rows, err := tx.Q.ListCardPapers(r.Context(), db.ListCardPapersParams{WorkspaceID: ws, CardID: id})
-		for _, row := range rows {
-			out = append(out, cardPaperView{row.ID, row.ConversationID, row.Name, row.CreatedAt})
-		}
-		return err
-	})
-	if err != nil {
-		fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
 }

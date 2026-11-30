@@ -28,11 +28,7 @@ const settle = async () => {
   await nextTick();
 };
 
-async function mount(
-  extras: string,
-  post: () => Response | Promise<Response>,
-  conversation: string | null = 'c1',
-) {
+async function mount(extras: string, post: () => Response | Promise<Response>) {
   vi.stubGlobal('document', {
     activeElement: null,
     addEventListener() {},
@@ -40,13 +36,8 @@ async function mount(
   });
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
   workspaceId.value = 'lab';
-  let papers: unknown[] = [];
   const fetch = vi.fn((url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') {
-      const res = post();
-      papers = [{ project_id: 'p1', conversation_id: conversation, name: 'T', created_at: '' }];
-      return Promise.resolve(res);
-    }
+    if (init?.method === 'POST') return Promise.resolve(post());
     if (String(url).endsWith('/api/coresearch/templates'))
       return Promise.resolve(
         json([
@@ -54,7 +45,7 @@ async function mount(
           { id: 'thesis', label: 'Thesis' },
         ]),
       );
-    return Promise.resolve(json(String(url).endsWith('/report') ? report(extras) : papers));
+    return Promise.resolve(json(String(url).endsWith('/report') ? report(extras) : {}));
   });
   vi.stubGlobal('fetch', fetch);
   const client = new QueryClient({
@@ -78,7 +69,7 @@ async function mount(
     client.clear();
   });
   await settle();
-  return { root, fetch };
+  return { root, fetch, router };
 }
 const button = (root: ReturnType<typeof node>, text: string) =>
   all(root).find((n) => n.tag === 'button' && textOf(n).trim() === text)!;
@@ -96,8 +87,8 @@ describe('the study paper draft card', () => {
     expect(all(root).find((n) => n.props['aria-label'] === 'Template')!.props.disabled).toBe(true);
     expect(textOf(root)).toContain('Available when the report finishes processing');
   });
-  it('creates an arXiv paper, then offers to open it', async () => {
-    const { root, fetch } = await mount('ready', () =>
+  it('creates an arXiv paper and opens it in Cowrite', async () => {
+    const { root, fetch, router } = await mount('ready', () =>
       json({ project_id: 'p1', conversation_id: 'c1' }, 201),
     );
     (button(root, 'Create paper').props.onClick as () => void)();
@@ -107,24 +98,9 @@ describe('the study paper draft card', () => {
     const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')!;
     expect(post[0]).toBe('/api/cards/s1/paper');
     expect(JSON.parse(String(post[1]!.body))).toEqual({ template: 'arxiv' });
-    expect(textOf(root)).toContain('Open paper');
-    expect(textOf(root)).not.toContain('Paper draft');
-    const link = all(root).find((n) => textOf(n) === 'Open paper')!;
-    // The Cowrite editor lives on the project route; the conversation route shows only the chat.
-    expect(JSON.stringify(link.props)).toContain('/coresearch/p1');
-    expect(JSON.stringify(link.props)).not.toContain('conversations');
-  });
-  it('links to the project when the paper has no chat', async () => {
-    const { root } = await mount(
-      'ready',
-      () => json({ project_id: 'p1', conversation_id: null }, 201),
-      null,
-    );
-    (button(root, 'Create paper').props.onClick as () => void)();
-    await settle();
-    const link = all(root).find((n) => textOf(n) === 'Open paper')!;
-    expect(JSON.stringify(link.props)).toContain('/coresearch/p1');
-    expect(JSON.stringify(link.props)).not.toContain('conversations');
+    // The Cowrite editor mounts on the project route; the conversation route shows only the chat.
+    expect(router.currentRoute.value.fullPath).toBe('/coresearch/p1');
+    expect(textOf(root)).not.toContain('Open paper');
   });
   it('lists the server templates', async () => {
     const { root } = await mount('ready', () => json({}));

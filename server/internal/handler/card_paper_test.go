@@ -167,9 +167,6 @@ func TestPaperOtherWorkspace(t *testing.T) {
 	if code := s.call(t, "POST", "/api/cards/"+id+"/paper", b, wb.ID, map[string]string{}, nil); code != 404 {
 		t.Fatalf("code %d", code)
 	}
-	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", b, wb.ID, nil, nil); code != 404 {
-		t.Fatalf("list code %d", code)
-	}
 	// b is not a member of A's workspace: A's header must be refused too.
 	if code := s.call(t, "POST", "/api/cards/"+id+"/paper", b, w.ID, map[string]string{}, nil); code != 404 {
 		t.Fatalf("foreign workspace header: code %d", code)
@@ -216,39 +213,6 @@ func TestPaperSkipsMissingFigure(t *testing.T) {
 	}
 	if !strings.Contains(files["main.tex"], "% TODO: figure") {
 		t.Fatalf("main.tex: %q", files["main.tex"])
-	}
-}
-
-func TestPapersListOnlyVisible(t *testing.T) {
-	s := newServer(t)
-	s.builtIns(t)
-	a := s.signIn(t, "a@lab.org")
-	w := s.workspace(t, a, "lab-a")
-	b := s.member(t, a, w.ID, "b@lab.org", "member")
-	id, _ := s.paperStudy(t, a, w.ID)
-	first := s.draftPaper(t, a, w.ID, id)
-	second := s.draftPaper(t, a, w.ID, id)
-	type paper struct {
-		ProjectID      string `json:"project_id"`
-		ConversationID string `json:"conversation_id"`
-		Name           string `json:"name"`
-		CreatedAt      string `json:"created_at"`
-	}
-	var list []paper
-	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", a, w.ID, nil, &list); code != 200 || len(list) != 2 ||
-		list[0].ProjectID != second.ProjectID || list[1].ProjectID != first.ProjectID ||
-		list[0].ConversationID != second.ConversationID || list[0].Name != "does x cause y?" || list[0].CreatedAt == "" {
-		t.Fatalf("owner list: %d %+v", code, list)
-	}
-	list = nil
-	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", b, w.ID, nil, &list); code != 200 || list == nil || len(list) != 0 {
-		t.Fatalf("member list: %d %+v", code, list)
-	}
-	if code := s.call(t, "POST", "/api/coresearch/projects/"+first.ProjectID+"/archive", a, w.ID, nil, nil); code != 200 {
-		t.Fatalf("archive: %d", code)
-	}
-	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", a, w.ID, nil, &list); code != 200 || len(list) != 1 || list[0].ProjectID != second.ProjectID {
-		t.Fatalf("after archive: %d %+v", code, list)
 	}
 }
 
