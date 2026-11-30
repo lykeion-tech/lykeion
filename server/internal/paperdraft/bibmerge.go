@@ -32,15 +32,16 @@ func MergeBib(existing string, entries []BibEntry) (string, map[string]string) {
 	keys := map[string]string{}
 	for _, e := range entries {
 		src := strings.ToLower(idPrefix.ReplaceAllString(strings.ToLower(e.ID), ""))
-		known := false
+		lid := strings.ToLower(e.ID)
+		found := ""
 		for _, h := range haves {
-			if h.key == e.Key && strings.Contains(h.text, src) {
-				known = true
+			if (h.key == e.Key || strings.HasPrefix(h.key, e.Key+"_")) && strings.Contains(h.text, src) {
+				found = h.key
+				break
 			}
 		}
-		lid := strings.ToLower(e.ID)
-		if known {
-			keys[lid] = e.Key
+		if found != "" {
+			keys[lid] = found
 			continue
 		}
 		key, text := e.Key, e.Text

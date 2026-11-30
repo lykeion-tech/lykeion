@@ -37,3 +37,12 @@ func TestMergeBibEmptyExisting(t *testing.T) {
 		t.Fatalf("bib:\n%s", bib)
 	}
 }
+
+func TestMergeBibIdempotentAfterRekey(t *testing.T) {
+	ex := "@misc{doi_10_1_a,\n  title={other},\n}\n"
+	once, _ := MergeBib(ex, ents()[:1])
+	twice, keys := MergeBib(once, ents()[:1])
+	if twice != once || keys["doi:10.1/a"] != "doi_10_1_a_2" {
+		t.Fatalf("keys %v bib:\n%s", keys, twice)
+	}
+}
