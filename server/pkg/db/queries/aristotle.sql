@@ -116,3 +116,8 @@ SELECT c.chat_id FROM coresearch_conversation c
 JOIN agent a ON a.workspace_id=c.workspace_id AND a.id=c.agent_id
 WHERE c.workspace_id=app_workspace() AND c.owner_id=app_user() AND c.id=$1
   AND a.owner_id=app_user() AND a.built_in_key='aristotle';
+
+-- name: LatestCowriteConversation :one
+SELECT c.* FROM coresearch_conversation c JOIN coresearch_chat ch ON ch.workspace_id=c.workspace_id AND ch.id=c.chat_id
+WHERE c.workspace_id=app_workspace() AND c.owner_id=app_user() AND c.project_id= @project_id AND ch.mode='cowrite'
+ORDER BY c.updated_at DESC,c.id DESC LIMIT 1;

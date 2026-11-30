@@ -273,6 +273,7 @@ func NewRouter(h *H) http.Handler {
 		r.Post("/api/coresearch/projects/{project}/chats/{chat}/turns", h.coresearchTurn)
 		// Drafting a paper reads output blobs and writes project blobs outside its transactions.
 		r.Post("/api/cards/{id}/paper", h.cardPaper)
+		r.Post("/api/cards/{id}/paper/{project}", h.cardPaperAdd)
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.Scope(h.Store, middleware.FromHeader))
 			r.Get("/api/mobile/machines", h.mobileMachines)
