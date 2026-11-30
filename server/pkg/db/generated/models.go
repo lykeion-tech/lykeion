@@ -552,6 +552,7 @@ type CoresearchProject struct {
 	UpdatedAt           time.Time  `json:"updated_at"`
 	ConversationOwnerID *uuid.UUID `json:"conversation_owner_id"`
 	Mode                string     `json:"mode"`
+	SourceCardID        *uuid.UUID `json:"source_card_id"`
 }
 
 type CoresearchProposal struct {
