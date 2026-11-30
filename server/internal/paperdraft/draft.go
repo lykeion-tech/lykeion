@@ -31,6 +31,8 @@ type Input struct {
 	Sources  []Source
 	Notes    []string // each emitted as a "% TODO: <note>" line at the end of Results
 	Style    string   // BibTeX style; StyleFor picks one per template
+	// FigureDir is where figure files go in the project; "" means "figures".
+	FigureDir string
 }
 
 // StyleFor picks a reference style TeX Live ships for a template: APA-like
@@ -51,9 +53,14 @@ func authorYear(style string) bool { return style == "apalike" || style == "plai
 // maxAuthors keeps a reference readable; the rest become "and others".
 const maxAuthors = 20
 
+// BibEntry is one written reference: its key, source id and BibTeX text.
+type BibEntry struct{ Key, ID, Text string }
+
 type Output struct {
 	MainTex, Bib string
-	FigurePaths  map[string]string // Figure.Key -> "figures/<unique name>"
+	FigurePaths  map[string]string // Figure.Key -> "<FigureDir>/<unique name>"
+	Entries      []BibEntry        // in source order; Bib is their texts joined
+	Keys         map[string]string // lower-cased source id -> bib key
 }
 
 var escapes = map[rune]string{
@@ -111,6 +118,10 @@ func bibKey(id string) string { return nonAlnum.ReplaceAllString(strings.ToLower
 func Draft(in Input) Output {
 	rep := in.Report
 	out := Output{FigurePaths: map[string]string{}}
+	figDir := in.FigureDir
+	if figDir == "" {
+		figDir = "figures"
+	}
 
 	idKey := map[string]string{} // lower-cased source id -> bib key
 	taken := map[string]bool{}
@@ -126,9 +137,12 @@ func Draft(in Input) Output {
 		}
 		taken[k] = true
 		idKey[lid] = k
-		bib.WriteString(bibEntry(k, s, in.Style))
+		text := bibEntry(k, s, in.Style)
+		bib.WriteString(text)
+		out.Entries = append(out.Entries, BibEntry{Key: k, ID: s.ID, Text: text})
 	}
 	out.Bib = bib.String()
+	out.Keys = idKey
 
 	var body strings.Builder
 	tmpl := string(in.Template)
@@ -195,49 +209,23 @@ func Draft(in Input) Output {
 			name = fmt.Sprintf("%s-%d%s", stem, i, ext)
 		}
 		used[name] = true
-		p := "figures/" + name
+		p := figDir + "/" + name
 		out.FigurePaths[f.Key] = p
 		fmt.Fprintf(&body, "\\begin{figure}[h]\n\\centering\n\\includegraphics[width=\\linewidth]{%s}\n\\caption{%s}\n\\end{figure}\n\n", p, Escape(f.Name))
 	}
 
-	adj := map[string][]string{}
-	for _, e := range rep.Edges {
-		adj[e.From] = append(adj[e.From], e.To)
-		adj[e.To] = append(adj[e.To], e.From)
-	}
-	kind := map[string]report.Node{}
-	for _, n := range rep.Nodes {
-		kind[n.ID] = n
-	}
+	cites := findingCites(rep, idKey)
 	var items strings.Builder
 	for _, n := range rep.Nodes {
 		if n.Kind != "finding" {
 			continue
 		}
-		cited := map[string]bool{}
-		var cites []string
-		add := func(id string) {
-			if p := kind[id]; p.Kind == "paper" {
-				if k := idKey[strings.ToLower(p.Label)]; k != "" && !cited[k] {
-					cited[k] = true
-					cites = append(cites, k)
-				}
-			}
-		}
-		for _, a := range adj[n.ID] {
-			add(a)
-			if kind[a].Kind == "hypothesis" {
-				for _, b := range adj[a] {
-					add(b)
-				}
-			}
-		}
 		line := "\\item " + Escape(n.Label)
 		if n.Status != "" {
 			line += " (" + Escape(n.Status) + ")"
 		}
-		if len(cites) > 0 {
-			line += " " + citeCmd(in.Style) + "{" + strings.Join(cites, ",") + "}"
+		if c := cites[n.ID]; len(c) > 0 {
+			line += " " + citeCmd(in.Style) + "{" + strings.Join(c, ",") + "}"
 		}
 		items.WriteString(line + "\n")
 	}
@@ -266,6 +254,44 @@ func Draft(in Input) Output {
 		pre = "\\PassOptionsToPackage{numbers}{natbib}\n" + pre
 	}
 	out.MainTex = pre + "\\begin{document}\n" + body.String() + "\\end{document}\n"
+	return out
+}
+
+// findingCites maps each finding node to the bib keys of the papers beside it,
+// directly or through an adjacent hypothesis.
+func findingCites(rep report.Report, keys map[string]string) map[string][]string {
+	adj := map[string][]string{}
+	for _, e := range rep.Edges {
+		adj[e.From] = append(adj[e.From], e.To)
+		adj[e.To] = append(adj[e.To], e.From)
+	}
+	kind := map[string]report.Node{}
+	for _, n := range rep.Nodes {
+		kind[n.ID] = n
+	}
+	out := map[string][]string{}
+	for _, n := range rep.Nodes {
+		if n.Kind != "finding" {
+			continue
+		}
+		cited := map[string]bool{}
+		add := func(id string) {
+			if p := kind[id]; p.Kind == "paper" {
+				if k := keys[strings.ToLower(p.Label)]; k != "" && !cited[k] {
+					cited[k] = true
+					out[n.ID] = append(out[n.ID], k)
+				}
+			}
+		}
+		for _, a := range adj[n.ID] {
+			add(a)
+			if kind[a].Kind == "hypothesis" {
+				for _, b := range adj[a] {
+					add(b)
+				}
+			}
+		}
+	}
 	return out
 }
 
