@@ -1332,8 +1332,8 @@ describe('hidden services, no study variables', () => {
     try {
       expect(t.button(/^Draft paper$/)).toBeTruthy();
       await t.click(/^Draft paper$/);
-      await t.click(/^No report/);
-      expect(t.button(/^No report$/)).toBeTruthy();
+      await t.click(/^No paper/);
+      expect(t.button(/^No paper$/)).toBeTruthy();
       await t.fill('Describe your study', 'Question');
       await t.click(/^Assignees$/);
       await t.click(/^SSolo agent$/);
@@ -1437,7 +1437,7 @@ describe('the one-row New study window', () => {
       expect(t.input('Study title')?.value).toBe('Manual title');
       await t.click(/^Switch to Agent$/);
       await t.click(/^Draft paper$/);
-      await t.click(/^No report/);
+      await t.click(/^No paper/);
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/study-drafts');
       expect(posted).toBeTruthy();

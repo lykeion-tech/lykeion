@@ -146,10 +146,10 @@ const showsReport = computed(() => !props.coresearchDraft && !todo.value && !wor
 const reportOptions = [
   {
     value: true,
-    label: 'Hand in a report',
+    label: 'Draft paper',
     hint: 'Writes the study report at the end, ready to draft a paper in Cowrite.',
   },
-  { value: false, label: 'No report', hint: 'The study ends with its last stage.' },
+  { value: false, label: 'No paper', hint: 'The study ends with its last stage.' },
 ];
 const sendsReport = computed(() =>
   showsReport.value && !writesReport.value ? { report: false } : {},
@@ -622,7 +622,7 @@ onUnmounted(() => {
               @click="openMenu('report')"
             >
               <Icon name="file" :size="14" /><span>{{
-                writesReport ? 'Draft paper' : 'No report'
+                writesReport ? 'Draft paper' : 'No paper'
               }}</span>
             </button>
             <div
