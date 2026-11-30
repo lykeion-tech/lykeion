@@ -11,6 +11,32 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.1': [
+    {
+      title: 'Draft a paper from a finished study',
+      description:
+        'A finished study’s Activity ends with a Paper draft card. Create paper fills a LaTeX template with the question, results, figures and recorded sources, and opens it in Cowrite already compiled.',
+      icon: 'file',
+      color: 'blue',
+      details: ['LaTeX template', 'Recorded references', 'Compiled in Cowrite'],
+    },
+    {
+      title: 'Let the Cowrite agent write it',
+      description:
+        'Draft with agent adds the full report to the paper and asks the Cowrite agent to expand every section. Its edits arrive as changes you review.',
+      icon: 'edit',
+      color: 'green',
+      details: ['Full report', 'Agent draft', 'Reviewed changes'],
+    },
+    {
+      title: 'Bring several studies into one paper',
+      description:
+        'Add to paper puts another study’s report, figures and references into an existing paper, and the agent works them in. When you create a study, choose No paper if it shouldn’t end with one.',
+      icon: 'layers',
+      color: 'violet',
+      details: ['Add to paper', 'Merged references', 'Draft paper or No paper'],
+    },
+  ],
   '0.2.0': [
     {
       title: 'Studies run further on their own',
