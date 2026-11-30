@@ -47,14 +47,49 @@ export async function createCardPaper(
   workspace: string,
   cardId: string,
   template: string,
+  reportFile = false,
 ): Promise<{ project_id: string; conversation_id: string }> {
   const paper = await api<{ project_id: string; conversation_id: string }>(
     'POST',
     `/api/cards/${cardId}/paper`,
-    { template },
+    { template, ...(reportFile ? { report_file: true } : {}) },
     undefined,
     { workspace },
   );
   await client.invalidateQueries({ queryKey: keys.coresearchProjects(workspace) });
   return paper;
+}
+
+export async function addCardToPaper(
+  client: QueryClient,
+  workspace: string,
+  cardId: string,
+  projectId: string,
+): Promise<{ project_id: string; conversation_id: string }> {
+  const paper = await api<{ project_id: string; conversation_id: string }>(
+    'POST',
+    `/api/cards/${cardId}/paper/${encodeURIComponent(projectId)}`,
+    undefined,
+    undefined,
+    { workspace },
+  );
+  await Promise.all([
+    client.invalidateQueries({ queryKey: keys.coresearchProjects(workspace) }),
+    client.invalidateQueries({ queryKey: keys.coresearchProject(workspace, projectId) }),
+  ]);
+  return paper;
+}
+
+export async function startPaperTurn(
+  workspace: string,
+  conversationId: string,
+  body: string,
+): Promise<void> {
+  await api(
+    'POST',
+    `/api/coresearch/conversations/${encodeURIComponent(conversationId)}/turns`,
+    { body, request_id: crypto.randomUUID(), queue: true },
+    undefined,
+    { workspace },
+  );
 }

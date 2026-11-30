@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
-import { useRouter } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 import { useStudyReport } from '../../api/queries';
 import { workspaceId } from '../../api/session';
-import { createCardPaper } from '../../api/coresearch-study';
+import { addCardToPaper, createCardPaper, startPaperTurn } from '../../api/coresearch-study';
+import { useCoresearchProjects } from '../coresearch/api';
 import { useTemplates } from '../coresearch/cowrite/api';
 import SelectPicker from '../../ui/SelectPicker.vue';
 
@@ -32,24 +33,61 @@ const sources = computed(
   () => report.data.value?.nodes.filter((n) => n.kind === 'paper').length ?? 0,
 );
 
-async function create() {
+const projects = useCoresearchProjects();
+const papers = computed(() =>
+  (projects.data.value ?? []).filter((p) => p.mode === 'cowrite' && !p.archived_at),
+);
+const target = ref('');
+const openPaper = ref('');
+const draftPrompt = computed(
+  () =>
+    `Turn reports/study-${props.studyNumber}.md into a full draft in main.tex. Expand every section from the report, use the figures in the project and cite with the keys in references.bib.`,
+);
+const addPrompt = computed(
+  () =>
+    `Work reports/study-${props.studyNumber}.md into the paper. Add its methods, results and figures to the right sections, cite with the keys in references.bib, and keep what is already written unless the new study changes it.`,
+);
+
+async function run(
+  start: (
+    workspace: string,
+    card: string,
+  ) => Promise<{ project_id: string; conversation_id: string }>,
+  prompt?: string,
+) {
   if (busy.value || processing.value) return;
   const workspace = workspaceId.value;
   const card = props.cardId;
+  const current = () => workspaceId.value === workspace && props.cardId === card;
   busy.value = true;
   error.value = '';
+  openPaper.value = '';
   try {
-    const paper = await createCardPaper(client, workspace, card, template.value);
+    const paper = await start(workspace, card);
+    if (prompt) {
+      try {
+        await startPaperTurn(workspace, paper.conversation_id, prompt);
+      } catch (e) {
+        if (current()) {
+          error.value = `Added to the paper, but the agent couldn't start: ${(e as Error).message}`;
+          openPaper.value = paper.project_id;
+        }
+        return;
+      }
+    }
     // The Cowrite editor mounts on the project route; the conversation route shows only the chat.
-    if (workspaceId.value === workspace && props.cardId === card)
-      await router.push(`/coresearch/${paper.project_id}`);
+    if (current()) await router.push(`/coresearch/${paper.project_id}`);
   } catch (e) {
-    if (workspaceId.value === workspace && props.cardId === card)
-      error.value = (e as Error).message;
+    if (current()) error.value = (e as Error).message;
   } finally {
     busy.value = false;
   }
 }
+const create = () => run((ws, card) => createCardPaper(client, ws, card, template.value));
+const draft = () =>
+  run((ws, card) => createCardPaper(client, ws, card, template.value, true), draftPrompt.value);
+const add = () =>
+  run((ws, card) => addCardToPaper(client, ws, card, target.value), addPrompt.value);
 </script>
 
 <template>
@@ -73,6 +111,9 @@ async function create() {
       >
         {{ busy ? 'Creating…' : 'Create paper' }}
       </button>
+      <button type="button" class="button compact" :disabled="busy || processing" @click="draft">
+        Draft with agent
+      </button>
       <SelectPicker class="study-paper-template">
         <select
           aria-label="Template"
@@ -87,7 +128,32 @@ async function create() {
         Available when the report finishes processing
       </span>
     </div>
-    <p v-if="error" class="study-paper-error" role="alert">{{ error }}</p>
+    <div v-if="papers.length" class="study-paper-actions">
+      <span class="study-paper-label">Add to paper</span>
+      <SelectPicker class="study-paper-template">
+        <select
+          aria-label="Paper"
+          :value="target"
+          :disabled="busy || processing"
+          @change="target = ($event.target as HTMLSelectElement).value"
+        >
+          <option value="" disabled>Choose a paper</option>
+          <option v-for="p in papers" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+      </SelectPicker>
+      <button
+        type="button"
+        class="button compact"
+        :disabled="busy || processing || !target"
+        @click="add"
+      >
+        Add
+      </button>
+    </div>
+    <p v-if="error" class="study-paper-error" role="alert">
+      {{ error }}
+      <RouterLink v-if="openPaper" :to="`/coresearch/${openPaper}`">Open paper</RouterLink>
+    </p>
   </section>
 </template>
 

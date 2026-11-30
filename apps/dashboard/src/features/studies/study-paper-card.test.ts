@@ -28,7 +28,12 @@ const settle = async () => {
   await nextTick();
 };
 
-async function mount(extras: string, post: () => Response | Promise<Response>) {
+const projects = [
+  { id: 'p2', name: 'My paper', mode: 'cowrite', archived_at: null },
+  { id: 'p3', name: 'Old paper', mode: 'cowrite', archived_at: '2026-01-01' },
+  { id: 'p4', name: 'An experiment', mode: 'experiment', archived_at: null },
+];
+async function mount(extras: string, post: (url: string) => Response | Promise<Response>) {
   vi.stubGlobal('document', {
     activeElement: null,
     addEventListener() {},
@@ -37,7 +42,7 @@ async function mount(extras: string, post: () => Response | Promise<Response>) {
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
   workspaceId.value = 'lab';
   const fetch = vi.fn((url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') return Promise.resolve(post());
+    if (init?.method === 'POST') return Promise.resolve(post(String(url)));
     if (String(url).endsWith('/api/coresearch/templates'))
       return Promise.resolve(
         json([
@@ -45,6 +50,7 @@ async function mount(extras: string, post: () => Response | Promise<Response>) {
           { id: 'thesis', label: 'Thesis' },
         ]),
       );
+    if (String(url).endsWith('/api/coresearch/projects')) return Promise.resolve(json(projects));
     return Promise.resolve(json(String(url).endsWith('/report') ? report(extras) : {}));
   });
   vi.stubGlobal('fetch', fetch);
@@ -118,5 +124,67 @@ describe('the study paper draft card', () => {
     const alert = all(root).find((n) => n.props.role === 'alert')!;
     expect(textOf(alert)).toContain('this study has no report');
     expect(button(root, 'Create paper').props.disabled).toBeFalsy();
+  });
+  const posts = (fetch: ReturnType<typeof vi.fn>) =>
+    fetch.mock.calls
+      .filter(([, i]) => i?.method === 'POST')
+      .map(([u, i]) => [u, JSON.parse(String(i.body ?? 'null'))]);
+  const paper = (url: string) =>
+    url.endsWith('/turns') ? json({}) : json({ project_id: 'p1', conversation_id: 'conv1' }, 201);
+  const choose = async (root: ReturnType<typeof node>, id: string) => {
+    const select = all(root).find((n) => n.props['aria-label'] === 'Paper')!;
+    (select.props.onChange as (e: unknown) => void)({ target: { value: id } });
+    await nextTick();
+  };
+  it('drafts with the agent', async () => {
+    const { root, fetch, router } = await mount('ready', paper);
+    (button(root, 'Draft with agent').props.onClick as () => void)();
+    await settle();
+    const [create, turn] = posts(fetch);
+    expect(create).toEqual(['/api/cards/s1/paper', { template: 'arxiv', report_file: true }]);
+    expect(turn[0]).toBe('/api/coresearch/conversations/conv1/turns');
+    expect(turn[1].body).toBe(
+      'Turn reports/study-42.md into a full draft in main.tex. Expand every section from the report, use the figures in the project and cite with the keys in references.bib.',
+    );
+    expect(turn[1].queue).toBe(true);
+    expect(router.currentRoute.value.fullPath).toBe('/coresearch/p1');
+  });
+  it('lists only open cowrite papers', async () => {
+    const { root } = await mount('ready', paper);
+    const select = all(root).find((n) => n.props['aria-label'] === 'Paper')!;
+    expect(
+      all(select)
+        .filter((n) => n.tag === 'option')
+        .map(textOf),
+    ).toEqual(['Choose a paper', 'My paper']);
+    expect(button(root, 'Add').props.disabled).toBe(true);
+  });
+  it('adds the report to a paper', async () => {
+    const { root, fetch, router } = await mount('ready', (u) =>
+      u.endsWith('/turns') ? json({}) : json({ project_id: 'p2', conversation_id: 'conv2' }),
+    );
+    await choose(root, 'p2');
+    (button(root, 'Add').props.onClick as () => void)();
+    await settle();
+    const [add, turn] = posts(fetch);
+    expect(add[0]).toBe('/api/cards/s1/paper/p2');
+    expect(turn[0]).toBe('/api/coresearch/conversations/conv2/turns');
+    expect(turn[1].body).toBe(
+      'Work reports/study-42.md into the paper. Add its methods, results and figures to the right sections, cite with the keys in references.bib, and keep what is already written unless the new study changes it.',
+    );
+    expect(router.currentRoute.value.fullPath).toBe('/coresearch/p2');
+  });
+  it('keeps the files when the agent cannot start', async () => {
+    const { root, router } = await mount('ready', (u) =>
+      u.endsWith('/turns')
+        ? json({ error: 'no machine' }, 409)
+        : json({ project_id: 'p2', conversation_id: 'conv2' }),
+    );
+    await choose(root, 'p2');
+    (button(root, 'Add').props.onClick as () => void)();
+    await settle();
+    expect(textOf(root)).toContain("Added to the paper, but the agent couldn't start: no machine");
+    expect(textOf(root)).toContain('Open paper');
+    expect(router.currentRoute.value.fullPath).toBe('/');
   });
 });
