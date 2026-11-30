@@ -332,3 +332,25 @@ describe('workspace tab defaults', () => {
     expect(state.tabs.value.map((tab) => tab.title)).toEqual(['Account B study']);
   });
 });
+
+describe('last page', () => {
+  const to = (fullPath: string, meta: Record<string, unknown> = {}) =>
+    ({ fullPath, path: fullPath.split(/[?#]/)[0], meta }) as never;
+
+  it('opens Coresearch in a workspace with no page yet, then the last page visited', async () => {
+    const { lastPage, rememberPage } = await import('./last-page');
+    expect(lastPage('w1')).toBe('/coresearch');
+    rememberPage(to('/studies/c1?tab=runs#paper-draft'), 'w1');
+    expect(lastPage('w1')).toBe('/studies/c1?tab=runs');
+    expect(lastPage('w2')).toBe('/coresearch');
+  });
+
+  it('never remembers sign-in, onboarding, invites or public pages', async () => {
+    const { lastPage, rememberPage } = await import('./last-page');
+    rememberPage(to('/decisions'), 'w1');
+    for (const path of ['/signin', '/onboarding?step=workspace', '/invite/x'])
+      rememberPage(to(path), 'w1');
+    rememberPage(to('/docs', { public: true }), 'w1');
+    expect(lastPage('w1')).toBe('/decisions');
+  });
+});

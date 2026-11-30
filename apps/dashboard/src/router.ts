@@ -1,4 +1,5 @@
 import { registerDraftNavigation } from './state/resource-draft';
+import { lastPage, registerLastPage } from './state/last-page';
 import {
   createRouter,
   createWebHashHistory,
@@ -122,7 +123,7 @@ const routes: RouteRecordRaw[] = [
     props: true,
     meta: { page: 'agents', title: 'Agents', ownHeader: true },
   },
-  { path: '/', redirect: '/coresearch' },
+  { path: '/', redirect: () => lastPage() },
   { path: '/signin', component: SignInView, meta: { bare: true, public: true, title: 'Sign in' } },
   {
     path: '/invite/:token',
@@ -240,3 +241,4 @@ const routes: RouteRecordRaw[] = [
 export const router = createRouter({ history: createWebHashHistory(), routes, sensitive: true });
 
 registerDraftNavigation(router);
+registerLastPage(router);

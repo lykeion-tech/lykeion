@@ -48,6 +48,7 @@ import { createDaemonSession, daemonSessionKey } from './lib/daemon-session';
 import { keys } from './api/keys';
 import { useCoresearchFiles, useCoresearchProject } from './features/coresearch/api';
 import { useAristotle } from './features/coresearch/aristotle';
+import { lastPage } from './state/last-page';
 import ConversationRail from './features/coresearch/ConversationRail.vue';
 import SidebarBrand, { brandSwitches } from './ui/SidebarBrand.vue';
 import AristotleWindow from './features/aristotle-window/AristotleWindow.vue';
@@ -441,7 +442,7 @@ watch(
         if (state.accepted && route.path === '/signin') {
           const invite = readText('lykeion.invite', 'session');
           const slack = takeSlackLink();
-          const target = slack || (invite ? '/invite/' + encodeURIComponent(invite) : '/coresearch');
+          const target = slack || (invite ? '/invite/' + encodeURIComponent(invite) : lastPage());
           switchingAccount.value = true;
           await router.replace(target);
           if (!current()) return;
