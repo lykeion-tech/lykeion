@@ -156,3 +156,39 @@ func TestBibKeyCollision(t *testing.T) {
 	has(t, out.Bib, "@misc{doi_10_1_a_b,", "@misc{doi_10_1_a_b_2,")
 	has(t, out.MainTex, `\cite{doi_10_1_a_b,doi_10_1_a_b_2}`)
 }
+
+func TestMarkdownBecomesLatex(t *testing.T) {
+	got := Markdown("**Evidence** for *x*\n- one & two\n  - nested\n- three\n\n## Gaps\nSee [the paper](https://e.org/a_b%20c).", nil)
+	has(t, got,
+		`\textbf{Evidence} for *x*`,
+		"\\begin{itemize}\n\\item one \\& two\n\\begin{itemize}\n\\item nested\n\\end{itemize}\n\\item three\n\\end{itemize}",
+		`\paragraph{Gaps}`,
+		`\href{https://e.org/a_b\%20c}{the paper}`)
+	if strings.Contains(got, "**") || strings.Contains(got, "\n- ") {
+		t.Fatalf("markdown left in:\n%s", got)
+	}
+}
+
+func TestMarkdownCitesRecordedSources(t *testing.T) {
+	keys := map[string]string{"doi:10.1/x": "doi_10_1_x"}
+	got := Markdown("Born 2012 (doi:10.1/X). Other (doi:10.9/unrecorded).", keys)
+	// A cite alone in parentheses drops them: plain style already brackets it.
+	has(t, got, `Born 2012 \cite{doi_10_1_x}.`, `Other (doi:10.9/unrecorded).`)
+	has(t, Markdown("Rasch (doi:10.1/x, 2013)", keys), `Rasch (\cite{doi_10_1_x}, 2013)`)
+}
+
+func TestNoRepeatAndAllSourcesListed(t *testing.T) {
+	out := Draft(Input{
+		Template: []byte(blank),
+		Report:   report.Report{Title: "T", Stages: []string{"grounding"}, HandIn: &report.HandIn{Text: "First para.\n\nSecond para."}},
+		Sources:  []Source{{ID: "doi:10.1/x", Title: "X"}},
+	})
+	if strings.Count(out.MainTex, "First para.") != 1 {
+		t.Fatalf("abstract paragraph repeated:\n%s", out.MainTex)
+	}
+	has(t, out.MainTex, `\nocite{*}`, "This study ran the Grounding stage.")
+	noSources := Draft(Input{Template: []byte(blank), Report: report.Report{Title: "T"}})
+	if strings.Contains(noSources.MainTex, `\nocite`) {
+		t.Fatal("nocite without a bibliography")
+	}
+}

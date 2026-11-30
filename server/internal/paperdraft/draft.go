@@ -136,7 +136,7 @@ func Draft(in Input) Output {
 	}
 	body.WriteString("\\begin{abstract}\n")
 	if len(paras) > 0 {
-		body.WriteString(Escape(paras[0]) + "\n")
+		body.WriteString(Markdown(paras[0], idKey) + "\n")
 	} else {
 		body.WriteString("% TODO: abstract\n")
 	}
@@ -150,16 +150,22 @@ func Draft(in Input) Output {
 		}
 	}
 	if len(rep.Stages) > 0 {
-		esc := make([]string, len(rep.Stages))
+		names := make([]string, len(rep.Stages))
 		for i, s := range rep.Stages {
-			esc[i] = Escape(s)
+			names[i] = Escape(strings.ToUpper(s[:1]) + s[1:])
 		}
-		body.WriteString("Stages: " + strings.Join(esc, ", ") + ".\n\n")
+		if len(names) == 1 {
+			body.WriteString("This study ran the " + names[0] + " stage.\n")
+		} else {
+			body.WriteString("This study ran the " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + " stages.\n")
+		}
 	}
+	body.WriteString("% TODO: methods\n\n")
 
 	body.WriteString("\\section{Results}\n")
-	if rep.HandIn != nil {
-		body.WriteString(Escape(strings.TrimSpace(rep.HandIn.Text)) + "\n\n")
+	// The first paragraph is the abstract; Results carries the rest.
+	if len(paras) > 1 {
+		body.WriteString(Markdown(strings.Join(paras[1:], "\n\n"), idKey) + "\n\n")
 	}
 	used := map[string]bool{}
 	for _, f := range in.Figures {
@@ -232,7 +238,12 @@ func Draft(in Input) Output {
 		body.WriteString("% TODO: " + strings.ReplaceAll(n, "\n", " ") + "\n")
 	}
 
-	body.WriteString("\n\\section{Discussion}\n% TODO: discussion\n\n\\bibliographystyle{plain}\n\\bibliography{references}\n")
+	body.WriteString("\n\\section{Discussion}\n% TODO: discussion\n\n")
+	if out.Bib != "" {
+		// Lists every recorded source, cited in the text or not.
+		body.WriteString("\\nocite{*}\n")
+	}
+	body.WriteString("\\bibliographystyle{plain}\n\\bibliography{references}\n")
 
 	pre, _, _ := strings.Cut(tmpl, `\begin{document}`)
 	out.MainTex = setTitle(pre, Escape(rep.Title)) + "\\begin{document}\n" + body.String() + "\\end{document}\n"
