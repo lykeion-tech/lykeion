@@ -310,6 +310,8 @@ onUnmounted(() => {
   height: 1px !important;
   min-width: 0 !important;
   padding: 0 !important;
+  /* A base-select lays its options out inside the box; clip them so they don't extend the page's scroll. */
+  overflow: hidden !important;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
