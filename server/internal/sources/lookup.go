@@ -51,11 +51,25 @@ const maxRecall = 20
 // Paper takes "doi:…", "arxiv:…" or "pmid:…". An id no upstream holds, or
 // one of no known form, is ErrNotFound; any other error is the upstream's.
 func (l Lookup) Paper(ctx context.Context, id string) (Hit, error) {
+	d, err := l.paper(ctx, id)
+	return d.Hit, err
+}
+
+// Cite is Paper with the bibliographic details a reference list needs.
+func (l Lookup) Cite(ctx context.Context, id string) (Doc, error) {
+	d, err := l.paper(ctx, id)
+	if d.biblio != nil {
+		d.Biblio = *d.biblio
+	}
+	return d, err
+}
+
+func (l Lookup) paper(ctx context.Context, id string) (Doc, error) {
 	var d Doc
 	var err error
 	switch kind, ref, _ := strings.Cut(id, ":"); {
 	case ref == "":
-		return Hit{}, fmt.Errorf("paper id %q: want doi:…, arxiv:… or pmid:…: %w", id, ErrNotFound)
+		return Doc{}, fmt.Errorf("paper id %q: want doi:…, arxiv:… or pmid:…: %w", id, ErrNotFound)
 	case kind == "doi":
 		d, err = l.OpenAlex.Get(ctx, "doi:"+ref)
 	case kind == "arxiv" && l.Arxiv != nil:
@@ -63,10 +77,10 @@ func (l Lookup) Paper(ctx context.Context, id string) (Hit, error) {
 	case kind == "pmid":
 		d, err = l.EuropePMC.Get(ctx, "MED:"+ref)
 	default:
-		return Hit{}, fmt.Errorf("paper id %q: want doi:…, arxiv:… or pmid:…: %w", id, ErrNotFound)
+		return Doc{}, fmt.Errorf("paper id %q: want doi:…, arxiv:… or pmid:…: %w", id, ErrNotFound)
 	}
 	if err == nil && (l.Exclude.Match(id) || l.Exclude.Hides(d.Hit)) {
-		return Hit{}, fmt.Errorf("paper %s: %w", id, ErrNotFound)
+		return Doc{}, fmt.Errorf("paper %s: %w", id, ErrNotFound)
 	}
 	// Europe PMC often has no abstract for an older paper that OpenAlex has
 	// by its DOI. The OpenAlex record is the same paper, so its exclusion
@@ -74,12 +88,12 @@ func (l Lookup) Paper(ctx context.Context, id string) (Hit, error) {
 	if err == nil && d.Abstract == "" && d.DOI != "" && strings.HasPrefix(id, "pmid:") {
 		if oa, oaErr := l.OpenAlex.Get(ctx, "doi:"+d.DOI); oaErr == nil {
 			if l.Exclude.Hides(oa.Hit) {
-				return Hit{}, fmt.Errorf("paper %s: %w", id, ErrNotFound)
+				return Doc{}, fmt.Errorf("paper %s: %w", id, ErrNotFound)
 			}
 			d.Abstract = oa.Abstract
 		}
 	}
-	return d.Hit, err
+	return d, err
 }
 
 // Dataset takes a GEO accession, or an https link that answers with 2xx. The

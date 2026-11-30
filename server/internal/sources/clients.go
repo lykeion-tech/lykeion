@@ -38,6 +38,23 @@ type Hit struct {
 	Abstract  string `json:"abstract,omitempty"`
 	Retracted bool   `json:"retracted,omitempty"`
 	PMID      string `json:"pmid,omitempty"`
+	// biblio is citation metadata for Lookup.Cite. Unexported, so it never
+	// reaches the JSON that agents and wire fixtures see.
+	biblio *Biblio
+}
+
+// Biblio is what a reference list needs beyond a Hit: authors in source
+// order, the journal or venue, and its volume, issue and pages ("681--766").
+type Biblio struct {
+	Authors                     []string
+	Venue, Volume, Issue, Pages string
+}
+
+func pageRange(first, last string) string {
+	if first == "" || last == "" || first == last {
+		return first
+	}
+	return first + "--" + last
 }
 
 // ErrNotFound marks an answer that the record does not exist, as opposed to
@@ -58,6 +75,7 @@ func (e statusError) Is(target error) bool {
 
 type Doc struct {
 	Hit
+	Biblio     Biblio // set by Lookup.Cite
 	Text       string
 	FullText   bool
 	SourceKind string
@@ -204,11 +222,35 @@ type oaWork struct {
 	IDs       struct {
 		PMID string `json:"pmid"`
 	} `json:"ids"`
+	Authorships []struct {
+		Author struct {
+			DisplayName string `json:"display_name"`
+		} `json:"author"`
+	} `json:"authorships"`
+	PrimaryLocation struct {
+		Source struct {
+			DisplayName string `json:"display_name"`
+		} `json:"source"`
+	} `json:"primary_location"`
+	Biblio struct {
+		Volume    string `json:"volume"`
+		Issue     string `json:"issue"`
+		FirstPage string `json:"first_page"`
+		LastPage  string `json:"last_page"`
+	} `json:"biblio"`
 }
 
 func (w oaWork) hit() Hit {
+	b := &Biblio{Venue: w.PrimaryLocation.Source.DisplayName, Volume: w.Biblio.Volume, Issue: w.Biblio.Issue,
+		Pages: pageRange(w.Biblio.FirstPage, w.Biblio.LastPage)}
+	for _, a := range w.Authorships {
+		if n := strings.TrimSpace(a.Author.DisplayName); n != "" {
+			b.Authors = append(b.Authors, n)
+		}
+	}
 	return Hit{ID: "openalex:" + path.Base(w.ID), Title: w.Title, DOI: strings.TrimPrefix(w.DOI, "https://doi.org/"),
-		Year: w.Year, Abstract: invertedAbstract(w.Inv), Retracted: w.Retracted, PMID: strings.TrimPrefix(w.IDs.PMID, "https://pubmed.ncbi.nlm.nih.gov/")}
+		Year: w.Year, Abstract: invertedAbstract(w.Inv), Retracted: w.Retracted, PMID: strings.TrimPrefix(w.IDs.PMID, "https://pubmed.ncbi.nlm.nih.gov/"),
+		biblio: b}
 }
 
 func invertedAbstract(inv map[string][]int) string {
@@ -281,6 +323,9 @@ type axEntry struct {
 	Title     string `xml:"title"`
 	Summary   string `xml:"summary"`
 	DOI       string `xml:"http://arxiv.org/schemas/atom doi"`
+	Authors   []struct {
+		Name string `xml:"name"`
+	} `xml:"author"`
 }
 
 func (e axEntry) hit() Hit {
@@ -290,8 +335,14 @@ func (e axEntry) hit() Hit {
 		doi = "10.48550/arXiv." + id
 	}
 	year, _ := strconv.Atoi(e.Published[:min(4, len(e.Published))])
+	b := &Biblio{Venue: "arXiv preprint arXiv:" + id}
+	for _, a := range e.Authors {
+		if n := strings.Join(strings.Fields(a.Name), " "); n != "" {
+			b.Authors = append(b.Authors, n)
+		}
+	}
 	return Hit{ID: "arxiv:" + id, Title: strings.Join(strings.Fields(e.Title), " "), DOI: doi, Year: year,
-		Abstract: strings.Join(strings.Fields(e.Summary), " ")}
+		Abstract: strings.Join(strings.Fields(e.Summary), " "), biblio: b}
 }
 
 // wait holds the call until Gap has passed since the one before.
@@ -383,6 +434,19 @@ type epmcResult struct {
 	PubTypeList struct {
 		PubType []string `json:"pubType"`
 	} `json:"pubTypeList"`
+	AuthorList struct {
+		Author []struct {
+			FullName string `json:"fullName"`
+		} `json:"author"`
+	} `json:"authorList"`
+	JournalInfo struct {
+		Volume  string `json:"volume"`
+		Issue   string `json:"issue"`
+		Journal struct {
+			Title string `json:"title"`
+		} `json:"journal"`
+	} `json:"journalInfo"`
+	PageInfo string `json:"pageInfo"`
 }
 
 func (r epmcResult) hit() Hit {
@@ -391,8 +455,15 @@ func (r epmcResult) hit() Hit {
 		id = "europepmc:" + r.PMCID
 	}
 	year, _ := strconv.Atoi(r.PubYear)
+	b := &Biblio{Venue: r.JournalInfo.Journal.Title, Volume: r.JournalInfo.Volume, Issue: r.JournalInfo.Issue,
+		Pages: strings.Replace(strings.TrimSpace(r.PageInfo), "-", "--", 1)}
+	for _, a := range r.AuthorList.Author {
+		if n := strings.TrimSpace(a.FullName); n != "" {
+			b.Authors = append(b.Authors, n)
+		}
+	}
 	return Hit{ID: id, Title: r.Title, DOI: r.DOI, Year: year, Abstract: r.Abstract, PMID: r.PMID,
-		Retracted: slices.Contains(r.PubTypeList.PubType, "Retracted Publication")}
+		Retracted: slices.Contains(r.PubTypeList.PubType, "Retracted Publication"), biblio: b}
 }
 
 func (e EuropePMC) Search(ctx context.Context, q string) ([]Hit, error) {

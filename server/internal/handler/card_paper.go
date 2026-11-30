@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -18,6 +20,7 @@ import (
 	"lykeion/server/internal/records"
 	"lykeion/server/internal/report"
 	"lykeion/server/internal/review"
+	"lykeion/server/internal/sources"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -97,7 +100,7 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 			titles[n.PaperID] = n.Label
 		}
 	}
-	var sources []paperdraft.Source
+	var srcs []paperdraft.Source
 	var figures []paperdraft.Figure
 	var notes []string
 	figureBlobs := map[string]coresearch.UploadBlob{}
@@ -109,7 +112,7 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 		case review.KindPaper:
 			p := records.Body[review.PaperBody](rec)
 			if strings.TrimSpace(p.ID) != "" {
-				sources = append(sources, paperdraft.Source{ID: p.ID, Title: titles[p.ID], Text: p.Text})
+				srcs = append(srcs, paperdraft.Source{ID: p.ID, Title: titles[p.ID], Text: p.Text})
 			}
 		case "output":
 			var meta struct {
@@ -128,7 +131,9 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 			figures = append(figures, paperdraft.Figure{Key: rec.Key, Name: meta.Name, ContentType: meta.ContentType, Size: blob.Size})
 		}
 	}
-	draft := paperdraft.Draft(paperdraft.Input{Report: rep, Template: tmpl.Files["main.tex"], Figures: figures, Sources: sources, Notes: notes})
+	h.citeSources(r.Context(), srcs)
+	draft := paperdraft.Draft(paperdraft.Input{Report: rep, Template: tmpl.Files["main.tex"], Figures: figures, Sources: srcs, Notes: notes,
+		Style: paperdraft.StyleFor(tmpl.ID)})
 
 	var paths []string
 	var uploads []coresearch.UploadBlob
@@ -213,4 +218,52 @@ func (h *H) paperFigure(ctx context.Context, key string) (coresearch.UploadBlob,
 	}
 	open := func() (io.ReadCloser, error) { return h.Blobs.Get(ctx, key) }
 	return coresearch.UploadBlob{SHA256: fmt.Sprintf("%x", sum.Sum(nil)), Size: n, Open: open}, err
+}
+
+// citer is the part of sources.Lookup that returns bibliographic details.
+// The engine's Sources is an interface its test fakes implement without it.
+type citer interface {
+	Cite(ctx context.Context, id string) (sources.Doc, error)
+}
+
+// citeSources fills authors, year, venue, volume, issue and pages from the
+// paper lookup. A source the lookup cannot answer in time keeps its title.
+func (h *H) citeSources(ctx context.Context, list []paperdraft.Source) {
+	var c citer
+	if h.Engine != nil && h.Engine.Sources != nil {
+		c, _ = h.Engine.Sources.(citer)
+	}
+	if c == nil || len(list) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(4, len(list)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				d, err := c.Cite(ctx, list[i].ID)
+				if err != nil {
+					continue
+				}
+				s := &list[i]
+				if s.Title == "" {
+					s.Title = strings.TrimSpace(d.Title)
+				}
+				s.Year, s.Authors = d.Year, d.Biblio.Authors
+				s.Venue, s.Volume, s.Issue, s.Pages = d.Biblio.Venue, d.Biblio.Volume, d.Biblio.Issue, d.Biblio.Pages
+			}
+		}()
+	}
+	for i := range list {
+		select {
+		case jobs <- i:
+		case <-ctx.Done():
+		}
+	}
+	close(jobs)
+	wg.Wait()
 }

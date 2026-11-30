@@ -296,3 +296,50 @@ func TestLookupPaperPMIDKeepsHitWhenOpenAlexFails(t *testing.T) {
 		})
 	}
 }
+
+func TestLookupCiteCarriesBibliography(t *testing.T) {
+	oa := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"id":"https://openalex.org/W1","title":"About Sleep's Role in Memory","doi":"https://doi.org/10.1152/x","publication_year":2013,
+			"authorships":[{"author":{"display_name":"Björn Rasch"}},{"author":{"display_name":"Jan Born"}}],
+			"primary_location":{"source":{"display_name":"Physiological Reviews"}},
+			"biblio":{"volume":"93","issue":"2","first_page":"681","last_page":"766"}}`)
+	}))
+	defer oa.Close()
+	ax := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2106.01234v2</id><published>2021-06-01</published><title>AX</title><summary>s</summary><author><name>Ada Lovelace</name></author><author><name>Alan Turing</name></author></entry></feed>`)
+	}))
+	defer ax.Close()
+	ep := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"resultList":{"result":[{"id":"9","source":"MED","title":"EP","pmid":"9","pubYear":"2009",
+			"authorList":{"author":[{"fullName":"Genzel L"},{"fullName":"Dresler M"}]},
+			"journalInfo":{"volume":"32","issue":"3","journal":{"title":"Sleep"}},"pageInfo":"302-10"}]}}`)
+	}))
+	defer ep.Close()
+	l := Lookup{
+		OpenAlex:  OpenAlex{Base: oa.URL, HTTP: oa.Client()},
+		Arxiv:     &Arxiv{Base: ax.URL, HTTP: ax.Client(), Gap: time.Nanosecond},
+		EuropePMC: EuropePMC{Base: ep.URL, HTTP: ep.Client()},
+	}
+	ctx := context.Background()
+	d, err := l.Cite(ctx, "doi:10.1152/x")
+	b := d.Biblio
+	if err != nil || d.Title != "About Sleep's Role in Memory" || d.Year != 2013 ||
+		strings.Join(b.Authors, ";") != "Björn Rasch;Jan Born" || b.Venue != "Physiological Reviews" ||
+		b.Volume != "93" || b.Issue != "2" || b.Pages != "681--766" {
+		t.Fatalf("openalex: %+v %v", d, err)
+	}
+	d, err = l.Cite(ctx, "arxiv:2106.01234")
+	if err != nil || strings.Join(d.Biblio.Authors, ";") != "Ada Lovelace;Alan Turing" {
+		t.Fatalf("arxiv: %+v %v", d, err)
+	}
+	d, err = l.Cite(ctx, "pmid:9")
+	b = d.Biblio
+	if err != nil || strings.Join(b.Authors, ";") != "Genzel L;Dresler M" || b.Venue != "Sleep" ||
+		b.Volume != "32" || b.Issue != "3" || b.Pages != "302--10" {
+		t.Fatalf("pmid: %+v %v", d, err)
+	}
+	// Search hits, which agents read, keep their shape.
+	if h, _ := l.Paper(ctx, "doi:10.1152/x"); h.Title == "" {
+		t.Fatal("paper lookup broke")
+	}
+}

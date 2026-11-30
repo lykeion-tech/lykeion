@@ -15,7 +15,14 @@ type Figure struct {
 	Size                   int64
 }
 
-type Source struct{ ID, Title, Text string }
+// Source is a recorded paper: its id, summary, and whatever bibliographic
+// details a lookup found (all optional).
+type Source struct {
+	ID, Title, Text             string
+	Authors                     []string
+	Year                        int
+	Venue, Volume, Issue, Pages string
+}
 
 type Input struct {
 	Report   report.Report
@@ -23,7 +30,26 @@ type Input struct {
 	Figures  []Figure
 	Sources  []Source
 	Notes    []string // each emitted as a "% TODO: <note>" line at the end of Results
+	Style    string   // BibTeX style; StyleFor picks one per template
 }
+
+// StyleFor picks a reference style TeX Live ships for a template: APA-like
+// author-year for general papers, natbib author-year for the ML venues whose
+// own styles are author-year, and IEEE's numbered style for CVPR.
+func StyleFor(template string) string {
+	switch template {
+	case "arxiv", "blank", "thesis":
+		return "apalike"
+	case "cvpr":
+		return "ieeetr"
+	}
+	return "plainnat"
+}
+
+func authorYear(style string) bool { return style == "apalike" || style == "plainnat" }
+
+// maxAuthors keeps a reference readable; the rest become "and others".
+const maxAuthors = 20
 
 type Output struct {
 	MainTex, Bib string
@@ -39,6 +65,7 @@ func init() {
 	for k, v := range map[rune]string{
 		'≥': `$\geq$`, '≤': `$\leq$`, '≈': `$\approx$`, '≠': `$\neq$`, '±': `$\pm$`, '×': `$\times$`,
 		'→': `$\rightarrow$`, '←': `$\leftarrow$`, '∞': `$\infty$`, '−': "-", '–': "--", '—': "---",
+		'\u2010': "-", '\u2011': "-", '\u2012': "-", '\u00a0': "~",
 		'‘': "`", '’': "'", '“': "``", '”': "''", '…': `\ldots{}`, 'µ': `$\mu$`,
 	} {
 		escapes[k] = v
@@ -99,24 +126,7 @@ func Draft(in Input) Output {
 		}
 		taken[k] = true
 		idKey[lid] = k
-		title := s.Title
-		if title == "" {
-			title = s.ID
-		}
-		fmt.Fprintf(&bib, "@misc{%s,\n  title={%s},\n", k, Escape(title))
-		v := s.ID
-		if i := strings.Index(v, ":"); i >= 0 {
-			v = v[i+1:]
-		}
-		switch {
-		case strings.HasPrefix(s.ID, "doi:"):
-			fmt.Fprintf(&bib, "  doi={%s},\n", Escape(v))
-		case strings.HasPrefix(s.ID, "arxiv:"):
-			fmt.Fprintf(&bib, "  eprint={%s},\n  archivePrefix={arXiv},\n", Escape(v))
-		case strings.HasPrefix(s.ID, "pmid:"):
-			fmt.Fprintf(&bib, "  note={PMID %s},\n", Escape(v))
-		}
-		bib.WriteString("}\n\n")
+		bib.WriteString(bibEntry(k, s, in.Style))
 	}
 	out.Bib = bib.String()
 
@@ -136,7 +146,7 @@ func Draft(in Input) Output {
 	}
 	body.WriteString("\\begin{abstract}\n")
 	if len(paras) > 0 {
-		body.WriteString(Markdown(paras[0], idKey) + "\n")
+		body.WriteString(Markdown(paras[0], idKey, authorYear(in.Style)) + "\n")
 	} else {
 		body.WriteString("% TODO: abstract\n")
 	}
@@ -165,7 +175,7 @@ func Draft(in Input) Output {
 	body.WriteString("\\section{Results}\n")
 	// The first paragraph is the abstract; Results carries the rest.
 	if len(paras) > 1 {
-		body.WriteString(Markdown(strings.Join(paras[1:], "\n\n"), idKey) + "\n\n")
+		body.WriteString(Markdown(strings.Join(paras[1:], "\n\n"), idKey, authorYear(in.Style)) + "\n\n")
 	}
 	used := map[string]bool{}
 	for _, f := range in.Figures {
@@ -227,7 +237,7 @@ func Draft(in Input) Output {
 			line += " (" + Escape(n.Status) + ")"
 		}
 		if len(cites) > 0 {
-			line += " \\cite{" + strings.Join(cites, ",") + "}"
+			line += " " + citeCmd(in.Style) + "{" + strings.Join(cites, ",") + "}"
 		}
 		items.WriteString(line + "\n")
 	}
@@ -243,10 +253,19 @@ func Draft(in Input) Output {
 		// Lists every recorded source, cited in the text or not.
 		body.WriteString("\\nocite{*}\n")
 	}
-	body.WriteString("\\bibliographystyle{plain}\n\\bibliography{references}\n")
+	style := in.Style
+	if style == "" {
+		style = "plainnat"
+	}
+	body.WriteString("\\bibliographystyle{" + style + "}\n\\bibliography{references}\n")
 
 	pre, _, _ := strings.Cut(tmpl, `\begin{document}`)
-	out.MainTex = setTitle(pre, Escape(rep.Title)) + "\\begin{document}\n" + body.String() + "\\end{document}\n"
+	pre = setTitle(pre, Escape(rep.Title))
+	// natbib's default author-year mode refuses a numbered bibliography.
+	if !authorYear(style) && strings.Contains(pre, "{natbib}") {
+		pre = "\\PassOptionsToPackage{numbers}{natbib}\n" + pre
+	}
+	out.MainTex = pre + "\\begin{document}\n" + body.String() + "\\end{document}\n"
 	return out
 }
 
@@ -275,4 +294,70 @@ func setTitle(pre, title string) string {
 		j = len(pre) - 1
 	}
 	return pre[:i] + `\title{` + title + "}" + pre[j+1:]
+}
+
+func citeCmd(style string) string {
+	if authorYear(style) {
+		return `\citep`
+	}
+	return `\cite`
+}
+
+// bibEntry writes one reference. Titles are double-braced so styles keep
+// their capitals ("REM"). apalike and ieeetr do not print the doi field, so
+// the DOI link also goes in note; plainnat prints doi itself.
+func bibEntry(key string, s Source, style string) string {
+	var b strings.Builder
+	kind := "misc"
+	if s.Venue != "" && !strings.HasPrefix(s.ID, "arxiv:") {
+		kind = "article"
+	}
+	title := s.Title
+	if title == "" {
+		title = s.ID
+	}
+	fmt.Fprintf(&b, "@%s{%s,\n", kind, key)
+	if len(s.Authors) > 0 {
+		names := make([]string, 0, maxAuthors+1)
+		for i, a := range s.Authors {
+			if i == maxAuthors {
+				names = append(names, "others")
+				break
+			}
+			names = append(names, Escape(a))
+		}
+		fmt.Fprintf(&b, "  author={%s},\n", strings.Join(names, " and "))
+	}
+	fmt.Fprintf(&b, "  title={{%s}},\n", Escape(title))
+	field := func(name, v string) {
+		if v != "" {
+			fmt.Fprintf(&b, "  %s={%s},\n", name, Escape(v))
+		}
+	}
+	if kind == "article" {
+		field("journal", s.Venue)
+	} else {
+		field("howpublished", s.Venue)
+	}
+	if s.Year > 0 {
+		field("year", fmt.Sprint(s.Year))
+	}
+	field("volume", s.Volume)
+	field("number", s.Issue)
+	field("pages", s.Pages)
+	_, v, _ := strings.Cut(s.ID, ":")
+	switch {
+	case strings.HasPrefix(s.ID, "doi:"):
+		field("doi", v)
+		if style != "plainnat" {
+			field("note", "https://doi.org/"+v)
+		}
+	case strings.HasPrefix(s.ID, "arxiv:"):
+		field("eprint", v)
+		field("archivePrefix", "arXiv")
+	case strings.HasPrefix(s.ID, "pmid:"):
+		field("note", "PMID "+v)
+	}
+	b.WriteString("}\n\n")
+	return b.String()
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/review"
+	"lykeion/server/internal/sources"
 	"lykeion/server/internal/storage"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -246,5 +247,40 @@ func TestPaperStreamsFigures(t *testing.T) {
 	}
 	if files := s.paperFiles(t, a, w.ID, out.ProjectID); files["figures/plot.png"] != string(pngBytes) {
 		t.Fatalf("files: %v", files)
+	}
+}
+
+// citingSources answers lookups like sources.Lookup, including Cite.
+type citingSources struct{}
+
+func (citingSources) Paper(context.Context, string) (sources.Hit, error) {
+	return sources.Hit{Title: "About Sleep's Role in Memory"}, nil
+}
+func (citingSources) Dataset(context.Context, string) (sources.Hit, error)  { return sources.Hit{}, nil }
+func (citingSources) Search(context.Context, string) ([]sources.Hit, error) { return nil, nil }
+func (citingSources) Cite(_ context.Context, id string) (sources.Doc, error) {
+	return sources.Doc{Hit: sources.Hit{Title: "About Sleep's Role in Memory", Year: 2013},
+		Biblio: sources.Biblio{Authors: []string{"Björn Rasch", "Jan Born"}, Venue: "Physiological Reviews",
+			Volume: "93", Issue: "2", Pages: "681--766"}}, nil
+}
+
+func TestPaperReferencesCarryBibliography(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	s.H.Engine.Sources = citingSources{}
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, _ := s.paperStudy(t, a, w.ID)
+	out := s.draftPaper(t, a, w.ID, id)
+	files := s.paperFiles(t, a, w.ID, out.ProjectID)
+	for _, want := range []string{"@article{doi_10_1_x,", "author={Björn Rasch and Jan Born}", "title={{About Sleep's Role in Memory}}",
+		"journal={Physiological Reviews}", "year={2013}", "pages={681--766}", "note={https://doi.org/10.1/x}"} {
+		if !strings.Contains(files["references.bib"], want) {
+			t.Fatalf("references.bib lacks %q:\n%s", want, files["references.bib"])
+		}
+	}
+	// arXiv, the default template, uses the APA-like style.
+	if !strings.Contains(files["main.tex"], `\bibliographystyle{apalike}`) {
+		t.Fatalf("main.tex style:\n%s", files["main.tex"])
 	}
 }

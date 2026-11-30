@@ -73,7 +73,8 @@ func TestBibFromSourcesOnly(t *testing.T) {
 	if n := strings.Count(out.Bib, "@misc"); n != 2 {
 		t.Errorf("entries %d:\n%s", n, out.Bib)
 	}
-	has(t, out.Bib, "doi={10.1/X}", "title={A}", "eprint={2106.01234}", "title={arxiv:2106.01234}")
+	// Titles are double-braced so styles keep their capitals.
+	has(t, out.Bib, "doi={10.1/X}", "title={{A}}", "eprint={2106.01234}", "title={{arxiv:2106.01234}}")
 	out = Draft(Input{Template: []byte(blank)})
 	if out.Bib != "" || strings.Contains(out.MainTex, `\cite`) {
 		t.Errorf("expected no bib/cite")
@@ -158,7 +159,7 @@ func TestBibKeyCollision(t *testing.T) {
 }
 
 func TestMarkdownBecomesLatex(t *testing.T) {
-	got := Markdown("**Evidence** for *x*\n- one & two\n  - nested\n- three\n\n## Gaps\nSee [the paper](https://e.org/a_b%20c).", nil)
+	got := Markdown("**Evidence** for *x*\n- one & two\n  - nested\n- three\n\n## Gaps\nSee [the paper](https://e.org/a_b%20c).", nil, false)
 	has(t, got,
 		`\textbf{Evidence} for *x*`,
 		"\\begin{itemize}\n\\item one \\& two\n\\begin{itemize}\n\\item nested\n\\end{itemize}\n\\item three\n\\end{itemize}",
@@ -171,10 +172,10 @@ func TestMarkdownBecomesLatex(t *testing.T) {
 
 func TestMarkdownCitesRecordedSources(t *testing.T) {
 	keys := map[string]string{"doi:10.1/x": "doi_10_1_x"}
-	got := Markdown("Born 2012 (doi:10.1/X). Other (doi:10.9/unrecorded).", keys)
+	got := Markdown("Born 2012 (doi:10.1/X). Other (doi:10.9/unrecorded).", keys, false)
 	// A cite alone in parentheses drops them: plain style already brackets it.
 	has(t, got, `Born 2012 \cite{doi_10_1_x}.`, `Other (doi:10.9/unrecorded).`)
-	has(t, Markdown("Rasch (doi:10.1/x, 2013)", keys), `Rasch (\cite{doi_10_1_x}, 2013)`)
+	has(t, Markdown("Rasch (doi:10.1/x, 2013)", keys, false), `Rasch (\cite{doi_10_1_x}, 2013)`)
 }
 
 func TestNoRepeatAndAllSourcesListed(t *testing.T) {
@@ -190,5 +191,70 @@ func TestNoRepeatAndAllSourcesListed(t *testing.T) {
 	noSources := Draft(Input{Template: []byte(blank), Report: report.Report{Title: "T"}})
 	if strings.Contains(noSources.MainTex, `\nocite`) {
 		t.Fatal("nocite without a bibliography")
+	}
+}
+
+func TestStyleFor(t *testing.T) {
+	for tmpl, want := range map[string]string{
+		"arxiv": "apalike", "blank": "apalike", "thesis": "apalike",
+		"neurips": "plainnat", "icml": "plainnat", "iclr": "plainnat", "acl": "plainnat",
+		"cvpr": "ieeetr", "unknown": "plainnat",
+	} {
+		if got := StyleFor(tmpl); got != want {
+			t.Errorf("%s: %s, want %s", tmpl, got, want)
+		}
+	}
+}
+
+func TestBibCarriesFullReference(t *testing.T) {
+	src := Source{ID: "doi:10.1152/x", Title: "About Sleep's Role in Memory", Authors: []string{"Björn Rasch", "Jan Born"},
+		Year: 2013, Venue: "Physiological Reviews", Volume: "93", Issue: "2", Pages: "681--766"}
+	apa := Draft(Input{Template: []byte(blank), Style: "apalike", Report: report.Report{Title: "T"}, Sources: []Source{src}})
+	has(t, apa.Bib, "@article{doi_10_1152_x,", "author={Björn Rasch and Jan Born}",
+		"title={{About Sleep's Role in Memory}}", "journal={Physiological Reviews}", "year={2013}",
+		"volume={93}", "number={2}", "pages={681--766}", "doi={10.1152/x}", "note={https://doi.org/10.1152/x}")
+	has(t, apa.MainTex, `\bibliographystyle{apalike}`)
+	nat := Draft(Input{Template: []byte(blank), Style: "plainnat", Report: report.Report{Title: "T"}, Sources: []Source{src}})
+	if strings.Contains(nat.Bib, "note=") {
+		t.Fatalf("plainnat prints doi itself; note repeats it:\n%s", nat.Bib)
+	}
+	has(t, nat.MainTex, `\bibliographystyle{plainnat}`)
+	bare := Draft(Input{Template: []byte(blank), Style: "apalike", Report: report.Report{Title: "T"}, Sources: []Source{{ID: "doi:10.9/z"}}})
+	has(t, bare.Bib, "@misc{doi_10_9_z,", "title={{doi:10.9/z}}")
+	many := make([]string, 25)
+	for i := range many {
+		many[i] = "A" + string(rune('a'+i))
+	}
+	long := Draft(Input{Template: []byte(blank), Style: "apalike", Report: report.Report{Title: "T"}, Sources: []Source{{ID: "doi:10.1/m", Authors: many}}})
+	if strings.Count(long.Bib, " and ") != 20 || !strings.Contains(long.Bib, " and others}") {
+		t.Fatalf("authors not capped at 20 plus others:\n%s", long.Bib)
+	}
+}
+
+func TestAuthorYearCitations(t *testing.T) {
+	keys := map[string]string{"doi:10.1/x": "doi_10_1_x"}
+	// The prose already names authors and year; the parenthesised id goes.
+	has(t, Markdown("Born 2012 (doi:10.1/X). See doi:10.1/X.", keys, true), "Born 2012.", `See \citep{doi_10_1_x}.`)
+	has(t, Markdown("Born 2012 (doi:10.1/X).", keys, false), `Born 2012 \cite{doi_10_1_x}.`)
+}
+
+func TestEscapesUnicodeHyphens(t *testing.T) {
+	// OpenAlex spells some names with U+2010; it must not become "?".
+	if got := Escape("Werkle\u2010Bergner, non\u2011breaking"); got != "Werkle-Bergner, non-breaking" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestNumberedStyleSwitchesNatbibToNumbers(t *testing.T) {
+	tpl, _ := coresearch.TemplateByID("cvpr")
+	cvpr := Draft(Input{Template: tpl.Files["main.tex"], Style: StyleFor("cvpr"), Report: report.Report{Title: "T"}})
+	// natbib's default author-year mode refuses a numbered bibliography.
+	if !strings.HasPrefix(cvpr.MainTex, `\PassOptionsToPackage{numbers}{natbib}`) {
+		t.Fatalf("cvpr preamble:\n%s", cvpr.MainTex[:200])
+	}
+	arxiv, _ := coresearch.TemplateByID("arxiv")
+	apa := Draft(Input{Template: arxiv.Files["main.tex"], Style: "apalike", Report: report.Report{Title: "T"}})
+	if strings.Contains(apa.MainTex, `{numbers}{natbib}`) {
+		t.Fatal("author-year style switched natbib to numbers")
 	}
 }
