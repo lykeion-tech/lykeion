@@ -121,3 +121,38 @@ func TestNotesBecomeTodos(t *testing.T) {
 		t.Errorf("note not in Results: %s", out.MainTex)
 	}
 }
+
+func TestEscapesUnicode(t *testing.T) {
+	got := Escape("p ≥ 0.05, α→β Δ 😀 é")
+	want := `p $\geq$ 0.05, $\alpha$$\rightarrow$$\beta$ $\Delta$ ? é`
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestOddFigureNames(t *testing.T) {
+	out := Draft(Input{Template: []byte(blank), Figures: []Figure{
+		{Key: "a", Name: "..", ContentType: "image/png"},
+		{Key: "b", Name: "", ContentType: "image/png"},
+		{Key: "c", Name: ".", ContentType: "application/pdf"},
+	}})
+	if out.FigurePaths["a"] != "figures/figure.png" || out.FigurePaths["b"] != "figures/figure-2.png" || out.FigurePaths["c"] != "figures/figure.pdf" {
+		t.Fatalf("paths %v", out.FigurePaths)
+	}
+}
+
+func TestBibKeyCollision(t *testing.T) {
+	out := Draft(Input{
+		Template: []byte(blank),
+		Sources:  []Source{{ID: "doi:10.1/a-b"}, {ID: "doi:10.1/a.b"}, {ID: "DOI:10.1/A-B"}},
+		Report: report.Report{
+			Nodes: []report.Node{{ID: "f", Kind: "finding", Label: "F"}, {ID: "p1", Kind: "paper", Label: "doi:10.1/a-b"}, {ID: "p2", Kind: "paper", Label: "doi:10.1/a.b"}},
+			Edges: []report.Edge{{From: "f", To: "p1"}, {From: "f", To: "p2"}},
+		},
+	})
+	if n := strings.Count(out.Bib, "@misc"); n != 2 {
+		t.Fatalf("entries %d:\n%s", n, out.Bib)
+	}
+	has(t, out.Bib, "@misc{doi_10_1_a_b,", "@misc{doi_10_1_a_b_2,")
+	has(t, out.MainTex, `\cite{doi_10_1_a_b,doi_10_1_a_b_2}`)
+}

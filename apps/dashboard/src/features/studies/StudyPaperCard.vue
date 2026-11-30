@@ -4,31 +4,26 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { useCardPapers, useStudyReport } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import { createCardPaper } from '../../api/coresearch-study';
+import { useTemplates } from '../coresearch/cowrite/api';
 
 const props = defineProps<{ cardId: string; studyNumber: number }>();
-// Server `coresearch.Templates()`; arXiv is the default.
-const templates = [
-  ['arxiv', 'arXiv preprint'],
-  ['blank', 'Blank'],
-  ['neurips', 'NeurIPS'],
-  ['icml', 'ICML'],
-  ['iclr', 'ICLR'],
-  ['acl', 'ACL'],
-  ['cvpr', 'CVPR'],
-  ['thesis', 'Thesis'],
-];
 const client = useQueryClient();
 const cardId = toRef(props, 'cardId');
 const report = useStudyReport(cardId);
 const papers = useCardPapers(cardId);
+const templates = useTemplates();
 const template = ref('arxiv');
+// Until the list loads, offer only the default.
+const options = computed(() => templates.data.value ?? [{ id: 'arxiv', label: 'arXiv preprint' }]);
 const busy = ref(false);
 const error = ref('');
 const processing = computed(() => report.data.value?.extras === 'pending');
 const figures = computed(
   () =>
     report.data.value?.nodes.filter(
-      (n) => n.kind === 'output' && /^image\/|^application\/pdf$/.test(n.content_type ?? ''),
+      (n) =>
+        n.kind === 'output' &&
+        ['image/png', 'image/jpeg', 'application/pdf'].includes(n.content_type ?? ''),
     ).length ?? 0,
 );
 const sources = computed(
@@ -38,7 +33,7 @@ const latest = computed(() => papers.data.value?.[0]);
 const openTo = computed(() =>
   latest.value?.conversation_id
     ? `/coresearch/conversations/${latest.value.conversation_id}`
-    : '/coresearch/projects',
+    : `/coresearch/${latest.value?.project_id}`,
 );
 
 async function create() {
@@ -86,7 +81,7 @@ async function create() {
         :disabled="busy || processing"
         @change="template = ($event.target as HTMLSelectElement).value"
       >
-        <option v-for="[id, label] in templates" :key="id" :value="id">{{ label }}</option>
+        <option v-for="t in options" :key="t.id" :value="t.id">{{ t.label }}</option>
       </select>
       <RouterLink v-if="latest" :to="openTo" class="button compact">Open paper</RouterLink>
       <span v-if="processing" class="study-paper-label">

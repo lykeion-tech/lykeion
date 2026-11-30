@@ -170,6 +170,10 @@ func TestPaperOtherWorkspace(t *testing.T) {
 	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", b, wb.ID, nil, nil); code != 404 {
 		t.Fatalf("list code %d", code)
 	}
+	// b is not a member of A's workspace: A's header must be refused too.
+	if code := s.call(t, "POST", "/api/cards/"+id+"/paper", b, w.ID, map[string]string{}, nil); code != 404 {
+		t.Fatalf("foreign workspace header: code %d", code)
+	}
 	if n := s.count(t, `SELECT count(*) FROM coresearch_project WHERE source_card_id = $1`, id); n != 0 {
 		t.Fatalf("%d projects", n)
 	}

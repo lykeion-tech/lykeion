@@ -17,6 +17,7 @@ const report = (extras: string) => ({
   extras,
   nodes: [
     { kind: 'output', content_type: 'image/png' },
+    { kind: 'output', content_type: 'image/svg+xml' },
     { kind: 'output', content_type: 'text/csv' },
     { kind: 'paper' },
     { kind: 'paper' },
@@ -27,7 +28,11 @@ const settle = async () => {
   await nextTick();
 };
 
-async function mount(extras: string, post: () => Response | Promise<Response>) {
+async function mount(
+  extras: string,
+  post: () => Response | Promise<Response>,
+  conversation: string | null = 'c1',
+) {
   vi.stubGlobal('document', {
     activeElement: null,
     addEventListener() {},
@@ -39,9 +44,16 @@ async function mount(extras: string, post: () => Response | Promise<Response>) {
   const fetch = vi.fn((url: string, init?: RequestInit) => {
     if (init?.method === 'POST') {
       const res = post();
-      papers = [{ project_id: 'p1', conversation_id: 'c1', name: 'T', created_at: '' }];
+      papers = [{ project_id: 'p1', conversation_id: conversation, name: 'T', created_at: '' }];
       return Promise.resolve(res);
     }
+    if (String(url).endsWith('/api/coresearch/templates'))
+      return Promise.resolve(
+        json([
+          { id: 'arxiv', label: 'arXiv preprint' },
+          { id: 'thesis', label: 'Thesis' },
+        ]),
+      );
     return Promise.resolve(json(String(url).endsWith('/report') ? report(extras) : papers));
   });
   vi.stubGlobal('fetch', fetch);
@@ -99,6 +111,27 @@ describe('the study paper draft card', () => {
     expect(textOf(root)).not.toContain('Paper draft');
     const link = all(root).find((n) => textOf(n) === 'Open paper')!;
     expect(JSON.stringify(link.props)).toContain('/coresearch/conversations/c1');
+  });
+  it('links to the project when the paper has no chat', async () => {
+    const { root } = await mount(
+      'ready',
+      () => json({ project_id: 'p1', conversation_id: null }, 201),
+      null,
+    );
+    (button(root, 'Create paper').props.onClick as () => void)();
+    await settle();
+    const link = all(root).find((n) => textOf(n) === 'Open paper')!;
+    expect(JSON.stringify(link.props)).toContain('/coresearch/p1');
+    expect(JSON.stringify(link.props)).not.toContain('conversations');
+  });
+  it('lists the server templates', async () => {
+    const { root } = await mount('ready', () => json({}));
+    const select = all(root).find((n) => n.props['aria-label'] === 'Template')!;
+    expect(
+      all(select)
+        .filter((n) => n.tag === 'option')
+        .map(textOf),
+    ).toEqual(['arXiv preprint', 'Thesis']);
   });
   it('shows a failed creation and lets the researcher retry', async () => {
     const { root } = await mount('ready', () => json({ error: 'this study has no report' }, 409));

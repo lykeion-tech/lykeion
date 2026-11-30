@@ -184,7 +184,7 @@ export interface StudyReport {
 }
 export type CardPaper = {
   project_id: string;
-  conversation_id: string;
+  conversation_id: string | null;
   name: string;
   created_at: string;
 };

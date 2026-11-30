@@ -35,12 +35,38 @@ var escapes = map[rune]string{
 	'~': `\textasciitilde{}`, '^': `\textasciicircum{}`, '\\': `\textbackslash{}`,
 }
 
-// Escape makes s safe to place in LaTeX text.
+func init() {
+	for k, v := range map[rune]string{
+		'≥': `$\geq$`, '≤': `$\leq$`, '≈': `$\approx$`, '≠': `$\neq$`, '±': `$\pm$`, '×': `$\times$`,
+		'→': `$\rightarrow$`, '←': `$\leftarrow$`, '∞': `$\infty$`, '−': "-", '–': "--", '—': "---",
+		'‘': "`", '’': "'", '“': "``", '”': "''", '…': `\ldots{}`, 'µ': `$\mu$`,
+	} {
+		escapes[k] = v
+	}
+	lower := []rune("αβγδεζηθικλμνξπρστυφχψω")
+	upper := []rune("ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΠΡΣΤΥΦΧΨΩ")
+	names := strings.Fields("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega")
+	latin := map[string]string{"alpha": "A", "beta": "B", "epsilon": "E", "zeta": "Z", "eta": "H", "iota": "I", "kappa": "K", "mu": "M", "nu": "N", "tau": "T", "chi": "X", "rho": "P", "upsilon": "Y"}
+	for i, n := range names {
+		escapes[lower[i]] = `$\` + n + `$`
+		if l, ok := latin[n]; ok {
+			escapes[upper[i]] = l
+		} else {
+			escapes[upper[i]] = `$\` + strings.ToUpper(n[:1]) + n[1:] + `$`
+		}
+	}
+	escapes['ς'] = `$\sigma$`
+}
+
+// Escape makes s safe to place in LaTeX text. Runes above U+00FF with no
+// mapping become "?" because pdflatex cannot typeset them.
 func Escape(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		if e, ok := escapes[r]; ok {
 			b.WriteString(e)
+		} else if r > 0xFF {
+			b.WriteByte('?')
 		} else {
 			b.WriteRune(r)
 		}
@@ -59,14 +85,20 @@ func Draft(in Input) Output {
 	rep := in.Report
 	out := Output{FigurePaths: map[string]string{}}
 
-	keys := map[string]bool{} // cite keys that have a bib entry
+	idKey := map[string]string{} // lower-cased source id -> bib key
+	taken := map[string]bool{}
 	var bib strings.Builder
 	for _, s := range in.Sources {
-		k := bibKey(s.ID)
-		if keys[k] {
+		lid := strings.ToLower(s.ID)
+		if idKey[lid] != "" {
 			continue
 		}
-		keys[k] = true
+		k := bibKey(s.ID)
+		for i := 2; taken[k]; i++ {
+			k = fmt.Sprintf("%s_%d", bibKey(s.ID), i)
+		}
+		taken[k] = true
+		idKey[lid] = k
 		title := s.Title
 		if title == "" {
 			title = s.ID
@@ -139,6 +171,10 @@ func Draft(in Input) Output {
 		name := badName.ReplaceAllString(path.Base(f.Name), "_")
 		ext := path.Ext(name)
 		stem := strings.TrimSuffix(name, ext)
+		if strings.Trim(name, ".") == "" {
+			stem, ext = "figure", map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "application/pdf": ".pdf"}[f.ContentType]
+			name = stem + ext
+		}
 		for i := 2; used[name]; i++ {
 			name = fmt.Sprintf("%s-%d%s", stem, i, ext)
 		}
@@ -166,7 +202,7 @@ func Draft(in Input) Output {
 		var cites []string
 		add := func(id string) {
 			if p := kind[id]; p.Kind == "paper" {
-				if k := bibKey(p.Label); keys[k] && !cited[k] {
+				if k := idKey[strings.ToLower(p.Label)]; k != "" && !cited[k] {
 					cited[k] = true
 					cites = append(cites, k)
 				}
