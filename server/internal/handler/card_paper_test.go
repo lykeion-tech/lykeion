@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/review"
+	"lykeion/server/internal/storage"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -243,5 +245,38 @@ func TestPapersListOnlyVisible(t *testing.T) {
 	}
 	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", a, w.ID, nil, &list); code != 200 || len(list) != 1 || list[0].ProjectID != second.ProjectID {
 		t.Fatalf("after archive: %d %+v", code, list)
+	}
+}
+
+// paperGets counts reads of one blob key.
+type paperGets struct {
+	storage.Storage
+	key string
+	n   int
+}
+
+func (g *paperGets) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	if key == g.key {
+		g.n++
+	}
+	return g.Storage.Get(ctx, key)
+}
+
+// A figure is hashed in one streaming pass and copied by reopening its blob,
+// so its bytes are never held for the whole request.
+func TestPaperStreamsFigures(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, key := s.paperStudy(t, a, w.ID)
+	gets := &paperGets{Storage: s.H.Blobs, key: key}
+	s.H.Blobs = gets
+	out := s.draftPaper(t, a, w.ID, id)
+	if gets.n != 2 {
+		t.Fatalf("%d reads of the figure, want hash + copy", gets.n)
+	}
+	if files := s.paperFiles(t, a, w.ID, out.ProjectID); files["figures/plot.png"] != string(pngBytes) {
+		t.Fatalf("files: %v", files)
 	}
 }

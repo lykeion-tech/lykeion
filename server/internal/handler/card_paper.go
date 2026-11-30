@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -102,7 +101,7 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 	var sources []paperdraft.Source
 	var figures []paperdraft.Figure
 	var notes []string
-	figureData := map[string][]byte{}
+	figureBlobs := map[string]coresearch.UploadBlob{}
 	for _, rec := range recs {
 		if rec.SupersededAt != nil {
 			continue
@@ -121,33 +120,32 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 			if json.Unmarshal(rec.Body, &meta) != nil || rec.BlobKey == "" || !paperFigureTypes[meta.ContentType] {
 				continue
 			}
-			data, err := h.paperFigure(r.Context(), rec.BlobKey)
+			blob, err := h.paperFigure(r.Context(), rec.BlobKey)
 			if err != nil {
 				notes = append(notes, "figure "+meta.Name+" was not copied")
 				continue
 			}
-			figureData[rec.Key] = data
-			figures = append(figures, paperdraft.Figure{Key: rec.Key, Name: meta.Name, ContentType: meta.ContentType, Size: int64(len(data))})
+			figureBlobs[rec.Key] = blob
+			figures = append(figures, paperdraft.Figure{Key: rec.Key, Name: meta.Name, ContentType: meta.ContentType, Size: blob.Size})
 		}
 	}
 	draft := paperdraft.Draft(paperdraft.Input{Report: rep, Template: tmpl.Files["main.tex"], Figures: figures, Sources: sources, Notes: notes})
 
-	type file struct {
-		path string
-		body []byte
+	var paths []string
+	var uploads []coresearch.UploadBlob
+	text := func(path, body string) {
+		paths = append(paths, path)
+		uploads = append(uploads, coresearch.UploadBlob{SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(body))), Body: strings.NewReader(body), Size: int64(len(body))})
 	}
-	files := []file{{"main.tex", []byte(draft.MainTex)}}
+	text("main.tex", draft.MainTex)
 	if draft.Bib != "" {
-		files = append(files, file{"references.bib", []byte(draft.Bib)})
+		text("references.bib", draft.Bib)
 	}
 	for _, f := range figures {
 		if p, ok := draft.FigurePaths[f.Key]; ok {
-			files = append(files, file{p, figureData[f.Key]})
+			paths = append(paths, p)
+			uploads = append(uploads, figureBlobs[f.Key])
 		}
-	}
-	uploads := make([]coresearch.UploadBlob, len(files))
-	for i, f := range files {
-		uploads[i] = coresearch.UploadBlob{SHA256: fmt.Sprintf("%x", sha256.Sum256(f.body)), Body: bytes.NewReader(f.body), Size: int64(len(f.body))}
 	}
 	name := []rune(strings.TrimSpace(rep.Title))
 	name = name[:min(120, len(name))]
@@ -171,8 +169,8 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 			if e = tx.Q.SetCoresearchProjectSource(ctx, db.SetCoresearchProjectSourceParams{SourceCardID: id, ID: p}); e != nil {
 				return e
 			}
-			for i, f := range files {
-				if _, e = coresearch.SaveVersion(ctx, tx, coresearch.SaveIn{Workspace: ws, Project: p, Author: &who, Path: f.path, Sha256: uploads[i].SHA256, Size: uploads[i].Size}); e != nil {
+			for i, path := range paths {
+				if _, e = coresearch.SaveVersion(ctx, tx, coresearch.SaveIn{Workspace: ws, Project: p, Author: &who, Path: path, Sha256: uploads[i].SHA256, Size: uploads[i].Size}); e != nil {
 					return e
 				}
 			}
@@ -200,19 +198,22 @@ func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// paperFigure reads an output's blob, refusing one over coresearch.MaxFileBytes.
-// ponytail: holds each figure in memory (<= 50 MB); stream via UploadBlob.Open if that matters.
-func (h *H) paperFigure(ctx context.Context, key string) ([]byte, error) {
+// paperFigure hashes an output's blob in one streaming pass, refusing one
+// over coresearch.MaxFileBytes, and answers an upload that reopens the blob
+// when WithBlobs copies it, so no figure is held in memory.
+func (h *H) paperFigure(ctx context.Context, key string) (coresearch.UploadBlob, error) {
 	rc, err := h.Blobs.Get(ctx, key)
 	if err != nil {
-		return nil, err
+		return coresearch.UploadBlob{}, err
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, coresearch.MaxFileBytes+1))
-	if err == nil && int64(len(data)) > coresearch.MaxFileBytes {
+	sum := sha256.New()
+	n, err := io.Copy(sum, io.LimitReader(rc, coresearch.MaxFileBytes+1))
+	if err == nil && n > coresearch.MaxFileBytes {
 		err = errors.New("figure too large")
 	}
-	return data, err
+	open := func() (io.ReadCloser, error) { return h.Blobs.Get(ctx, key) }
+	return coresearch.UploadBlob{SHA256: fmt.Sprintf("%x", sum.Sum(nil)), Size: n, Open: open}, err
 }
 
 type cardPaperView struct {
