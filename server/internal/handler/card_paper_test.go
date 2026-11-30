@@ -1,0 +1,247 @@
+package handler
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"lykeion/server/internal/review"
+	"lykeion/server/internal/store"
+	db "lykeion/server/pkg/db/generated"
+)
+
+var pngBytes = []byte("\x89PNG\r\n\x1a\nfake figure")
+
+// paperStudy is finishedStudy plus a paper with a DOI and a stored PNG
+// output. It answers the card id and the output's blob key.
+func (s *server) paperStudy(t *testing.T, tok, wsID string) (string, string) {
+	t.Helper()
+	id := s.finishedStudy(t, tok, wsID)
+	key := wsID + "/outputs/" + uuid.NewString()
+	if err := s.H.Blobs.Put(t.Context(), key, bytes.NewReader(pngBytes), int64(len(pngBytes))); err != nil {
+		t.Fatal(err)
+	}
+	err := s.H.Store.InWorkspace(t.Context(), uuid.MustParse(wsID), uuid.Nil, func(tx *store.Tx) error {
+		paper, _ := json.Marshal(review.PaperBody{ID: "doi:10.1/x", Text: "t"})
+		if _, err := tx.Q.InsertRecord(t.Context(), db.InsertRecordParams{WorkspaceID: tx.WS, CardID: uuid.MustParse(id),
+			BoardColumn: "grounding", Round: 1, Kind: "paper", Key: "p2", Role: "server", Body: paper}); err != nil {
+			return err
+		}
+		out, _ := json.Marshal(map[string]any{"name": "plot.png", "content_type": "image/png", "size_bytes": len(pngBytes)})
+		_, err := tx.Q.InsertRecord(t.Context(), db.InsertRecordParams{WorkspaceID: tx.WS, CardID: uuid.MustParse(id),
+			BoardColumn: "experimentation", Round: 1, Kind: "output", Key: "o1", Role: "server", Body: out, BlobKey: key})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id, key
+}
+
+type paperCreated struct {
+	ProjectID      string `json:"project_id"`
+	ConversationID string `json:"conversation_id"`
+}
+
+func (s *server) draftPaper(t *testing.T, tok, wsID, card string) paperCreated {
+	t.Helper()
+	var out paperCreated
+	if code := s.call(t, "POST", "/api/cards/"+card+"/paper", tok, wsID, map[string]string{}, &out); code != 201 || out.ProjectID == "" || out.ConversationID == "" {
+		t.Fatalf("paper: %d %+v", code, out)
+	}
+	return out
+}
+
+// paperFiles answers the project's files by path with the head content.
+func (s *server) paperFiles(t *testing.T, tok, wsID, project string) map[string]string {
+	t.Helper()
+	var files []coresearchFileView
+	if code := s.call(t, "GET", "/api/coresearch/projects/"+project+"/files", tok, wsID, nil, &files); code != 200 {
+		t.Fatalf("files: %d", code)
+	}
+	out := map[string]string{}
+	for _, f := range files {
+		rc, err := s.H.Blobs.Get(t.Context(), f.Head.BlobKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		out[f.Path] = string(b)
+	}
+	return out
+}
+
+func TestPaperFromFinishedStudy(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, _ := s.paperStudy(t, a, w.ID)
+	out := s.draftPaper(t, a, w.ID, id)
+	var p struct {
+		Mode         string  `json:"mode"`
+		SourceCardID *string `json:"source_card_id"`
+		Role         string  `json:"role"`
+	}
+	if code := s.call(t, "GET", "/api/coresearch/projects/"+out.ProjectID, a, w.ID, nil, &p); code != 200 || p.Mode != "cowrite" || p.SourceCardID == nil || *p.SourceCardID != id || p.Role != "owner" {
+		t.Fatalf("project: %d %+v", code, p)
+	}
+	files := s.paperFiles(t, a, w.ID, out.ProjectID)
+	if !strings.Contains(files["main.tex"], "does x cause y?") {
+		t.Fatalf("main.tex: %q", files["main.tex"])
+	}
+	if !strings.Contains(files["references.bib"], "10.1/x") {
+		t.Fatalf("references.bib: %q", files["references.bib"])
+	}
+	if files["figures/plot.png"] != string(pngBytes) {
+		t.Fatalf("files: %v", files)
+	}
+	var convs []map[string]any
+	if code := s.call(t, "GET", "/api/coresearch/conversations", a, w.ID, nil, &convs); code != 200 {
+		t.Fatalf("conversations: %d", code)
+	}
+	found := false
+	for _, c := range convs {
+		found = found || c["id"] == out.ConversationID
+	}
+	if !found {
+		t.Fatalf("conversation %s not in %v", out.ConversationID, convs)
+	}
+}
+
+func TestPaperNeedsReport(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, _ := s.paperStudy(t, a, w.ID)
+	s.mustUpdate(t, `DELETE FROM inbox_item WHERE card_id = $1 AND kind = 'study_report'`, id)
+	var out map[string]any
+	if code := s.call(t, "POST", "/api/cards/"+id+"/paper", a, w.ID, map[string]string{}, &out); code != 409 || out["error"] != "this study has no report" {
+		t.Fatalf("%d %v", code, out)
+	}
+}
+
+func TestPaperWaitsForProcessing(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, _ := s.paperStudy(t, a, w.ID)
+	s.mustUpdate(t, `INSERT INTO report_build (workspace_id, card_id, status, checks_status) SELECT workspace_id, id, 'queued', 'pending' FROM card WHERE id = $1`, id)
+	var out map[string]any
+	if code := s.call(t, "POST", "/api/cards/"+id+"/paper", a, w.ID, map[string]string{}, &out); code != 409 || out["error"] != "the report is still processing" {
+		t.Fatalf("%d %v", code, out)
+	}
+}
+
+func TestPaperUnknownTemplate(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, _ := s.paperStudy(t, a, w.ID)
+	if code := s.call(t, "POST", "/api/cards/"+id+"/paper", a, w.ID, map[string]string{"template": "nope"}, nil); code != 422 {
+		t.Fatalf("code %d", code)
+	}
+	if n := s.count(t, `SELECT count(*) FROM coresearch_project WHERE source_card_id = $1`, id); n != 0 {
+		t.Fatalf("%d projects", n)
+	}
+}
+
+func TestPaperOtherWorkspace(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, _ := s.paperStudy(t, a, w.ID)
+	b := s.signIn(t, "b@lab.org")
+	wb := s.workspace(t, b, "lab-b")
+	if code := s.call(t, "POST", "/api/cards/"+id+"/paper", b, wb.ID, map[string]string{}, nil); code != 404 {
+		t.Fatalf("code %d", code)
+	}
+	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", b, wb.ID, nil, nil); code != 404 {
+		t.Fatalf("list code %d", code)
+	}
+	if n := s.count(t, `SELECT count(*) FROM coresearch_project WHERE source_card_id = $1`, id); n != 0 {
+		t.Fatalf("%d projects", n)
+	}
+}
+
+func TestPaperCreatorIsSoleMember(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	b := s.member(t, a, w.ID, "b@lab.org", "member")
+	id, _ := s.paperStudy(t, a, w.ID)
+	if code := s.call(t, "POST", "/api/cards/"+id+"/comments", b, w.ID, map[string]string{"body": "nice"}, nil); code != 201 {
+		t.Fatalf("comment: %d", code)
+	}
+	out := s.draftPaper(t, a, w.ID, id)
+	if code := s.call(t, "GET", "/api/coresearch/projects/"+out.ProjectID, b, w.ID, nil, nil); code != 404 {
+		t.Fatalf("member sees project: %d", code)
+	}
+	if n := s.count(t, `SELECT count(*) FROM coresearch_member WHERE project_id = $1`, out.ProjectID); n != 1 {
+		t.Fatalf("%d members", n)
+	}
+}
+
+func TestPaperSkipsMissingFigure(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id, key := s.paperStudy(t, a, w.ID)
+	if err := s.H.Blobs.Delete(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
+	out := s.draftPaper(t, a, w.ID, id)
+	files := s.paperFiles(t, a, w.ID, out.ProjectID)
+	for p := range files {
+		if strings.HasPrefix(p, "figures/") {
+			t.Fatalf("figure copied: %v", files)
+		}
+	}
+	if !strings.Contains(files["main.tex"], "% TODO: figure") {
+		t.Fatalf("main.tex: %q", files["main.tex"])
+	}
+}
+
+func TestPapersListOnlyVisible(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	b := s.member(t, a, w.ID, "b@lab.org", "member")
+	id, _ := s.paperStudy(t, a, w.ID)
+	first := s.draftPaper(t, a, w.ID, id)
+	second := s.draftPaper(t, a, w.ID, id)
+	type paper struct {
+		ProjectID      string `json:"project_id"`
+		ConversationID string `json:"conversation_id"`
+		Name           string `json:"name"`
+		CreatedAt      string `json:"created_at"`
+	}
+	var list []paper
+	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", a, w.ID, nil, &list); code != 200 || len(list) != 2 ||
+		list[0].ProjectID != second.ProjectID || list[1].ProjectID != first.ProjectID ||
+		list[0].ConversationID != second.ConversationID || list[0].Name != "does x cause y?" || list[0].CreatedAt == "" {
+		t.Fatalf("owner list: %d %+v", code, list)
+	}
+	list = nil
+	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", b, w.ID, nil, &list); code != 200 || list == nil || len(list) != 0 {
+		t.Fatalf("member list: %d %+v", code, list)
+	}
+	if code := s.call(t, "POST", "/api/coresearch/projects/"+first.ProjectID+"/archive", a, w.ID, nil, nil); code != 200 {
+		t.Fatalf("archive: %d", code)
+	}
+	if code := s.call(t, "GET", "/api/cards/"+id+"/papers", a, w.ID, nil, &list); code != 200 || len(list) != 1 || list[0].ProjectID != second.ProjectID {
+		t.Fatalf("after archive: %d %+v", code, list)
+	}
+}

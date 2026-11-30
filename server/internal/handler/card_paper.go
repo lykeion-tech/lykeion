@@ -1,0 +1,249 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"lykeion/server/internal/coresearch"
+	"lykeion/server/internal/paperdraft"
+	"lykeion/server/internal/records"
+	"lykeion/server/internal/report"
+	"lykeion/server/internal/review"
+	"lykeion/server/internal/store"
+	db "lykeion/server/pkg/db/generated"
+)
+
+var paperFigureTypes = map[string]bool{"image/png": true, "image/jpeg": true, "application/pdf": true}
+
+// cardPaper drafts a Cowrite paper from a finished study's report. The caller
+// becomes the project's sole owner; no agent runs. It is routed outside the
+// workspace-scoped group and opens its own transactions so that blob reads
+// and writes run outside any database transaction.
+func (h *H) cardPaper(w http.ResponseWriter, r *http.Request) {
+	id, ok := cardID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Template string `json:"template"`
+	}
+	if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusUnprocessableEntity, "invalid request body")
+		return
+	}
+	if in.Template == "" {
+		in.Template = "arxiv"
+	}
+	tmpl, err := coresearch.TemplateByID(in.Template)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	var rep report.Report
+	var recs []db.Record
+	who := user(r)
+	ws, err := uuid.Parse(r.Header.Get("X-Workspace-ID"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "workspace not found")
+		return
+	}
+	noReport := false
+	err = h.memberTx(r, ws, false, func(tx *store.Tx) error {
+		card, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id})
+		if err != nil {
+			return err
+		}
+		has, err := report.Has(r.Context(), tx, card)
+		if err != nil || !has {
+			noReport = true
+			return err
+		}
+		input, err := report.Load(r.Context(), tx, card)
+		if err != nil {
+			return err
+		}
+		recs, rep = input.Records, report.Build(input)
+		return nil
+	})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	if noReport {
+		writeErr(w, http.StatusConflict, "this study has no report")
+		return
+	}
+	if rep.Extras == "pending" {
+		writeErr(w, http.StatusConflict, "the report is still processing")
+		return
+	}
+
+	// Titles come from a copy: Draft matches citations on the paper id labels.
+	labels := rep
+	labels.Nodes = slices.Clone(rep.Nodes)
+	h.resolveReportPaperTitles(r.Context(), &labels, recs)
+	titles := map[string]string{}
+	for _, n := range labels.Nodes {
+		if n.PaperID != "" && n.Label != n.PaperID {
+			titles[n.PaperID] = n.Label
+		}
+	}
+	var sources []paperdraft.Source
+	var figures []paperdraft.Figure
+	var notes []string
+	figureData := map[string][]byte{}
+	for _, rec := range recs {
+		if rec.SupersededAt != nil {
+			continue
+		}
+		switch rec.Kind {
+		case review.KindPaper:
+			p := records.Body[review.PaperBody](rec)
+			if strings.TrimSpace(p.ID) != "" {
+				sources = append(sources, paperdraft.Source{ID: p.ID, Title: titles[p.ID], Text: p.Text})
+			}
+		case "output":
+			var meta struct {
+				Name        string `json:"name"`
+				ContentType string `json:"content_type"`
+			}
+			if json.Unmarshal(rec.Body, &meta) != nil || rec.BlobKey == "" || !paperFigureTypes[meta.ContentType] {
+				continue
+			}
+			data, err := h.paperFigure(r.Context(), rec.BlobKey)
+			if err != nil {
+				notes = append(notes, "figure "+meta.Name+" was not copied")
+				continue
+			}
+			figureData[rec.Key] = data
+			figures = append(figures, paperdraft.Figure{Key: rec.Key, Name: meta.Name, ContentType: meta.ContentType, Size: int64(len(data))})
+		}
+	}
+	draft := paperdraft.Draft(paperdraft.Input{Report: rep, Template: tmpl.Files["main.tex"], Figures: figures, Sources: sources, Notes: notes})
+
+	type file struct {
+		path string
+		body []byte
+	}
+	files := []file{{"main.tex", []byte(draft.MainTex)}}
+	if draft.Bib != "" {
+		files = append(files, file{"references.bib", []byte(draft.Bib)})
+	}
+	for _, f := range figures {
+		if p, ok := draft.FigurePaths[f.Key]; ok {
+			files = append(files, file{p, figureData[f.Key]})
+		}
+	}
+	uploads := make([]coresearch.UploadBlob, len(files))
+	for i, f := range files {
+		uploads[i] = coresearch.UploadBlob{SHA256: fmt.Sprintf("%x", sha256.Sum256(f.body)), Body: bytes.NewReader(f.body), Size: int64(len(f.body))}
+	}
+	name := []rune(strings.TrimSpace(rep.Title))
+	name = name[:min(120, len(name))]
+	if len(name) == 0 {
+		name = []rune("Paper")
+	}
+	var out struct {
+		ProjectID      uuid.UUID `json:"project_id"`
+		ConversationID uuid.UUID `json:"conversation_id"`
+	}
+	err = coresearch.WithBlobs(r.Context(), h.Store, h.Blobs, ws, who, uploads, func() error {
+		return h.coresearchSaveTx(r, ws, func(tx *store.Tx) error {
+			ctx := r.Context()
+			p, e := tx.Q.CreateCoresearchProject(ctx, string(name))
+			if e != nil {
+				return e
+			}
+			if e = tx.Q.SetCoresearchProjectMode(ctx, db.SetCoresearchProjectModeParams{ID: p, Mode: "cowrite"}); e != nil {
+				return e
+			}
+			if e = tx.Q.SetCoresearchProjectSource(ctx, db.SetCoresearchProjectSourceParams{SourceCardID: id, ID: p}); e != nil {
+				return e
+			}
+			for i, f := range files {
+				if _, e = coresearch.SaveVersion(ctx, tx, coresearch.SaveIn{Workspace: ws, Project: p, Author: &who, Path: f.path, Sha256: uploads[i].SHA256, Size: uploads[i].Size}); e != nil {
+					return e
+				}
+			}
+			chat, e := tx.Q.CreateCoresearchChat(ctx, db.CreateCoresearchChatParams{WorkspaceID: ws, ProjectID: p, OwnerID: who, Cli: "claude", Mode: "cowrite"})
+			if e != nil {
+				return e
+			}
+			if e = tx.Q.LockAristotleOwner(ctx); e != nil {
+				return e
+			}
+			a, e := tx.Q.EnsureAristotle(ctx)
+			if e != nil {
+				return e
+			}
+			c, e := tx.Q.CreateCoresearchConversation(ctx, db.CreateCoresearchConversationParams{AgentID: a.ID, ProjectID: p, ChatID: chat.ID, Title: string(name)})
+			if e != nil {
+				return e
+			}
+			out.ProjectID, out.ConversationID = p, c.ID
+			return tx.Emit(ctx, "coresearch.project.created", nil, store.User(who), map[string]any{"project_id": p})
+		})
+	})
+	if coresearchAnswer(w, r, err) {
+		writeJSON(w, http.StatusCreated, out)
+	}
+}
+
+// paperFigure reads an output's blob, refusing one over coresearch.MaxFileBytes.
+// ponytail: holds each figure in memory (<= 50 MB); stream via UploadBlob.Open if that matters.
+func (h *H) paperFigure(ctx context.Context, key string) ([]byte, error) {
+	rc, err := h.Blobs.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, coresearch.MaxFileBytes+1))
+	if err == nil && int64(len(data)) > coresearch.MaxFileBytes {
+		err = errors.New("figure too large")
+	}
+	return data, err
+}
+
+type cardPaperView struct {
+	ProjectID      uuid.UUID  `json:"project_id"`
+	ConversationID *uuid.UUID `json:"conversation_id"`
+	Name           string     `json:"name"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
+// cardPapers lists the paper projects drafted from a study that the caller is
+// a member of. Each paper project has one Aristotle conversation, the one
+// cardPaper creates; RLS shows it only to its owner.
+func (h *H) cardPapers(w http.ResponseWriter, r *http.Request) {
+	id, ok := cardID(w, r)
+	if !ok {
+		return
+	}
+	out := []cardPaperView{}
+	err := h.inWS(r, func(tx *store.Tx, ws, _ uuid.UUID) error {
+		if _, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id}); err != nil {
+			return err
+		}
+		rows, err := tx.Q.ListCardPapers(r.Context(), db.ListCardPapersParams{WorkspaceID: ws, CardID: id})
+		for _, row := range rows {
+			out = append(out, cardPaperView{row.ID, row.ConversationID, row.Name, row.CreatedAt})
+		}
+		return err
+	})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
