@@ -110,14 +110,6 @@ const add = () =>
       </p>
     </div>
     <div class="study-paper-actions">
-      <button
-        type="button"
-        class="button primary compact"
-        :disabled="!!busy || processing"
-        @click="create"
-      >
-        {{ busy === 'create' ? 'Creating…' : 'Create paper' }}
-      </button>
       <button type="button" class="button compact" :disabled="!!busy || processing" @click="draft">
         {{ busy === 'draft' ? 'Drafting…' : 'Draft with agent' }}
       </button>
@@ -131,12 +123,19 @@ const add = () =>
           <option v-for="t in options" :key="t.id" :value="t.id">{{ t.label }}</option>
         </select>
       </SelectPicker>
+      <button
+        type="button"
+        class="button primary compact"
+        :disabled="!!busy || processing"
+        @click="create"
+      >
+        {{ busy === 'create' ? 'Creating…' : 'Create paper' }}
+      </button>
       <span v-if="processing" class="study-paper-label">
         Available when the report finishes processing
       </span>
     </div>
     <div v-if="papers.length" class="study-paper-actions">
-      <span class="study-paper-label">Add to paper</span>
       <SelectPicker class="study-paper-template">
         <select
           aria-label="Paper"
@@ -150,7 +149,7 @@ const add = () =>
       </SelectPicker>
       <button
         type="button"
-        class="button compact"
+        class="button primary compact"
         :disabled="!!busy || processing || !target"
         @click="add"
       >
