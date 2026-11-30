@@ -642,7 +642,9 @@ onUnmounted(() => {
                   closeMenu();
                 "
               >
-                <span>{{ option.label }}</span><small>{{ option.hint }}</small>
+                <span class="report-option"
+                  ><span>{{ option.label }}</span><small>{{ option.hint }}</small></span
+                ><Icon v-if="writesReport === option.value" name="check" :size="14" />
               </button>
             </div>
           </div>
@@ -1120,10 +1122,19 @@ onUnmounted(() => {
   width: 300px;
 }
 .report-menu > button {
-  flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 8px;
   white-space: normal;
+}
+.report-option {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.report-menu > button > :deep(svg) {
+  flex: none;
+  margin-top: 2px;
 }
 .report-menu small {
   margin-left: 0;
