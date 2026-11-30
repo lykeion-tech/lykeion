@@ -1,0 +1,231 @@
+// Package paperdraft turns a study report into a LaTeX draft and a BibTeX file.
+package paperdraft
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+
+	"lykeion/server/internal/report"
+)
+
+type Figure struct {
+	Key, Name, ContentType string
+	Size                   int64
+}
+
+type Source struct{ ID, Title, Text string }
+
+type Input struct {
+	Report   report.Report
+	Template []byte
+	Figures  []Figure
+	Sources  []Source
+	Notes    []string // each emitted as a "% TODO: <note>" line at the end of Results
+}
+
+type Output struct {
+	MainTex, Bib string
+	FigurePaths  map[string]string // Figure.Key -> "figures/<unique name>"
+}
+
+var escapes = map[rune]string{
+	'%': `\%`, '$': `\$`, '&': `\&`, '#': `\#`, '_': `\_`, '{': `\{`, '}': `\}`,
+	'~': `\textasciitilde{}`, '^': `\textasciicircum{}`, '\\': `\textbackslash{}`,
+}
+
+// Escape makes s safe to place in LaTeX text.
+func Escape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if e, ok := escapes[r]; ok {
+			b.WriteString(e)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var (
+	nonAlnum = regexp.MustCompile(`[^a-z0-9]`)
+	badName  = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+)
+
+func bibKey(id string) string { return nonAlnum.ReplaceAllString(strings.ToLower(id), "_") }
+
+func Draft(in Input) Output {
+	rep := in.Report
+	out := Output{FigurePaths: map[string]string{}}
+
+	keys := map[string]bool{} // cite keys that have a bib entry
+	var bib strings.Builder
+	for _, s := range in.Sources {
+		k := bibKey(s.ID)
+		if keys[k] {
+			continue
+		}
+		keys[k] = true
+		title := s.Title
+		if title == "" {
+			title = s.ID
+		}
+		fmt.Fprintf(&bib, "@misc{%s,\n  title={%s},\n", k, Escape(title))
+		v := s.ID
+		if i := strings.Index(v, ":"); i >= 0 {
+			v = v[i+1:]
+		}
+		switch {
+		case strings.HasPrefix(s.ID, "doi:"):
+			fmt.Fprintf(&bib, "  doi={%s},\n", Escape(v))
+		case strings.HasPrefix(s.ID, "arxiv:"):
+			fmt.Fprintf(&bib, "  eprint={%s},\n  archivePrefix={arXiv},\n", Escape(v))
+		case strings.HasPrefix(s.ID, "pmid:"):
+			fmt.Fprintf(&bib, "  note={PMID %s},\n", Escape(v))
+		}
+		bib.WriteString("}\n\n")
+	}
+	out.Bib = bib.String()
+
+	var body strings.Builder
+	tmpl := string(in.Template)
+	if strings.Contains(tmpl, `\maketitle`) {
+		body.WriteString("\\maketitle\n\n")
+	}
+
+	var paras []string
+	if rep.HandIn != nil {
+		for _, p := range strings.Split(strings.TrimSpace(rep.HandIn.Text), "\n\n") {
+			if p = strings.TrimSpace(p); p != "" {
+				paras = append(paras, p)
+			}
+		}
+	}
+	body.WriteString("\\begin{abstract}\n")
+	if len(paras) > 0 {
+		body.WriteString(Escape(paras[0]) + "\n")
+	} else {
+		body.WriteString("% TODO: abstract\n")
+	}
+	body.WriteString("\\end{abstract}\n\n\\section{Introduction}\n")
+	body.WriteString(Escape(rep.Question) + "\n% TODO: motivation\n\n")
+
+	body.WriteString("\\section{Methods}\n")
+	for _, n := range rep.Nodes {
+		if n.Kind == "hypothesis" {
+			fmt.Fprintf(&body, "\\paragraph{%s}\n%s\n\n", Escape(n.Label), Escape(n.Quote))
+		}
+	}
+	if len(rep.Stages) > 0 {
+		esc := make([]string, len(rep.Stages))
+		for i, s := range rep.Stages {
+			esc[i] = Escape(s)
+		}
+		body.WriteString("Stages: " + strings.Join(esc, ", ") + ".\n\n")
+	}
+
+	body.WriteString("\\section{Results}\n")
+	if rep.HandIn != nil {
+		body.WriteString(Escape(strings.TrimSpace(rep.HandIn.Text)) + "\n\n")
+	}
+	used := map[string]bool{}
+	for _, f := range in.Figures {
+		switch f.ContentType {
+		case "image/png", "image/jpeg", "application/pdf":
+		default:
+			continue
+		}
+		name := badName.ReplaceAllString(path.Base(f.Name), "_")
+		ext := path.Ext(name)
+		stem := strings.TrimSuffix(name, ext)
+		for i := 2; used[name]; i++ {
+			name = fmt.Sprintf("%s-%d%s", stem, i, ext)
+		}
+		used[name] = true
+		p := "figures/" + name
+		out.FigurePaths[f.Key] = p
+		fmt.Fprintf(&body, "\\begin{figure}[h]\n\\centering\n\\includegraphics[width=\\linewidth]{%s}\n\\caption{%s}\n\\end{figure}\n\n", p, Escape(f.Name))
+	}
+
+	adj := map[string][]string{}
+	for _, e := range rep.Edges {
+		adj[e.From] = append(adj[e.From], e.To)
+		adj[e.To] = append(adj[e.To], e.From)
+	}
+	kind := map[string]report.Node{}
+	for _, n := range rep.Nodes {
+		kind[n.ID] = n
+	}
+	var items strings.Builder
+	for _, n := range rep.Nodes {
+		if n.Kind != "finding" {
+			continue
+		}
+		cited := map[string]bool{}
+		var cites []string
+		add := func(id string) {
+			if p := kind[id]; p.Kind == "paper" {
+				if k := bibKey(p.Label); keys[k] && !cited[k] {
+					cited[k] = true
+					cites = append(cites, k)
+				}
+			}
+		}
+		for _, a := range adj[n.ID] {
+			add(a)
+			if kind[a].Kind == "hypothesis" {
+				for _, b := range adj[a] {
+					add(b)
+				}
+			}
+		}
+		line := "\\item " + Escape(n.Label)
+		if n.Status != "" {
+			line += " (" + Escape(n.Status) + ")"
+		}
+		if len(cites) > 0 {
+			line += " \\cite{" + strings.Join(cites, ",") + "}"
+		}
+		items.WriteString(line + "\n")
+	}
+	if items.Len() > 0 {
+		body.WriteString("\\begin{itemize}\n" + items.String() + "\\end{itemize}\n\n")
+	}
+	for _, n := range in.Notes {
+		body.WriteString("% TODO: " + strings.ReplaceAll(n, "\n", " ") + "\n")
+	}
+
+	body.WriteString("\n\\section{Discussion}\n% TODO: discussion\n\n\\bibliographystyle{plain}\n\\bibliography{references}\n")
+
+	pre, _, _ := strings.Cut(tmpl, `\begin{document}`)
+	out.MainTex = setTitle(pre, Escape(rep.Title)) + "\\begin{document}\n" + body.String() + "\\end{document}\n"
+	return out
+}
+
+// setTitle replaces the preamble's \title{...} (brace-matched) or appends one.
+func setTitle(pre, title string) string {
+	i := strings.Index(pre, `\title{`)
+	if i < 0 {
+		if !strings.HasSuffix(pre, "\n") && pre != "" {
+			pre += "\n"
+		}
+		return pre + `\title{` + title + "}\n"
+	}
+	depth, j := 0, i+len(`\title`)
+	for ; j < len(pre); j++ {
+		switch pre[j] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+		if depth == 0 {
+			break
+		}
+	}
+	if j >= len(pre) {
+		j = len(pre) - 1
+	}
+	return pre[:i] + `\title{` + title + "}" + pre[j+1:]
+}
