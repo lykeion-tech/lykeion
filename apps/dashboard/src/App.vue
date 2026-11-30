@@ -1373,10 +1373,14 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--surface) 35%, transparent);
   margin: 4px -4px;
 }
+/* The same inset on both sides, so the menu sits centred in the sidebar. */
 .workspace-popup {
-  left: 8px;
+  left: var(--sidebar-end-inset);
   bottom: 48px;
-  width: min(calc(var(--sidebar-width) - var(--sidebar-end-inset) - 8px), calc(100vw - 16px));
+  width: min(
+    calc(var(--sidebar-width) - 2 * var(--sidebar-end-inset)),
+    calc(100vw - 2 * var(--sidebar-end-inset))
+  );
   max-height: calc(100dvh - 60px);
   overflow-y: auto;
 }
