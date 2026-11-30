@@ -29,7 +29,41 @@ const settle = async () => {
 };
 
 const projects = [
-  { id: 'p2', name: 'My paper', mode: 'cowrite', archived_at: null },
+  {
+    id: 'p2',
+    name: 'My paper',
+    mode: 'cowrite',
+    archived_at: null,
+    updated_at: '2026-03-05T10:00:00Z',
+  },
+  {
+    id: 'p5',
+    name: 'Twin',
+    mode: 'cowrite',
+    archived_at: null,
+    updated_at: '2026-04-01T08:00:00Z',
+  },
+  {
+    id: 'p6',
+    name: 'Twin',
+    mode: 'cowrite',
+    archived_at: null,
+    updated_at: '2026-02-01T08:00:00Z',
+  },
+  {
+    id: 'p7',
+    name: 'Same day',
+    mode: 'cowrite',
+    archived_at: null,
+    updated_at: '2026-05-01T08:00:00Z',
+  },
+  {
+    id: 'p8',
+    name: 'Same day',
+    mode: 'cowrite',
+    archived_at: null,
+    updated_at: '2026-05-01T09:00:00Z',
+  },
   { id: 'p3', name: 'Old paper', mode: 'cowrite', archived_at: '2026-01-01' },
   { id: 'p4', name: 'An experiment', mode: 'experiment', archived_at: null },
 ];
@@ -156,8 +190,32 @@ describe('the study paper draft card', () => {
       all(select)
         .filter((n) => n.tag === 'option')
         .map(textOf),
-    ).toEqual(['Choose a paper', 'My paper']);
+    ).toEqual([
+      'Choose a paper',
+      'My paper',
+      `Twin · edited ${new Date('2026-04-01T08:00:00Z').toLocaleDateString()}`,
+      `Twin · edited ${new Date('2026-02-01T08:00:00Z').toLocaleDateString()}`,
+      `Same day · edited ${new Date('2026-05-01T08:00:00Z').toLocaleString()}`,
+      `Same day · edited ${new Date('2026-05-01T09:00:00Z').toLocaleString()}`,
+    ]);
     expect(button(root, 'Add').props.disabled).toBe(true);
+  });
+  it('says which action is running and words a draft failure for a created paper', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { root } = await mount('ready', async (u) => {
+      if (u.endsWith('/turns')) return json({ error: 'no machine' }, 409);
+      await gate;
+      return json({ project_id: 'p1', conversation_id: 'conv1' }, 201);
+    });
+    (button(root, 'Draft with agent').props.onClick as () => void)();
+    await nextTick();
+    expect(button(root, 'Drafting…').props.disabled).toBe(true);
+    expect(button(root, 'Create paper').props.disabled).toBe(true);
+    expect(textOf(root)).not.toContain('Creating…');
+    release();
+    await settle();
+    expect(textOf(root)).toContain("Created the paper, but the agent couldn't start: no machine");
   });
   it('adds the report to a paper', async () => {
     const { root, fetch, router } = await mount('ready', (u) =>
@@ -185,6 +243,9 @@ describe('the study paper draft card', () => {
     await settle();
     expect(textOf(root)).toContain("Added to the paper, but the agent couldn't start: no machine");
     expect(textOf(root)).toContain('Open paper');
+    expect(
+      all(root).find((n) => n.tag === 'a' && textOf(n).trim() === 'Open paper')!.props.href,
+    ).toBe('/coresearch/p2');
     expect(router.currentRoute.value.fullPath).toBe('/');
   });
 });

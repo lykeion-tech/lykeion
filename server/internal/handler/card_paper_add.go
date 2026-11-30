@@ -132,8 +132,12 @@ func (h *H) cardPaperAdd(w http.ResponseWriter, r *http.Request) {
 				return nil
 			})
 		})
-		if errors.As(err, new(coresearch.ErrStale)) && attempt < 3 {
-			continue
+		if errors.As(err, new(coresearch.ErrStale)) {
+			if attempt < 3 {
+				continue
+			}
+			writeErr(w, http.StatusConflict, "the paper's references changed; try again")
+			return
 		}
 		if coresearchAnswer(w, r, err) {
 			writeJSON(w, http.StatusOK, out)

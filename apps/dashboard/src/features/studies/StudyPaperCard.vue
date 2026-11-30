@@ -18,7 +18,7 @@ const templates = useTemplates();
 const template = ref('arxiv');
 // Until the list loads, offer only the default.
 const options = computed(() => templates.data.value ?? [{ id: 'arxiv', label: 'arXiv preprint' }]);
-const busy = ref(false);
+const busy = ref<'create' | 'draft' | 'add' | ''>('');
 const error = ref('');
 const processing = computed(() => report.data.value?.extras === 'pending');
 const figures = computed(
@@ -37,6 +37,22 @@ const projects = useCoresearchProjects();
 const papers = computed(() =>
   (projects.data.value ?? []).filter((p) => p.mode === 'cowrite' && !p.archived_at),
 );
+// Same-name papers get their edit date (and time, if the dates also match) so they can be told apart.
+const paperLabels = computed(() => {
+  const when = (iso: string, time: boolean) => {
+    const d = new Date(iso);
+    return time ? d.toLocaleString() : d.toLocaleDateString();
+  };
+  const label = (p: (typeof papers.value)[number], time: boolean) => {
+    const same = papers.value.filter((q) => q.name === p.name);
+    if (same.length < 2) return p.name;
+    const dup = same.some(
+      (q) => q !== p && when(q.updated_at, false) === when(p.updated_at, false),
+    );
+    return `${p.name} · edited ${when(p.updated_at, time || dup)}`;
+  };
+  return new Map(papers.value.map((p) => [p.id, label(p, false)]));
+});
 const target = ref('');
 const openPaper = ref('');
 const draftPrompt = computed(
@@ -49,6 +65,7 @@ const addPrompt = computed(
 );
 
 async function run(
+  action: 'create' | 'draft' | 'add',
   start: (
     workspace: string,
     card: string,
@@ -59,7 +76,7 @@ async function run(
   const workspace = workspaceId.value;
   const card = props.cardId;
   const current = () => workspaceId.value === workspace && props.cardId === card;
-  busy.value = true;
+  busy.value = action;
   error.value = '';
   openPaper.value = '';
   try {
@@ -69,7 +86,7 @@ async function run(
         await startPaperTurn(workspace, paper.conversation_id, prompt);
       } catch (e) {
         if (current()) {
-          error.value = `Added to the paper, but the agent couldn't start: ${(e as Error).message}`;
+          error.value = `${action === 'add' ? 'Added to the paper' : 'Created the paper'}, but the agent couldn't start: ${(e as Error).message}`;
           openPaper.value = paper.project_id;
         }
         return;
@@ -80,14 +97,18 @@ async function run(
   } catch (e) {
     if (current()) error.value = (e as Error).message;
   } finally {
-    busy.value = false;
+    busy.value = '';
   }
 }
-const create = () => run((ws, card) => createCardPaper(client, ws, card, template.value));
+const create = () => run('create', (ws, card) => createCardPaper(client, ws, card, template.value));
 const draft = () =>
-  run((ws, card) => createCardPaper(client, ws, card, template.value, true), draftPrompt.value);
+  run(
+    'draft',
+    (ws, card) => createCardPaper(client, ws, card, template.value, true),
+    draftPrompt.value,
+  );
 const add = () =>
-  run((ws, card) => addCardToPaper(client, ws, card, target.value), addPrompt.value);
+  run('add', (ws, card) => addCardToPaper(client, ws, card, target.value), addPrompt.value);
 </script>
 
 <template>
@@ -106,19 +127,19 @@ const add = () =>
       <button
         type="button"
         class="button primary compact"
-        :disabled="busy || processing"
+        :disabled="!!busy || processing"
         @click="create"
       >
-        {{ busy ? 'Creating…' : 'Create paper' }}
+        {{ busy === 'create' ? 'Creating…' : 'Create paper' }}
       </button>
-      <button type="button" class="button compact" :disabled="busy || processing" @click="draft">
-        Draft with agent
+      <button type="button" class="button compact" :disabled="!!busy || processing" @click="draft">
+        {{ busy === 'draft' ? 'Drafting…' : 'Draft with agent' }}
       </button>
       <SelectPicker class="study-paper-template">
         <select
           aria-label="Template"
           :value="template"
-          :disabled="busy || processing"
+          :disabled="!!busy || processing"
           @change="template = ($event.target as HTMLSelectElement).value"
         >
           <option v-for="t in options" :key="t.id" :value="t.id">{{ t.label }}</option>
@@ -134,20 +155,20 @@ const add = () =>
         <select
           aria-label="Paper"
           :value="target"
-          :disabled="busy || processing"
+          :disabled="!!busy || processing"
           @change="target = ($event.target as HTMLSelectElement).value"
         >
           <option value="" disabled>Choose a paper</option>
-          <option v-for="p in papers" :key="p.id" :value="p.id">{{ p.name }}</option>
+          <option v-for="p in papers" :key="p.id" :value="p.id">{{ paperLabels.get(p.id) }}</option>
         </select>
       </SelectPicker>
       <button
         type="button"
         class="button compact"
-        :disabled="busy || processing || !target"
+        :disabled="!!busy || processing || !target"
         @click="add"
       >
-        Add
+        {{ busy === 'add' ? 'Adding…' : 'Add' }}
       </button>
     </div>
     <p v-if="error" class="study-paper-error" role="alert">

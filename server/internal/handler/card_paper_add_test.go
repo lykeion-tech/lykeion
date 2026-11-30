@@ -236,3 +236,37 @@ func TestPaperAddStaleBibRetries(t *testing.T) {
 		t.Fatalf("bib %q", bib)
 	}
 }
+
+func TestPaperAddStaleBibGivesUp(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	created, second, _ := s.paperAddFixture(t, a, w.ID)
+	before := s.paperFiles(t, a, w.ID, created.ProjectID)["references.bib"]
+	ws, who := uuid.MustParse(w.ID), uuid.MustParse(s.userID(t, a))
+	calls := 0
+	paperAddBeforeSave = func() {
+		calls++
+		edited := fmt.Sprintf("%s%% edit %d\n", before, calls)
+		sha := fmt.Sprintf("%x", sha256.Sum256([]byte(edited)))
+		if err := s.H.Blobs.Put(t.Context(), coresearch.BlobKey(ws, sha), strings.NewReader(edited), int64(len(edited))); err != nil {
+			t.Error(err)
+			return
+		}
+		err := s.H.Store.InWorkspace(t.Context(), ws, who, func(tx *store.Tx) error {
+			_, err := coresearch.SaveVersion(t.Context(), tx, coresearch.SaveIn{Workspace: ws, Project: uuid.MustParse(created.ProjectID), Author: &who,
+				Path: "references.bib", Sha256: sha, Size: int64(len(edited)), Base: calls})
+			return err
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { paperAddBeforeSave = nil })
+	var out map[string]any
+	code := s.call(t, "POST", "/api/cards/"+second+"/paper/"+created.ProjectID, a, w.ID, nil, &out)
+	if code != 409 || out["error"] != "the paper's references changed; try again" {
+		t.Fatalf("%d %v", code, out)
+	}
+}
