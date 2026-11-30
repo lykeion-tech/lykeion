@@ -21,17 +21,6 @@ const options = computed(() => templates.data.value ?? [{ id: 'arxiv', label: 'a
 const busy = ref<'create' | 'draft' | 'add' | ''>('');
 const error = ref('');
 const processing = computed(() => report.data.value?.extras === 'pending');
-const figures = computed(
-  () =>
-    report.data.value?.nodes.filter(
-      (n) =>
-        n.kind === 'output' &&
-        ['image/png', 'image/jpeg', 'application/pdf'].includes(n.content_type ?? ''),
-    ).length ?? 0,
-);
-const sources = computed(
-  () => report.data.value?.nodes.filter((n) => n.kind === 'paper').length ?? 0,
-);
 
 const projects = useCoresearchProjects();
 const papers = computed(() =>
@@ -119,9 +108,6 @@ const add = () =>
         A Cowrite project with the question, method, results, figures and recorded sources filled
         in. Only you have access until you invite others.
       </p>
-      <p class="study-paper-details">
-        Study #{{ studyNumber }} · {{ figures }} figures · {{ sources }} sources
-      </p>
     </div>
     <div class="study-paper-actions">
       <button
@@ -193,13 +179,12 @@ const add = () =>
 .study-paper-body p {
   margin: 0;
 }
-.study-paper-label,
-.study-paper-body .study-paper-details {
+.study-paper-label {
   color: var(--muted);
   font-size: 12px;
 }
-.study-paper-body .study-paper-details {
-  margin-top: 10px;
+.study-paper-body .study-paper-label {
+  margin-bottom: 6px;
 }
 .study-paper-actions {
   display: flex;

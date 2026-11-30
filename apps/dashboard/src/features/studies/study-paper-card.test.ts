@@ -115,10 +115,10 @@ const button = (root: ReturnType<typeof node>, text: string) =>
   all(root).find((n) => n.tag === 'button' && textOf(n).trim() === text)!;
 
 describe('the study paper draft card', () => {
-  it('shows the label and the details from the report', async () => {
+  it('shows the label without the study details strip', async () => {
     const { root } = await mount('ready', () => json({}));
     expect(textOf(root)).toContain('Paper draft');
-    expect(textOf(root)).toContain('Study #42 · 1 figures · 2 sources');
+    expect(textOf(root)).not.toContain('Study #42');
     expect(button(root, 'Create paper').props.disabled).toBeFalsy();
   });
   it('disables creating while the report is processing', async () => {
