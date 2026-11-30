@@ -328,5 +328,7 @@ it('disables the Draft paper button while the report processes', async () => {
   const root = await mountReport('pending');
   const button = all(root).find((n) => n.tag === 'button' && textOf(n).includes('Draft paper'))!;
   expect('disabled' in button.props).toBe(true);
-  expect(textOf(button)).toContain('Available when the report finishes processing');
+  expect(button.props['aria-describedby']).toBe('draft-paper-note');
+  const note = all(root).find((n) => n.props.id === 'draft-paper-note')!;
+  expect(textOf(note)).toBe('Available when the report finishes processing');
 });

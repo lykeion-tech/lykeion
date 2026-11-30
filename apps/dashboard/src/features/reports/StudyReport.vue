@@ -188,16 +188,18 @@ const showToggle = computed(() => !(paneOpen.value && (paneFocused.value || narr
             :to="'/studies/' + cardId + '#paper-draft'"
             >Draft paper</RouterLink
           >
-          <button
-            v-else
-            type="button"
-            class="button primary compact draft-paper"
-            disabled
-            title="Available when the report finishes processing"
-          >
-            Draft paper
-            <span class="draft-paper-note type-caption">Available when the report finishes processing</span>
-          </button>
+          <div v-else class="draft-paper-pending">
+            <button
+              type="button"
+              class="button primary compact"
+              disabled
+              aria-describedby="draft-paper-note"
+              title="Available when the report finishes processing"
+            >
+              Draft paper
+            </button>
+            <span id="draft-paper-note" class="type-caption">Available when the report finishes processing</span>
+          </div>
         </header>
         <details v-if="report.replay" class="report-notice report-replay">
           <summary>Official automatic replay</summary>
@@ -312,29 +314,25 @@ const showToggle = computed(() => !(paneOpen.value && (paneFocused.value || narr
 .report-header {
   padding-right: 40px;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 16px;
 }
-.report-header {
-  flex-wrap: wrap;
-}
 .draft-paper {
   flex: none;
-  display: inline-flex;
+}
+.draft-paper-pending {
+  flex: none;
+  display: flex;
   flex-direction: column;
   align-items: flex-start;
-}
-.draft-paper-note {
-  display: none;
-}
-.draft-paper:focus-visible .draft-paper-note,
-.draft-paper:hover .draft-paper-note {
-  display: block;
+  gap: 4px;
+  max-width: 240px;
+  color: var(--muted);
 }
 .report-heading {
   flex: 1;
   min-width: 240px;
-  min-width: 0;
 }
 .report-heading h1 {
   margin: 0;
