@@ -5,6 +5,7 @@ import { useCardPapers, useStudyReport } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import { createCardPaper } from '../../api/coresearch-study';
 import { useTemplates } from '../coresearch/cowrite/api';
+import SelectPicker from '../../ui/SelectPicker.vue';
 
 const props = defineProps<{ cardId: string; studyNumber: number }>();
 const client = useQueryClient();
@@ -74,15 +75,16 @@ async function create() {
       >
         {{ busy ? 'Creating…' : 'Create paper' }}
       </button>
-      <select
-        class="study-paper-template"
-        aria-label="Template"
-        :value="template"
-        :disabled="busy || processing"
-        @change="template = ($event.target as HTMLSelectElement).value"
-      >
-        <option v-for="t in options" :key="t.id" :value="t.id">{{ t.label }}</option>
-      </select>
+      <SelectPicker class="study-paper-template">
+        <select
+          aria-label="Template"
+          :value="template"
+          :disabled="busy || processing"
+          @change="template = ($event.target as HTMLSelectElement).value"
+        >
+          <option v-for="t in options" :key="t.id" :value="t.id">{{ t.label }}</option>
+        </select>
+      </SelectPicker>
       <RouterLink v-if="latest" :to="openTo" class="button compact">Open paper</RouterLink>
       <span v-if="processing" class="study-paper-label">
         Available when the report finishes processing
@@ -122,6 +124,13 @@ async function create() {
   gap: 8px;
   padding: 9px 14px;
   border-top: 1px solid var(--border);
+}
+.study-paper-template {
+  width: 170px;
+}
+.study-paper-template :deep(.select-picker-trigger) {
+  min-height: 28px;
+  padding: 0 8px;
 }
 .study-paper-error {
   margin: 0;
