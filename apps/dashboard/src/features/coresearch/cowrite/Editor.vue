@@ -654,15 +654,16 @@ defineExpose({
 .manuscript-editor .cm-editor .cm-panel.cm-search label {
   font-size: 13px;
 }
+/* Option chips use the theme's accent: --primary-text keeps 4.5:1 as text. */
 .manuscript-editor .cm-search label {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
   border-radius: 14px;
-  color: var(--muted);
+  color: var(--primary-text);
   white-space: nowrap;
 }
 .manuscript-editor .cm-search label:has(input:checked) {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 14%, transparent);
-  color: var(--text);
 }
 .manuscript-editor .cm-search label:has(input:focus-visible) {
   outline: 2px solid var(--focus-ring);
