@@ -10,8 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-
-	db "lykeion/server/pkg/db/generated"
 )
 
 const oauthCookie = "lyk_oauth"
@@ -80,6 +78,13 @@ func (h *H) googleStartWithDesktop(w http.ResponseWriter, r *http.Request, allow
 			return
 		}
 	}
+	challenge, redirect := r.URL.Query().Get("mobile_challenge"), r.URL.Query().Get("mobile_redirect")
+	mobile := challenge != "" || redirect != ""
+	if mobile && (desktopTicket != "" || r.URL.Query().Get("cli_port") != "" || r.URL.Query().Get("cli_state") != "" ||
+		!validChallenge(challenge) || !h.mobileRedirectAllowed(redirect)) {
+		writeErr(w, http.StatusBadRequest, "invalid sign-in request")
+		return
+	}
 	port, ok := validCLIPort(r.URL.Query().Get("cli_port"))
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "cli_port must be between 1024 and 65535")
@@ -103,7 +108,10 @@ func (h *H) googleStartWithDesktop(w http.ResponseWriter, r *http.Request, allow
 	state := base64.RawURLEncoding.EncodeToString(rawState)
 	signature := base64.RawURLEncoding.EncodeToString(oauthSignature(h.JWT.Secret, state, port, cliState, desktopTicket))
 	cookieValue := state + "|" + port + "|" + signature
-	if desktopTicket != "" {
+	if mobile {
+		signature = base64.RawURLEncoding.EncodeToString(oauthSignature(h.JWT.Secret, state, "", "mobile", challenge, redirect))
+		cookieValue = state + "||mobile|" + challenge + "|" + redirect + "|" + signature
+	} else if desktopTicket != "" {
 		cookieValue = state + "||desktop|" + desktopTicket + "|" + signature
 	} else if cliState != "" {
 		cookieValue = state + "|" + port + "|" + cliState + "|" + signature
@@ -118,6 +126,18 @@ func (h *H) googleCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *H) googleCallbackWithDesktop(w http.ResponseWriter, r *http.Request, allowDesktop bool) {
+	// A phone sign-in that fails goes back to the app with the reason; the
+	// redirect is only ever one of the app's own allowed addresses.
+	if c, err := r.Cookie(oauthCookie); err == nil {
+		if parts := strings.Split(c.Value, "|"); len(parts) == 6 && parts[2] == "mobile" && h.mobileRedirectAllowed(parts[4]) {
+			mobileCallbackErrors(w, r, parts[4], func(w http.ResponseWriter) { h.googleCallbackFlow(w, r, allowDesktop) })
+			return
+		}
+	}
+	h.googleCallbackFlow(w, r, allowDesktop)
+}
+
+func (h *H) googleCallbackFlow(w http.ResponseWriter, r *http.Request, allowDesktop bool) {
 	if h.limited(w, r, map[string]int{"google:callback:ip:" + h.clientIP(r): 60}) {
 		return
 	}
@@ -127,13 +147,21 @@ func (h *H) googleCallbackWithDesktop(w http.ResponseWriter, r *http.Request, al
 		return
 	}
 	parts := strings.Split(c.Value, "|")
-	if (len(parts) != 3 && len(parts) != 4 && len(parts) != 5) || parts[0] == "" || parts[len(parts)-1] == "" {
+	if (len(parts) < 3 || len(parts) > 6) || parts[0] == "" || parts[len(parts)-1] == "" {
 		writeErr(w, http.StatusBadRequest, "sign-in expired; start again")
 		return
 	}
 	state, port := parts[0], parts[1]
 	cliState := ""
 	desktopTicket := ""
+	challenge, redirect := "", ""
+	if len(parts) == 6 {
+		if parts[1] != "" || parts[2] != "mobile" || !validChallenge(parts[3]) || !h.mobileRedirectAllowed(parts[4]) {
+			writeErr(w, http.StatusBadRequest, "sign-in expired; start again")
+			return
+		}
+		challenge, redirect = parts[3], parts[4]
+	}
 	if len(parts) == 5 {
 		if !allowDesktop {
 			writeErr(w, http.StatusServiceUnavailable, "desktop Google sign-in is unavailable")
@@ -158,6 +186,9 @@ func (h *H) googleCallbackWithDesktop(w http.ResponseWriter, r *http.Request, al
 	}
 	providedSignature, err := base64.RawURLEncoding.DecodeString(parts[len(parts)-1])
 	expectedSignature := oauthSignature(h.JWT.Secret, state, port, cliState, desktopTicket)
+	if challenge != "" {
+		expectedSignature = oauthSignature(h.JWT.Secret, state, "", "mobile", challenge, redirect)
+	}
 	if err != nil || subtle.ConstantTimeCompare(providedSignature, expectedSignature) != 1 {
 		writeErr(w, http.StatusBadRequest, "state mismatch")
 		return
@@ -187,13 +218,17 @@ func (h *H) googleCallbackWithDesktop(w http.ResponseWriter, r *http.Request, al
 	if h.limited(w, r, map[string]int{"google:email:" + normEmail(gu.Email): 5}) {
 		return
 	}
-	u, err := h.Store.Global().UpsertUserByGoogle(r.Context(), db.UpsertUserByGoogleParams{Email: gu.Email, Name: gu.Name, GoogleSub: &gu.Sub})
+	u, err := h.googleUser(r.Context(), gu.Sub, gu.Email, gu.Name)
 	if err != nil {
 		fail(w, r, err)
 		return
 	}
 	if desktopTicket != "" {
 		h.desktopGoogleComplete(w, r, desktopTicket, u.ID, u.Email)
+		return
+	}
+	if challenge != "" {
+		h.mobileGoogleComplete(w, r, challenge, redirect, u)
 		return
 	}
 	tok, err := h.JWT.Issue(u.ID, u.Email)

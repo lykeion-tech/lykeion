@@ -24,5 +24,5 @@ func (h *H) mobileAvailability(w http.ResponseWriter, r *http.Request) {
 			harnesses = append(harnesses, name)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"harnesses": harnesses, "capabilities": []string{"study-runs", "study-proposals", "study-suggestions", "study-proposal-properties", "aristotle-coresearch"}})
+	writeJSON(w, 200, map[string]any{"harnesses": harnesses, "capabilities": []string{"study-runs", "study-proposals", "study-suggestions", "study-proposal-properties", "aristotle-coresearch", "decisions-inbox", "study-comments", "push-devices"}})
 }

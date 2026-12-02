@@ -34,6 +34,7 @@ import (
 	"lykeion/server/internal/labmemory"
 	"lykeion/server/internal/migrate"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/push"
 	"lykeion/server/internal/realtime"
 	"lykeion/server/internal/seal"
 	"lykeion/server/internal/service"
@@ -210,6 +211,22 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	// Hijacked sockets must finish their database work before the pool closes.
 	defer hub.Close()
 	st.Publish = hub.Publish
+	switch getenv("PUSH_PROVIDER") {
+	case "":
+	case "expo":
+		url := getenv("EXPO_PUSH_URL")
+		if url == "" {
+			url = push.ExpoURL
+		}
+		pushes := push.New(st, push.Expo(nil, url, getenv("EXPO_ACCESS_TOKEN")))
+		go pushes.Run(ctx)
+		st.Publish = func(ctx context.Context, events []db.Event) {
+			hub.Publish(ctx, events)
+			pushes.Enqueue(events)
+		}
+	default:
+		return fmt.Errorf("PUSH_PROVIDER must be empty or expo")
+	}
 	blobs, err := newStorage(ctx, getenv)
 	if err != nil {
 		return err
@@ -301,6 +318,21 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		Google:    auth.GoogleDefaults(getenv("GOOGLE_CLIENT_ID"), getenv("GOOGLE_CLIENT_SECRET"), getenv("PUBLIC_URL")+"/auth/google/callback"),
 		PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/"), Shipped: pack.Shipped(),
 		TrustedProxies: handler.ParseTrustedProxies(getenv("TRUSTED_PROXIES"))}
+	// Native phone sign-in. Google ID tokens name the web client (Android) or
+	// an iOS client as audience; Apple tokens name the app's bundle.
+	h.GoogleIDTokens = &auth.IDTokens{JWKSURL: auth.GoogleJWKS, Issuers: auth.GoogleIssuers,
+		Audiences: envList(getenv("GOOGLE_CLIENT_ID") + "," + getenv("GOOGLE_MOBILE_CLIENT_IDS"))}
+	appleAudiences := envList(getenv("APPLE_AUDIENCES"))
+	if len(appleAudiences) == 0 {
+		appleAudiences = []string{"tech.lykeion.mobile"}
+	}
+	h.AppleIDTokens = &auth.IDTokens{JWKSURL: auth.AppleJWKS, Issuers: auth.AppleIssuers, Audiences: appleAudiences}
+	androidPackages := envList(getenv("ANDROID_APP_PACKAGES"))
+	if len(androidPackages) == 0 {
+		androidPackages = []string{"tech.lykeion.mobile"}
+	}
+	h.AppLinks = handler.AppLinks{AppleAppIDs: envList(getenv("APPLE_APP_IDS")), AndroidPackages: androidPackages,
+		AndroidCerts: envList(getenv("ANDROID_CERT_SHA256"))}
 	githubConfig, configErr := github.ConfigFromEnv(getenv)
 	if configErr != nil {
 		slog.Warn("GitHub App configuration invalid", "err", configErr)
@@ -471,4 +503,15 @@ func runtimeSkillSweepDelay(more bool, err error) time.Duration {
 		return time.Second
 	}
 	return 30 * time.Second
+}
+
+// envList splits a comma-separated setting, dropping blanks.
+func envList(v string) []string {
+	var out []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
