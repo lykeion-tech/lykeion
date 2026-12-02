@@ -80,8 +80,38 @@ func (q *Queries) DeleteVerificationCode(ctx context.Context, email string) erro
 	return err
 }
 
+const followUserEmail = `-- name: FollowUserEmail :one
+UPDATE "user" AS target SET email = $1
+WHERE target.id = $2 AND target.email <> $1 AND NOT EXISTS (SELECT 1 FROM "user" other WHERE other.email = $1 AND other.id <> $2)
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
+`
+
+type FollowUserEmailParams struct {
+	Email string    `json:"email"`
+	ID    uuid.UUID `json:"id"`
+}
+
+// Follows a provider's email change unless another account already uses it.
+func (q *Queries) FollowUserEmail(ctx context.Context, arg FollowUserEmailParams) (User, error) {
+	row := q.db.QueryRow(ctx, followUserEmail, arg.Email, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.GoogleSub,
+		&i.Timezone,
+		&i.CreatedAt,
+		&i.CareerStage,
+		&i.OnboardedAt,
+		&i.AvatarUrl,
+		&i.AppleSub,
+	)
+	return i, err
+}
+
 const getUser = `-- name: GetUser :one
-SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url FROM "user" WHERE id = $1
+SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub FROM "user" WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
@@ -97,6 +127,7 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CareerStage,
 		&i.OnboardedAt,
 		&i.AvatarUrl,
+		&i.AppleSub,
 	)
 	return i, err
 }
@@ -224,7 +255,7 @@ UPDATE "user" SET name = COALESCE($1, name), timezone = COALESCE($2, timezone),
   career_stage = COALESCE($3, career_stage), avatar_url = COALESCE($4, avatar_url),
   onboarded_at = CASE WHEN $5::boolean THEN COALESCE(onboarded_at, now()) ELSE onboarded_at END
 WHERE id = $6
-RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
 `
 
 type UpdateMeParams struct {
@@ -257,6 +288,38 @@ func (q *Queries) UpdateMe(ctx context.Context, arg UpdateMeParams) (User, error
 		&i.CareerStage,
 		&i.OnboardedAt,
 		&i.AvatarUrl,
+		&i.AppleSub,
+	)
+	return i, err
+}
+
+const upsertUserByApple = `-- name: UpsertUserByApple :one
+INSERT INTO "user" (email, name, apple_sub) VALUES ($1, $2, $3)
+ON CONFLICT (email) DO UPDATE SET apple_sub = EXCLUDED.apple_sub,
+  name = CASE WHEN "user".name = '' THEN EXCLUDED.name ELSE "user".name END
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
+`
+
+type UpsertUserByAppleParams struct {
+	Email    string  `json:"email"`
+	Name     string  `json:"name"`
+	AppleSub *string `json:"apple_sub"`
+}
+
+func (q *Queries) UpsertUserByApple(ctx context.Context, arg UpsertUserByAppleParams) (User, error) {
+	row := q.db.QueryRow(ctx, upsertUserByApple, arg.Email, arg.Name, arg.AppleSub)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.GoogleSub,
+		&i.Timezone,
+		&i.CreatedAt,
+		&i.CareerStage,
+		&i.OnboardedAt,
+		&i.AvatarUrl,
+		&i.AppleSub,
 	)
 	return i, err
 }
@@ -264,7 +327,7 @@ func (q *Queries) UpdateMe(ctx context.Context, arg UpdateMeParams) (User, error
 const upsertUserByEmail = `-- name: UpsertUserByEmail :one
 INSERT INTO "user" (email) VALUES ($1)
 ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
 `
 
 func (q *Queries) UpsertUserByEmail(ctx context.Context, email string) (User, error) {
@@ -280,6 +343,7 @@ func (q *Queries) UpsertUserByEmail(ctx context.Context, email string) (User, er
 		&i.CareerStage,
 		&i.OnboardedAt,
 		&i.AvatarUrl,
+		&i.AppleSub,
 	)
 	return i, err
 }
@@ -288,7 +352,7 @@ const upsertUserByGoogle = `-- name: UpsertUserByGoogle :one
 INSERT INTO "user" (email, name, google_sub) VALUES ($1, $2, $3)
 ON CONFLICT (email) DO UPDATE SET google_sub = EXCLUDED.google_sub,
   name = CASE WHEN "user".name = '' THEN EXCLUDED.name ELSE "user".name END
-RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
 `
 
 type UpsertUserByGoogleParams struct {
@@ -310,6 +374,51 @@ func (q *Queries) UpsertUserByGoogle(ctx context.Context, arg UpsertUserByGoogle
 		&i.CareerStage,
 		&i.OnboardedAt,
 		&i.AvatarUrl,
+		&i.AppleSub,
+	)
+	return i, err
+}
+
+const userByAppleSub = `-- name: UserByAppleSub :one
+SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub FROM "user" WHERE apple_sub = $1
+`
+
+func (q *Queries) UserByAppleSub(ctx context.Context, appleSub *string) (User, error) {
+	row := q.db.QueryRow(ctx, userByAppleSub, appleSub)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.GoogleSub,
+		&i.Timezone,
+		&i.CreatedAt,
+		&i.CareerStage,
+		&i.OnboardedAt,
+		&i.AvatarUrl,
+		&i.AppleSub,
+	)
+	return i, err
+}
+
+const userByGoogleSub = `-- name: UserByGoogleSub :one
+SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub FROM "user" WHERE google_sub = $1
+`
+
+func (q *Queries) UserByGoogleSub(ctx context.Context, googleSub *string) (User, error) {
+	row := q.db.QueryRow(ctx, userByGoogleSub, googleSub)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.GoogleSub,
+		&i.Timezone,
+		&i.CreatedAt,
+		&i.CareerStage,
+		&i.OnboardedAt,
+		&i.AvatarUrl,
+		&i.AppleSub,
 	)
 	return i, err
 }

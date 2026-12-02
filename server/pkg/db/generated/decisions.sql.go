@@ -18,7 +18,7 @@ const answerQuestionSet = `-- name: AnswerQuestionSet :one
 UPDATE inbox_item SET status = 'decided', answers = $1::jsonb, decided_by = $2::uuid,
   decided_at = now(), resolved_at = now(), touched_at = now()
 WHERE id = $3 AND workspace_id = $4
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
 `
 
 type AnswerQuestionSetParams struct {
@@ -73,6 +73,7 @@ func (q *Queries) AnswerQuestionSet(ctx context.Context, arg AnswerQuestionSetPa
 		&i.Title,
 		&i.Context,
 		&i.Deadline,
+		&i.PushedAt,
 	)
 	return i, err
 }
@@ -177,7 +178,7 @@ func (q *Queries) CancelCardDecisions(ctx context.Context, arg CancelCardDecisio
 const closeManualDecision = `-- name: CloseManualDecision :one
 UPDATE inbox_item SET status= $1,resolved_at=now(),decided_at=now(),decided_by= $2,touched_at=now()
 WHERE id= $3 AND workspace_id= $4 AND user_id= $2 AND kind='manual_decision' AND status='open' AND resolved_at IS NULL
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
 `
 
 type CloseManualDecisionParams struct {
@@ -232,6 +233,7 @@ func (q *Queries) CloseManualDecision(ctx context.Context, arg CloseManualDecisi
 		&i.Title,
 		&i.Context,
 		&i.Deadline,
+		&i.PushedAt,
 	)
 	return i, err
 }
@@ -271,7 +273,7 @@ const decideItem = `-- name: DecideItem :one
 UPDATE inbox_item SET status = 'decided', chosen_option = $1, guidance = $2, decided_by = $3::uuid,
   decided_at = now(), resolved_at = now(), touched_at = now()
 WHERE id = $4 AND workspace_id = $5
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
 `
 
 type DecideItemParams struct {
@@ -330,6 +332,7 @@ func (q *Queries) DecideItem(ctx context.Context, arg DecideItemParams) (InboxIt
 		&i.Title,
 		&i.Context,
 		&i.Deadline,
+		&i.PushedAt,
 	)
 	return i, err
 }
@@ -447,7 +450,7 @@ func (q *Queries) DueReminders(ctx context.Context, at time.Time) ([]DueReminder
 const editManualDecision = `-- name: EditManualDecision :one
 UPDATE inbox_item SET title= $1,context= $2,deadline= $3,card_id= $4,touched_at=now()
 WHERE id= $5 AND workspace_id= $6 AND user_id= $7 AND kind='manual_decision' AND status='open' AND resolved_at IS NULL
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
 `
 
 type EditManualDecisionParams struct {
@@ -508,6 +511,7 @@ func (q *Queries) EditManualDecision(ctx context.Context, arg EditManualDecision
 		&i.Title,
 		&i.Context,
 		&i.Deadline,
+		&i.PushedAt,
 	)
 	return i, err
 }
@@ -515,7 +519,7 @@ func (q *Queries) EditManualDecision(ctx context.Context, arg EditManualDecision
 const expireDecision = `-- name: ExpireDecision :one
 UPDATE inbox_item SET status = 'expired', chosen_option = default_option, resolved_at = now(), touched_at = now()
 WHERE id = $1 AND workspace_id = $2 AND kind <> 'manual_decision'
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
 `
 
 type ExpireDecisionParams struct {
@@ -565,12 +569,13 @@ func (q *Queries) ExpireDecision(ctx context.Context, arg ExpireDecisionParams) 
 		&i.Title,
 		&i.Context,
 		&i.Deadline,
+		&i.PushedAt,
 	)
 	return i, err
 }
 
 const getDecision = `-- name: GetDecision :one
-SELECT i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline,
+SELECT i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline, i.pushed_at,
   (i.kind NOT IN ('manual_decision','study_report') AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
     AND ($1::bool OR c.owner_id = $2::uuid OR (i.card_id IS NULL AND i.user_id = $2::uuid)))::bool AS may_answer
 FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
@@ -637,6 +642,7 @@ func (q *Queries) GetDecision(ctx context.Context, arg GetDecisionParams) (GetDe
 		&i.InboxItem.Title,
 		&i.InboxItem.Context,
 		&i.InboxItem.Deadline,
+		&i.InboxItem.PushedAt,
 		&i.MayAnswer,
 	)
 	return i, err
@@ -700,7 +706,7 @@ func (q *Queries) InsertAgentDecision(ctx context.Context, arg InsertAgentDecisi
 const insertManualDecision = `-- name: InsertManualDecision :one
 INSERT INTO inbox_item(workspace_id,user_id,kind,text,title,context,deadline,card_id)
 VALUES ($1,$2,'manual_decision','',$3,$4,$5,$6)
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
 `
 
 type InsertManualDecisionParams struct {
@@ -759,13 +765,14 @@ func (q *Queries) InsertManualDecision(ctx context.Context, arg InsertManualDeci
 		&i.Title,
 		&i.Context,
 		&i.Deadline,
+		&i.PushedAt,
 	)
 	return i, err
 }
 
 const listDecisions = `-- name: ListDecisions :many
 
-SELECT i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline,
+SELECT i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline, i.pushed_at,
   (i.kind NOT IN ('manual_decision','study_report') AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
     AND ($1::bool OR c.owner_id = $2::uuid OR (i.card_id IS NULL AND i.user_id = $2::uuid)))::bool AS may_answer
 FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
@@ -850,6 +857,7 @@ func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([
 			&i.InboxItem.Title,
 			&i.InboxItem.Context,
 			&i.InboxItem.Deadline,
+			&i.InboxItem.PushedAt,
 			&i.MayAnswer,
 		); err != nil {
 			return nil, err
@@ -863,7 +871,7 @@ func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([
 }
 
 const lockDecision = `-- name: LockDecision :one
-SELECT id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline FROM inbox_item WHERE id = $1 AND workspace_id = $2 FOR UPDATE
+SELECT id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at FROM inbox_item WHERE id = $1 AND workspace_id = $2 FOR UPDATE
 `
 
 type LockDecisionParams struct {
@@ -911,6 +919,7 @@ func (q *Queries) LockDecision(ctx context.Context, arg LockDecisionParams) (Inb
 		&i.Title,
 		&i.Context,
 		&i.Deadline,
+		&i.PushedAt,
 	)
 	return i, err
 }
@@ -921,7 +930,7 @@ UPDATE inbox_item SET read_at = COALESCE(read_at, now()), touched_at = now(),
   status = CASE WHEN kind IN ('done', 'study_report', 'no_tool', 'autoresearch_failed') AND status = 'open' THEN 'dismissed' ELSE status END
 WHERE id = $1 AND workspace_id = $2 AND user_id = $3
   AND (read_at IS NULL OR (kind IN ('done', 'study_report', 'no_tool', 'autoresearch_failed') AND resolved_at IS NULL))
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
 `
 
 type MarkDecisionReadParams struct {
@@ -971,6 +980,7 @@ func (q *Queries) MarkDecisionRead(ctx context.Context, arg MarkDecisionReadPara
 		&i.Title,
 		&i.Context,
 		&i.Deadline,
+		&i.PushedAt,
 	)
 	return i, err
 }
@@ -1119,7 +1129,7 @@ func (q *Queries) SetDecisionTriage(ctx context.Context, arg SetDecisionTriagePa
 }
 
 const studyAgentDecisionAnswers = `-- name: StudyAgentDecisionAnswers :many
-SELECT id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline FROM inbox_item
+SELECT id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at FROM inbox_item
 WHERE workspace_id = $1 AND card_id = $2::uuid
   AND kind = 'agent_decision' AND status = 'decided' AND decided_by IS NOT NULL AND decided_at IS NOT NULL
   AND (jsonb_array_length(options) > 0 OR question_set IS NOT NULL)
@@ -1178,6 +1188,7 @@ func (q *Queries) StudyAgentDecisionAnswers(ctx context.Context, arg StudyAgentD
 			&i.Title,
 			&i.Context,
 			&i.Deadline,
+			&i.PushedAt,
 		); err != nil {
 			return nil, err
 		}

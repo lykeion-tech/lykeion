@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -36,8 +37,23 @@ var mobileRoutes = func() chi.Router {
 	r.Delete("/api/study-proposals/{id}", http.NotFound)
 	r.Put("/api/study-proposals/{id}", http.NotFound)
 	r.Post("/api/study-proposals/{id}/start", http.NotFound)
+	// Steering from the phone: answer decisions and gates, read the papers they
+	// rest on, read and add comments that steer a study's next run, and receive pushes.
+	r.Get("/api/decisions", http.NotFound)
+	r.Post("/api/decisions/{id}/decide", http.NotFound)
+	r.Post("/api/decisions/{id}/read", http.NotFound)
+	r.Post("/api/decisions/{id}/resolve", http.NotFound)
+	r.Get("/api/cards/{id}/records", http.NotFound)
+	r.Post("/api/cards/{id}/comments", http.NotFound)
+	r.Get("/api/cards/{id}/comments", http.NotFound)
+	r.Put("/api/mobile/devices", http.NotFound)
+	r.Delete("/api/mobile/devices/{token}", http.NotFound)
 	return r
 }()
+
+// The sign-in endpoints a phone calls before it has a session.
+var mobileSignIns = []string{"/auth/mobile/send-code", "/auth/mobile/verify-code", "/auth/mobile/google",
+	"/auth/mobile/google/id-token", "/auth/mobile/apple"}
 
 // MobileAdmission handles native sign-in and every request carrying its bearer
 // before routing, including requests to endpoints outside the human API.
@@ -48,7 +64,7 @@ func MobileAdmission(st *store.Store) func(http.Handler) http.Handler {
 			mobile := strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "+auth.MobilePrefix)
 			if !mobile {
 				if strings.HasPrefix(r.URL.Path, "/auth/mobile/") {
-					if r.Method != http.MethodPost || (r.URL.Path != "/auth/mobile/send-code" && r.URL.Path != "/auth/mobile/verify-code") {
+					if r.Method != http.MethodPost || !slices.Contains(mobileSignIns, r.URL.Path) {
 						deny(w, 401, "mobile session required")
 						return
 					}

@@ -647,6 +647,15 @@ type DecisionDraftReceipt struct {
 	InputHash   []byte    `json:"input_hash"`
 }
 
+type DeviceToken struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Token       string    `json:"token"`
+	Platform    string    `json:"platform"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 type Event struct {
 	ID          int64           `json:"id"`
 	WorkspaceID uuid.UUID       `json:"workspace_id"`
@@ -790,6 +799,7 @@ type InboxItem struct {
 	Title             string          `json:"title"`
 	Context           string          `json:"context"`
 	Deadline          pgtype.Date     `json:"deadline"`
+	PushedAt          *time.Time      `json:"pushed_at"`
 }
 
 type LabChat struct {
@@ -1233,6 +1243,7 @@ type User struct {
 	CareerStage string     `json:"career_stage"`
 	OnboardedAt *time.Time `json:"onboarded_at"`
 	AvatarUrl   string     `json:"avatar_url"`
+	AppleSub    *string    `json:"apple_sub"`
 }
 
 type UserTypesafeKey struct {

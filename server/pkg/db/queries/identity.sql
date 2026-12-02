@@ -56,3 +56,21 @@ DELETE FROM user_typesafe_key WHERE user_id = @user_id;
 
 -- name: GetUserTypesafeKey :one
 SELECT ciphertext FROM user_typesafe_key WHERE user_id = @user_id;
+
+-- name: UserByGoogleSub :one
+SELECT * FROM "user" WHERE google_sub = @google_sub;
+
+-- name: UserByAppleSub :one
+SELECT * FROM "user" WHERE apple_sub = @apple_sub;
+
+-- name: UpsertUserByApple :one
+INSERT INTO "user" (email, name, apple_sub) VALUES (@email, @name, @apple_sub)
+ON CONFLICT (email) DO UPDATE SET apple_sub = EXCLUDED.apple_sub,
+  name = CASE WHEN "user".name = '' THEN EXCLUDED.name ELSE "user".name END
+RETURNING *;
+
+-- Follows a provider's email change unless another account already uses it.
+-- name: FollowUserEmail :one
+UPDATE "user" AS target SET email = @email
+WHERE target.id = @id AND target.email <> @email AND NOT EXISTS (SELECT 1 FROM "user" other WHERE other.email = @email AND other.id <> @id)
+RETURNING *;

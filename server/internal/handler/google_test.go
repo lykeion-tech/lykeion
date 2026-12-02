@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -308,5 +309,69 @@ func TestGoogleVerifiedIdentityLimitAndOutageDoNotMintSession(t *testing.T) {
 				t.Fatal("created user after identity refusal")
 			}
 		})
+	}
+}
+
+func TestGoogleMobileSignInReturnsToTheApp(t *testing.T) {
+	s := googleServer(t, true, "google-subject-mobile")
+	verifier := strings.Repeat("v", 64)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
+	// Only the app's own schemes, with a well-formed challenge, may start it.
+	for _, q := range []string{
+		"?mobile_challenge=" + challenge + "&mobile_redirect=https://evil.example/auth",
+		"?mobile_challenge=short&mobile_redirect=lykeion://auth",
+		"?mobile_challenge=" + challenge + "&mobile_redirect=lykeion://auth&cli_port=45123",
+	} {
+		resp, err := noRedirect.Get(s.URL + "/auth/google" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s: %d", q, resp.StatusCode)
+		}
+	}
+
+	state, c := start(t, s, "?mobile_challenge="+challenge+"&mobile_redirect="+url.QueryEscape("lykeion://auth"))
+	// A cookie whose challenge was swapped fails the signature.
+	forged := *c
+	forged.Value = strings.Replace(c.Value, challenge, base64.RawURLEncoding.EncodeToString(make([]byte, 32)), 1)
+	// It returns to the app with an error rather than signing anyone in.
+	if resp := callback(t, s, state, "good", &forged); resp.StatusCode != http.StatusFound ||
+		!strings.Contains(resp.Header.Get("Location"), "error=") || strings.Contains(resp.Header.Get("Location"), "code=") {
+		t.Fatalf("forged cookie: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp := callback(t, s, state, "good", c)
+	loc := resp.Header.Get("Location")
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(loc, "lykeion://auth?code=") {
+		t.Fatalf("%d %q", resp.StatusCode, loc)
+	}
+	for _, ck := range resp.Cookies() {
+		if ck.Name == "lyk_session" && ck.Value != "" {
+			t.Fatal("mobile sign-in set a browser session")
+		}
+	}
+	code := strings.TrimPrefix(loc, "lykeion://auth?code=")
+
+	var out struct{ Token string }
+	if c := s.call(t, "POST", "/auth/mobile/google", "", "", map[string]string{"code": code, "verifier": verifier}, &out); c != 200 || out.Token == "" {
+		t.Fatal("exchange:", c)
+	}
+	var me struct{ Email string }
+	if c := s.call(t, "GET", "/api/me", out.Token, "", nil, &me); c != 200 || me.Email != "g@lab.org" {
+		t.Fatal("me:", c, me)
+	}
+	// The code works once.
+	if c := s.call(t, "POST", "/auth/mobile/google", "", "", map[string]string{"code": code, "verifier": verifier}, nil); c != 401 {
+		t.Fatal("reuse:", c)
+	}
+
+	// A code without its verifier is refused.
+	state, c = start(t, s, "?mobile_challenge="+challenge+"&mobile_redirect="+url.QueryEscape("lykeion://auth"))
+	code = strings.TrimPrefix(callback(t, s, state, "good", c).Header.Get("Location"), "lykeion://auth?code=")
+	if c := s.call(t, "POST", "/auth/mobile/google", "", "", map[string]string{"code": code, "verifier": strings.Repeat("w", 64)}, nil); c != 401 {
+		t.Fatal("wrong verifier:", c)
 	}
 }

@@ -30,7 +30,7 @@ func (q *Queries) CardHasReport(ctx context.Context, arg CardHasReportParams) (b
 }
 
 const studyDecidedItems = `-- name: StudyDecidedItems :many
-SELECT id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline FROM inbox_item WHERE workspace_id = $1 AND card_id = $2::uuid AND decided_by IS NOT NULL
+SELECT id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at FROM inbox_item WHERE workspace_id = $1 AND card_id = $2::uuid AND decided_by IS NOT NULL
   AND kind <> 'manual_decision'
 ORDER BY decided_at, created_at, id
 `
@@ -88,6 +88,7 @@ func (q *Queries) StudyDecidedItems(ctx context.Context, arg StudyDecidedItemsPa
 			&i.Title,
 			&i.Context,
 			&i.Deadline,
+			&i.PushedAt,
 		); err != nil {
 			return nil, err
 		}

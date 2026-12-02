@@ -2,7 +2,7 @@
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
 
-	@server path /api/* /auth/* /ws /mcp/* /health /readyz
+	@server path /api/* /auth/* /ws /mcp/* /health /readyz /.well-known/apple-app-site-association /.well-known/assetlinks.json
 	handle @server {
 		reverse_proxy server:8080
 	}

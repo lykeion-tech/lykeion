@@ -86,6 +86,29 @@ STARTTLS is used when advertised. When credentials are configured, AUTH must be
 advertised; legacy HELO-only servers cannot silently bypass configured credentials.
 With both SMTP_USER and SMTP_PASS empty, unauthenticated delivery is allowed.
 
+Phone sign-in with Google or Apple needs no browser session. Native Google
+sign-in sends an ID token the server checks against Google's keys; its
+audience must be `GOOGLE_CLIENT_ID` (the web client, used on Android) or one of
+`GOOGLE_MOBILE_CLIENT_IDS` (comma-separated iOS client IDs). Sign in with Apple
+checks Apple's identity token against `APPLE_AUDIENCES` (bundle IDs; defaults to
+`tech.lykeion.mobile`) and a nonce. The browser fallback returns to
+the app's scheme or, on HTTPS deployments, to `/auth/app-return`; set
+`APPLE_APP_IDS` (`TEAMID.bundle`, comma-separated), `ANDROID_APP_PACKAGES` and
+`ANDROID_CERT_SHA256` (signing certificate fingerprints) to publish
+`/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` so
+that link opens the app. Accounts match by provider subject first, so a changed
+Google or Apple email still reaches the same account. Each sign-in logs a
+`sign_in` event with its method, outcome and reason, never tokens or emails.
+
+Optional phone notifications use `PUSH_PROVIDER=expo`. The server then sends
+alerts for gate sign-offs, decisions, blocked or finished studies, machines that
+stop a study, and completed autoresearch runs to phones registered through
+`PUT /api/mobile/devices`. Delivery goes through the Expo push service, which
+forwards to APNs and FCM, so a notification's title and text (study titles and
+the first line of a decision) pass through Expo. Set `EXPO_ACCESS_TOKEN` when
+the Expo project requires authenticated sends; `EXPO_PUSH_URL` overrides the
+endpoint for testing. Without `PUSH_PROVIDER` the server sends no pushes.
+
 `/health` reports process health. `/readyz` requires working PostgreSQL and Redis;
 startup verifies both before announcing readiness. After startup, Redis loss
 allows realtime delivery through database polling, while sign-in rate limiting
