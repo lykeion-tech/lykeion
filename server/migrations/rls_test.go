@@ -40,7 +40,7 @@ func TestEveryTenantTableHasAPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Keep the count explicit so a missing table cannot make the policy check pass.
-	const want = 94
+	const want = 95
 	if n != want {
 		t.Fatalf("found %d tenant tables, want %d", n, want)
 	}
