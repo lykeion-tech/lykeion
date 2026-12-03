@@ -117,12 +117,17 @@ jobs:
         # The Seatbelt profile does not let sandboxed programs read
         # /Applications, so the runner's default Xcode tools can't run there;
         # the Command Line Tools under /Library can, as on most Macs.
+        # biber comes from Homebrew: TeX Live's prebuilt binary links against
+        # symbols the runner's macOS lacks (dyld: _dup3). The build sandbox's
+        # PATH holds only TeX's bin directory, so biber is linked there.
         run: |
           sudo xcode-select -s /Library/Developer/CommandLineTools
           brew install --cask basictex
+          brew install biber
           echo /Library/TeX/texbin >> "$GITHUB_PATH"
           sudo /Library/TeX/texbin/tlmgr update --self
-          sudo /Library/TeX/texbin/tlmgr install latexmk biblatex biber
+          sudo /Library/TeX/texbin/tlmgr install latexmk biblatex
+          sudo ln -sf "$(brew --prefix)/bin/biber" /Library/TeX/texbin/biber
       - name: Daemon and agent sandbox tests (Seatbelt)
         working-directory: server
         env:
