@@ -134,7 +134,14 @@ ORDER BY created_at DESC, id DESC;
 -- latest attempt's hand-in.
 -- name: CommentReplies :many
 SELECT cr.comment_id, cr.agent_run_id, t.status,
-  COALESCE(agent_run_waiting(t.workspace_id, t.id), '')::text AS waiting,
+  COALESCE(CASE WHEN t.kind = 'reply' THEN (
+    -- A queued reply runs only on its pinned machine, for a member owner.
+    SELECT CASE WHEN t.status <> 'queued' THEN NULL
+      WHEN NOT EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = t.responsible_user_id)
+        THEN 'Waiting for ' || COALESCE(r.custom_name, r.device_name, 'the study''s machine') || ': the study owner is no longer a member of this workspace.'
+      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, r.device_name) || ': it is offline.' END
+    FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id)
+    ELSE agent_run_waiting(t.workspace_id, t.id) END, '')::text AS waiting,
   h.body->'hand_in' AS hand_in
 FROM comment_reply cr
 JOIN agent_run t ON t.workspace_id = cr.workspace_id AND t.id = cr.agent_run_id

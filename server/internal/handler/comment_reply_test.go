@@ -372,3 +372,105 @@ func TestReplyRunIsNotMemberWork(t *testing.T) {
 		t.Fatalf("the leader collected a reply run as member work: %d %+v", code, out)
 	}
 }
+
+type listedReply struct {
+	ID    string
+	Reply *struct {
+		AgentRunID string `json:"agent_run_id"`
+		Status     string
+		Answer     string
+		Needs      string
+		Waiting    string
+	}
+}
+
+func (l *teamLab) listedReply(t *testing.T, id string) *listedReply {
+	t.Helper()
+	var out []listedReply
+	if c := l.s.call(t, "GET", "/api/cards/"+l.card.ID+"/comments", l.jwt, l.ws, nil, &out); c != 200 {
+		t.Fatalf("list %d", c)
+	}
+	for i := range out {
+		if out[i].ID == id {
+			return &out[i]
+		}
+	}
+	t.Fatalf("comment %s not listed", id)
+	return nil
+}
+
+func TestListCommentsShowsReply(t *testing.T) {
+	l, leader := replyLab(t)
+	l.settleAs(t, leader, "done", "")
+	id := l.comment(t, "Was the effect large?")
+	if got := l.listedReply(t, id); got.Reply == nil || got.Reply.Status != "queued" || got.Reply.Waiting != "" {
+		t.Fatalf("queued online: %+v", got.Reply)
+	}
+	l.s.mustUpdate(t, `UPDATE runtime SET status = 'offline' WHERE id = $1`, l.rts)
+	if got := l.listedReply(t, id); got.Reply.Status != "queued" || !strings.HasPrefix(got.Reply.Waiting, "Waiting for ") || !strings.Contains(got.Reply.Waiting, "offline") {
+		t.Fatalf("queued offline: %+v", got.Reply)
+	}
+	l.s.mustUpdate(t, `UPDATE runtime SET status = 'online' WHERE id = $1`, l.rts)
+	r := l.claim(t)
+	if got := l.listedReply(t, id); got.Reply.Status != "running" && got.Reply.Status != "queued" {
+		t.Fatalf("claimed: %+v", got.Reply)
+	}
+	h := map[string]any{"status": "done", "reason": nil, "answer": "Moderate.", "needs": "reopen", "cites": []string{}}
+	if out := l.handIn(t, r, h); !out.Accepted {
+		t.Fatalf("hand-in %+v", out)
+	}
+	l.complete(t, r)
+	got := l.listedReply(t, id)
+	if got.Reply.Status != "answered" || got.Reply.Answer != "Moderate." || got.Reply.Needs != "reopen" || got.Reply.AgentRunID != r.id {
+		t.Fatalf("answered: %+v", got.Reply)
+	}
+}
+
+func TestReplyNeedsNormalised(t *testing.T) {
+	answer := func(t *testing.T, state, blockKind, ending, needs string) string {
+		l, leader := replyLab(t)
+		l.settleAs(t, leader, state, blockKind)
+		if ending != "" {
+			l.s.mustUpdate(t, `UPDATE card SET ending = $2 WHERE id = $1`, l.card.ID, ending)
+		}
+		id := l.comment(t, "Can you do more?")
+		r := l.claim(t)
+		h := map[string]any{"status": "done", "reason": nil, "answer": "Yes.", "needs": needs, "cites": []string{}}
+		if out := l.handIn(t, r, h); !out.Accepted {
+			t.Fatalf("hand-in %+v", out)
+		}
+		l.complete(t, r)
+		return l.listedReply(t, id).Reply.Needs
+	}
+	for _, c := range []struct{ state, kind, ending, needs, want string }{
+		{"done", "", "", "reopen", "reopen"},
+		{"done", "", "stopped", "reopen", "new_study"},
+		{"working", "", "", "redo", ""},
+		{"blocked", "low_score", "", "redo", "redo"},
+		{"blocked", "low_score", "stopped", "redo", "new_study"},
+		{"done", "", "", "none", ""},
+	} {
+		if got := answer(t, c.state, c.kind, c.ending, c.needs); got != c.want {
+			t.Errorf("%s/%s/%s says %s: got %q, want %q", c.state, c.kind, c.ending, c.needs, got, c.want)
+		}
+	}
+}
+
+func TestReplyViewRedoOnlyWhenRedoable(t *testing.T) {
+	row := db.CommentRepliesRow{Status: "completed", HandIn: map[string]any{"status": "done", "reason": nil, "answer": "a", "needs": "redo", "cites": []string{}}}
+	for kind, want := range map[string]string{"": "redo", "low_score": "redo", "parked": "redo", "other": ""} {
+		if got := replyView(row, db.Card{State: "blocked", BlockKind: kind}).Needs; got != want {
+			t.Errorf("block kind %q: got %q, want %q", kind, got, want)
+		}
+	}
+}
+
+func TestReplyListingIsWorkspaceScoped(t *testing.T) {
+	l, leader := replyLab(t)
+	l.settleAs(t, leader, "done", "")
+	l.comment(t, "Was the effect large?")
+	stranger := l.s.signIn(t, "stranger@elsewhere.org")
+	if c := l.s.call(t, "GET", "/api/cards/"+l.card.ID+"/comments", stranger, l.ws, nil, nil); c != 404 && c != 403 {
+		t.Fatalf("a stranger listed the comments: %d", c)
+	}
+}
