@@ -295,7 +295,8 @@ it('uses the owner Codex runtime without exposing other members models', async (
   ]);
   await t.click('Ask Aristotle');
   await t.click('Select model');
-  expect(textOf(t.root)).toContain('Codex · Default');
+  expect(textOf(t.root)).toContain('Codex');
+  expect(textOf(t.root)).toContain('Default');
   expect(textOf(t.root)).not.toContain('Your machines · Select model');
   expect(textOf(t.root)).not.toContain('Private model');
   await t.click('Select model');
@@ -303,6 +304,29 @@ it('uses the owner Codex runtime without exposing other members models', async (
   await settle();
   await t.tryDraft(starter);
   expect(t.calls.find((c) => c.path.endsWith('/questions'))?.body.harness).toBe('codex');
+});
+it('picks a harness without closing the menu, then a model with its description', async () => {
+  const t = await mount();
+  t.client.setQueryData(keys.runtimes('lab'), [
+    { owner_id: 'me', harness: 'claude', status: 'online' },
+    {
+      owner_id: 'me',
+      harness: 'codex',
+      status: 'online',
+      models: [{ value: 'gpt-x', label: 'GPT X', description: 'For long tasks' }],
+    },
+  ]);
+  await t.click('Ask Aristotle');
+  await t.click('Select model');
+  expect(textOf(t.root)).toContain('Default (Recommended)');
+  await t.click('Codex');
+  expect(textOf(t.root)).toContain('For long tasks');
+  await t.click('GPT X — For long tasks');
+  expect(textOf(t.root)).not.toContain('For long tasks');
+  (t.composer().props.onFocus as Function)();
+  await settle();
+  await t.tryDraft(starter);
+  expect(t.calls.find((c) => c.path.endsWith('/questions'))?.body).toMatchObject({ harness: 'codex', model: 'gpt-x' });
 });
 it('offers canonical text and binary file records and excludes detached or mismatched attachments', () => {
   const card = { attachments: [{ id: 'file', record_key: 'c1', name: 'Protocol' }] } as Card;

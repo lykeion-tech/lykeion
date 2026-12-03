@@ -36,7 +36,7 @@ test('model and context shortcuts focus their controls and Escape restores the i
   const outside = page.getByRole('link', { name: 'Coresearch', exact: true });
   await outside.focus();
   await page.keyboard.press('Control+Shift+m');
-  await expect(page.getByRole('button', { name: /Claude Code · Default/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Claude Code', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(outside).toBeFocused();
   const composer = page.getByRole('textbox', { name: 'Question' });

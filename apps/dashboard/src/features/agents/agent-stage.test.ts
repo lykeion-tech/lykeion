@@ -345,7 +345,7 @@ describe('agent stage', () => {
     expect(request.mock.calls.some((call) => call[0] === 'PATCH')).toBe(false);
   });
 
-  it('requires a stage in the create form and sends it', async () => {
+  it('offers every stage and No stage in the create form and sends the choice', async () => {
     request.mockResolvedValue(agent({ id: 'new' }));
     const t = await mount(AgentsView, { create: true }, []);
     await t.click(/^Stage: Grounding$/);
@@ -354,6 +354,7 @@ describe('agent stage', () => {
       'Hypotheses',
       'Experimentation',
       'Validation',
+      'No stage',
     ]);
     const name = t.find('input', (n) => n.props['aria-label'] === 'Agent name')!;
     (name.props['onUpdate:modelValue'] as (v: string) => void)('Reader');
@@ -363,6 +364,19 @@ describe('agent stage', () => {
     await (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {} });
     const post = request.mock.calls.find((c) => c[0] === 'POST');
     expect(post?.[2]).toMatchObject({ name: 'Reader', stage: 'validation' });
+  });
+
+  it('creates an agent with No stage', async () => {
+    request.mockResolvedValue(agent({ id: 'new', stage: '' }));
+    const t = await mount(AgentsView, { create: true }, []);
+    const name = t.find('input', (n) => n.props['aria-label'] === 'Agent name')!;
+    (name.props['onUpdate:modelValue'] as (v: string) => void)('Reader');
+    await t.click(/^Stage: Grounding$/);
+    await t.click(/^No stage$/);
+    await nextTick();
+    const form = t.find('form', () => true)!;
+    await (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {} });
+    expect(request.mock.calls.find((c) => c[0] === 'POST')?.[2]).toMatchObject({ name: 'Reader', stage: '' });
   });
 
   it('saves a stage selected from the agent settings menu', async () => {

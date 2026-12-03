@@ -13,6 +13,7 @@ import Modal from '../../ui/Modal.vue';
 import Icon from '../../ui/Icon.vue';
 import ModelSwitcher from '../coresearch/cowrite/ModelSwitcher.vue';
 import '../coresearch/l2.css';
+import { modelChoices } from '../coresearch/api';
 import { backends, backendLabel } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
 import { columnName, stages, timeAgo } from '../../lib/studies';
@@ -47,23 +48,14 @@ const empty = () => ({
   visibility: 'workspace' as 'workspace' | 'private',
 });
 const draft = ref(empty());
-const modelChoices = computed(() => {
+const choices = computed(() => {
   const runtime = runtimes.data.value?.find(
     (r) =>
       r.owner_id === me.data.value?.id &&
       r.status === 'online' &&
       r.harness === draft.value.harness,
   );
-  const models = runtime?.models ?? [];
-  if (draft.value.harness === 'claude') {
-    return [
-      { value: '', label: 'Default (Recommended)' },
-      ...models.filter((model) => model.value !== '' && model.value !== 'default'),
-    ];
-  }
-  return models.some((model) => model.value === '')
-    ? models
-    : [{ value: '', label: 'Default' }, ...models];
+  return modelChoices(draft.value.harness, runtime?.models ?? []);
 });
 watch(
   () => draft.value.harness,
@@ -352,7 +344,7 @@ async function save() {
         <div class="new-agent-model-field">
           <span>Stage</span>
           <div class="coresearch new-agent-model-picker">
-            <ModelSwitcher v-model="draft.stage" :models="stages.map((stage) => ({ value: stage, label: columnName(stage) }))" label="Stage" open-up />
+            <ModelSwitcher v-model="draft.stage" :models="[...stages.map((stage) => ({ value: stage, label: columnName(stage) })), { value: '', label: 'No stage' }]" label="Stage" open-up />
           </div>
         </div>
         <div class="new-agent-model-field">
@@ -364,13 +356,13 @@ async function save() {
         <div class="new-agent-model-field">
           <span>Model</span>
           <div class="coresearch new-agent-model-picker new-agent-model-picker--compact">
-            <ModelSwitcher v-model="draft.model" :models="modelChoices" label="Model" open-up />
+            <ModelSwitcher v-model="draft.model" :models="choices" label="Model" open-up />
           </div>
         </div>
         <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
         <footer>
           <button type="button" class="button" :disabled="busy" @click="closeEditor">Cancel</button>
-          <button class="button primary" :disabled="busy || !draft.name.trim() || !draft.stage">Create</button>
+          <button class="button primary" :disabled="busy || !draft.name.trim()">Create</button>
         </footer>
       </form>
     </Modal>
@@ -413,7 +405,7 @@ async function save() {
 .coresearch.new-agent-model-picker :deep(.cli-chevron) {
   color: var(--text);
 }
-.new-agent-model-picker :deep(.cli-menu[aria-label='Stage options']) {
+.new-agent-model-picker :deep(.cli-menu:is([aria-label='Stage options'], [aria-label='Harness options'])) {
   width: 200px;
   max-width: 100%;
 }
