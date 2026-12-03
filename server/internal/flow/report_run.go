@@ -81,6 +81,7 @@ func (e *Engine) judgeReport(ctx context.Context, ws, card uuid.UUID) error {
 	var in report.Input
 	var h handin.ReportHandIn
 	var owner uuid.UUID
+	var runID *uuid.UUID
 	ready := false
 	err := e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
 		c, err := lockCard(ctx, tx, card)
@@ -131,7 +132,7 @@ func (e *Engine) judgeReport(ctx context.Context, ws, card uuid.UUID) error {
 		if in, err = report.Load(ctx, tx, c); err != nil {
 			return err
 		}
-		ready = true
+		runID, ready = &run.ID, true
 		return setBuild(ctx, tx, b, "judging")
 	})
 	if err != nil || !ready {
@@ -152,7 +153,9 @@ func (e *Engine) judgeReport(ctx context.Context, ws, card uuid.UUID) error {
 			return err
 		}
 		b, err := tx.Q.GetReportBuild(ctx, db.GetReportBuildParams{WorkspaceID: ws, CardID: card})
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && b.Status != "judging" {
+		// A reopen and a fresh finish while Jev answered gave the study a new
+		// build; this pass judged the old one.
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && (b.Status != "judging" || !sameRun(b.AgentRunID, runID)) {
 			return nil
 		}
 		if err != nil {
@@ -224,6 +227,7 @@ func storeJudged(ctx context.Context, tx *store.Tx, card uuid.UUID, j report.Jud
 func (e *Engine) checkReport(ctx context.Context, ws, card uuid.UUID) error {
 	var in report.Input
 	var j *jev.Client
+	var runID *uuid.UUID
 	err := e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
 		c, err := lockCard(ctx, tx, card)
 		if err != nil || c.ID == uuid.Nil {
@@ -240,6 +244,7 @@ func (e *Engine) checkReport(ctx context.Context, ws, card uuid.UUID) error {
 			_, err = tx.Q.SetReportChecksStatus(ctx, db.SetReportChecksStatusParams{ChecksStatus: "unavailable", WorkspaceID: ws, CardID: card})
 			return err
 		}
+		runID = b.AgentRunID
 		in, err = report.Load(ctx, tx, c)
 		return err
 	})
@@ -261,7 +266,7 @@ func (e *Engine) checkReport(ctx context.Context, ws, card uuid.UUID) error {
 			return err
 		}
 		b, err := tx.Q.GetReportBuild(ctx, db.GetReportBuildParams{WorkspaceID: ws, CardID: card})
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && b.ChecksStatus != "pending" {
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && (b.ChecksStatus != "pending" || !sameRun(b.AgentRunID, runID)) {
 			return nil
 		}
 		if err != nil {
