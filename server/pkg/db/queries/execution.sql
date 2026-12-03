@@ -3,11 +3,11 @@
 SELECT id FROM workspace WHERE id = @id FOR NO KEY UPDATE;
 
 -- name: UpsertRuntime :one
-INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, status, last_seen_at)
-VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, 'online', now())
+INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, status, last_seen_at)
+VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, @codex_steering, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, status = 'online', last_seen_at = now()
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now()
   WHERE runtime.owner_id = EXCLUDED.owner_id
 RETURNING *;
 
@@ -58,7 +58,7 @@ WHERE id = (
   LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) la ON true
   WHERE t.workspace_id = @workspace_id AND t.status = 'queued'
     AND (NOT t.requires_output_attestation OR @output_attestation::boolean)
- AND ((@coresearch_only::boolean AND t.kind='coresearch') OR (NOT @coresearch_only::boolean AND t.kind IN ('role','autoresearch','rerun','aristotle','report')))
+ AND ((@coresearch_only::boolean AND t.kind='coresearch') OR (NOT @coresearch_only::boolean AND t.kind IN ('role','autoresearch','rerun','aristotle','report','reply')))
     -- a rerun runs no agent CLI, so any of the machine's runtimes may take it
     AND (t.harness = r.harness OR t.kind = 'rerun') AND (t.kind NOT IN ('role', 'autoresearch', 'coresearch') OR t.harness NOT IN ('cursor', 'antigravity')) AND r.status = 'online' AND r.unhealthy_reason IS NULL
     -- a turn frozen to a model runs on a runtime whose CLI lists it; when none
@@ -91,6 +91,14 @@ WHERE id = (
           AND EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = c.owner_id)
           AND (r.owner_id = c.owner_id OR (@guest_isolation::boolean AND r.os = 'linux' AND (r.visibility = 'workspace'
             OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = c.owner_id)))))
+      -- a reply run goes to the runtime the study's newest leading run used, whatever the study's state;
+      -- a study's replies run one at a time
+      OR (t.kind = 'reply' AND r.id = t.pinned_runtime_id AND t.responsible_user_id = c.owner_id
+          AND EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = c.owner_id)
+          AND (r.owner_id = c.owner_id OR (@guest_isolation::boolean AND r.os = 'linux' AND (r.visibility = 'workspace'
+            OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = c.owner_id))))
+          AND NOT EXISTS (SELECT 1 FROM agent_run o WHERE o.workspace_id = t.workspace_id AND o.card_id = t.card_id AND o.kind = 'reply'
+                          AND o.id <> t.id AND o.status IN ('dispatched', 'running')))
       OR (t.kind='aristotle' AND r.last_seen_at>now()-interval '60 seconds' AND t.requester_id=r.owner_id AND t.responsible_user_id=r.owner_id
           AND EXISTS(SELECT 1 FROM lab_chat lc JOIN member m ON m.workspace_id=lc.workspace_id AND m.user_id=lc.owner_id
                      WHERE lc.workspace_id=t.workspace_id AND lc.id=t.lab_chat_id AND lc.owner_id=r.owner_id

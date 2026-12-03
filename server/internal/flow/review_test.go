@@ -220,7 +220,7 @@ func TestSecondFailureBlocks(t *testing.T) {
 		t.Fatalf("reasons: %q", reasons)
 	}
 	want := reviewBlockedText(c.Number, "grounding", reasons)
-	if want != "Study #"+fmt.Sprint(c.Number)+"'s Grounding column failed review again after its redo. Still failing:\n- "+reasons[0]+"\nComment on the study to tell the Team what to fix." {
+	if want != "Study #"+fmt.Sprint(c.Number)+"'s Grounding column failed review again after its redo. Still failing:\n- "+reasons[0]+"\nRedo this stage with guidance to tell the Team what to fix." {
 		t.Fatalf("blocked wording: %q", want)
 	}
 	if items := l.inbox(t, c.ID, "blocked"); len(items) != 1 || items[0] != want {
@@ -230,12 +230,13 @@ func TestSecondFailureBlocks(t *testing.T) {
 	if rs := l.reviews(t, c.ID, "grounding"); len(rs) != 2 || rs[1].Decision != review.DecideBlock {
 		t.Fatalf("review records: %+v", rs)
 	}
-	// The owner's comment still redoes a blocked column, and the redo is
+	// The owner's comment leaves the column blocked; the owner's redo is
 	// sent what still fails, to answer.
-	l.e.OnComment(l.ws, c.ID, l.owner, "Use a paper that exists.")
+	l.sayLeaves(t, c.ID, l.owner, "Use a paper that exists.")
+	l.redo(t, c.ID, l.owner, "Use a paper that exists.")
 	got = l.card(t, c.ID)
 	if got.State != "working" || got.Round != c.Round+2 {
-		t.Fatalf("after the owner's comment: %s round %d", got.State, got.Round)
+		t.Fatalf("after the owner's redo: %s round %d", got.State, got.Round)
 	}
 	if !strings.HasPrefix(got.HandoffNote, "The researcher asked for this column to be redone:\nUse a paper that exists.\n\nThe review sent back these items:\n- "+reasons[0]) {
 		t.Fatalf("the restarted round is not told what still fails:\n%s", got.HandoffNote)
@@ -1113,17 +1114,18 @@ func TestAllWithdrawnAsksTheOwner(t *testing.T) {
 		t.Fatalf("held study: %s %q redos %d column %s", got.State, got.BlockKind, got.Redos, got.BoardColumn)
 	}
 	items := l.inbox(t, c.ID, "needs_decision")
-	want := "The Team withdrew all 3 hypotheses: reason 1; reason 2; reason 3. Nothing is left to test. Comment with guidance to redo the column, or close the study as a negative result."
+	want := "The Team withdrew all 3 hypotheses: reason 1; reason 2; reason 3. Nothing is left to test. Redo this stage with guidance, or close the study as a negative result."
 	if len(items) != 1 || items[0] != want {
 		t.Fatalf("needs_decision items: %q", items)
 	}
 	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND cause = 'all_withdrawn' AND resolved_at IS NULL", c.ID); n != 1 {
 		t.Fatalf("%d open all_withdrawn items", n)
 	}
-	l.e.OnComment(l.ws, c.ID, l.owner, "Try a different angle.")
+	l.sayLeaves(t, c.ID, l.owner, "Try a different angle.")
+	l.redo(t, c.ID, l.owner, "Try a different angle.")
 	got = l.card(t, c.ID)
 	if got.State != "working" || got.Round != c.Round+2 || got.Redos != 1 {
-		t.Fatalf("after the owner's comment: %s round %d redos %d", got.State, got.Round, got.Redos)
+		t.Fatalf("after the owner's redo: %s round %d redos %d", got.State, got.Round, got.Redos)
 	}
 	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND cause = 'all_withdrawn' AND resolved_at IS NULL", c.ID); n != 0 {
 		t.Fatalf("the comment left %d all_withdrawn items open", n)

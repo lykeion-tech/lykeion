@@ -63,9 +63,9 @@ func weakCriterion(text string, level float64) string {
 
 func blockedText(number int32, column, weak string) string {
 	if weak == "" {
-		return fmt.Sprintf("Study #%d's %s column: Jev scored the column low twice. Comment on the study to tell the Team what to fix.", number, title(column))
+		return fmt.Sprintf("Study #%d's %s column: Jev scored the column low twice. Redo this stage with guidance to tell the Team what to fix.", number, title(column))
 	}
-	return fmt.Sprintf("Study #%d scored low twice in its %s column, lowest on %s. Comment on the study to tell the Team what to fix.", number, title(column), weak)
+	return fmt.Sprintf("Study #%d scored low twice in its %s column, lowest on %s. Redo this stage with guidance to tell the Team what to fix.", number, title(column), weak)
 }
 
 // runFailedText says why a column stopped when its lead's runs failed: the
@@ -85,7 +85,7 @@ func runFailedText(number int32, column, reason, detail string) string {
 	if r := []rune(first); len(r) > 300 {
 		first = string(r[:300]) + "…"
 	}
-	return fmt.Sprintf("Study #%d's %s column stopped: %s, twice (%s). Comment on the study to redo it.", number, title(column), why, first)
+	return fmt.Sprintf("Study #%d's %s column stopped: %s, twice (%s). Redo this stage to try again.", number, title(column), why, first)
 }
 
 func couldNotDoText(number int32, reason string) string {
@@ -103,7 +103,7 @@ func allWithdrawnText(column string, reasons []string) string {
 	if len(reasons) == 1 {
 		noun = map[string]string{"items": "item", "hypotheses": "hypothesis", "verdicts and flagged errors": "verdict or flagged error"}[noun]
 	}
-	return fmt.Sprintf("The Team withdrew all %d %s: %s. %s Comment with guidance to redo the column, or close the study as a negative result.", len(reasons), noun, strings.TrimRight(strings.Join(reasons, "; "), "."), left)
+	return fmt.Sprintf("The Team withdrew all %d %s: %s. %s Redo this stage with guidance, or close the study as a negative result.", len(reasons), noun, strings.TrimRight(strings.Join(reasons, "; "), "."), left)
 }
 
 func doneText(number int32, column string) string {
@@ -851,15 +851,6 @@ func bookkeeping(kind string) bool {
 	return false
 }
 
-// unblock restarts the column of a blocked study when its owner comments,
-// as redo does; any member's comment reopens a parked study.
-func (e *Engine) unblock(ctx context.Context, tx *store.Tx, c db.Card, author uuid.UUID, comment string) (bool, error) {
-	if author != c.OwnerID && c.BlockKind != "parked" {
-		return false, nil
-	}
-	return e.redo(ctx, tx, c, author, comment)
-}
-
 // redo restarts the column of a blocked study: one blocked by a second low
 // score or by its lead's failed runs (block kind low_score or none), held
 // because its lead could not do the column, or parked. The guidance becomes
@@ -867,8 +858,8 @@ func (e *Engine) unblock(ctx context.Context, tx *store.Tx, c db.Card, author uu
 // stops are answered with the redo, and runs its machines kept failing in
 // the old round are cancelled with the item that asked about them. It says
 // false for a study that is not blocked.
-func (e *Engine) redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.UUID, comment string) (bool, error) {
-	if c.State != "blocked" || !slices.Contains([]string{"", "low_score", "parked"}, c.BlockKind) || c.Ending != "" {
+func (e *Engine) Redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.UUID, comment string) (bool, error) {
+	if !board.Redoable(c) {
 		return false, nil
 	}
 	note := "The researcher asked for this column to be redone:\n" + comment

@@ -166,7 +166,7 @@ func (h *H) studyRun(w http.ResponseWriter, r *http.Request) {
 	var at, reasonAt time.Time
 	var reason, blocker, waiting string
 	for _, p := range d.Participants {
-		if p.Kind != "report" && p.Waiting != "" {
+		if p.Kind != "report" && p.Kind != "reply" && p.Waiting != "" {
 			waiting = p.Waiting
 		}
 		if p.Kind != "role" || (p.Role != "agent" && p.Role != "leader") || p.CompletedAt == nil {

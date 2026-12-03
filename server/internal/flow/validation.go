@@ -751,7 +751,7 @@ func (e *Engine) routeBack(ctx context.Context, tx *store.Tx, c db.Card, column,
 
 // holdInvalid holds a study whose Validation found invalid statuses after
 // it had already been routed back once, and asks its owner; the owner's
-// comment restarts Validation through unblock.
+// redo restarts Validation.
 func (e *Engine) holdInvalid(ctx context.Context, tx *store.Tx, c db.Card, invalid []string) error {
 	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: "blocked",
 		Round: c.Round, Redos: c.Redos, HandoffNote: c.HandoffNote}); err != nil {
@@ -768,5 +768,5 @@ func (e *Engine) holdInvalid(ctx context.Context, tx *store.Tx, c db.Card, inval
 
 func validationInvalidText(number int32, invalid []string) string {
 	return fmt.Sprintf("Study #%d's Validation found invalid statuses again after sending it back to Experimentation once: %s. "+
-		"Comment with guidance to redo Validation, or close the study.", number, strings.Join(invalid, "; "))
+		"Redo this stage with guidance, or close the study.", number, strings.Join(invalid, "; "))
 }

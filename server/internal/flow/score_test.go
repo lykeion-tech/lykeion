@@ -362,9 +362,10 @@ func TestLowRedoesOnceThenBlocks(t *testing.T) {
 	if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND round > $2", c.ID, got.Round); n != 0 {
 		t.Fatalf("a blocked study started %d runs", n)
 	}
-	// The owner's comment redoes the column afresh: its leader resumes no
-	// earlier attempt's session.
-	l.e.OnComment(l.ws, c.ID, l.owner, "Say what the data could not show.")
+	// The owner's comment leaves the column blocked; the owner's redo starts
+	// it afresh: its leader resumes no earlier attempt's session.
+	l.sayLeaves(t, c.ID, l.owner, "Say what the data could not show.")
+	l.redo(t, c.ID, l.owner, "Say what the data could not show.")
 	scopes := map[string]int{}
 	for _, r := range l.runs(t, c.ID) {
 		if r.Role == "leader" {
@@ -634,7 +635,7 @@ func TestInboxSentences(t *testing.T) {
 		t.Fatalf("weak = %q", weak)
 	}
 	for got, want := range map[string]string{
-		blockedText(7, "grounding", weak): "Study #7 scored low twice in its Grounding column, lowest on “Does it say what it couldn't do?” (level 3 of 5). Comment on the study to tell the Team what to fix.",
+		blockedText(7, "grounding", weak): "Study #7 scored low twice in its Grounding column, lowest on “Does it say what it couldn't do?” (level 3 of 5). Redo this stage with guidance to tell the Team what to fix.",
 		doneText(7, "validation"):         "Study #7 is done, in its Validation column.",
 		unavailableText(7, "grounding"):   "Scoring is unavailable for study #7's Grounding column. It stays there, and Lykeion keeps retrying.",
 	} {

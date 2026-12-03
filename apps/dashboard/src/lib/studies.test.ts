@@ -168,6 +168,7 @@ describe('study labels', () => {
     expect(studies.runLabel({ kind: 'role', role: 'leader', agent_name: 'Leader' })).toBe('Leader');
     expect(studies.runLabel({ kind: 'role', role: 'rerun', agent_name: null })).toBe('Rerun');
     expect(roleLabel('reporter')).toBe('Report');
+    expect(roleLabel('replier')).toBe('Reply');
   });
   it('says how long ago', () => {
     const now = Date.parse('2026-10-15T12:00:00Z');
@@ -422,19 +423,20 @@ describe('records and transcript', () => {
 import { blockBadge, blockedActions, blockedMessage } from './studies';
 
 describe('composer actions', () => {
-  it('offers only Comment on a blocked study, and only to its owner, whose comment redoes it', () => {
+  it('offers only Comment on a blocked study, and only to its owner', () => {
     const blocked = card({ state: 'blocked', block_kind: 'low_score', owner_id: 'u1' });
     expect(blockedActions(blocked, 'u1')).toEqual(['comment']);
     expect(blockedActions(blocked, 'u2')).toEqual([]);
     expect(blockedActions(card({ owner_id: 'u1' }), 'u1')).toEqual([]);
   });
-  it('sends a question to Decisions and lets anyone comment on a parked study', () => {
+  it('sends a question to Decisions and keeps a parked study owner-only', () => {
     const asked = card({ state: 'blocked', block_kind: 'decision', owner_id: 'u1' });
     expect(blockedActions(asked, 'u1')).toEqual([]);
     expect(blockedMessage(asked)).toBe('The agent asked you a question: answer it in Decisions.');
     const parked = card({ state: 'blocked', block_kind: 'parked', owner_id: 'u1' });
-    expect(blockedActions(parked, 'u2')).toEqual(['comment']);
-    expect(blockedMessage(parked)).toBe('Parked: comment to redo this column.');
+    expect(blockedActions(parked, 'u2')).toEqual([]);
+    expect(blockedActions(parked, 'u1')).toEqual(['comment']);
+    expect(blockedMessage(parked)).toBe('Parked. Redo this stage to continue.');
     expect(blockBadge(parked)).toBe('Parked');
   });
 });

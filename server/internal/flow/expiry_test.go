@@ -395,7 +395,8 @@ func TestRedoClosesMachineFailures(t *testing.T) {
 	l := newLab(t)
 	c, _ := l.heldStudy(t)
 	run, machine := l.withHeldRun(t, c)
-	l.e.OnComment(l.ws, c.ID, l.owner, "Use the GTEx data instead.")
+	l.sayLeaves(t, c.ID, l.owner, "Use the GTEx data instead.")
+	l.redo(t, c.ID, l.owner, "Use the GTEx data instead.")
 	if status, _, _, _ := l.decision(t, machine); status != "dismissed" {
 		t.Fatalf("machine_failures item after the redo: %s", status)
 	}

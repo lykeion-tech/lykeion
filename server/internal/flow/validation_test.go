@@ -421,10 +421,12 @@ func TestInvalidRoutesBackOnceThenAsks(t *testing.T) {
 	if n := l.count(t, "SELECT count(*) FROM record WHERE card_id = $1 AND kind = 'route_back'", c.ID); n != 1 {
 		t.Fatalf("routed back %d times", n)
 	}
-	// The owner's comment restarts Validation and answers the decision.
-	l.e.OnComment(l.ws, c.ID, l.owner, "The rerun machine was misconfigured; try again.")
+	// The owner's comment leaves the study blocked; the owner's redo restarts
+	// Validation and answers the decision.
+	l.sayLeaves(t, c.ID, l.owner, "The rerun machine was misconfigured; try again.")
+	l.redo(t, c.ID, l.owner, "The rerun machine was misconfigured; try again.")
 	if got = l.card(t, c.ID); got.State != "working" || got.BoardColumn != "validation" {
-		t.Fatalf("after the owner's comment: %s %s", got.BoardColumn, got.State)
+		t.Fatalf("after the owner's redo: %s %s", got.BoardColumn, got.State)
 	}
 	if !strings.Contains(got.HandoffNote, "Validation found these hypotheses invalid:\n- "+supportedText+": the measurement \"auc\" was not reproduced") {
 		t.Fatalf("the restarted Validation is not told what was invalid:\n%s", got.HandoffNote)
@@ -476,7 +478,7 @@ func TestModeBAllWithdrawnAsksTheOwner(t *testing.T) {
 	if got := l.card(t, c.ID); got.State != "blocked" || got.BlockKind != "" {
 		t.Fatalf("after withdrawing every verdict: %s %q", got.State, got.BlockKind)
 	}
-	want := "The Team withdrew all 1 verdict or flagged error: the paper reports systolic pressure only. Nothing is left to check. Comment with guidance to redo the column, or close the study as a negative result."
+	want := "The Team withdrew all 1 verdict or flagged error: the paper reports systolic pressure only. Nothing is left to check. Redo this stage with guidance, or close the study as a negative result."
 	if items := l.inbox(t, c.ID, "needs_decision"); len(items) != 1 || items[0] != want {
 		t.Fatalf("needs_decision items: %q", items)
 	}
@@ -514,11 +516,7 @@ func TestValidationCommentDoesNotWake(t *testing.T) {
 	}
 	before := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1", c.ID)
 	const note = "Check the second cohort too."
-	l.in(t, func(tx *store.Tx) error {
-		_, err := tx.Q.CreateComment(context.Background(), db.CreateCommentParams{WorkspaceID: l.ws, CardID: c.ID, AuthorID: l.owner, Body: note})
-		return err
-	})
-	l.e.OnComment(l.ws, c.ID, l.owner, note)
+	l.say(t, c, l.owner, note)
 	if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1", c.ID); n != before {
 		t.Fatalf("a comment on a working Validation study queued %d runs", n-before)
 	}

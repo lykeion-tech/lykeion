@@ -103,7 +103,10 @@ func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, e
 	case err != nil:
 		var inputErr cardInputError
 		var cf conflict
+		var fb forbidden
 		switch {
+		case errors.As(err, &fb):
+			writeErr(w, 403, string(fb))
 		case errors.As(err, &inputErr):
 			writeErr(w, 400, inputErr.Error())
 		case errors.As(err, &cf):
@@ -154,6 +157,63 @@ func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 		}
 		board.Stop(s, reason)
 		return nil, service.EndStudyItems(r.Context(), tx, c.ID, store.User(user(r)))
+	})
+}
+
+// ownerGuidance reads the required guidance of the owner's reopen or redo.
+func ownerGuidance(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var in struct {
+		Guidance string `json:"guidance"`
+	}
+	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Guidance) == "" {
+		writeErr(w, 400, "guidance required")
+		return "", false
+	}
+	return strings.TrimSpace(in.Guidance), true
+}
+
+// reopenCard sends a finished study back to its last column with the
+// owner's guidance. Ended studies are never reopened.
+func (h *H) reopenCard(w http.ResponseWriter, r *http.Request) {
+	guidance, ok := ownerGuidance(w, r)
+	if !ok {
+		return
+	}
+	h.steer(w, r, false, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+		if c.OwnerID != user(r) {
+			return nil, forbidden("only the study's owner reopens it")
+		}
+		if !board.Reopenable(c) {
+			return nil, conflict("this study is not finished")
+		}
+		s.Column, s.State, s.Round = c.ScopeTo, board.Working, c.Round+1
+		s.HandoffNote = "The researcher reopened this study:\n" + guidance
+		// Finishing again writes a fresh report.
+		return nil, h.Engine.ResetReport(r.Context(), tx, c.ID)
+	})
+}
+
+// redoCard restarts a blocked study's column with the owner's guidance.
+func (h *H) redoCard(w http.ResponseWriter, r *http.Request) {
+	guidance, ok := ownerGuidance(w, r)
+	if !ok {
+		return
+	}
+	h.steer(w, r, false, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+		if c.OwnerID != user(r) {
+			return nil, forbidden("only the study's owner redoes it")
+		}
+		redone, err := h.Engine.Redo(r.Context(), tx, c, user(r), guidance)
+		if err != nil {
+			return nil, err
+		}
+		if !redone {
+			return nil, conflict("this study is not blocked")
+		}
+		// Redo saved the card itself; steerCard saves s after act.
+		fresh, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: tx.WS, ID: c.ID})
+		*s = board.FromCard(fresh)
+		return nil, err
 	})
 }
 

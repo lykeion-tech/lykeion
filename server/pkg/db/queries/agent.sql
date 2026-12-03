@@ -44,7 +44,7 @@ WHERE workspace_id = @workspace_id AND id = @id AND deleted_at IS NULL;
 -- name: AgentHasLiveRuns :one
 -- A study's report run is attributed to the agent but runs on its own frozen
 -- prompt and CLI, so it never holds the agent.
-SELECT EXISTS (SELECT 1 FROM agent_run WHERE workspace_id = @workspace_id AND agent_id = @agent_id AND kind <> 'report' AND status IN ('queued', 'dispatched', 'running'));
+SELECT EXISTS (SELECT 1 FROM agent_run WHERE workspace_id = @workspace_id AND agent_id = @agent_id AND kind NOT IN ('report', 'reply') AND status IN ('queued', 'dispatched', 'running'));
 
 -- name: AgentUses :many
 -- The studies still working with an agent (Blocked ones and mixed Autoresearch

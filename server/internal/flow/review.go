@@ -47,7 +47,7 @@ func reviewBlockedText(number int32, column string, reasons []string) string {
 	if len(reasons) == 0 {
 		reasons = []string{"The review found problems with this column."}
 	}
-	return fmt.Sprintf("Study #%d's %s column failed review again after its redo. Still failing:\n- %s\nComment on the study to tell the Team what to fix.", number, title(column), strings.Join(reasons, "\n- "))
+	return fmt.Sprintf("Study #%d's %s column failed review again after its redo. Still failing:\n- %s\nRedo this stage with guidance to tell the Team what to fix.", number, title(column), strings.Join(reasons, "\n- "))
 }
 
 // usesReview says whether the study's current column is reviewed item by

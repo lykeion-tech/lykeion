@@ -23,18 +23,20 @@ UPDATE card SET legacy_column = CASE WHEN board_column = @board_column THEN lega
   round = @round, handoff_note = @handoff_note, block_kind = @block_kind, question = @question, version = version + 1
 WHERE id = @id AND workspace_id = @workspace_id;
 
+-- A column round's runs that work the stage: report and reply runs only
+-- share its column and round, and never move the study.
 -- name: RoundAgentRuns :many
 SELECT * FROM agent_run WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid
-  AND board_column = @board_column AND round = @round ORDER BY created_at;
+  AND board_column = @board_column AND round = @round AND kind NOT IN ('report', 'reply') ORDER BY created_at;
 
 -- A member's run of a column's round that has not ended: queued, dispatched
 -- or running. Members are every role but the leader, the auditor, a study's
 -- single agent, Validation's system runs (the objector and the rerun) and
--- a finished study's report run.
+-- a finished study's report run and its reply runs.
 -- name: InFlightMemberRun :one
 SELECT id FROM agent_run WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid
   AND board_column = @board_column AND round = @round
-  AND role NOT IN ('', 'leader', 'auditor', 'agent', 'objector', 'rerun', 'reporter') AND status IN ('queued', 'dispatched', 'running')
+  AND role NOT IN ('', 'leader', 'auditor', 'agent', 'objector', 'rerun', 'reporter', 'replier') AND status IN ('queued', 'dispatched', 'running')
 ORDER BY created_at LIMIT 1;
 
 -- name: MarkQueueOffline :exec
@@ -91,6 +93,14 @@ FROM board_candidates();
 
 -- name: SetWorkspaceSettings :exec
 UPDATE workspace SET settings = @settings WHERE id = @id;
+
+-- The study's in-flight runs that work its stages: all but its report and
+-- reply runs, which never move it.
+-- name: CardInflightStageRuns :many
+SELECT id FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id
+  AND kind NOT IN ('report', 'reply') AND status IN ('queued', 'dispatched', 'running')
+ORDER BY created_at, id;
 
 -- name: CardInflightAgentRuns :many
 SELECT id FROM agent_run
@@ -170,17 +180,17 @@ WHERE workspace_id = @workspace_id AND runtime_id = @runtime_id AND kind = 'wait
 -- name: OfflineRuntimesWithQueuedRuns :many
 SELECT r.id, r.owner_id, COALESCE(r.custom_name, r.device_name)::text AS machine, count(*)::int AS queued
 FROM runtime r
-JOIN agent_run t ON t.workspace_id = r.workspace_id AND t.status = 'queued' AND t.kind IN ('role', 'rerun', 'report')
+JOIN agent_run t ON t.workspace_id = r.workspace_id AND t.status = 'queued' AND t.kind IN ('role', 'rerun', 'report', 'reply')
   AND (t.harness = r.harness OR t.kind = 'rerun')
 JOIN card c ON c.id = t.card_id AND c.workspace_id = t.workspace_id
 -- a laboratory agent's runs wait for its bound runtime (a rerun for that
 -- runtime's machine), as the claim sends them there
 LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) AS la(id, owner_id, runtime_id, name) ON true
 WHERE r.workspace_id = @workspace_id AND r.status = 'offline'
-  AND ((t.kind <> 'report' AND la.id IS NOT NULL AND (r.id = la.runtime_id
+  AND ((t.kind NOT IN ('report', 'reply') AND la.id IS NOT NULL AND (r.id = la.runtime_id
       OR (t.kind = 'rerun' AND r.daemon_id = (SELECT b.daemon_id FROM runtime b WHERE b.workspace_id = t.workspace_id AND b.id = la.runtime_id))))
-    OR (t.kind = 'report' AND r.id = t.pinned_runtime_id)
-    OR (t.kind <> 'report' AND la.id IS NULL AND (c.machine = r.daemon_id OR (c.machine IS NULL AND t.responsible_user_id = r.owner_id))))
+    OR (t.kind IN ('report', 'reply') AND r.id = t.pinned_runtime_id)
+    OR (t.kind NOT IN ('report', 'reply') AND la.id IS NULL AND (c.machine = r.daemon_id OR (c.machine IS NULL AND t.responsible_user_id = r.owner_id))))
 GROUP BY r.id;
 
 -- One open notice per unbound laboratory agent (cause names it), for the

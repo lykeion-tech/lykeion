@@ -323,6 +323,16 @@ export interface Comment {
   cancelled?: boolean;
   // Which run's work the comment reached and how; null while it waits.
   delivery: CommentDelivery | null;
+  // The owner's message and the agent's answer to it; null for everyone else's.
+  reply?: CommentReply | null;
+}
+
+export interface CommentReply {
+  agent_run_id: string;
+  status: 'queued' | 'running' | 'answered' | 'failed';
+  answer?: string;
+  needs?: 'reopen' | 'redo' | 'new_study';
+  waiting?: string;
 }
 
 export interface CommentDelivery {
@@ -367,7 +377,7 @@ export interface AgentRun {
   board_column: Column;
   round: number;
   role: string;
-  // role for a study's stage runs; report for the run that builds its report.
+  // role for a study's stage runs; report builds its report; reply answers a comment.
   kind?: string;
   harness: string;
   status: 'queued' | 'dispatched' | 'running' | 'completed' | 'failed' | 'cancelled';

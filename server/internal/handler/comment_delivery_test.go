@@ -625,10 +625,10 @@ func (l *teamLab) migrateLegacyCommentPrompt(t *testing.T, run string, ids ...st
 	if _, err = tx.Exec(t.Context(), "SET LOCAL lock_timeout = '5s'"); err != nil {
 		t.Fatal(err)
 	}
-	// Comment attachments build on the reservation migration, so they come
-	// off first and go back on after it.
-	attachments := func(direction string) {
-		q, err := fs.ReadFile(migrations.FS, "0065_comment_attachments."+direction+".sql")
+	// Comment attachments and replies build on the reservation migration, so
+	// they come off first and go back on after it.
+	apply := func(file string) {
+		q, err := fs.ReadFile(migrations.FS, file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -636,7 +636,8 @@ func (l *teamLab) migrateLegacyCommentPrompt(t *testing.T, run string, ids ...st
 			t.Fatal(err)
 		}
 	}
-	attachments("down")
+	apply("0100_comment_replies.down.sql")
+	apply("0065_comment_attachments.down.sql")
 	if _, err = tx.Exec(t.Context(), string(down)); err != nil {
 		t.Fatal(err)
 	}
@@ -648,7 +649,8 @@ func (l *teamLab) migrateLegacyCommentPrompt(t *testing.T, run string, ids ...st
 	if _, err = tx.Exec(t.Context(), string(up)); err != nil {
 		t.Fatal(err)
 	}
-	attachments("up")
+	apply("0065_comment_attachments.up.sql")
+	apply("0100_comment_replies.up.sql")
 	if err = tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -756,6 +758,7 @@ func TestComposerFollowUpClaimsAndHandsIn(t *testing.T) {
 	for _, single := range []bool{false, true} {
 		t.Run(fmt.Sprint(single), func(t *testing.T) {
 			l, old := groundingLab(t)
+			l.s.H.Engine.Inline = true
 			role := "leader"
 			if single {
 				role = "agent"
@@ -774,7 +777,7 @@ func TestComposerFollowUpClaimsAndHandsIn(t *testing.T) {
 			if code := l.s.call(t, "POST", "/api/cards/"+l.card.ID+"/comments", l.jwt, l.ws, reply, nil); code != 201 {
 				t.Fatalf("reply %d", code)
 			}
-			if l.queued(t) != 0 {
+			if l.queuedWork(t) != 0 {
 				t.Fatal("run reply woke study")
 			}
 			if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE runtime SET status='offline' WHERE id=$1", l.rts); err != nil {
@@ -784,13 +787,13 @@ func TestComposerFollowUpClaimsAndHandsIn(t *testing.T) {
 			if err := l.s.H.Engine.Advance(t.Context(), uuid.MustParse(l.ws), uuid.MustParse(l.card.ID)); err != nil {
 				t.Fatal(err)
 			}
-			if l.queued(t) != 1 || l.receipts(t, id) != 0 {
+			if l.queuedWork(t) != 1 || l.receipts(t, id) != 0 {
 				t.Fatal("offline message lost or falsely delivered")
 			}
 			if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE runtime SET status='online' WHERE id=$1", l.rts); err != nil {
 				t.Fatal(err)
 			}
-			next := l.claim(t)
+			next := l.claimWork(t)
 			if next.role != role || !strings.Contains(next.prompt, "Check the independent control cohort exactly.") {
 				t.Fatalf("wrong claimed input: %+v", next)
 			}
@@ -842,4 +845,62 @@ func (l *teamLab) reservationContext(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return id
+}
+
+func (l *teamLab) releaseComments(t *testing.T, run teamRun, ref map[string]any, ids ...string) int {
+	t.Helper()
+	body := map[string]any{}
+	for k, v := range ref {
+		body[k] = v
+	}
+	body["comment_ids"] = ids
+	return l.s.call(t, "POST", "/api/daemon/agent-runs/"+run.id+"/comments/release", l.personal, "", body, nil)
+}
+
+// A running turn that ended before a comment it took reached its agent gives
+// the comment back: only the running_turn receipt this run's attempt wrote
+// goes, and the comment is undelivered again. Another run, another
+// workspace or another attempt takes back nothing.
+func TestReleaseRunningTurnComment(t *testing.T) {
+	l, leader := groundingLab(t)
+	_, _ = l.ask(t, leader.token, "member-1", "Find papers.")
+	member := l.claim(t)
+	id := l.comment(t, "Prefer human cohorts.")
+	if code, got := l.runComments(t, leader); code != 200 || len(got) != 1 || got[0].ID != id {
+		t.Fatalf("take %d %+v", code, got)
+	}
+	if code := l.releaseComments(t, member, member.ref, id); code != 204 {
+		t.Fatalf("member release %d", code)
+	}
+	elsewhere := map[string]any{}
+	for k, v := range leader.ref {
+		elsewhere[k] = v
+	}
+	elsewhere["workspace_id"] = l.s.workspace(t, l.jwt, "elsewhere").ID
+	if code := l.releaseComments(t, leader, elsewhere, id); code < 400 {
+		t.Fatalf("release from another workspace %d", code)
+	}
+	stale := map[string]any{}
+	for k, v := range leader.ref {
+		stale[k] = v
+	}
+	stale["attempt"] = 2
+	if code := l.releaseComments(t, leader, stale, id); code < 400 {
+		t.Fatalf("release from another attempt %d", code)
+	}
+	if n := l.receipts(t, id); n != 1 {
+		t.Fatalf("%d receipts after foreign releases", n)
+	}
+	if code := l.releaseComments(t, leader, leader.ref, id); code != 204 {
+		t.Fatalf("release %d", code)
+	}
+	if n := l.receipts(t, id); n != 0 {
+		t.Fatalf("%d receipts after release", n)
+	}
+	if d := l.listComments(t)[id].Delivery; d != nil {
+		t.Fatalf("released comment shows %+v", d)
+	}
+	if code, got := l.runComments(t, leader); code != 200 || len(got) != 1 || got[0].ID != id {
+		t.Fatalf("retake %d %+v", code, got)
+	}
 }

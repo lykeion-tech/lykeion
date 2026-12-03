@@ -708,7 +708,17 @@ If the study is waiting for review or scoring, inspect that specific status rath
 
 Read the error before retrying. Distinguish provider authentication, network failure, unavailable tools and invalid inputs. Fix the relevant cause and preserve useful partial output. If you need to stop active study work, use its Stop study control and then inspect the resulting state.
 
-When adding a follow-up, keep it attached to the relevant agent card so the discussion remains understandable. Check whether the new message creates execution or remains a comment in that context.
+## Follow up on a study
+
+Write follow-ups in the study's thread. A message from the study owner gets a reply from the agent that last worked on it: a short read-only turn on that agent's machine, answering from the study's recorded evidence. A reply never changes the study's stage, outputs, approvals or completion. If that machine is offline, the reply waits and says so.
+
+When a message asks for more work, the reply offers a choice for you to confirm:
+
+- **Reopen study** for a Done study. It restarts at the study's last stage in a new round and goes through the normal stages and review.
+- **Redo this stage** for a blocked study. The blocked study's bar also offers it directly, using the text in the composer as guidance.
+- **Start a follow-up study** for a stopped study. An ended study is never reopened.
+
+While a Claude Code agent is mid-turn, the owner's message goes straight into that turn instead of starting a reply. A Codex turn takes messages mid-turn only on a machine whose daemon runs with \`LYK_CODEX_STEERING=1\`; otherwise the owner gets a reply and the agent reads the message on its next run. Other members' messages reach a running agent, mid-turn or on its next run, but they don't start a reply. A comment no longer restarts a blocked study.
 
 Success means you can explain the attempt's outcome and find its deliverable or blocker. Continue with [evidence and results](/docs/evidence-and-results/) for research review and [troubleshooting](/docs/troubleshooting/) for a short diagnostic sequence.
 `,

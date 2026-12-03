@@ -908,6 +908,33 @@ func (q *Queries) NextCardNumber(ctx context.Context, id uuid.UUID) (int32, erro
 	return card_counter, err
 }
 
+const releaseRunningTurnComments = `-- name: ReleaseRunningTurnComments :execrows
+DELETE FROM record WHERE workspace_id = $1 AND agent_run_id = $2 AND kind = 'comment_delivery'
+  AND body->>'how' = 'running_turn' AND body->>'attempt' = $3::text AND body->>'comment_id' = ANY($4::text[])
+`
+
+type ReleaseRunningTurnCommentsParams struct {
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	AgentRunID  *uuid.UUID `json:"agent_run_id"`
+	Attempt     string     `json:"attempt"`
+	CommentIds  []string   `json:"comment_ids"`
+}
+
+// A running turn gives back comments that never reached its agent: only the
+// running_turn receipts this run's attempt wrote for them.
+func (q *Queries) ReleaseRunningTurnComments(ctx context.Context, arg ReleaseRunningTurnCommentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseRunningTurnComments,
+		arg.WorkspaceID,
+		arg.AgentRunID,
+		arg.Attempt,
+		arg.CommentIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const releaseStaleCommentReservations = `-- name: ReleaseStaleCommentReservations :exec
 DELETE FROM comment_reservation cr USING agent_run r
 WHERE cr.workspace_id = $1 AND r.workspace_id = cr.workspace_id AND r.id = cr.agent_run_id

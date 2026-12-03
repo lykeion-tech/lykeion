@@ -125,6 +125,12 @@ describe('event to query map', () => {
       has(type, keys.cards('w1'));
     }
   });
+  it("agent-run events refresh the card's comments, which carry the reply", () => {
+    has('agent_run.completed', keys.comments('w1', 'c1'));
+    expect(invalidationsFor('w1', ev('agent_run.completed', null))).not.toContainEqual(
+      keys.comments('w1', 'c1'),
+    );
+  });
   it('refreshes Agent Work when a study run changes state', () => {
     for (const type of ['agent_run.started', 'agent_run.requeued', 'agent_run.completed']) {
       has(type, keys.agentWorkAll('w1'));

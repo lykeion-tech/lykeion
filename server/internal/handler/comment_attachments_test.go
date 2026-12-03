@@ -153,7 +153,7 @@ func TestTargetedReplyFileNotGivenToAnotherRun(t *testing.T) {
 	if err := l.s.H.Engine.Advance(t.Context(), uuid.MustParse(l.ws), uuid.MustParse(l.card.ID)); err != nil {
 		t.Fatal(err)
 	}
-	next := l.claim(t)
+	next := l.claimWork(t)
 	var launch struct {
 		Attachments []struct {
 			ID string `json:"id"`
@@ -189,7 +189,7 @@ func TestTargetedReplyFileFollowsSameAgent(t *testing.T) {
 	if err := l.s.H.Engine.Advance(t.Context(), uuid.MustParse(l.ws), uuid.MustParse(l.card.ID)); err != nil {
 		t.Fatal(err)
 	}
-	next := l.claim(t)
+	next := l.claimWork(t)
 	var launch struct {
 		Attachments []struct {
 			ID string `json:"id"`

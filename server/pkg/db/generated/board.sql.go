@@ -139,6 +139,40 @@ func (q *Queries) CardInflightAgentRuns(ctx context.Context, arg CardInflightAge
 	return items, nil
 }
 
+const cardInflightStageRuns = `-- name: CardInflightStageRuns :many
+SELECT id FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2
+  AND kind NOT IN ('report', 'reply') AND status IN ('queued', 'dispatched', 'running')
+ORDER BY created_at, id
+`
+
+type CardInflightStageRunsParams struct {
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	CardID      *uuid.UUID `json:"card_id"`
+}
+
+// The study's in-flight runs that work its stages: all but its report and
+// reply runs, which never move it.
+func (q *Queries) CardInflightStageRuns(ctx context.Context, arg CardInflightStageRunsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, cardInflightStageRuns, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cardKindRecords = `-- name: CardKindRecords :many
 SELECT id, workspace_id, card_id, board_column, round, kind, role, key, body, blob_key, agent_run_id, superseded_at, created_at, legacy_review_timeline FROM record WHERE workspace_id = $1 AND card_id = $2 AND kind = $3
   AND superseded_at IS NULL ORDER BY created_at, id
@@ -279,7 +313,7 @@ func (q *Queries) GetCardByNumber(ctx context.Context, arg GetCardByNumberParams
 const inFlightMemberRun = `-- name: InFlightMemberRun :one
 SELECT id FROM agent_run WHERE workspace_id = $1 AND card_id = $2::uuid
   AND board_column = $3 AND round = $4
-  AND role NOT IN ('', 'leader', 'auditor', 'agent', 'objector', 'rerun', 'reporter') AND status IN ('queued', 'dispatched', 'running')
+  AND role NOT IN ('', 'leader', 'auditor', 'agent', 'objector', 'rerun', 'reporter', 'replier') AND status IN ('queued', 'dispatched', 'running')
 ORDER BY created_at LIMIT 1
 `
 
@@ -293,7 +327,7 @@ type InFlightMemberRunParams struct {
 // A member's run of a column's round that has not ended: queued, dispatched
 // or running. Members are every role but the leader, the auditor, a study's
 // single agent, Validation's system runs (the objector and the rerun) and
-// a finished study's report run.
+// a finished study's report run and its reply runs.
 func (q *Queries) InFlightMemberRun(ctx context.Context, arg InFlightMemberRunParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, inFlightMemberRun,
 		arg.WorkspaceID,
@@ -544,15 +578,15 @@ func (q *Queries) MoveLaboratoryWaits(ctx context.Context, arg MoveLaboratoryWai
 const offlineRuntimesWithQueuedRuns = `-- name: OfflineRuntimesWithQueuedRuns :many
 SELECT r.id, r.owner_id, COALESCE(r.custom_name, r.device_name)::text AS machine, count(*)::int AS queued
 FROM runtime r
-JOIN agent_run t ON t.workspace_id = r.workspace_id AND t.status = 'queued' AND t.kind IN ('role', 'rerun', 'report')
+JOIN agent_run t ON t.workspace_id = r.workspace_id AND t.status = 'queued' AND t.kind IN ('role', 'rerun', 'report', 'reply')
   AND (t.harness = r.harness OR t.kind = 'rerun')
 JOIN card c ON c.id = t.card_id AND c.workspace_id = t.workspace_id
 LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) AS la(id, owner_id, runtime_id, name) ON true
 WHERE r.workspace_id = $1 AND r.status = 'offline'
-  AND ((t.kind <> 'report' AND la.id IS NOT NULL AND (r.id = la.runtime_id
+  AND ((t.kind NOT IN ('report', 'reply') AND la.id IS NOT NULL AND (r.id = la.runtime_id
       OR (t.kind = 'rerun' AND r.daemon_id = (SELECT b.daemon_id FROM runtime b WHERE b.workspace_id = t.workspace_id AND b.id = la.runtime_id))))
-    OR (t.kind = 'report' AND r.id = t.pinned_runtime_id)
-    OR (t.kind <> 'report' AND la.id IS NULL AND (c.machine = r.daemon_id OR (c.machine IS NULL AND t.responsible_user_id = r.owner_id))))
+    OR (t.kind IN ('report', 'reply') AND r.id = t.pinned_runtime_id)
+    OR (t.kind NOT IN ('report', 'reply') AND la.id IS NULL AND (c.machine = r.daemon_id OR (c.machine IS NULL AND t.responsible_user_id = r.owner_id))))
 GROUP BY r.id
 `
 
@@ -758,7 +792,7 @@ func (q *Queries) ResolveOpenOwnerItem(ctx context.Context, arg ResolveOpenOwner
 
 const roundAgentRuns = `-- name: RoundAgentRuns :many
 SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation FROM agent_run WHERE workspace_id = $1 AND card_id = $2::uuid
-  AND board_column = $3 AND round = $4 ORDER BY created_at
+  AND board_column = $3 AND round = $4 AND kind NOT IN ('report', 'reply') ORDER BY created_at
 `
 
 type RoundAgentRunsParams struct {
@@ -768,6 +802,8 @@ type RoundAgentRunsParams struct {
 	Round       int32     `json:"round"`
 }
 
+// A column round's runs that work the stage: report and reply runs only
+// share its column and round, and never move the study.
 func (q *Queries) RoundAgentRuns(ctx context.Context, arg RoundAgentRunsParams) ([]AgentRun, error) {
 	rows, err := q.db.Query(ctx, roundAgentRuns,
 		arg.WorkspaceID,

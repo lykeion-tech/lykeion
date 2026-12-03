@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/google/uuid"
+
 	"lykeion/server/internal/handin"
 	"lykeion/server/internal/report"
 	"lykeion/server/internal/store"
@@ -80,6 +82,28 @@ func (e *Engine) queueReport(ctx context.Context, tx *store.Tx, c db.Card) error
 	}
 	_, err = tx.Q.InsertReportBuild(ctx, build)
 	return err
+}
+
+// ResetReport clears a reopened study's report: its open report runs are
+// cancelled and its build and graph deleted, so finishing again builds a
+// fresh one. The caller holds the workspace lock.
+func (e *Engine) ResetReport(ctx context.Context, tx *store.Tx, card uuid.UUID) error {
+	open, err := tx.Q.OpenReportRuns(ctx, db.OpenReportRunsParams{WorkspaceID: tx.WS, CardID: card})
+	if err != nil {
+		return err
+	}
+	if err := e.cancelInTx(ctx, tx, open); err != nil {
+		return err
+	}
+	ws := tx.WS
+	if err := tx.Q.DeleteReportChecks(ctx, db.DeleteReportChecksParams{WorkspaceID: ws, CardID: card}); err != nil {
+		return err
+	}
+	// Storing nothing judged deletes the concepts, facts and links.
+	if err := storeJudged(ctx, tx, card, report.Judged{}); err != nil {
+		return err
+	}
+	return tx.Q.DeleteReportBuild(ctx, db.DeleteReportBuildParams{WorkspaceID: ws, CardID: card})
 }
 
 // reportSkill is the report agent's instructions.

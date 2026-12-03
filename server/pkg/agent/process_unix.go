@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 )
 
 func configureProcess(cmd *exec.Cmd) error {
@@ -37,5 +38,45 @@ func killProcessTree(cmd *exec.Cmd) error {
 	if err == nil && !killed {
 		return os.ErrProcessDone
 	}
+	return err
+}
+
+// interruptProcessTree sends SIGINT to the run in dir, sparing the
+// supervisor, which must outlive its child to record how it exited.
+func interruptProcessTree(dir string) error {
+	owner, err := readProcess(dir)
+	if err != nil {
+		return err
+	}
+	// A scan races every exiting process on the machine; retry it until it
+	// completes, as the kill path does, or the kill fallback takes over.
+	var members []groupMember
+	for range int(processExitTimeout / processPollInterval) {
+		if members, err = processGroupMembers(owner.PID); !errors.Is(err, errProcessObservationIncomplete) {
+			break
+		}
+		time.Sleep(processPollInterval)
+	}
+	if err != nil {
+		return err
+	}
+	for _, m := range members {
+		if m.owner.PID == owner.PID || m.exited {
+			continue
+		}
+		if same, _ := sameProcess(m.owner); same {
+			_ = syscall.Kill(m.owner.PID, syscall.SIGINT)
+		}
+	}
+	return nil
+}
+
+// stopProcessTree is killProcessTree for a run known by its folder.
+func stopProcessTree(dir string) error {
+	owner, err := readProcess(dir)
+	if err != nil {
+		return err
+	}
+	_, err = signalOwned(owner)
 	return err
 }

@@ -237,6 +237,27 @@ func (s *AgentRuns) TakeComments(ctx context.Context, user uuid.UUID, ref Runtim
 	return out, err
 }
 
+// ReleaseComments gives back comments run's current attempt took for its
+// running turn that never reached the agent: the turn ended first. Only the
+// running_turn receipts this attempt wrote for ids go, so a later run takes
+// them again.
+func (s *AgentRuns) ReleaseComments(ctx context.Context, user uuid.UUID, ref RuntimeRef, run uuid.UUID, ids []uuid.UUID) error {
+	return s.OnAttempt(ctx, user, ref, run, func(tx *store.Tx, t db.AgentRun) error {
+		if !runningOn(t, ref) || t.CardID == nil {
+			return ErrConflict
+		}
+		strs := make([]string, len(ids))
+		for i, id := range ids {
+			strs[i] = id.String()
+		}
+		n, err := tx.Q.ReleaseRunningTurnComments(ctx, db.ReleaseRunningTurnCommentsParams{WorkspaceID: tx.WS, AgentRunID: &run, Attempt: fmt.Sprint(ref.Attempt), CommentIds: strs})
+		if err != nil || n == 0 {
+			return err
+		}
+		return tx.Emit(ctx, "comment.released", t.CardID, store.System, map[string]string{"agent_run_id": run.String()})
+	})
+}
+
 // commentRunFiles gives each comment file a stable name in the run's private attachment directory.
 func commentRunFiles(ctx context.Context, tx *store.Tx, comment uuid.UUID) ([]ClaimedAttachment, error) {
 	files, err := tx.Q.CommentAttachments(ctx, db.CommentAttachmentsParams{WorkspaceID: tx.WS, CommentID: &comment})

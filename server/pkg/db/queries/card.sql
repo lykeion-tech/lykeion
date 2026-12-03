@@ -192,3 +192,9 @@ WHERE workspace_id = @workspace_id AND agent_run_id = @original_run AND acknowle
 SELECT c.* FROM comment c
 WHERE c.workspace_id = @workspace_id AND c.card_id = @card_id AND c.created_at <= @frozen_at
 ORDER BY c.created_at,c.id;
+
+-- A running turn gives back comments that never reached its agent: only the
+-- running_turn receipts this run's attempt wrote for them.
+-- name: ReleaseRunningTurnComments :execrows
+DELETE FROM record WHERE workspace_id = @workspace_id AND agent_run_id = @agent_run_id AND kind = 'comment_delivery'
+  AND body->>'how' = 'running_turn' AND body->>'attempt' = sqlc.arg(attempt)::text AND body->>'comment_id' = ANY(@comment_ids::text[]);

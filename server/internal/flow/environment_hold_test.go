@@ -66,9 +66,10 @@ func TestAttestedEnvironmentFailureHoldsWithoutDecision(t *testing.T) {
 		}
 		return nil
 	})
-	l.e.OnComment(l.ws, c.ID, l.owner, "Python has been restored.")
+	l.sayLeaves(t, c.ID, l.owner, "Python has been restored.")
+	l.redo(t, c.ID, l.owner, "Python has been restored.")
 	if got := l.card(t, c.ID); got.State != "working" || got.Round != c.Round+1 {
-		t.Fatalf("comment failed to restart study: %+v", got)
+		t.Fatalf("redo failed to restart study: %+v", got)
 	}
 	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id=$1 AND kind='waiting_for_machine' AND resolved_at IS NULL", c.ID); n != 0 {
 		t.Fatalf("redo left %d operational holds open", n)

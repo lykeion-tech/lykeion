@@ -56,9 +56,9 @@ func leads(role string) bool { return role == "leader" || role == "agent" }
 
 // IsMember says whether a run's role is a Team member's name rather than the
 // leader, the auditor, a study's single agent or one of Validation's system
-// runs, the objector and the rerun.
+// runs, the objector and the rerun, or a study's report or reply run.
 func IsMember(role string) bool {
-	return !slices.Contains([]string{"", "leader", "auditor", "agent", "objector", "rerun"}, role)
+	return !slices.Contains([]string{"", "leader", "auditor", "agent", "objector", "rerun", "reporter", "replier"}, role)
 }
 
 func inFlight(status string) bool {
@@ -164,8 +164,9 @@ func (e *Engine) afterRun(ctx context.Context, t db.AgentRun) error {
 	if t.Kind == "rerun" {
 		return e.afterRerun(ctx, t)
 	}
-	// A report run belongs to a finished study and never moves it.
-	if t.Kind == "report" {
+	// A report run belongs to a finished study and a reply run only answers
+	// its owner: neither moves it.
+	if t.Kind == "report" || t.Kind == "reply" {
 		return nil
 	}
 	if accessInterrupted(t) || !leads(t.Role) || t.Status == "cancelled" {
@@ -308,7 +309,7 @@ func (e *Engine) redoPlanning(ctx context.Context, tx *store.Tx, c db.Card, reas
 
 // askOwner holds a study whose lead could not do its column, as a block
 // holds it but with the redo count unchanged, and asks its owner once; the
-// owner's comment restarts the column through unblock.
+// owner's redo restarts the column.
 func (e *Engine) askOwner(ctx context.Context, tx *store.Tx, c db.Card, reason string) error {
 	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: "blocked",
 		Round: c.Round, Redos: c.Redos, HandoffNote: c.HandoffNote}); err != nil {
@@ -349,12 +350,13 @@ func (e *Engine) runFailed(ctx context.Context, tx *store.Tx, c db.Card, t db.Ag
 	return tx.Emit(ctx, "card.steered", &c.ID, store.System, map[string]any{"column": next.BoardColumn, "state": next.State})
 }
 
-// OnComment restarts the column of a study blocked or held for its owner when
-// the owner comments. Working studies also check for pending composer work.
-// Like Kick it runs off the caller's request, after the comment commits.
-func (e *Engine) OnComment(ws, card, author uuid.UUID, body string) {
+// OnComment answers a comment once it has committed: a working study is
+// kicked, as its agents may pick the comment up, and its owner's message gets
+// a reply run unless an agent is mid-turn (see queueReply). A comment never
+// redoes or reopens a study. Like Kick it runs off the caller's request.
+func (e *Engine) OnComment(ws, card, author, comment uuid.UUID, target *uuid.UUID) {
 	run := func() {
-		if err := e.wakeOnComment(context.Background(), ws, card, author, body); err != nil {
+		if err := e.wakeOnComment(context.Background(), ws, card, db.Comment{ID: comment, CardID: card, AuthorID: author, ReplyRunID: target}); err != nil {
 			slog.Error("wake on comment", "card", card, "err", err)
 		}
 	}
@@ -365,21 +367,18 @@ func (e *Engine) OnComment(ws, card, author uuid.UUID, body string) {
 	go run()
 }
 
-func (e *Engine) wakeOnComment(ctx context.Context, ws, card, author uuid.UUID, body string) error {
-	restart := false
+func (e *Engine) wakeOnComment(ctx context.Context, ws, card uuid.UUID, comment db.Comment) error {
+	kick := false
 	err := e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
 		c, err := lockCard(ctx, tx, card)
 		if err != nil {
 			return err
 		}
-		if working(c) {
-			restart = true
-			return nil
-		}
-		restart, err = e.unblock(ctx, tx, c, author, body)
+		kick = working(c)
+		_, err = e.queueReply(ctx, tx, c, comment)
 		return err
 	})
-	if err == nil && restart {
+	if kick {
 		e.Kick(ws, card)
 	}
 	return err

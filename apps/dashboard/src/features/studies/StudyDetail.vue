@@ -25,6 +25,7 @@ import StudyDescriptionControls from './StudyDescriptionControls.vue';
 import StudyParticipants from './StudyParticipants.vue';
 import StudyPaperCard from './StudyPaperCard.vue';
 import CommentFiles from './CommentFiles.vue';
+import CommentReply from './CommentReply.vue';
 import CommentFilePicker from './CommentFilePicker.vue';
 import { uploadAttachment } from '../../api/queries';
 import { useAttachments } from '../../lib/attachments';
@@ -55,7 +56,7 @@ import {
   useRuntimes,
   useWorkspace,
 } from '../../api/queries';
-import type { Card, Column } from '../../api/types';
+import type { Card, Column, Comment } from '../../api/types';
 import {
   blockedActions,
   blockedMessage,
@@ -306,8 +307,12 @@ const entries = computed(() => {
   return entries;
 });
 const groupedEntries = computed(() => groupStudyActivity(entries.value));
+// A reply run answers a comment; it is not a stage run and has no card of its own.
+const replyRuns = computed(() => (runs.data.value ?? []).filter((run) => run.kind === 'reply'));
+const replyAgentName = (runId: string) =>
+  agentDisplayName(replyRuns.value.find((run) => run.id === runId)?.agent_name ?? 'The agent');
 const agentRuns = computed(() =>
-  [...(runs.data.value ?? [])].sort(
+  [...(runs.data.value ?? []).filter((run) => run.kind !== 'reply')].sort(
     (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id),
   ),
 );
@@ -320,6 +325,18 @@ const roleNames = computed(
         .map((r) => [r.role, agentDisplayName(r.agent_name!)]),
     ),
 );
+function commentLine(comment: Comment) {
+  return deliveryLine(comment.delivery, {
+    working: working.value,
+    unavailable: c.value?.state === 'done' || c.value?.ending ? undefined : composerUnavailable.value,
+    cancelled: comment.cancelled,
+    reply: comment.reply,
+    fromOwner: comment.author_id === c.value?.owner_id,
+    agentsRan: agentRuns.value.length > 0,
+    files: !!comment.attachments?.length,
+    who: roleNames.value.get(comment.delivery?.role ?? ''),
+  });
+}
 const working = computed(() => !!c.value && !c.value.ending && c.value.state === 'working');
 const composerUnavailable = computed(() =>
   composerAvailability(
@@ -479,6 +496,29 @@ async function send() {
     if (scope.current()) busy.value = false;
   }
 }
+// Redo reruns the blocked stage with the draft comment as guidance.
+const redoHint = 'Write guidance in the comment box first: it is sent as the redo’s guidance.';
+async function redo() {
+  const guidance = comment.value.trim();
+  if (busy.value || !guidance || !c.value) return;
+  const scope = mutationScope();
+  const ownDraftRevision = draftRevision;
+  busy.value = true;
+  error.value = '';
+  try {
+    await api('POST', `/api/cards/${scope.id}/redo`, { guidance }, undefined, {
+      workspace: scope.workspace,
+    });
+    if (!scope.current()) return;
+    if (ownDraftRevision === draftRevision) comment.value = '';
+    await client.invalidateQueries({ queryKey: ['ws', scope.workspace, 'card', scope.id] });
+    if (scope.current()) await client.invalidateQueries({ queryKey: keys.cards(scope.workspace) });
+  } catch (e) {
+    if (scope.current()) error.value = (e as Error).message;
+  } finally {
+    if (scope.current()) busy.value = false;
+  }
+}
 // Stopping ends the study for good, so it asks first.
 async function stop() {
   if (busy.value || !c.value) return;
@@ -617,31 +657,20 @@ function pin() {
               </p>
               <CommentFiles :comment="entry.comment" :study-id="id" />
               <p
-                v-if="
-                  (!entry.comment.delivery || entry.comment.cancelled) &&
-                  deliveryLine(entry.comment.delivery, {
-                    working,
-                    unavailable: c.state === 'done' || c.ending ? undefined : composerUnavailable,
-                    cancelled: entry.comment.cancelled,
-                    reply: !!entry.comment.reply_run_id,
-                    files: !!entry.comment.attachments?.length,
-                    who: roleNames.get(entry.comment.delivery?.role ?? ''),
-                  })
-                "
+                v-if="(!entry.comment.delivery || entry.comment.cancelled) && commentLine(entry.comment)"
                 class="delivery type-caption"
                 :class="{ mine: entry.comment.author_id === me.data.value?.id }"
               >
-                {{
-                  deliveryLine(entry.comment.delivery, {
-                    working,
-                    unavailable: c.state === 'done' || c.ending ? undefined : composerUnavailable,
-                    cancelled: entry.comment.cancelled,
-                    reply: !!entry.comment.reply_run_id,
-                    files: !!entry.comment.attachments?.length,
-                    who: roleNames.get(entry.comment.delivery?.role ?? ''),
-                  })
-                }}
+                {{ commentLine(entry.comment) }}
               </p>
+              <CommentReply
+                v-if="entry.comment.reply"
+                :reply="entry.comment.reply"
+                :agent-name="replyAgentName(entry.comment.reply.agent_run_id)"
+                :is-owner="me.data.value?.id === c.owner_id"
+                :message="entry.comment.body"
+                :card-id="id"
+              />
             </div>
             <details v-else-if="entry.kind === 'activity-group'" class="activity-group">
               <summary>
@@ -726,7 +755,20 @@ function pin() {
       </div>
       <div v-if="c && !c.ending" class="composer-scroll-alignment">
         <div class="pinned-composer">
-          <p v-if="blocked.length" class="block-bar">{{ blockedBar }}</p>
+          <p v-if="blocked.length" class="block-bar">
+            {{ blockedBar }}
+            <button
+              type="button"
+              class="text-button"
+              :disabled="busy || !comment.trim()"
+              :title="comment.trim() ? undefined : redoHint"
+              :aria-describedby="comment.trim() ? undefined : 'study-redo-hint'"
+              @click="redo"
+            >
+              Redo this stage
+            </button>
+            <span id="study-redo-hint" class="redo-hint">{{ redoHint }}</span>
+          </p>
           <p v-if="composerHint" id="study-composer-hint" class="type-caption" role="status">
             {{ composerHint }}
           </p>
@@ -1354,6 +1396,15 @@ function pin() {
 }
 .pinned-composer .study-comment {
   margin-top: 8px;
+}
+/* Read by assistive technology only, as the disabled Redo button's hint. */
+.redo-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .block-bar {
   margin: 0;

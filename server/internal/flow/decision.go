@@ -465,7 +465,7 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 	switch option {
 	case "redo":
 		// redo emits card.steered itself.
-		restart, err := e.redo(ctx, tx, c, user, guidance)
+		restart, err := e.Redo(ctx, tx, c, user, guidance)
 		if err == nil && !restart {
 			err = ErrNotWaiting
 		}

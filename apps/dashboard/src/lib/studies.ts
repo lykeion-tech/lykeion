@@ -109,8 +109,9 @@ export function stopReason(text: string): string {
   return text.trim() || 'Stopped by user';
 }
 export function roleLabel(role: string): string {
-  // The report run's role; its runs read as the report they build.
+  // The report and reply runs' roles read as what they make.
   if (role === 'reporter') return 'Report';
+  if (role === 'replier') return 'Reply';
   const words = role.replace(/-/g, ' ');
   return words ? words[0]!.toUpperCase() + words.slice(1) : '';
 }
@@ -322,10 +323,10 @@ const couldNotDo = /the agent could not do this column: ([\s\S]+)$/;
 // agent gave for not doing the column, or the failure that stopped it.
 export function blockedMessage(card: Card): string {
   if (card.block_kind === 'low_score')
-    return 'Scored low twice. Tell the Team what to fix to redo this column.';
+    return 'Scored low twice. Redo this stage with guidance to try again.';
   if (card.block_kind === 'decision')
     return 'The agent asked you a question: answer it in Decisions.';
-  if (card.block_kind === 'parked') return 'Parked: comment to redo this column.';
+  if (card.block_kind === 'parked') return 'Parked. Redo this stage to continue.';
   const hold = card.hold_text ?? '';
   const reason = couldNotDo.exec(hold)?.[1];
   if (reason) return `The agent could not do this column: ${reason}`;
@@ -343,13 +344,13 @@ export function blockBadge(card: Card): string {
 
 export type ComposerAction = { kind: 'comment' } | { kind: 'stop' };
 
-// A Blocked study's picker: Comment, which redoes the column, for its owner,
-// and for anyone on a parked study. A study waiting on its agent's question
-// is answered in Decisions, not by a comment. Everyone else, and everyone on
-// an unblocked study, gets [] and keeps the ordinary picker.
+// A Blocked study's picker: Comment, for its owner alone. A comment no longer
+// redoes the column; the owner's Redo button does. A study waiting on its
+// agent's question is answered in Decisions. Everyone else, and everyone on an
+// unblocked study, gets [] and keeps the ordinary picker.
 export function blockedActions(card: Card, viewer: string | undefined): ComposerAction['kind'][] {
   if (card.ending || card.state !== 'blocked' || card.block_kind === 'decision') return [];
-  return card.block_kind === 'parked' || card.owner_id === viewer ? ['comment'] : [];
+  return card.owner_id === viewer ? ['comment'] : [];
 }
 
 // How many studies have an agent at work, and how many have a run waiting

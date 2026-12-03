@@ -166,6 +166,7 @@ func NewRouter(h *H) http.Handler {
 			r.Get("/agent-runs/{id}/comments", h.daemonComments)
 			r.Post("/agent-runs/{id}/comments/launch", h.daemonCommentLaunch)
 			r.Post("/agent-runs/{id}/comments/ack", h.daemonCommentAck)
+			r.Post("/agent-runs/{id}/comments/release", h.daemonCommentRelease)
 			r.Post("/agent-runs/{id}/cancel-ack", h.daemonCancelAck())
 		})
 		// Cancel opens its own service transaction; keep it outside Scope's transaction.
@@ -173,6 +174,8 @@ func NewRouter(h *H) http.Handler {
 		r.Post("/api/autoresearch/{id}/run", h.runAutoresearch)
 		r.Post("/api/cards/{id}/pull-requests", h.linkStudyPR)
 		r.Post("/api/cards/{id}/stop", h.stopCard)
+		r.Post("/api/cards/{id}/reopen", h.reopenCard)
+		r.Post("/api/cards/{id}/redo", h.redoCard)
 		r.Post("/api/decisions/{id}/decide", h.decideDecision)
 		r.Post("/api/decisions/{id}/answers", h.answerDecision)
 

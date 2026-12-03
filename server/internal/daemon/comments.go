@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"lykeion/server/internal/fence"
@@ -44,7 +45,8 @@ func commentWithFiles(c service.SentComment) string {
 	return text
 }
 
-func (d *daemon) relayComments(ctx context.Context, base string, r Report, out chan<- string) {
+// took, when set, hears of each comment passed on, by id and text.
+func (d *daemon) relayComments(ctx context.Context, base string, r Report, out chan<- string, took func(uuid.UUID, string)) {
 	q := url.Values{"workspace_id": {r.WorkspaceID.String()}, "runtime_id": {r.RuntimeID.String()}, "attempt": {strconv.Itoa(int(r.Attempt))}}
 	t := time.NewTicker(commentPoll)
 	defer t.Stop()
@@ -62,8 +64,12 @@ func (d *daemon) relayComments(ctx context.Context, base string, r Report, out c
 			if c.NeedsAck || len(c.Attachments) != 0 {
 				continue
 			}
+			text := commentWithFiles(c)
 			select {
-			case out <- commentWithFiles(c):
+			case out <- text:
+				if took != nil {
+					took(c.ID, text)
+				}
 			case <-ctx.Done():
 				return
 			}

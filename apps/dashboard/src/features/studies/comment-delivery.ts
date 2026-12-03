@@ -1,4 +1,4 @@
-import type { CommentDelivery } from '../../api/types';
+import type { CommentDelivery, CommentReply } from '../../api/types';
 
 // Availability is advisory; only a persisted acknowledgement proves delivery.
 export function composerAvailability(
@@ -40,13 +40,17 @@ export function deliveryLine(
     cancelled,
     reply,
     files,
+    fromOwner,
+    agentsRan,
   }: {
     working: boolean;
     who?: string;
     unavailable?: string;
     cancelled?: boolean;
-    reply?: boolean;
+    reply?: CommentReply | null;
     files?: boolean;
+    fromOwner?: boolean;
+    agentsRan?: boolean;
   },
 ): string {
   if (cancelled)
@@ -54,14 +58,16 @@ export function deliveryLine(
       ? 'Cancelled · already delivered input cannot be recalled'
       : 'Cancelled · will not be delivered';
   if (!d) {
-    if (files && reply) {
-      const agent = who || 'the same agent';
-      return `Saved · files will reach ${agent} only if ${agent} has a later eligible run; this reply does not start one`;
-    }
+    if (reply?.status === 'queued' || reply?.status === 'running')
+      return reply.waiting ? `Pending · ${reply.waiting}` : 'Agent is replying…';
+    if (reply?.status === 'failed') return 'The agent could not reply';
+    if (reply) return '';
     if (files) return 'Saved · files are pending delivery in an eligible run';
-    if (reply) return 'Comment saved · replies do not start agent work';
     if (unavailable) return `Pending · ${unavailable}`;
-    return working ? '' : 'Comment saved · this study cannot start agent work';
+    if (working) return '';
+    if (fromOwner)
+      return agentsRan ? 'Comment saved' : 'Comment saved · no agent has worked on this study yet';
+    return "Comment saved · only the study owner's messages get an agent reply";
   }
   const name = who || (d.role === 'leader' ? 'the leader' : 'a Team member');
   switch (d.how) {

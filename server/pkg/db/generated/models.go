@@ -333,6 +333,17 @@ type CommentCancellation struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+type CommentReply struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CommentID   uuid.UUID `json:"comment_id"`
+	AgentRunID  uuid.UUID `json:"agent_run_id"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type CommentReplyEpoch struct {
+	Since time.Time `json:"since"`
+}
+
 type CommentReservation struct {
 	WorkspaceID     uuid.UUID  `json:"workspace_id"`
 	CommentID       uuid.UUID  `json:"comment_id"`
@@ -1079,6 +1090,7 @@ type Runtime struct {
 	Metrics         json.RawMessage `json:"metrics"`
 	UnhealthyReason *string         `json:"unhealthy_reason"`
 	InfraStreak     int32           `json:"infra_streak"`
+	CodexSteering   bool            `json:"codex_steering"`
 }
 
 type RuntimeShare struct {

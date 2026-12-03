@@ -11,6 +11,16 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.2': [
+    {
+      title: 'Agents answer your follow-ups',
+      description:
+        'Message a study and the agent that last worked on it replies from the study’s recorded evidence, without changing its stage, outputs or completion. If you ask for more work, the reply offers Reopen study, Redo this stage or Start a follow-up study.',
+      icon: 'chat',
+      color: 'blue',
+      details: ['Reopen study', 'Redo this stage', 'Start a follow-up study'],
+    },
+  ],
   '0.2.1': [
     {
       title: 'Draft a paper from a finished study',

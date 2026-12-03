@@ -259,8 +259,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	// shell can read it from its MCP config or environment, and a transcript
 	// is read by the whole workspace.
 	var doorToken []byte
-	// A report run, like a lab question, may call nothing but its answer.
-	report := c.AgentRun.Kind == "report"
+	// A report run, like a lab question, may call nothing but its answer. A
+	// reply run, the owner's follow-up on a study, is run as one.
+	report := c.AgentRun.Kind == "report" || c.AgentRun.Kind == "reply"
 	webSearch := !lab && !report && guest == ""
 	fence := func(harness string, m agent.Message) (bool, string) {
 		return agent.Fenced(harness, m, webSearch)
@@ -423,10 +424,12 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 		return nil
 	}
-	// A Claude turn that hands in takes comments while it runs. Codex can't
-	// take input mid-turn: its comments wait for the leader or the next run.
-	// A report run belongs to a finished study and takes none.
-	takesComments := c.AgentRun.Harness == "claude" && c.OutputSchema != "" && c.AgentRun.CardID != nil && c.AgentRun.Kind != "report"
+	// A turn that hands in takes comments while it runs. Claude reads them as
+	// further user messages; Codex can't take input mid-turn, so, when the
+	// daemon steers Codex, its turn stops between items and execute resumes
+	// the session with them; otherwise its comments wait for the next run. A
+	// report or reply run answers a brief and takes none.
+	takesComments := (c.AgentRun.Harness == "claude" || c.AgentRun.Harness == "codex" && d.cfg.CodexSteering) && c.OutputSchema != "" && c.AgentRun.CardID != nil && !report
 	// Recheck cancellations immediately before launch, after setup. The frozen
 	// prompt does not absorb comments posted after enqueue.
 	var launchComments service.CommentLaunch
@@ -459,17 +462,43 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 		return err
 	}
-	// execute returns the launch error, or the result and the stream error.
-	execute := func() (res agent.Result, streamErr, launchErr error) {
+	// pendingIDs are the comments behind the last turn's Result.Pending.
+	var pendingIDs []uuid.UUID
+	// turn runs one CLI session segment: the launch error, or the result and
+	// the stream error.
+	turn := func(prompt string, turnOpts agent.ExecOptions) (res agent.Result, streamErr, launchErr error) {
 		lastTextSeq = 0
-		turnOpts := opts
+		pendingIDs = nil
+		var taken []service.SentComment
+		var takenMu sync.Mutex
+		endRelay := func() {}
 		if takesComments {
 			input := make(chan string, 16)
 			turnCtx, endTurn := context.WithCancel(runCtx)
-			defer endTurn()
+			relayed := make(chan struct{})
+			endRelay = func() { endTurn(); <-relayed }
+			defer endRelay()
 			turnOpts.Input = input
-			go d.relayComments(turnCtx, base, messageRef, input)
+			go func() {
+				defer close(relayed)
+				d.relayComments(turnCtx, base, messageRef, input, func(id uuid.UUID, text string) {
+					takenMu.Lock()
+					taken = append(taken, service.SentComment{ID: id, Body: text})
+					takenMu.Unlock()
+				})
+			}()
 		}
+		// Pending names the texts the turn didn't deliver; match them to the
+		// comments the relay passed on.
+		defer func() {
+			endRelay()
+			for _, text := range res.Pending {
+				if i := slices.IndexFunc(taken, func(c service.SentComment) bool { return c.Body == text }); i >= 0 {
+					pendingIDs = append(pendingIDs, taken[i].ID)
+					taken = slices.Delete(taken, i, i+1)
+				}
+			}
+		}()
 		sess, err := backend.Execute(runCtx, prompt, turnOpts)
 		if err != nil {
 			return res, sandboxNote(err), err
@@ -502,8 +531,59 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		streamErr = errors.Join(streamErr, sandboxNote(res.Err))
 		return res, streamErr, nil
 	}
+	// execute runs the turn. A turn stopped to take comments (Codex) resumes
+	// its session with them, in the same attempt, until one ends without.
+	// A turn that ends with comments it never delivered gives them back, so
+	// a later run takes them; the server had counted them delivered.
+	release := func(ids []uuid.UUID) {
+		if len(ids) == 0 {
+			return
+		}
+		ctx, done := context.WithTimeout(context.WithoutCancel(runCtx), 30*time.Second)
+		defer done()
+		body := reportBody(r)
+		body["comment_ids"] = ids
+		if err := d.api.Do(ctx, "POST", base+"/comments/release", body, nil); err != nil {
+			slog.Warn("comments the turn never delivered could not be given back", "agent_run_id", c.AgentRun.ID, "err", err)
+		}
+	}
+	execute := func() (agent.Result, error, error) {
+		res, streamErr, launchErr := turn(prompt, opts)
+		for len(res.Pending) > 0 {
+			pending, texts := pendingIDs, res.Pending
+			res.Pending = nil
+			if launchErr != nil || streamErr != nil || res.Err != nil || res.SessionID == "" || runCtx.Err() != nil {
+				release(pending)
+				break
+			}
+			more := opts
+			more.Resume, more.ClaudeBaseline = res.SessionID, res.ClaudeSnapshot
+			next, nextStream, err := turn(strings.Join(texts, "\n\n"), more)
+			next.Usage = addUsage(res.Usage, next.Usage)
+			if err != nil || next.ResumeRefused {
+				// The comments never reached the agent.
+				release(pending)
+				res.Usage = next.Usage
+				if err != nil {
+					// Like a first launch that failed: the run fails and its
+					// session is not kept.
+					return res, errors.Join(streamErr, nextStream), err
+				}
+				res.Err = errors.Join(next.Err, errors.New("the CLI refused to resume session "+res.SessionID+" with a comment"))
+				return res, errors.Join(streamErr, nextStream), launchErr
+			}
+			if next.SessionID == "" {
+				next.SessionID = res.SessionID
+			}
+			res, streamErr = next, nextStream
+		}
+		return res, streamErr, launchErr
+	}
 	res, streamErr, launchErr := execute()
 	if launchErr != nil {
+		// A resumed segment that failed to launch still reports the work
+		// its earlier segments did.
+		r.Usage = res.Usage
 		fail(launchErr)
 		return errors.Join(d.abandonContinuity(cont), streamErr)
 	}

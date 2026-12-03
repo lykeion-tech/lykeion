@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -722,6 +723,37 @@ func TestJudgeReportIsIdempotent(t *testing.T) {
 	}
 	if b, _ := l.reportBuild(t, c.ID); b.Status != "done" {
 		t.Fatalf("status %s", b.Status)
+	}
+}
+
+// A reopen and a fresh finish while Jev answers give the study a new build;
+// the old pass must not write onto it.
+func TestJudgeReportDropsAPassForAReplacedBuild(t *testing.T) {
+	ctx := context.Background()
+	l := newLab(t)
+	c := l.judgedStudy(t)
+	first := l.reportRows(t, c.ID)
+	lead := l.latestRun(t, c.ID, "leader")
+	if _, err := l.env.Owner.Exec(ctx, "UPDATE report_build SET status = 'judging' WHERE card_id = $1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	l.jev(t, 200, levels(nil)).byState = func(string) float64 {
+		once.Do(func() {
+			if _, err := l.env.Owner.Exec(ctx, "UPDATE report_build SET agent_run_id = $2 WHERE card_id = $1", c.ID, lead.ID); err != nil {
+				t.Error(err)
+			}
+		})
+		return 0.9
+	}
+	if err := l.e.judgeReport(ctx, l.ws, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := l.reportBuild(t, c.ID); b.Status != "judging" {
+		t.Fatalf("status %s, want the replaced build left judging", b.Status)
+	}
+	if got := l.reportRows(t, c.ID); got != first {
+		t.Fatalf("rows %v, want %v untouched", got, first)
 	}
 }
 

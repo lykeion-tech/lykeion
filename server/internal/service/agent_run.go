@@ -73,7 +73,7 @@ func issueClaimTokens(ctx context.Context, tx *store.Tx, t db.AgentRun, workspac
 	if err != nil {
 		return "", "", err
 	}
-	if t.Kind == "aristotle" || t.Kind == "report" || ((t.Kind == "coresearch" || t.Kind == "rerun") && !workspaceConnectors) {
+	if t.Kind == "aristotle" || t.Kind == "report" || t.Kind == "reply" || ((t.Kind == "coresearch" || t.Kind == "rerun") && !workspaceConnectors) {
 		return plain, "", nil
 	}
 	scope := ScopeCall
@@ -98,7 +98,7 @@ func Scopes(kind string) []string {
 	if kind == "rerun" {
 		return []string{ScopeRerun}
 	}
-	if kind == "report" {
+	if kind == "report" || kind == "reply" {
 		return []string{ScopeHandIn}
 	}
 	return []string{ScopeRole}
@@ -523,7 +523,7 @@ func (s *AgentRuns) Register(ctx context.Context, user, ws uuid.UUID, daemonID, 
 		}
 		for _, h := range harnesses {
 			r, err := tx.Q.UpsertRuntime(ctx, db.UpsertRuntimeParams{WorkspaceID: ws, OwnerID: user, DaemonID: daemonID, Harness: h, DeviceName: device, CliVersion: agent.VersionLine(versions[h]),
-				Os: platform.OS, Arch: platform.Arch, Kernel: platform.Kernel, Language: platform.Language})
+				Os: platform.OS, Arch: platform.Arch, Kernel: platform.Kernel, Language: platform.Language, CodexSteering: platform.CodexSteering && h == "codex"})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotYours // the daemon id belongs to someone else
 			}
@@ -827,7 +827,7 @@ func withMemberWork(ctx context.Context, tx *store.Tx, t db.AgentRun) (string, e
 	}
 	var b strings.Builder
 	for _, r := range recs {
-		if r.Kind != "hand_in" || r.Round != t.Round || slices.Contains([]string{"", "leader", "auditor", "agent", "objector", "rerun", "reporter"}, r.Role) {
+		if r.Kind != "hand_in" || r.Round != t.Round || slices.Contains([]string{"", "leader", "auditor", "agent", "objector", "rerun", "reporter", "replier"}, r.Role) {
 			continue
 		}
 		var body struct {
@@ -1059,10 +1059,10 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					if err != nil {
 						return err
 					}
-					// A rerun runs only recorded scripts, and a report run reads only
-					// its brief: no tool servers or connectors.
+					// A rerun runs only recorded scripts, and a report or reply run
+					// reads only its brief: no tool servers or connectors.
 					var mcp []agent.MCPServer
-					if t.Kind != "coresearch" && t.Kind != "rerun" && t.Kind != "aristotle" && t.Kind != "report" {
+					if t.Kind != "coresearch" && t.Kind != "rerun" && t.Kind != "aristotle" && t.Kind != "report" && t.Kind != "reply" {
 						mcp, err = addon.Servers(t.AddonMcp)
 					}
 					if accessErr != nil {
@@ -1071,7 +1071,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					var conns []pack.Connector
 					var team *TeamClaim
 					var workspace []WorkspaceConnectorClaim
-					if err == nil && t.Kind != "coresearch" && t.Kind != "rerun" && t.Kind != "aristotle" && t.Kind != "report" {
+					if err == nil && t.Kind != "coresearch" && t.Kind != "rerun" && t.Kind != "aristotle" && t.Kind != "report" && t.Kind != "reply" {
 						conns, team, err = ClaimConnectors(ctx, tx, t)
 						if err != nil {
 							return err
@@ -1159,7 +1159,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					}
 					if team != nil {
 						teams[t.ID] = *team
-					} else if t.Kind != "coresearch" && t.Kind != "aristotle" && t.Kind != "report" && t.AgentID != nil {
+					} else if t.Kind != "coresearch" && t.Kind != "aristotle" && t.Kind != "report" && t.Kind != "reply" && t.AgentID != nil {
 						cfg, err := tx.AgentCapabilities(ctx, *t.AgentID)
 						if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 							return err
@@ -1184,8 +1184,8 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					var python string
 					var files []ClaimedAttachment
 					var services []ClaimedService
-					// A report run gets none of its study's files: its brief is its evidence.
-					if t.CardID != nil && t.Kind != "report" {
+					// A report or reply run gets none of its study's files: its brief is its evidence.
+					if t.CardID != nil && t.Kind != "report" && t.Kind != "reply" {
 						python, err = StudyPython(ctx, tx, *t.CardID)
 						if err != nil {
 							return err

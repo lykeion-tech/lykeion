@@ -217,7 +217,6 @@ function replyStatus(item: Comment) {
   if (item.attachments?.length && !item.delivery)
     return deliveryLine(null, {
       working: active.value,
-      reply: true,
       files: true,
       who: name.value,
       cancelled: item.cancelled,

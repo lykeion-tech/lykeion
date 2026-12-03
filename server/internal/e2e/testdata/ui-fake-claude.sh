@@ -52,6 +52,10 @@ case "$prompt" in
     # An explicit local smoke check needs a hand-in, but has no research evidence to report.
     printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"status":"done","answer":"OK","reason":null,"decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"papers":[],"datasets":[],"no_qualifying":{"reason":"This was a scripted local smoke check. No source search was requested or performed."},"replies":[]}}'
     exit 0 ;;
+  *"The study's owner sent you the messages below about this study."*)
+    # A reply run is fenced to no tools: it answers straight from its brief.
+    printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"status":"done","reason":null,"answer":"Scripted reply from the recorded evidence.","needs":"none","cites":[]},"total_cost_usd":0.01,"session_id":"reply","modelUsage":{"m":{"inputTokens":1,"outputTokens":1,"costUSD":0.01}}}'
+    exit 0 ;;
   *"You are the autoresearch role"*)
     # The final answer is the hand-in: its report is the text below as one JSON string.
     report=$({

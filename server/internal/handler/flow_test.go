@@ -206,8 +206,8 @@ func TestMembersCannotWriteServerKinds(t *testing.T) {
 }
 
 // A Validation lead that ends without a hand-in is redone once with what
-// went wrong, then held for its owner, whose comment redoes it; a lead is
-// never woken to carry on.
+// went wrong, then held for its owner, whose comment gets a reply and leaves
+// the study held; a lead is never woken to carry on.
 func TestAValidationLeadWithoutAHandInRedoesThenBlocks(t *testing.T) {
 	for name, lab := range map[string]func(*testing.T) *teamLab{"leader": newValidationLab, "agent": newValidationAgentLab} {
 		t.Run(name, func(t *testing.T) {
@@ -237,8 +237,11 @@ func TestAValidationLeadWithoutAHandInRedoesThenBlocks(t *testing.T) {
 			if c := l.s.call(t, "POST", "/api/cards/"+l.card.ID+"/comments", l.jwt, l.ws, map[string]any{"body": "Try the GTEx data."}, nil); c != 201 {
 				t.Fatalf("comment %d", c)
 			}
-			if again := l.claim(t); again.role != name || !strings.Contains(again.prompt, "Try the GTEx data.") {
+			if again := l.claim(t); again.role != "replier" || !strings.Contains(again.prompt, "Try the GTEx data.") {
 				t.Fatalf("after the comment %+v", again)
+			}
+			if n := l.s.count(t, "SELECT count(*) FROM card WHERE id = $1 AND state = 'blocked'", l.card.ID); n != 1 || l.queuedWork(t) != 0 {
+				t.Fatal("the comment moved the study")
 			}
 		})
 	}
@@ -340,9 +343,13 @@ func TestALargeAnswerIsKeptWhole(t *testing.T) {
 	}
 }
 
-func TestACommentUnblocksIntoARedo(t *testing.T) {
+// A comment on a blocked study queues a reply, never a redo.
+func TestACommentOnABlockedStudyRepliesNotRedoes(t *testing.T) {
 	l := newTeamLab(t, 0)
-	l.claim(t) // the first attempt's leader
+	first := l.claim(t) // the first attempt's leader
+	if _, err := l.s.Env.Owner.Exec(context.Background(), "UPDATE agent_run SET status = 'completed' WHERE id = $1", first.id); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := l.s.Env.Owner.Exec(context.Background(), "UPDATE card SET state = 'blocked', block_kind = 'low_score', redos = 1 WHERE id = $1", l.card.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -350,14 +357,14 @@ func TestACommentUnblocksIntoARedo(t *testing.T) {
 	if c := l.s.call(t, "POST", "/api/cards/"+l.card.ID+"/comments", l.jwt, l.ws, map[string]any{"body": fix}, nil); c != 201 {
 		t.Fatalf("comment %d", c)
 	}
-	redo := l.claim(t)
-	if redo.role != "leader" || !strings.Contains(redo.prompt, fix) || redo.scope != flow.ContinuityScope(uuid.MustParse(l.card.ID), "leader", "hypotheses", 2) {
-		t.Fatalf("redo run: %s %s\n%s", redo.role, redo.scope, redo.prompt)
+	reply := l.claim(t)
+	if reply.role != "replier" || !strings.Contains(reply.prompt, fix) {
+		t.Fatalf("reply run: %s\n%s", reply.role, reply.prompt)
 	}
 	var state, kind string
 	var round, redos int
 	l.s.Env.Owner.QueryRow(context.Background(), "SELECT state, block_kind, round, redos FROM card WHERE id = $1", l.card.ID).Scan(&state, &kind, &round, &redos)
-	if state != "working" || kind != "" || round != 2 || redos != 1 {
+	if state != "blocked" || kind != "low_score" || round != 1 || redos != 1 || l.queuedWork(t) != 0 {
 		t.Fatalf("after the comment: %s %q round %d redos %d", state, kind, round, redos)
 	}
 }

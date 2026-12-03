@@ -19,7 +19,6 @@ func TestGateEraRoutesAreGone(t *testing.T) {
 		{"POST", "/api/cards/" + c.ID + "/unblock"},
 		{"POST", "/api/cards/" + c.ID + "/close"},
 		{"POST", "/api/cards/" + c.ID + "/revert-revision"},
-		{"POST", "/api/cards/" + c.ID + "/reopen"},
 		{"POST", "/api/cards/" + c.ID + "/pack"},
 		{"PUT", "/api/me/pack"},
 		{"GET", "/api/cards/" + c.ID + "/gates"},

@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/board"
+	"lykeion/server/internal/handin"
 	"lykeion/server/internal/labmemory"
 	"lykeion/server/internal/report"
 	"lykeion/server/internal/service"
@@ -872,6 +873,11 @@ func (h *H) createComment(w http.ResponseWriter, r *http.Request) {
 				return errFileTaken
 			}
 		}
+		// The engine reads the comment once it is committed.
+		if h.Engine != nil {
+			c := comment
+			tx.AfterCommit(func() { h.Engine.OnComment(c.WorkspaceID, c.CardID, c.AuthorID, c.ID, c.ReplyRunID) })
+		}
 		return tx.Emit(r.Context(), "comment.created", &id, store.User(user), map[string]string{
 			"comment_id": comment.ID.String(),
 		})
@@ -879,9 +885,6 @@ func (h *H) createComment(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, r, err)
 		return
-	}
-	if h.Engine != nil && in.TargetRunID == nil {
-		h.Engine.OnComment(comment.WorkspaceID, id, comment.AuthorID, comment.Body)
 	}
 	writeJSON(w, http.StatusCreated, listedComment{Comment: comment, Attachments: commentFileViews(files)})
 }
@@ -897,6 +900,9 @@ func (h *H) cancelComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
+		if _, err := tx.Q.LockWorkspaceExecution(r.Context(), ws); err != nil {
+			return err
+		}
 		if _, err := tx.Q.LockCard(r.Context(), db.LockCardParams{WorkspaceID: ws, ID: id}); err != nil {
 			return err
 		}
@@ -906,6 +912,20 @@ func (h *H) cancelComment(w http.ResponseWriter, r *http.Request) {
 		}
 		if !ok {
 			return pgx.ErrNoRows
+		}
+		// A reply still queued answers the messages left, or nothing.
+		if h.Engine != nil {
+			replies, err := tx.Q.CommentReplies(r.Context(), db.CommentRepliesParams{WorkspaceID: ws, CardID: id})
+			if err != nil {
+				return err
+			}
+			for _, cr := range replies {
+				if cr.CommentID == comment && cr.Status == "queued" {
+					if err := h.Engine.RefreshReply(r.Context(), tx, db.AgentRun{ID: cr.AgentRunID}); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		return tx.Emit(r.Context(), "comment.cancelled", &id, store.User(user), map[string]string{"comment_id": comment.String()})
 	})
@@ -923,6 +943,51 @@ type listedComment struct {
 	Cancelled   bool          `json:"cancelled,omitempty"`
 	db.Comment
 	Delivery *commentDelivery `json:"delivery"`
+	Reply    *commentReply    `json:"reply"`
+}
+
+// commentReply is the agent's reply to an owner's message.
+type commentReply struct {
+	AgentRunID uuid.UUID `json:"agent_run_id"`
+	Status     string    `json:"status"`
+	Answer     string    `json:"answer,omitempty"`
+	Needs      string    `json:"needs,omitempty"`
+	Waiting    string    `json:"waiting,omitempty"`
+}
+
+// replyView maps a reply run's state and hand-in to what the owner sees.
+// Needs is judged against the study as it is now: an ended study is never
+// reopened or redone, so more work there means a new study.
+func replyView(row db.CommentRepliesRow, card db.Card) *commentReply {
+	v := &commentReply{AgentRunID: row.AgentRunID}
+	switch row.Status {
+	case "queued", "dispatched":
+		v.Status, v.Waiting = "queued", row.Waiting
+	case "running":
+		v.Status = "running"
+	case "completed":
+		raw, _ := json.Marshal(row.HandIn)
+		h, probs := handin.ParseReply(raw)
+		if row.HandIn == nil || len(probs) > 0 || h.Status != "done" {
+			v.Status = "failed"
+			return v
+		}
+		v.Status, v.Answer = "answered", h.Answer
+		switch {
+		case h.Needs == "none":
+		case card.Ending != "":
+			v.Needs = "new_study"
+		case h.Needs == "reopen" && board.Reopenable(card):
+			v.Needs = "reopen"
+		case h.Needs == "redo" && board.Redoable(card):
+			v.Needs = "redo"
+		case h.Needs == "new_study":
+			v.Needs = "new_study"
+		}
+	default:
+		v.Status = "failed"
+	}
+	return v
 }
 
 type commentDelivery struct {
@@ -937,7 +1002,8 @@ func (h *H) listComments(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []listedComment{}
 	err := h.inWS(r, func(tx *store.Tx, ws, who uuid.UUID) error {
-		if _, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id}); err != nil {
+		card, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id})
+		if err != nil {
 			return err
 		}
 		// Timeline lists exclude cancellations. A citation explicitly requests a
@@ -972,6 +1038,14 @@ func (h *H) listComments(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		replies, err := tx.Q.CommentReplies(r.Context(), db.CommentRepliesParams{WorkspaceID: ws, CardID: id})
+		if err != nil {
+			return err
+		}
+		replied := map[uuid.UUID]*commentReply{}
+		for _, cr := range replies {
+			replied[cr.CommentID] = replyView(cr, card)
+		}
 		went := map[uuid.UUID]*commentDelivery{}
 		for _, body := range receipts {
 			var d service.CommentDelivery
@@ -984,7 +1058,7 @@ func (h *H) listComments(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			out = append(out, listedComment{Comment: c, Delivery: went[c.ID], Attachments: commentFileViews(files)})
+			out = append(out, listedComment{Comment: c, Delivery: went[c.ID], Reply: replied[c.ID], Attachments: commentFileViews(files)})
 		}
 		return nil
 	})

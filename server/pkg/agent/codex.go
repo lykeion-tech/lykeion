@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"lykeion/server/internal/pricing"
 )
@@ -16,6 +18,10 @@ import (
 type Codex struct{ Bin string }
 
 const codexCredFile = "auth.json"
+
+// codexInterruptGrace is how long an interrupted Codex has to exit on SIGINT
+// before it is killed.
+var codexInterruptGrace = 5 * time.Second
 
 // codexToolFeatures and codexToolSettings turn off Codex's own tools: its
 // shell, code mode, skills, images, plans and questions.
@@ -173,7 +179,119 @@ func (c Codex) Execute(ctx context.Context, prompt string, o ExecOptions) (*Sess
 		cleanup(true)
 		return nil, err
 	}
-	return run(ctx, cmd, cleanup, parseCodex(model), func(res *Result, _ emitMessage) { res.Model = model }, o.OnMessage)
+	parse, finish := parseCodex(model), func(res *Result, _ emitMessage) { res.Model = model }
+	if o.Input != nil {
+		in := &codexInput{dir: o.Dir, open: map[string]int{}, done: make(chan struct{})}
+		parse, finish = in.parse(parse), in.finish(ctx, model)
+		go in.relay(o.Input)
+	}
+	return run(ctx, cmd, cleanup, parse, finish, o.OnMessage)
+}
+
+// codexInput takes messages for a running Codex turn. Codex exec reads no
+// input mid-turn, so a message waits until the session has started and no
+// item (a shell command, a tool call) is open, then the CLI is interrupted:
+// SIGINT, then the kill path. The turn ends cleanly with the message in
+// Result.Pending, for the caller to deliver by resuming the session.
+type codexInput struct {
+	dir                                                string
+	mu                                                 sync.Mutex
+	open                                               map[string]int
+	pending                                            []string
+	started, ended, interrupted, failed, usage, closed bool
+	done                                               chan struct{}
+}
+
+func (in *codexInput) relay(input <-chan string) {
+	for {
+		select {
+		case <-in.done:
+			return
+		case text, ok := <-input:
+			if !ok {
+				return
+			}
+			in.mu.Lock()
+			// A message arriving as the turn ends has nowhere to go.
+			if !in.closed {
+				in.pending = append(in.pending, text)
+				in.interrupt()
+			}
+			in.mu.Unlock()
+		}
+	}
+}
+
+// interrupt stops the turn once a message waits and nothing is open. Call
+// with mu held.
+func (in *codexInput) interrupt() {
+	if in.interrupted || in.ended || !in.started || len(in.pending) == 0 || len(in.open) > 0 {
+		return
+	}
+	in.interrupted = true
+	go func() {
+		_ = interruptProcessTree(in.dir)
+		select {
+		case <-in.done:
+		case <-time.After(codexInterruptGrace):
+			_ = stopProcessTree(in.dir)
+		}
+	}()
+}
+
+func (in *codexInput) parse(next parser) parser {
+	return func(line []byte, emit emitMessage, res *Result) (bool, error) {
+		ended, err := next(line, emit, res)
+		var ev struct {
+			Type string `json:"type"`
+			Item struct {
+				ID string `json:"id"`
+			} `json:"item"`
+		}
+		_ = json.Unmarshal(line, &ev)
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		switch ev.Type {
+		case "thread.started":
+			in.started = true
+		case "item.started":
+			in.open[ev.Item.ID]++
+		case "item.completed":
+			if in.open[ev.Item.ID]--; in.open[ev.Item.ID] <= 0 {
+				delete(in.open, ev.Item.ID)
+			}
+		case "turn.completed":
+			in.usage = true
+		}
+		in.failed = in.failed || err != nil
+		in.ended = in.ended || ended
+		in.interrupt()
+		return ended, err
+	}
+}
+
+func (in *codexInput) finish(ctx context.Context, model string) func(*Result, emitMessage) {
+	return func(res *Result, emit emitMessage) {
+		res.Model = model
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		in.closed = true
+		close(in.done)
+		// Undelivered messages go back even with an error: the caller must
+		// give them back to the server if it can't deliver them.
+		res.Pending = in.pending
+		if !in.interrupted {
+			return
+		}
+		// The exit the interrupt caused is no failure; a bad event still is.
+		if !in.failed && ctx.Err() == nil {
+			res.Err, res.Reason = nil, ""
+		}
+		if !in.usage {
+			// Usage arrives only with turn.completed: flag the cost, never zero.
+			emit(Message{Type: "status", Content: raw(map[string]any{"type": "accounting", "model": model, "policy": "api_list_price_estimate", "priced": false, "conservative_upper_bound": false, "message": "Codex was interrupted to take a message before it reported this turn's usage, so the turn's cost is unknown."})})
+		}
+	}
 }
 
 // personalClash names a personal MCP entry that shares a Lykeion entry's name.
