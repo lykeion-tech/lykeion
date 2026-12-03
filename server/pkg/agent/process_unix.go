@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 )
 
 func configureProcess(cmd *exec.Cmd) error {
@@ -47,8 +48,16 @@ func interruptProcessTree(dir string) error {
 	if err != nil {
 		return err
 	}
-	members, err := processGroupMembers(owner.PID)
-	if err != nil && !errors.Is(err, errProcessObservationIncomplete) {
+	// A scan races every exiting process on the machine; retry it until it
+	// completes, as the kill path does, or the kill fallback takes over.
+	var members []groupMember
+	for range int(processExitTimeout / processPollInterval) {
+		if members, err = processGroupMembers(owner.PID); !errors.Is(err, errProcessObservationIncomplete) {
+			break
+		}
+		time.Sleep(processPollInterval)
+	}
+	if err != nil {
 		return err
 	}
 	for _, m := range members {
