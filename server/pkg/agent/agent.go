@@ -119,6 +119,9 @@ type Result struct {
 	// ClaudeSnapshot is the cumulative usage baseline for resuming SessionID,
 	// present only after a clean terminal result.
 	ClaudeSnapshot []byte
+	// Pending are Input messages received but not delivered: the turn was
+	// interrupted to deliver them by resuming SessionID.
+	Pending []string
 }
 type Session struct {
 	Messages <-chan Message

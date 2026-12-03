@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -242,5 +243,68 @@ func TestLaunchPreflightsSnapshotWithoutOwnedReservations(t *testing.T) {
 	<-done
 	if preflights.Load() != 1 {
 		t.Fatalf("preflights=%d", preflights.Load())
+	}
+}
+
+// A comment posted while a Codex hand-in run works stops its turn, which the
+// daemon resumes with the comment in the same attempt; the study page can
+// say it reached the running turn.
+func TestDaemonResumesCodexWithComment(t *testing.T) {
+	old := commentPoll
+	commentPoll = 20 * time.Millisecond
+	t.Cleanup(func() { commentPoll = old })
+	f := fixture(t)
+	f.cfg.Harnesses["codex"] = f.cfg.Harnesses["claude"]
+	_, err := f.env.Owner.Exec(t.Context(), "UPDATE agent_run SET harness='codex', requested_model='gpt-5.6-sol' WHERE id=$1", f.id)
+	must(t, err)
+	var mu sync.Mutex
+	var calls []execCall
+	f.cfg.NewBackend = func(string, string) (agent.Backend, error) {
+		return backendFunc(func(_ context.Context, p string, o agent.ExecOptions) (*agent.Session, error) {
+			mu.Lock()
+			calls = append(calls, execCall{p, o.Resume, o.OutputSchema})
+			n := len(calls)
+			mu.Unlock()
+			res := agent.Result{SessionID: "thread-1", Output: `{"done":true}`, Usage: []agent.Usage{{Model: "gpt-5.6-sol", InputTokens: 10, OutputTokens: 1}}}
+			if n == 1 {
+				if o.Input == nil {
+					t.Error("the Codex turn takes no comments")
+				} else {
+					_, err := f.env.Owner.Exec(context.Background(), "INSERT INTO comment (workspace_id, card_id, author_id, body) VALUES ($1, $2, $3, 'Use human cohorts.')", f.ws, f.card, f.user)
+					must(t, err)
+					select {
+					case got := <-o.Input:
+						res.Output, res.Pending = "", []string{got}
+					case <-time.After(5 * time.Second):
+						t.Error("no comment reached the turn")
+					}
+				}
+			}
+			msgs := make(chan agent.Message)
+			close(msgs)
+			done := make(chan agent.Result, 1)
+			done <- res
+			close(done)
+			return &agent.Session{Messages: msgs, Done: done}, nil
+		}), nil
+	}
+	cancel, done := startDaemon(t, f.cfg)
+	waitFor(t, func() bool { s := f.status(t); return s == "completed" || s == "failed" })
+	stopDaemon(t, cancel, done)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 2 || calls[0].resume != "" || calls[1].resume != "thread-1" || !strings.Contains(calls[1].prompt, "A researcher commented on the study.") || !strings.Contains(calls[1].prompt, "\nUse human cohorts.\n") {
+		t.Fatalf("calls %+v", calls)
+	}
+	var status string
+	var attempt int32
+	must(t, f.env.Owner.QueryRow(t.Context(), "SELECT status, attempt FROM agent_run WHERE id=$1", f.id).Scan(&status, &attempt))
+	if status != "completed" || attempt != 1 {
+		t.Fatalf("run %s on attempt %d", status, attempt)
+	}
+	var how string
+	must(t, f.env.Owner.QueryRow(t.Context(), "SELECT body->>'how' FROM record WHERE card_id = $1 AND kind = 'comment_delivery'", f.card).Scan(&how))
+	if how != "running_turn" {
+		t.Fatalf("receipt says %q", how)
 	}
 }

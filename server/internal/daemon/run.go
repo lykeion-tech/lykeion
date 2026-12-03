@@ -259,8 +259,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	// shell can read it from its MCP config or environment, and a transcript
 	// is read by the whole workspace.
 	var doorToken []byte
-	// A report run, like a lab question, may call nothing but its answer.
-	report := c.AgentRun.Kind == "report"
+	// A report run, like a lab question, may call nothing but its answer. A
+	// reply run, the owner's follow-up on a study, is run as one.
+	report := c.AgentRun.Kind == "report" || c.AgentRun.Kind == "reply"
 	webSearch := !lab && !report && guest == ""
 	fence := func(harness string, m agent.Message) (bool, string) {
 		return agent.Fenced(harness, m, webSearch)
@@ -423,10 +424,11 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 		return nil
 	}
-	// A Claude turn that hands in takes comments while it runs. Codex can't
-	// take input mid-turn: its comments wait for the leader or the next run.
-	// A report run belongs to a finished study and takes none.
-	takesComments := c.AgentRun.Harness == "claude" && c.OutputSchema != "" && c.AgentRun.CardID != nil && c.AgentRun.Kind != "report"
+	// A turn that hands in takes comments while it runs. Claude reads them as
+	// further user messages; Codex can't take input mid-turn, so its turn
+	// stops between items and execute resumes the session with them. A report
+	// or reply run answers a brief and takes none.
+	takesComments := (c.AgentRun.Harness == "claude" || c.AgentRun.Harness == "codex") && c.OutputSchema != "" && c.AgentRun.CardID != nil && !report
 	// Recheck cancellations immediately before launch, after setup. The frozen
 	// prompt does not absorb comments posted after enqueue.
 	var launchComments service.CommentLaunch
@@ -459,10 +461,10 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 		return err
 	}
-	// execute returns the launch error, or the result and the stream error.
-	execute := func() (res agent.Result, streamErr, launchErr error) {
+	// turn runs one CLI session segment: the launch error, or the result and
+	// the stream error.
+	turn := func(prompt string, turnOpts agent.ExecOptions) (res agent.Result, streamErr, launchErr error) {
 		lastTextSeq = 0
-		turnOpts := opts
 		if takesComments {
 			input := make(chan string, 16)
 			turnCtx, endTurn := context.WithCancel(runCtx)
@@ -501,6 +503,30 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 		streamErr = errors.Join(streamErr, sandboxNote(res.Err))
 		return res, streamErr, nil
+	}
+	// execute runs the turn. A turn stopped to take comments (Codex) resumes
+	// its session with them, in the same attempt, until one ends without.
+	execute := func() (agent.Result, error, error) {
+		res, streamErr, launchErr := turn(prompt, opts)
+		for launchErr == nil && streamErr == nil && res.Err == nil && len(res.Pending) > 0 && res.SessionID != "" && runCtx.Err() == nil {
+			more := opts
+			more.Resume, more.ClaudeBaseline = res.SessionID, res.ClaudeSnapshot
+			next, nextStream, err := turn(strings.Join(res.Pending, "\n\n"), more)
+			next.Usage = addUsage(res.Usage, next.Usage)
+			if err != nil {
+				res.Err = err
+				return res, nextStream, nil
+			}
+			if next.ResumeRefused {
+				next.ResumeRefused = false
+				next.Err = errors.Join(next.Err, errors.New("the CLI refused to resume session "+res.SessionID+" with a comment"))
+			}
+			if next.SessionID == "" {
+				next.SessionID = res.SessionID
+			}
+			res, streamErr = next, nextStream
+		}
+		return res, streamErr, launchErr
 	}
 	res, streamErr, launchErr := execute()
 	if launchErr != nil {

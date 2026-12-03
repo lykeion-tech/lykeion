@@ -39,3 +39,35 @@ func killProcessTree(cmd *exec.Cmd) error {
 	}
 	return err
 }
+
+// interruptProcessTree sends SIGINT to the run in dir, sparing the
+// supervisor, which must outlive its child to record how it exited.
+func interruptProcessTree(dir string) error {
+	owner, err := readProcess(dir)
+	if err != nil {
+		return err
+	}
+	members, err := processGroupMembers(owner.PID)
+	if err != nil && !errors.Is(err, errProcessObservationIncomplete) {
+		return err
+	}
+	for _, m := range members {
+		if m.owner.PID == owner.PID || m.exited {
+			continue
+		}
+		if same, _ := sameProcess(m.owner); same {
+			_ = syscall.Kill(m.owner.PID, syscall.SIGINT)
+		}
+	}
+	return nil
+}
+
+// stopProcessTree is killProcessTree for a run known by its folder.
+func stopProcessTree(dir string) error {
+	owner, err := readProcess(dir)
+	if err != nil {
+		return err
+	}
+	_, err = signalOwned(owner)
+	return err
+}
