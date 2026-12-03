@@ -56,9 +56,9 @@ func leads(role string) bool { return role == "leader" || role == "agent" }
 
 // IsMember says whether a run's role is a Team member's name rather than the
 // leader, the auditor, a study's single agent or one of Validation's system
-// runs, the objector and the rerun.
+// runs, the objector and the rerun, or a study's report or reply run.
 func IsMember(role string) bool {
-	return !slices.Contains([]string{"", "leader", "auditor", "agent", "objector", "rerun"}, role)
+	return !slices.Contains([]string{"", "leader", "auditor", "agent", "objector", "rerun", "reporter", "replier"}, role)
 }
 
 func inFlight(status string) bool {

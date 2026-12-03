@@ -23,9 +23,11 @@ UPDATE card SET legacy_column = CASE WHEN board_column = @board_column THEN lega
   round = @round, handoff_note = @handoff_note, block_kind = @block_kind, question = @question, version = version + 1
 WHERE id = @id AND workspace_id = @workspace_id;
 
+-- A column round's runs that work the stage: report and reply runs only
+-- share its column and round, and never move the study.
 -- name: RoundAgentRuns :many
 SELECT * FROM agent_run WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid
-  AND board_column = @board_column AND round = @round ORDER BY created_at;
+  AND board_column = @board_column AND round = @round AND kind NOT IN ('report', 'reply') ORDER BY created_at;
 
 -- A member's run of a column's round that has not ended: queued, dispatched
 -- or running. Members are every role but the leader, the auditor, a study's

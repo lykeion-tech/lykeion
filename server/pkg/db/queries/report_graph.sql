@@ -96,6 +96,17 @@ SELECT EXISTS (SELECT 1 FROM agent_run
   WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'role' AND harness IN ('claude', 'codex')
     AND status IN ('dispatched', 'running') AND (sqlc.narg(target)::uuid IS NULL OR id = sqlc.narg(target)::uuid));
 
+-- name: CommentHasReply :one
+SELECT EXISTS (SELECT 1 FROM comment_reply WHERE workspace_id = @workspace_id AND comment_id = @comment_id);
+
+-- The owner messages of the last day whose reply was never queued; see
+-- unanswered_owner_comments(); reply_run_id is the zero id for a message aimed
+-- at no run.
+-- name: UnansweredOwnerComments :many
+SELECT workspace_id::uuid AS workspace_id, card_id::uuid AS card_id, comment_id::uuid AS comment_id,
+  author_id::uuid AS author_id, COALESCE(reply_run_id, '00000000-0000-0000-0000-000000000000')::uuid AS reply_run_id
+FROM unanswered_owner_comments();
+
 -- name: LinkCommentReply :exec
 INSERT INTO comment_reply (workspace_id, comment_id, agent_run_id)
 VALUES (@workspace_id, @comment_id, @agent_run_id)

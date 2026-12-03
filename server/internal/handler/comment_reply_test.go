@@ -358,3 +358,17 @@ func (l *teamLab) claimWork(t *testing.T) teamRun {
 		}
 	}
 }
+
+// A reply run sharing the leader's round is never a member's work to collect.
+func TestReplyRunIsNotMemberWork(t *testing.T) {
+	l, leader := groundingLab(t)
+	var reply string
+	if err := l.s.Env.Owner.QueryRow(t.Context(), `INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, board_column, round, role, harness, prompt, continuity_scope, status, completed_at)
+		SELECT t.workspace_id, 'reply', t.card_id, t.responsible_user_id, t.board_column, t.round, 'replier', t.harness, 'p', 'reply:' || t.card_id::text, 'completed', now()
+		FROM agent_run t WHERE t.id = $1 RETURNING id::text`, leader.id).Scan(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := l.result(t, leader.token, reply); code != 404 {
+		t.Fatalf("the leader collected a reply run as member work: %d %+v", code, out)
+	}
+}

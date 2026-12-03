@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -28,6 +29,10 @@ import (
 func (e *Engine) queueReply(ctx context.Context, tx *store.Tx, c db.Card, comment db.Comment) (bool, error) {
 	if comment.AuthorID != c.OwnerID {
 		return false, nil
+	}
+	// A message is answered once, whether by its wake or by the tick's sweep.
+	if done, err := tx.Q.CommentHasReply(ctx, db.CommentHasReplyParams{WorkspaceID: tx.WS, CommentID: comment.ID}); err != nil || done {
+		return false, err
 	}
 	busy, err := tx.Q.StudyAgentMidTurn(ctx, db.StudyAgentMidTurnParams{WorkspaceID: tx.WS, CardID: c.ID, Target: comment.ReplyRunID})
 	if err != nil || busy {
@@ -66,6 +71,33 @@ func (e *Engine) queueReply(ctx context.Context, tx *store.Tx, c db.Card, commen
 		}
 	}
 	return true, e.RefreshReply(ctx, tx, run)
+}
+
+// answerLostComments queues the replies whose wake after a message was lost:
+// see unanswered_owner_comments(). Each study is answered in its own
+// workspace's transaction, under the same rules as the wake.
+func (e *Engine) answerLostComments(ctx context.Context) error {
+	rows, err := e.Store.Global().UnansweredOwnerComments(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		comment := db.Comment{ID: r.CommentID, CardID: r.CardID, AuthorID: r.AuthorID}
+		if r.ReplyRunID != uuid.Nil {
+			comment.ReplyRunID = &r.ReplyRunID
+		}
+		if err := e.Store.InWorkspace(ctx, r.WorkspaceID, uuid.Nil, func(tx *store.Tx) error {
+			c, err := lockCard(ctx, tx, r.CardID)
+			if err != nil {
+				return err
+			}
+			_, err = e.queueReply(ctx, tx, c, comment)
+			return err
+		}); err != nil {
+			slog.Error("answer lost comment", "comment", r.CommentID, "err", err)
+		}
+	}
+	return nil
 }
 
 // RefreshReply rebuilds a queued reply run's prompt from the messages it

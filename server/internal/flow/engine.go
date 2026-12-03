@@ -103,6 +103,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err := e.resumeReports(ctx); err != nil {
 		slog.Error("resume reports", "err", err)
 	}
+	if err := e.answerLostComments(ctx); err != nil {
+		slog.Error("answer lost comments", "err", err)
+	}
 	cands, err := e.Store.Global().BoardCandidates(ctx)
 	if err != nil {
 		return err

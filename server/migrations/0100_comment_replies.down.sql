@@ -1,3 +1,20 @@
+DROP INDEX comment_created;
+DROP FUNCTION unanswered_owner_comments();
+CREATE OR REPLACE FUNCTION board_candidates() RETURNS TABLE (workspace_id uuid, card_id uuid, board_column text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT c.workspace_id, c.id, c.board_column FROM card c
+  WHERE c.ending = '' AND c.flag = '' AND c.state = 'working'
+    AND c.board_column IN ('grounding', 'hypotheses', 'experimentation', 'validation')
+    AND (NOT EXISTS (
+          SELECT 1 FROM agent_run t WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id
+            AND t.board_column = c.board_column AND t.round = c.round
+            AND t.status IN ('queued', 'dispatched', 'running'))
+        OR EXISTS (
+          SELECT 1 FROM agent_run t WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id
+            AND t.board_column = c.board_column AND t.round = c.round
+            AND t.status IN ('completed', 'failed', 'cancelled')))
+$$;
+
 DROP TRIGGER study_run_worker_at_enqueue ON agent_run;
 CREATE TRIGGER study_run_worker_at_enqueue AFTER INSERT ON agent_run
 FOR EACH ROW WHEN (NEW.card_id IS NOT NULL AND NEW.kind IN ('role','rerun','report')) EXECUTE FUNCTION snapshot_study_run_worker();

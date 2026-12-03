@@ -11,6 +11,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const commentHasReply = `-- name: CommentHasReply :one
+SELECT EXISTS (SELECT 1 FROM comment_reply WHERE workspace_id = $1 AND comment_id = $2)
+`
+
+type CommentHasReplyParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CommentID   uuid.UUID `json:"comment_id"`
+}
+
+func (q *Queries) CommentHasReply(ctx context.Context, arg CommentHasReplyParams) (bool, error) {
+	row := q.db.QueryRow(ctx, commentHasReply, arg.WorkspaceID, arg.CommentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const commentReplies = `-- name: CommentReplies :many
 SELECT cr.comment_id, cr.agent_run_id, t.status,
   COALESCE(agent_run_waiting(t.workspace_id, t.id), '')::text AS waiting,
@@ -1054,6 +1070,49 @@ func (q *Queries) StudyLeadCandidates(ctx context.Context, arg StudyLeadCandidat
 			&i.FirstStartedAt,
 			&i.LegacyUnverifiedStarted,
 			&i.RequiresOutputAttestation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unansweredOwnerComments = `-- name: UnansweredOwnerComments :many
+SELECT workspace_id::uuid AS workspace_id, card_id::uuid AS card_id, comment_id::uuid AS comment_id,
+  author_id::uuid AS author_id, COALESCE(reply_run_id, '00000000-0000-0000-0000-000000000000')::uuid AS reply_run_id
+FROM unanswered_owner_comments()
+`
+
+type UnansweredOwnerCommentsRow struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+	CommentID   uuid.UUID `json:"comment_id"`
+	AuthorID    uuid.UUID `json:"author_id"`
+	ReplyRunID  uuid.UUID `json:"reply_run_id"`
+}
+
+// The owner messages of the last day whose reply was never queued; see
+// unanswered_owner_comments(); reply_run_id is the zero id for a message aimed
+// at no run.
+func (q *Queries) UnansweredOwnerComments(ctx context.Context) ([]UnansweredOwnerCommentsRow, error) {
+	rows, err := q.db.Query(ctx, unansweredOwnerComments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnansweredOwnerCommentsRow
+	for rows.Next() {
+		var i UnansweredOwnerCommentsRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.CardID,
+			&i.CommentID,
+			&i.AuthorID,
+			&i.ReplyRunID,
 		); err != nil {
 			return nil, err
 		}
