@@ -425,10 +425,11 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		return nil
 	}
 	// A turn that hands in takes comments while it runs. Claude reads them as
-	// further user messages; Codex can't take input mid-turn, so its turn
-	// stops between items and execute resumes the session with them. A report
-	// or reply run answers a brief and takes none.
-	takesComments := (c.AgentRun.Harness == "claude" || c.AgentRun.Harness == "codex") && c.OutputSchema != "" && c.AgentRun.CardID != nil && !report
+	// further user messages; Codex can't take input mid-turn, so, when the
+	// daemon steers Codex, its turn stops between items and execute resumes
+	// the session with them; otherwise its comments wait for the next run. A
+	// report or reply run answers a brief and takes none.
+	takesComments := (c.AgentRun.Harness == "claude" || c.AgentRun.Harness == "codex" && d.cfg.CodexSteering) && c.OutputSchema != "" && c.AgentRun.CardID != nil && !report
 	// Recheck cancellations immediately before launch, after setup. The frozen
 	// prompt does not absorb comments posted after enqueue.
 	var launchComments service.CommentLaunch
@@ -562,10 +563,13 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			if err != nil || next.ResumeRefused {
 				// The comments never reached the agent.
 				release(pending)
-				if err == nil {
-					err = errors.New("the CLI refused to resume session " + res.SessionID + " with a comment")
+				res.Usage = next.Usage
+				if err != nil {
+					// Like a first launch that failed: the run fails and its
+					// session is not kept.
+					return res, errors.Join(streamErr, nextStream), err
 				}
-				res.Usage, res.Err = next.Usage, errors.Join(next.Err, err)
+				res.Err = errors.Join(next.Err, errors.New("the CLI refused to resume session "+res.SessionID+" with a comment"))
 				return res, errors.Join(streamErr, nextStream), launchErr
 			}
 			if next.SessionID == "" {
@@ -577,6 +581,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	}
 	res, streamErr, launchErr := execute()
 	if launchErr != nil {
+		// A resumed segment that failed to launch still reports the work
+		// its earlier segments did.
+		r.Usage = res.Usage
 		fail(launchErr)
 		return errors.Join(d.abandonContinuity(cont), streamErr)
 	}

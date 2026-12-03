@@ -230,7 +230,8 @@ func daemonCmd(e *env) *cobra.Command {
 			return err
 		}
 		cfg := daemon.Config{Server: e.cfg.Server, Token: e.cfg.Token, StateDir: stateDir(e),
-			Home: home, Device: host, Harnesses: h, Slots: slots, EnvDir: envRoot, Bases: envs.NewBoundedBases(envRoot), Profile: os.Getenv("LYK_DAEMON_PROFILE"), HealthPath: healthFile(e)}
+			Home: home, Device: host, Harnesses: h, Slots: slots, EnvDir: envRoot, Bases: envs.NewBoundedBases(envRoot), Profile: os.Getenv("LYK_DAEMON_PROFILE"), HealthPath: healthFile(e),
+			CodexSteering: os.Getenv("LYK_CODEX_STEERING") == "1"}
 		if ownerNonce != "" {
 			cfg.Ready = func() error { return writeOwner(pidFile(e), owner) }
 			cfg.OnExit = func() {

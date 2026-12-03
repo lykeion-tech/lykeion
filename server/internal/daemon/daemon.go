@@ -46,6 +46,10 @@ type Config struct {
 	// Preflight, when non-nil, replaces the daemon's check of a CLI; an
 	// empty reason means healthy.
 	Preflight func(ctx context.Context, harness string) (reason, detail string)
+	// CodexSteering lets a running Codex turn take comments: the turn stops
+	// between items and resumes its session with them. Off, a Codex run's
+	// comments wait for the next run. Claude turns always take them.
+	CodexSteering bool
 }
 
 // DefaultSlots is how many agent runs a daemon runs at once unless told
@@ -261,6 +265,7 @@ func Run(ctx context.Context, cfg Config) error {
 		d.versions[h] = agent.DetectVersion(ctx, bin)
 	}
 	d.platform = agent.DetectPlatform(ctx)
+	d.platform.CodexSteering = d.cfg.CodexSteering
 	if err = d.register(ctx, id); err != nil {
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return nil
