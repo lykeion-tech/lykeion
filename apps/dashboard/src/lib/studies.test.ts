@@ -168,6 +168,7 @@ describe('study labels', () => {
     expect(studies.runLabel({ kind: 'role', role: 'leader', agent_name: 'Leader' })).toBe('Leader');
     expect(studies.runLabel({ kind: 'role', role: 'rerun', agent_name: null })).toBe('Rerun');
     expect(roleLabel('reporter')).toBe('Report');
+    expect(roleLabel('replier')).toBe('Reply');
   });
   it('says how long ago', () => {
     const now = Date.parse('2026-10-15T12:00:00Z');

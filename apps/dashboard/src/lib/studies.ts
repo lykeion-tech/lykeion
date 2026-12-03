@@ -109,8 +109,9 @@ export function stopReason(text: string): string {
   return text.trim() || 'Stopped by user';
 }
 export function roleLabel(role: string): string {
-  // The report run's role; its runs read as the report they build.
+  // The report and reply runs' roles read as what they make.
   if (role === 'reporter') return 'Report';
+  if (role === 'replier') return 'Reply';
   const words = role.replace(/-/g, ' ');
   return words ? words[0]!.toUpperCase() + words.slice(1) : '';
 }
