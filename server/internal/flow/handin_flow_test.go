@@ -106,10 +106,11 @@ func TestCouldNotDoAsksTheOwner(t *testing.T) {
 	if q := l.runs(t, c.ID); len(q) != 0 {
 		t.Fatalf("could_not_do queued %d runs", len(q))
 	}
-	l.e.OnComment(l.ws, c.ID, l.owner, "Use the GTEx data instead.")
+	l.sayLeaves(t, c.ID, l.owner, "Use the GTEx data instead.")
+	l.redo(t, c.ID, l.owner, "Use the GTEx data instead.")
 	got = l.card(t, c.ID)
 	if got.State != "working" || got.Round != c.Round+1 || got.Redos != c.Redos {
-		t.Fatalf("after the owner's comment: %s round %d redos %d", got.State, got.Round, got.Redos)
+		t.Fatalf("after the owner's redo: %s round %d redos %d", got.State, got.Round, got.Redos)
 	}
 	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND cause = 'could_not_do' AND resolved_at IS NULL", c.ID); n != 0 {
 		t.Fatalf("the comment left %d could_not_do items open", n)
@@ -151,9 +152,10 @@ func TestLeadHandInInvalidRedoesThenBlocks(t *testing.T) {
 	if q := l.runs(t, c.ID); len(q) != 0 {
 		t.Fatalf("a blocked study queued %d runs", len(q))
 	}
-	l.e.OnComment(l.ws, c.ID, l.owner, "Name a control for every hypothesis.")
+	l.sayLeaves(t, c.ID, l.owner, "Name a control for every hypothesis.")
+	l.redo(t, c.ID, l.owner, "Name a control for every hypothesis.")
 	if got = l.card(t, c.ID); got.State != "working" || got.Round != c.Round+2 {
-		t.Fatalf("after the owner's comment: %s round %d", got.State, got.Round)
+		t.Fatalf("after the owner's redo: %s round %d", got.State, got.Round)
 	}
 	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND kind = 'blocked' AND resolved_at IS NULL", c.ID); n != 0 {
 		t.Fatalf("the comment left %d blocked items open", n)
@@ -194,7 +196,7 @@ func TestAWorkingStudysCommentQueuesNoRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1", c.ID)
-	l.e.OnComment(l.ws, c.ID, l.owner, "How is it going?")
+	l.say(t, c, l.owner, "How is it going?")
 	if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1", c.ID); n != before {
 		t.Fatalf("a comment on a working study queued %d runs", n-before)
 	}
@@ -214,7 +216,7 @@ func TestFileComposerDuringRunQueuesSuccessorBeforeReview(t *testing.T) {
 	if _, err := l.env.Owner.Exec(t.Context(), `INSERT INTO attachment(id, workspace_id, uploader_id, comment_id, name, content_type, size_bytes, sha256, blob_key) VALUES($1,$2,$3,$4,'data.csv','text/csv',4,'hash','test-blob')`, file, l.ws, l.owner, comment.ID); err != nil {
 		t.Fatal(err)
 	}
-	l.e.OnComment(l.ws, c.ID, l.owner, comment.Body)
+	l.e.OnComment(l.ws, c.ID, l.owner, comment.ID, nil)
 	if q := l.runs(t, c.ID); len(q) != 0 {
 		t.Fatalf("queued while run active: %+v", q)
 	}
@@ -277,11 +279,7 @@ func TestComposerFollowUpKeepsCurrentScope(t *testing.T) {
 			if _, err := l.env.Owner.Exec(t.Context(), "UPDATE agent_run SET status='completed' WHERE id=$1", old.ID); err != nil {
 				t.Fatal(err)
 			}
-			l.in(t, func(tx *store.Tx) error {
-				_, err := tx.Q.CreateComment(t.Context(), db.CreateCommentParams{WorkspaceID: l.ws, CardID: c.ID, AuthorID: l.owner, Body: "Check the independent control cohort."})
-				return err
-			})
-			l.e.OnComment(l.ws, c.ID, l.owner, "Check the independent control cohort.")
+			l.say(t, c, l.owner, "Check the independent control cohort.")
 			q := l.runs(t, c.ID)
 			if len(q) != 1 || q[0].Role != role || !strings.Contains(q[0].Prompt, "Check the independent control cohort.") {
 				t.Fatalf("follow-up runs: %+v", q)
@@ -315,6 +313,47 @@ func (l *lab) composer(t *testing.T, c db.Card, body string, reply *uuid.UUID) d
 	return out
 }
 
+// say posts body on c as author and wakes the engine, as the comments
+// endpoint does once the comment commits.
+func (l *lab) say(t *testing.T, c db.Card, author uuid.UUID, body string) db.Comment {
+	t.Helper()
+	var out db.Comment
+	l.in(t, func(tx *store.Tx) (err error) {
+		out, err = tx.Q.CreateComment(t.Context(), db.CreateCommentParams{WorkspaceID: l.ws, CardID: c.ID, AuthorID: author, Body: body})
+		return err
+	})
+	l.e.OnComment(l.ws, c.ID, author, out.ID, nil)
+	return out
+}
+
+// sayLeaves has author comment on a stopped study and checks the comment
+// leaves it as it was: a comment never redoes or reopens a study.
+func (l *lab) sayLeaves(t *testing.T, card uuid.UUID, author uuid.UUID, body string) {
+	t.Helper()
+	before := l.card(t, card)
+	l.say(t, before, author, body)
+	if got := l.card(t, card); got.State != before.State || got.Round != before.Round || got.BlockKind != before.BlockKind || got.BoardColumn != before.BoardColumn {
+		t.Fatalf("a comment moved the study: %s %q round %d → %s %q round %d", before.State, before.BlockKind, before.Round, got.State, got.BlockKind, got.Round)
+	}
+}
+
+// redo restarts a blocked study's column for user, as the owner's redo does.
+func (l *lab) redo(t *testing.T, card uuid.UUID, user uuid.UUID, guidance string) {
+	t.Helper()
+	restart := false
+	l.in(t, func(tx *store.Tx) error {
+		c, err := lockCard(t.Context(), tx, card)
+		if err != nil {
+			return err
+		}
+		restart, err = l.e.redo(t.Context(), tx, c, user, guidance)
+		return err
+	})
+	if restart {
+		l.e.Kick(l.ws, card)
+	}
+}
+
 func TestComposerFollowUpRecoveryAndFrozenInput(t *testing.T) {
 	l := newLab(t)
 	a := l.agent(t, "Curie", "codex", "", "Curie")
@@ -323,7 +362,7 @@ func TestComposerFollowUpRecoveryAndFrozenInput(t *testing.T) {
 	l.e.Kick(l.ws, c.ID)
 	old := l.latestRun(t, c.ID, "agent")
 	late := l.composer(t, c, "Later instruction stays pending.", nil)
-	l.e.OnComment(l.ws, c.ID, l.owner, late.Body)
+	l.e.OnComment(l.ws, c.ID, l.owner, late.ID, nil)
 	if q := l.runs(t, c.ID); len(q) != 1 || strings.Contains(q[0].Prompt, late.Body) {
 		t.Fatalf("mutated frozen queue: %+v", q)
 	}
@@ -446,7 +485,7 @@ func TestComposerResumesOnlyAfterAUserStopsTheLeaderAndSendsNewInput(t *testing.
 	if _, err := l.env.Owner.Exec(t.Context(), "UPDATE comment SET created_at=now()-interval '1 minute' WHERE id=$1", msg.ID); err != nil {
 		t.Fatal(err)
 	}
-	l.e.OnComment(l.ws, c.ID, l.owner, msg.Body)
+	l.e.OnComment(l.ws, c.ID, l.owner, msg.ID, nil)
 	if err := l.e.Advance(t.Context(), l.ws, c.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -576,8 +615,8 @@ func TestComposerFollowUpRequiresFreshHandInAndAudit(t *testing.T) {
 	if _, err := l.env.Owner.Exec(t.Context(), "UPDATE agent_run SET status='completed' WHERE id=$1", old.ID); err != nil {
 		t.Fatal(err)
 	}
-	l.composer(t, c, "Recheck the conclusion.", nil)
-	l.e.OnComment(l.ws, c.ID, l.owner, "Recheck the conclusion.")
+	recheck := l.composer(t, c, "Recheck the conclusion.", nil)
+	l.e.OnComment(l.ws, c.ID, l.owner, recheck.ID, nil)
 	next := l.latestRun(t, c.ID, "leader")
 	if next.ID == old.ID {
 		t.Fatal("no continuation")
@@ -625,7 +664,11 @@ func TestComposerFollowUpSendRacesSettlement(t *testing.T) {
 	wg.Add(3)
 	go func() { defer wg.Done(); l.settle(t, old, "completed", "", "") }()
 	for _, body := range []string{"Concurrent first instruction.", "Concurrent second instruction."} {
-		go func() { defer wg.Done(); l.composer(t, c, body, nil); l.e.OnComment(l.ws, c.ID, l.owner, body) }()
+		go func() {
+			defer wg.Done()
+			m := l.composer(t, c, body, nil)
+			l.e.OnComment(l.ws, c.ID, l.owner, m.ID, nil)
+		}()
 	}
 	wg.Wait()
 	if err := l.e.Tick(t.Context()); err != nil {
@@ -685,8 +728,8 @@ func TestComposerFollowUpFencesExpiredScoring(t *testing.T) {
 	if _, err := l.env.Owner.Exec(t.Context(), "UPDATE card SET gating_until=now()-interval '1 second' WHERE id=$1", c.ID); err != nil {
 		t.Fatal(err)
 	}
-	l.composer(t, c, "New input after scoring lease expired.", nil)
-	l.e.OnComment(l.ws, c.ID, l.owner, "New input after scoring lease expired.")
+	input := l.composer(t, c, "New input after scoring lease expired.", nil)
+	l.e.OnComment(l.ws, c.ID, l.owner, input.ID, nil)
 	if q := l.runs(t, c.ID); len(q) != 1 {
 		t.Fatalf("no follow-up: %+v", q)
 	}
@@ -739,7 +782,7 @@ func TestComposerDuringActiveScoringStaysInCurrentColumn(t *testing.T) {
 					t.Fatalf("snapshot: %v %v", ok, err)
 				}
 				msg := l.composer(t, c, "Recheck before leaving this column.", nil)
-				l.e.OnComment(l.ws, c.ID, l.owner, msg.Body)
+				l.e.OnComment(l.ws, c.ID, l.owner, msg.ID, nil)
 				answers := map[string]jev.ScoreAnswer{}
 				for _, cr := range in.criteria {
 					answers[cr.ID] = jev.ScoreAnswer{Score: 4}
@@ -818,7 +861,7 @@ func TestComposerPreservesEveryRoleAccessHold(t *testing.T) {
 						}
 					}
 					msg := l.composer(t, c, "Continue only after machine recovery.", nil)
-					l.e.OnComment(l.ws, c.ID, l.owner, msg.Body)
+					l.e.OnComment(l.ws, c.ID, l.owner, msg.ID, nil)
 					if err := l.e.Tick(t.Context()); err != nil {
 						t.Fatal(err)
 					}

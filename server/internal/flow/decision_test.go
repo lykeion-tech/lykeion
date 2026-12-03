@@ -167,10 +167,11 @@ func TestRedoReopensAParkedStudy(t *testing.T) {
 	if err := l.e.Decide(context.Background(), l.ws, item, l.owner, "park", ""); err != nil {
 		t.Fatal(err)
 	}
-	l.e.OnComment(l.ws, c.ID, l.owner, "Pick it up again with the GTEx data.")
+	l.sayLeaves(t, c.ID, l.owner, "Pick it up again with the GTEx data.")
+	l.redo(t, c.ID, l.owner, "Pick it up again with the GTEx data.")
 	got := l.card(t, c.ID)
 	if got.State != "working" || got.BlockKind != "" || got.Round != c.Round+1 || !strings.Contains(got.HandoffNote, "GTEx") {
-		t.Fatalf("after the owner's comment: %s %q round %d", got.State, got.BlockKind, got.Round)
+		t.Fatalf("after the owner's redo: %s %q round %d", got.State, got.BlockKind, got.Round)
 	}
 }
 
@@ -260,18 +261,14 @@ func (l *lab) colleague(t *testing.T, email string) uuid.UUID {
 	return u.ID
 }
 
-func TestAMemberMayReopenAParkedStudy(t *testing.T) {
+func TestAMembersCommentLeavesAParkedStudyParked(t *testing.T) {
 	l := newLab(t)
 	b := l.colleague(t, "b@lab.org")
 	c, item := l.heldStudy(t)
 	if err := l.e.Decide(context.Background(), l.ws, item, l.owner, "park", ""); err != nil {
 		t.Fatal(err)
 	}
-	l.e.OnComment(l.ws, c.ID, b, "I'll take it from here with GTEx.")
-	got := l.card(t, c.ID)
-	if got.State != "working" || got.BlockKind != "" || got.Round != c.Round+1 || !strings.Contains(got.HandoffNote, "GTEx") {
-		t.Fatalf("after a colleague's comment: %s %q round %d note %q", got.State, got.BlockKind, got.Round, got.HandoffNote)
-	}
+	l.sayLeaves(t, c.ID, b, "I'll take it from here with GTEx.")
 }
 
 func TestAColleagueCannotRedoALowScoreBlock(t *testing.T) {
@@ -281,17 +278,18 @@ func TestAColleagueCannotRedoALowScoreBlock(t *testing.T) {
 	if _, err := l.env.Owner.Exec(context.Background(), "UPDATE card SET block_kind = 'low_score' WHERE id = $1", c.ID); err != nil {
 		t.Fatal(err)
 	}
-	l.e.OnComment(l.ws, c.ID, b, "Redo it.")
-	if got := l.card(t, c.ID); got.State != "blocked" || got.Round != c.Round {
-		t.Fatalf("a colleague's comment moved a low-score block: %s round %d", got.State, got.Round)
-	}
+	l.sayLeaves(t, c.ID, b, "Redo it.")
 }
 
-func TestACommentThatRedoesDecidesTheStop(t *testing.T) {
+func TestARedoDecidesTheStopButACommentDoesNot(t *testing.T) {
 	l := newLab(t)
 	c, item := l.heldStudy(t)
-	l.e.OnComment(l.ws, c.ID, l.owner, "Use the GTEx data instead.")
+	l.sayLeaves(t, c.ID, l.owner, "Use the GTEx data instead.")
+	if status, _, _, _ := l.decision(t, item); status != "open" {
+		t.Fatalf("a comment decided the stop: %s", status)
+	}
+	l.redo(t, c.ID, l.owner, "Use the GTEx data instead.")
 	if status, chosen, guidance, by := l.decision(t, item); status != "decided" || chosen != "redo" || guidance != "Use the GTEx data instead." || by == nil || *by != l.owner {
-		t.Fatalf("item after the owner's comment: %s %s %q %v", status, chosen, guidance, by)
+		t.Fatalf("item after the owner's redo: %s %s %q %v", status, chosen, guidance, by)
 	}
 }

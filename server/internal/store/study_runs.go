@@ -61,18 +61,18 @@ func (t *Tx) LatestStudyRuns(ctx context.Context) ([]StudyRunRow, error) {
 func (t *Tx) studyRunRows(ctx context.Context, pageSQL string, args ...any) ([]StudyRunRow, error) {
 	rows, err := t.raw.Query(ctx, `WITH groups AS (
  SELECT r.card_id,r.board_column,r.round,min(r.created_at) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')) AS created,
- CASE WHEN NOT bool_or(r.legacy_unverified_started) FILTER(WHERE r.kind<>'report') THEN min(r.first_started_at) FILTER(WHERE r.kind<>'report') END AS started,
- CASE WHEN bool_and(r.completed_at IS NOT NULL) FILTER(WHERE r.kind<>'report')
- THEN max(r.completed_at) FILTER(WHERE r.kind<>'report') END AS ended,
- bool_or(r.kind<>'report' AND r.status='running') AS running,
- bool_or(r.kind<>'report' AND r.status='dispatched') AS dispatched,
- bool_or(r.kind<>'report' AND r.status='queued') AS queued,
+ CASE WHEN NOT bool_or(r.legacy_unverified_started) FILTER(WHERE r.kind NOT IN ('report','reply')) THEN min(r.first_started_at) FILTER(WHERE r.kind NOT IN ('report','reply')) END AS started,
+ CASE WHEN bool_and(r.completed_at IS NOT NULL) FILTER(WHERE r.kind NOT IN ('report','reply'))
+ THEN max(r.completed_at) FILTER(WHERE r.kind NOT IN ('report','reply')) END AS ended,
+ bool_or(r.kind NOT IN ('report','reply') AND r.status='running') AS running,
+ bool_or(r.kind NOT IN ('report','reply') AND r.status='dispatched') AS dispatched,
+ bool_or(r.kind NOT IN ('report','reply') AND r.status='queued') AS queued,
  (array_agg(r.status ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS last_status,
  (array_agg(w.agent_name ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS worker,
  (array_agg(w.team_name ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS team_name
  FROM agent_run r JOIN card c ON c.workspace_id=r.workspace_id AND c.id=r.card_id
  LEFT JOIN study_run_worker w ON w.workspace_id=r.workspace_id AND w.run_id=r.id
- WHERE r.workspace_id=$1 AND r.kind IN ('role','rerun','report') AND r.card_id IS NOT NULL AND ($2::uuid IS NULL OR c.research_id=$2)
+ WHERE r.workspace_id=$1 AND r.kind IN ('role','rerun','report','reply') AND r.card_id IS NOT NULL AND ($2::uuid IS NULL OR c.research_id=$2)
  AND r.board_column IN ('grounding','hypotheses','experimentation','validation') AND r.round>0
  AND ($3::uuid IS NULL OR (r.card_id,r.board_column,r.round)=($3,$4::text,$5::int))
  GROUP BY r.card_id,r.board_column,r.round HAVING bool_or(r.kind='role' AND r.role IN ('leader','agent'))
@@ -150,7 +150,7 @@ func (t *Tx) StudyParticipantsForGroup(ctx context.Context, g RunGroup) ([]Study
  LEFT JOIN agent_run_machine_attempt m ON m.workspace_id=r.workspace_id AND m.agent_run_id=r.id AND m.attempt=n
  LEFT JOIN agent_run_receipt a ON a.workspace_id=r.workspace_id AND a.agent_run_id=r.id AND a.attempt=n
  ) attempts ON true
- WHERE r.workspace_id=$1 AND r.card_id=$2 AND r.board_column=$3 AND r.round=$4 AND r.kind IN ('role','rerun','report') ORDER BY r.created_at,r.id`, t.WS, g.CardID, g.Stage, g.Round)
+ WHERE r.workspace_id=$1 AND r.card_id=$2 AND r.board_column=$3 AND r.round=$4 AND r.kind IN ('role','rerun','report','reply') ORDER BY r.created_at,r.id`, t.WS, g.CardID, g.Stage, g.Round)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +172,7 @@ type StudyRunOutput struct {
 
 func (t *Tx) StudyRunOutputs(ctx context.Context, g RunGroup, id *uuid.UUID) ([]StudyRunOutput, error) {
 	rows, err := t.raw.Query(ctx, `WITH runs AS (
- SELECT id,attempt,created_at,kind,role FROM agent_run WHERE kind IN ('role','rerun','report') AND workspace_id=$1 AND card_id=$2 AND board_column=$3 AND round=$4
+ SELECT id,attempt,created_at,kind,role FROM agent_run WHERE kind IN ('role','rerun','report','reply') AND workspace_id=$1 AND card_id=$2 AND board_column=$3 AND round=$4
  ), files AS (
  SELECT o.id,o.key,coalesce(nullif(o.body->>'name',''),o.key) AS name,r.id AS run_id,o.blob_key,o.created_at
  FROM record o JOIN runs r ON r.id=o.agent_run_id
@@ -209,7 +209,7 @@ type StudyActivity struct {
 
 func (t *Tx) StudyRunActivity(ctx context.Context, g RunGroup) ([]StudyActivity, error) {
 	rows, err := t.raw.Query(ctx, `SELECT e.type,e.created_at,r.id FROM agent_run r JOIN event e ON e.workspace_id=r.workspace_id AND e.card_id=r.card_id
- AND e.payload->>'agent_run_id'=r.id::text WHERE r.workspace_id=$1 AND r.card_id=$2 AND r.board_column=$3 AND r.round=$4 AND r.kind IN ('role','rerun','report')
+ AND e.payload->>'agent_run_id'=r.id::text WHERE r.workspace_id=$1 AND r.card_id=$2 AND r.board_column=$3 AND r.round=$4 AND r.kind IN ('role','rerun','report','reply')
  AND e.recipient_id IS NULL AND e.type IN ('agent_run.queued','agent_run.dispatched','agent_run.started','agent_run.completed','agent_run.failed','agent_run.cancelled','agent_run.requeued')
  ORDER BY e.id DESC LIMIT 50`, t.WS, g.CardID, g.Stage, g.Round)
 	if err != nil {

@@ -76,9 +76,9 @@ RETURNING *;
 -- owner on the runtime the study's newest leading run used.
 -- name: InsertReplyAgentRun :one
 INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness,
-  pinned_runtime_id, prompt, continuity_scope)
+  pinned_runtime_id, prompt, skill, continuity_scope)
 SELECT c.workspace_id, 'reply', c.id, c.owner_id, sqlc.narg(agent_id), @board_column, @round, 'replier', @harness,
-  @pinned_runtime_id, @prompt, 'reply:' || c.id::text
+  @pinned_runtime_id, @prompt, @skill, 'reply:' || c.id::text
 FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @card_id
 RETURNING *;
 
@@ -87,6 +87,14 @@ RETURNING *;
 SELECT * FROM agent_run
 WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'reply' AND status = 'queued'
 ORDER BY created_at, id LIMIT 1;
+
+-- Whether an agent of the study is mid-turn and takes a comment itself: a
+-- role run on a CLI that reads comments while it works, or, for a comment
+-- aimed at one run, that run.
+-- name: StudyAgentMidTurn :one
+SELECT EXISTS (SELECT 1 FROM agent_run
+  WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'role' AND harness IN ('claude', 'codex')
+    AND status IN ('dispatched', 'running') AND (sqlc.narg(target)::uuid IS NULL OR id = sqlc.narg(target)::uuid));
 
 -- name: LinkCommentReply :exec
 INSERT INTO comment_reply (workspace_id, comment_id, agent_run_id)

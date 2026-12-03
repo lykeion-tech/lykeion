@@ -851,15 +851,6 @@ func bookkeeping(kind string) bool {
 	return false
 }
 
-// unblock restarts the column of a blocked study when its owner comments,
-// as redo does; any member's comment reopens a parked study.
-func (e *Engine) unblock(ctx context.Context, tx *store.Tx, c db.Card, author uuid.UUID, comment string) (bool, error) {
-	if author != c.OwnerID && c.BlockKind != "parked" {
-		return false, nil
-	}
-	return e.redo(ctx, tx, c, author, comment)
-}
-
 // redo restarts the column of a blocked study: one blocked by a second low
 // score or by its lead's failed runs (block kind low_score or none), held
 // because its lead could not do the column, or parked. The guidance becomes

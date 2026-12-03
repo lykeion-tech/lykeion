@@ -362,9 +362,10 @@ func TestLowRedoesOnceThenBlocks(t *testing.T) {
 	if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND round > $2", c.ID, got.Round); n != 0 {
 		t.Fatalf("a blocked study started %d runs", n)
 	}
-	// The owner's comment redoes the column afresh: its leader resumes no
-	// earlier attempt's session.
-	l.e.OnComment(l.ws, c.ID, l.owner, "Say what the data could not show.")
+	// The owner's comment leaves the column blocked; the owner's redo starts
+	// it afresh: its leader resumes no earlier attempt's session.
+	l.sayLeaves(t, c.ID, l.owner, "Say what the data could not show.")
+	l.redo(t, c.ID, l.owner, "Say what the data could not show.")
 	scopes := map[string]int{}
 	for _, r := range l.runs(t, c.ID) {
 		if r.Role == "leader" {

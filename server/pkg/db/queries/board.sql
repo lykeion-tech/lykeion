@@ -92,6 +92,14 @@ FROM board_candidates();
 -- name: SetWorkspaceSettings :exec
 UPDATE workspace SET settings = @settings WHERE id = @id;
 
+-- The study's in-flight runs that work its stages: all but its report and
+-- reply runs, which never move it.
+-- name: CardInflightStageRuns :many
+SELECT id FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id
+  AND kind NOT IN ('report', 'reply') AND status IN ('queued', 'dispatched', 'running')
+ORDER BY created_at, id;
+
 -- name: CardInflightAgentRuns :many
 SELECT id FROM agent_run
 WHERE workspace_id = @workspace_id AND card_id = @card_id

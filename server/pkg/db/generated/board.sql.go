@@ -139,6 +139,40 @@ func (q *Queries) CardInflightAgentRuns(ctx context.Context, arg CardInflightAge
 	return items, nil
 }
 
+const cardInflightStageRuns = `-- name: CardInflightStageRuns :many
+SELECT id FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2
+  AND kind NOT IN ('report', 'reply') AND status IN ('queued', 'dispatched', 'running')
+ORDER BY created_at, id
+`
+
+type CardInflightStageRunsParams struct {
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	CardID      *uuid.UUID `json:"card_id"`
+}
+
+// The study's in-flight runs that work its stages: all but its report and
+// reply runs, which never move it.
+func (q *Queries) CardInflightStageRuns(ctx context.Context, arg CardInflightStageRunsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, cardInflightStageRuns, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cardKindRecords = `-- name: CardKindRecords :many
 SELECT id, workspace_id, card_id, board_column, round, kind, role, key, body, blob_key, agent_run_id, superseded_at, created_at, legacy_review_timeline FROM record WHERE workspace_id = $1 AND card_id = $2 AND kind = $3
   AND superseded_at IS NULL ORDER BY created_at, id

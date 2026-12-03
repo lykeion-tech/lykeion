@@ -226,7 +226,8 @@ func TestKeylessGroundingRedoRetainsPriorFailure(t *testing.T) {
 	assertServerFailure(t, l, c.ID, "grounding", c.Round, "not_retracted")
 	got := l.card(t, c.ID)
 	if got.Round == c.Round && got.State == "blocked" {
-		l.e.OnComment(l.ws, c.ID, l.owner, "Reassess the paper evidence.")
+		l.sayLeaves(t, c.ID, l.owner, "Reassess the paper evidence.")
+		l.redo(t, c.ID, l.owner, "Reassess the paper evidence.")
 	}
 	got = l.card(t, c.ID)
 	captureChecks(t, l, c.ID, "next round started", src)

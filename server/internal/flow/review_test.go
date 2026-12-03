@@ -230,12 +230,13 @@ func TestSecondFailureBlocks(t *testing.T) {
 	if rs := l.reviews(t, c.ID, "grounding"); len(rs) != 2 || rs[1].Decision != review.DecideBlock {
 		t.Fatalf("review records: %+v", rs)
 	}
-	// The owner's comment still redoes a blocked column, and the redo is
+	// The owner's comment leaves the column blocked; the owner's redo is
 	// sent what still fails, to answer.
-	l.e.OnComment(l.ws, c.ID, l.owner, "Use a paper that exists.")
+	l.sayLeaves(t, c.ID, l.owner, "Use a paper that exists.")
+	l.redo(t, c.ID, l.owner, "Use a paper that exists.")
 	got = l.card(t, c.ID)
 	if got.State != "working" || got.Round != c.Round+2 {
-		t.Fatalf("after the owner's comment: %s round %d", got.State, got.Round)
+		t.Fatalf("after the owner's redo: %s round %d", got.State, got.Round)
 	}
 	if !strings.HasPrefix(got.HandoffNote, "The researcher asked for this column to be redone:\nUse a paper that exists.\n\nThe review sent back these items:\n- "+reasons[0]) {
 		t.Fatalf("the restarted round is not told what still fails:\n%s", got.HandoffNote)
@@ -1120,10 +1121,11 @@ func TestAllWithdrawnAsksTheOwner(t *testing.T) {
 	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND cause = 'all_withdrawn' AND resolved_at IS NULL", c.ID); n != 1 {
 		t.Fatalf("%d open all_withdrawn items", n)
 	}
-	l.e.OnComment(l.ws, c.ID, l.owner, "Try a different angle.")
+	l.sayLeaves(t, c.ID, l.owner, "Try a different angle.")
+	l.redo(t, c.ID, l.owner, "Try a different angle.")
 	got = l.card(t, c.ID)
 	if got.State != "working" || got.Round != c.Round+2 || got.Redos != 1 {
-		t.Fatalf("after the owner's comment: %s round %d redos %d", got.State, got.Round, got.Redos)
+		t.Fatalf("after the owner's redo: %s round %d redos %d", got.State, got.Round, got.Redos)
 	}
 	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND cause = 'all_withdrawn' AND resolved_at IS NULL", c.ID); n != 0 {
 		t.Fatalf("the comment left %d all_withdrawn items open", n)

@@ -872,6 +872,11 @@ func (h *H) createComment(w http.ResponseWriter, r *http.Request) {
 				return errFileTaken
 			}
 		}
+		// The engine reads the comment once it is committed.
+		if h.Engine != nil {
+			c := comment
+			tx.AfterCommit(func() { h.Engine.OnComment(c.WorkspaceID, c.CardID, c.AuthorID, c.ID, c.ReplyRunID) })
+		}
 		return tx.Emit(r.Context(), "comment.created", &id, store.User(user), map[string]string{
 			"comment_id": comment.ID.String(),
 		})
@@ -879,9 +884,6 @@ func (h *H) createComment(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, r, err)
 		return
-	}
-	if h.Engine != nil && in.TargetRunID == nil {
-		h.Engine.OnComment(comment.WorkspaceID, id, comment.AuthorID, comment.Body)
 	}
 	writeJSON(w, http.StatusCreated, listedComment{Comment: comment, Attachments: commentFileViews(files)})
 }
@@ -897,6 +899,9 @@ func (h *H) cancelComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
+		if _, err := tx.Q.LockWorkspaceExecution(r.Context(), ws); err != nil {
+			return err
+		}
 		if _, err := tx.Q.LockCard(r.Context(), db.LockCardParams{WorkspaceID: ws, ID: id}); err != nil {
 			return err
 		}
@@ -906,6 +911,20 @@ func (h *H) cancelComment(w http.ResponseWriter, r *http.Request) {
 		}
 		if !ok {
 			return pgx.ErrNoRows
+		}
+		// A reply still queued answers the messages left, or nothing.
+		if h.Engine != nil {
+			replies, err := tx.Q.CommentReplies(r.Context(), db.CommentRepliesParams{WorkspaceID: ws, CardID: id})
+			if err != nil {
+				return err
+			}
+			for _, cr := range replies {
+				if cr.CommentID == comment && cr.Status == "queued" {
+					if err := h.Engine.RefreshReply(r.Context(), tx, db.AgentRun{ID: cr.AgentRunID}); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		return tx.Emit(r.Context(), "comment.cancelled", &id, store.User(user), map[string]string{"comment_id": comment.String()})
 	})

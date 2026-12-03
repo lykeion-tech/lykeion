@@ -54,7 +54,7 @@ var errNoAgent = errors.New("no agent works this column")
 // run may let its study move on, by its lead's hand-in or failure (see
 // afterRun). An error leaves the settlement pending, so it is delivered
 // again. A card-less run moves nothing; a settled report run has its
-// hand-in judged.
+// hand-in judged, and a settled reply run is only kept.
 func (e *Engine) OnSettlement(ctx context.Context, n service.Settlement) error {
 	t := n.AgentRun
 	if t.CardID == nil {
@@ -62,6 +62,10 @@ func (e *Engine) OnSettlement(ctx context.Context, n service.Settlement) error {
 	}
 	if t.Kind == "report" {
 		e.goReport("judge report", t.WorkspaceID, *t.CardID, e.judgeReport)
+		return nil
+	}
+	// A reply run answers its owner and never moves the study.
+	if t.Kind == "reply" {
 		return nil
 	}
 	if err := e.afterRun(ctx, t); err != nil {
@@ -452,7 +456,7 @@ func (e *Engine) followUp(ctx context.Context, tx *store.Tx, c db.Card, runs []d
 			}
 		}
 	}
-	active, err := tx.Q.CardInflightAgentRuns(ctx, db.CardInflightAgentRunsParams{WorkspaceID: tx.WS, CardID: &c.ID})
+	active, err := tx.Q.CardInflightStageRuns(ctx, db.CardInflightStageRunsParams{WorkspaceID: tx.WS, CardID: &c.ID})
 	if err != nil {
 		return false, err
 	}

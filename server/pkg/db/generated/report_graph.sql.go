@@ -150,10 +150,10 @@ func (q *Queries) GetReportBuild(ctx context.Context, arg GetReportBuildParams) 
 
 const insertReplyAgentRun = `-- name: InsertReplyAgentRun :one
 INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness,
-  pinned_runtime_id, prompt, continuity_scope)
+  pinned_runtime_id, prompt, skill, continuity_scope)
 SELECT c.workspace_id, 'reply', c.id, c.owner_id, $1, $2, $3, 'replier', $4,
-  $5, $6, 'reply:' || c.id::text
-FROM card c WHERE c.workspace_id = $7 AND c.id = $8
+  $5, $6, $7, 'reply:' || c.id::text
+FROM card c WHERE c.workspace_id = $8 AND c.id = $9
 RETURNING id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation
 `
 
@@ -164,6 +164,7 @@ type InsertReplyAgentRunParams struct {
 	Harness         string     `json:"harness"`
 	PinnedRuntimeID *uuid.UUID `json:"pinned_runtime_id"`
 	Prompt          string     `json:"prompt"`
+	Skill           string     `json:"skill"`
 	WorkspaceID     uuid.UUID  `json:"workspace_id"`
 	CardID          uuid.UUID  `json:"card_id"`
 }
@@ -178,6 +179,7 @@ func (q *Queries) InsertReplyAgentRun(ctx context.Context, arg InsertReplyAgentR
 		arg.Harness,
 		arg.PinnedRuntimeID,
 		arg.Prompt,
+		arg.Skill,
 		arg.WorkspaceID,
 		arg.CardID,
 	)
@@ -861,6 +863,28 @@ func (q *Queries) SetReportChecksStatus(ctx context.Context, arg SetReportChecks
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const studyAgentMidTurn = `-- name: StudyAgentMidTurn :one
+SELECT EXISTS (SELECT 1 FROM agent_run
+  WHERE workspace_id = $1 AND card_id = $2::uuid AND kind = 'role' AND harness IN ('claude', 'codex')
+    AND status IN ('dispatched', 'running') AND ($3::uuid IS NULL OR id = $3::uuid))
+`
+
+type StudyAgentMidTurnParams struct {
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	CardID      uuid.UUID  `json:"card_id"`
+	Target      *uuid.UUID `json:"target"`
+}
+
+// Whether an agent of the study is mid-turn and takes a comment itself: a
+// role run on a CLI that reads comments while it works, or, for a comment
+// aimed at one run, that run.
+func (q *Queries) StudyAgentMidTurn(ctx context.Context, arg StudyAgentMidTurnParams) (bool, error) {
+	row := q.db.QueryRow(ctx, studyAgentMidTurn, arg.WorkspaceID, arg.CardID, arg.Target)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const studyCompletedRoleRuns = `-- name: StudyCompletedRoleRuns :many

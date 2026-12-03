@@ -11,7 +11,7 @@
 -- name: LabFact :one
 WITH readable_records AS NOT MATERIALIZED (
  SELECT r.* FROM record r
- WHERE r.workspace_id=sqlc.arg(workspace_id)::uuid AND r.role <> 'reporter' AND
+ WHERE r.workspace_id=sqlc.arg(workspace_id)::uuid AND r.role NOT IN ('reporter', 'replier') AND
  (COALESCE(r.body->>'server','') <> 'attachments' OR EXISTS (
    SELECT 1 FROM attachment a WHERE a.workspace_id=r.workspace_id AND a.card_id=r.card_id
    AND a.record_key=r.key AND a.kind='file' AND a.blob_key=a.workspace_id::text||'/attachments/'||a.id::text
@@ -105,7 +105,7 @@ SELECT EXISTS(SELECT 1 FROM card WHERE workspace_id = @workspace_id AND id = @ca
 SELECT link.kind::text AS kind, link.id::uuid AS id FROM (
  SELECT * FROM (SELECT 'record'::text AS kind,r.id FROM record r
    WHERE r.workspace_id = @workspace_id AND r.card_id = @card_id
-   AND (r.id,'record'::text) > (@after_id::uuid,@after_kind::text) AND r.role <> 'reporter'
+   AND (r.id,'record'::text) > (@after_id::uuid,@after_kind::text) AND r.role NOT IN ('reporter', 'replier')
    AND (COALESCE(r.body->>'server','') <> 'attachments' OR EXISTS (
      SELECT 1 FROM attachment a WHERE a.workspace_id=r.workspace_id AND a.card_id=r.card_id
      AND a.record_key=r.key AND a.kind='file' AND a.blob_key=a.workspace_id::text||'/attachments/'||a.id::text
