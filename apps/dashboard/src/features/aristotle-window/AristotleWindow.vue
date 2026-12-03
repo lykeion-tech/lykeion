@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
-import { ArrowUp, Brain, ChevronDown, CircleDot, GripVertical, Minus, Plus, Trash2, X } from '@lucide/vue';
+import { ArrowUp, Brain, Check, ChevronDown, CircleDot, GripVertical, Minus, Plus, Trash2, X } from '@lucide/vue';
 import Aristotle from '../coresearch/Aristotle.vue';
-import { ownOnlineClis } from '../coresearch/api';
+import { modelChoices, ownOnlineClis } from '../coresearch/api';
 import { useRuntimes } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import { api, ApiError } from '../../api/client';
@@ -175,8 +175,13 @@ watch(models, (list) => {
 watch(clis, (list) => {
   if (!list.includes(harness.value) && list.length) { harness.value = list[0]!; model.value = ''; }
 }, { immediate: true });
-function chooseModel(id: string, cli: 'claude' | 'codex' = harness.value) {
+const choices = computed(() => modelChoices(harness.value, models.value));
+// Switching harness keeps the menu open, since its models change with it.
+function chooseHarness(cli: 'claude' | 'codex') {
+  if (cli !== harness.value) model.value = '';
   harness.value = cli;
+}
+function chooseModel(id: string) {
   model.value = id;
   menu.value = '';
   composer.value?.focus();
@@ -616,13 +621,37 @@ onUnmounted(() => {
         </button>
       </template>
       <template v-else-if="menu === 'model'">
-        <button v-for="cli in clis" :key="cli" @click="chooseModel('', cli)">
-          {{ cli === 'claude' ? 'Claude Code' : 'Codex' }} · Default {{ harness === cli && !model ? '✓' : '' }}
-        </button>
-        <button v-for="m in models" :key="m.value" @click="chooseModel(m.value)">
-          {{ m.label || m.value }} {{ m.value === model ? '✓' : '' }}
-        </button>
-        <RouterLink v-if="!clis.length" to="/machines">Connect machine</RouterLink>
+        <template v-if="clis.length">
+          <small class="model-head">Harness</small>
+          <button
+            v-for="cli in clis"
+            :key="cli"
+            class="model-row"
+            :class="{ selected: harness === cli }"
+            :aria-pressed="harness === cli"
+            @click="chooseHarness(cli)"
+          >
+            <span class="model-main"><span class="model-name">{{ cli === 'claude' ? 'Claude Code' : 'Codex' }}</span></span>
+            <Check v-if="harness === cli" :size="14" class="model-check" />
+          </button>
+          <small class="model-head">Model</small>
+          <button
+            v-for="m in choices"
+            :key="m.value"
+            class="model-row"
+            :class="{ selected: m.value === model }"
+            :aria-pressed="m.value === model"
+            :aria-label="m.description ? `${m.label || m.value} — ${m.description}` : m.label || m.value"
+            @click="chooseModel(m.value)"
+          >
+            <span class="model-main"
+              ><span class="model-name">{{ m.label || m.value }}</span
+              ><span v-if="m.description" class="model-desc">{{ m.description }}</span></span
+            >
+            <Check v-if="m.value === model" :size="14" class="model-check" />
+          </button>
+        </template>
+        <RouterLink v-else to="/machines">Connect machine</RouterLink>
       </template>
       <LabContextPicker v-else @pick="pick" />
     </div>
@@ -934,5 +963,41 @@ header {
 .menu button:disabled {
   color: var(--muted);
   cursor: default;
+}
+.menu .model-head {
+  padding: 6px 8px 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.menu .model-row {
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.menu .model-row.selected {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.model-main {
+  flex: 1;
+  min-width: 0;
+}
+.model-name,
+.model-desc {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+.model-desc {
+  margin-top: 1px;
+  color: var(--muted);
+}
+.model-check {
+  flex: none;
+  color: var(--primary);
 }
 </style>

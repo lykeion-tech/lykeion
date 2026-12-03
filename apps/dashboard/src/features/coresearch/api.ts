@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { api } from '../../api/client';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
-import type { Runtime, RunMessage } from '../../api/types';
+import type { Runtime, RuntimeModel, RunMessage } from '../../api/types';
 import type {
   ChatRow,
   Cli,
@@ -67,6 +67,15 @@ export function ownOnlineClis(runtimes: Runtime[], user: string | undefined): Cl
         .filter((cli): cli is Cli => cli === 'claude' || cli === 'codex'),
     ),
   ];
+}
+// The model menu for a harness: its default first, then the runtime's models.
+export function modelChoices(harness: string, models: readonly RuntimeModel[]): RuntimeModel[] {
+  if (harness === 'claude')
+    return [
+      { value: '', label: 'Default (Recommended)' },
+      ...models.filter((model) => model.value !== '' && model.value !== 'default'),
+    ];
+  return models.some((model) => model.value === '') ? [...models] : [{ value: '', label: 'Default' }, ...models];
 }
 export function useCoresearchMembers(id: MaybeRefOrGetter<string>) {
   return useQuery({

@@ -152,7 +152,8 @@ func (h *H) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "built-in identity cannot be created")
 		return
 	}
-	if board.StageIndex(in.Stage) < 0 {
+	// An agent may start with no stage; it then joins Teams but no one-agent study.
+	if in.Stage != "" && board.StageIndex(in.Stage) < 0 {
 		writeErr(w, 400, "choose a stage for this agent")
 		return
 	}

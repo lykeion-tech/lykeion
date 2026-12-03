@@ -13,23 +13,24 @@ import (
 
 const laboratoryReadOnly = "laboratory agents can't be changed"
 
-func TestCreateAgentNeedsStage(t *testing.T) {
+func TestCreateAgentStage(t *testing.T) {
 	s := newServer(t)
 	a := s.signIn(t, "stage-create@lab.org")
 	w := s.workspace(t, a, "lab")
-	for name, body := range map[string]map[string]any{
-		"empty":   {"name": "A", "harness": "claude", "stage": ""},
-		"unknown": {"name": "B", "harness": "claude", "stage": "reporting"},
-		"missing": {"name": "C", "harness": "claude"},
-	} {
-		var out map[string]any
-		if code := s.call(t, "POST", "/api/agents", a, w.ID, body, &out); code != 400 || out["error"] != "choose a stage for this agent" {
-			t.Fatalf("%s: %d %v", name, code, out)
-		}
+	var out map[string]any
+	if code := s.call(t, "POST", "/api/agents", a, w.ID, map[string]any{"name": "B", "harness": "claude", "stage": "reporting"}, &out); code != 400 || out["error"] != "choose a stage for this agent" {
+		t.Fatalf("unknown: %d %v", code, out)
 	}
-	var ok struct{ Stage string }
-	if code := s.call(t, "POST", "/api/agents", a, w.ID, map[string]any{"name": "D", "harness": "claude", "stage": "hypotheses"}, &ok); code != 201 || ok.Stage != "hypotheses" {
-		t.Fatalf("valid: %d %+v", code, ok)
+	for name, body := range map[string]map[string]any{
+		"hypotheses": {"name": "D", "harness": "claude", "stage": "hypotheses"},
+		"none":       {"name": "A", "harness": "claude", "stage": ""},
+		"missing":    {"name": "C", "harness": "claude"},
+	} {
+		var ok struct{ Stage string }
+		want, _ := body["stage"].(string)
+		if code := s.call(t, "POST", "/api/agents", a, w.ID, body, &ok); code != 201 || ok.Stage != want {
+			t.Fatalf("%s: %d %+v", name, code, ok)
+		}
 	}
 }
 
