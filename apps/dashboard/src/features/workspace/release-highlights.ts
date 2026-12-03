@@ -11,6 +11,32 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.2': [
+    {
+      title: 'Agents answer your follow-ups',
+      description:
+        'Message a study and the agent that last worked on it replies from the study’s recorded evidence, in the study thread. A reply never changes the study’s stage, outputs or completion.',
+      icon: 'chat',
+      color: 'blue',
+      details: ['Study owner’s messages', 'Recorded evidence', 'Read-only reply'],
+    },
+    {
+      title: 'Reopen, redo or follow up',
+      description:
+        'When your message asks for more work, the reply offers Reopen study for a done study, Redo this stage for a blocked one, or Start a follow-up study for one that was stopped.',
+      icon: 'play',
+      color: 'green',
+      details: ['Reopen study', 'Redo this stage', 'Start a follow-up study'],
+    },
+    {
+      title: 'Messages reach a running agent',
+      description:
+        'While an agent is mid-turn, your message goes straight into its turn, now for Codex as well as Claude Code. Other members’ messages reach it too, but only yours start a reply.',
+      icon: 'team',
+      color: 'violet',
+      details: ['Claude Code and Codex', 'Mid-turn delivery', 'Owner replies'],
+    },
+  ],
   '0.2.1': [
     {
       title: 'Draft a paper from a finished study',
