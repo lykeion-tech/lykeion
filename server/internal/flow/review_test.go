@@ -220,7 +220,7 @@ func TestSecondFailureBlocks(t *testing.T) {
 		t.Fatalf("reasons: %q", reasons)
 	}
 	want := reviewBlockedText(c.Number, "grounding", reasons)
-	if want != "Study #"+fmt.Sprint(c.Number)+"'s Grounding column failed review again after its redo. Still failing:\n- "+reasons[0]+"\nComment on the study to tell the Team what to fix." {
+	if want != "Study #"+fmt.Sprint(c.Number)+"'s Grounding column failed review again after its redo. Still failing:\n- "+reasons[0]+"\nRedo this stage with guidance to tell the Team what to fix." {
 		t.Fatalf("blocked wording: %q", want)
 	}
 	if items := l.inbox(t, c.ID, "blocked"); len(items) != 1 || items[0] != want {
@@ -1114,7 +1114,7 @@ func TestAllWithdrawnAsksTheOwner(t *testing.T) {
 		t.Fatalf("held study: %s %q redos %d column %s", got.State, got.BlockKind, got.Redos, got.BoardColumn)
 	}
 	items := l.inbox(t, c.ID, "needs_decision")
-	want := "The Team withdrew all 3 hypotheses: reason 1; reason 2; reason 3. Nothing is left to test. Comment with guidance to redo the column, or close the study as a negative result."
+	want := "The Team withdrew all 3 hypotheses: reason 1; reason 2; reason 3. Nothing is left to test. Redo this stage with guidance, or close the study as a negative result."
 	if len(items) != 1 || items[0] != want {
 		t.Fatalf("needs_decision items: %q", items)
 	}

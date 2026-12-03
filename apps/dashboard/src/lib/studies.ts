@@ -322,10 +322,10 @@ const couldNotDo = /the agent could not do this column: ([\s\S]+)$/;
 // agent gave for not doing the column, or the failure that stopped it.
 export function blockedMessage(card: Card): string {
   if (card.block_kind === 'low_score')
-    return 'Scored low twice. Tell the Team what to fix to redo this column.';
+    return 'Scored low twice. Redo this stage with guidance to try again.';
   if (card.block_kind === 'decision')
     return 'The agent asked you a question: answer it in Decisions.';
-  if (card.block_kind === 'parked') return 'Parked: comment to redo this column.';
+  if (card.block_kind === 'parked') return 'Parked. Redo this stage to continue.';
   const hold = card.hold_text ?? '';
   const reason = couldNotDo.exec(hold)?.[1];
   if (reason) return `The agent could not do this column: ${reason}`;

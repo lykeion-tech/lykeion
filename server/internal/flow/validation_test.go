@@ -478,7 +478,7 @@ func TestModeBAllWithdrawnAsksTheOwner(t *testing.T) {
 	if got := l.card(t, c.ID); got.State != "blocked" || got.BlockKind != "" {
 		t.Fatalf("after withdrawing every verdict: %s %q", got.State, got.BlockKind)
 	}
-	want := "The Team withdrew all 1 verdict or flagged error: the paper reports systolic pressure only. Nothing is left to check. Comment with guidance to redo the column, or close the study as a negative result."
+	want := "The Team withdrew all 1 verdict or flagged error: the paper reports systolic pressure only. Nothing is left to check. Redo this stage with guidance, or close the study as a negative result."
 	if items := l.inbox(t, c.ID, "needs_decision"); len(items) != 1 || items[0] != want {
 		t.Fatalf("needs_decision items: %q", items)
 	}

@@ -732,7 +732,7 @@ test('a blocked study is redone from the composer', async ({ page }) => {
     ],
   });
   await page.goto(`/#/studies/${study.id}`);
-  const note = 'Scored low twice. Tell the Team what to fix to redo this column.';
+  const note = 'Scored low twice. Redo this stage with guidance to try again.';
   await expect(page.getByText(note)).toBeVisible();
   await page.screenshot({ path: `${shots}/blocked-composer.png`, fullPage: true });
   await page.getByRole('textbox', { name: 'Comment' }).fill('Cite the primary papers.');

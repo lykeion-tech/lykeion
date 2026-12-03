@@ -977,9 +977,9 @@ func replyView(row db.CommentRepliesRow, card db.Card) *commentReply {
 		case h.Needs == "none":
 		case card.Ending != "":
 			v.Needs = "new_study"
-		case h.Needs == "reopen" && card.State == "done":
+		case h.Needs == "reopen" && board.Reopenable(card):
 			v.Needs = "reopen"
-		case h.Needs == "redo" && card.State == "blocked" && slices.Contains([]string{"", "low_score", "parked"}, card.BlockKind):
+		case h.Needs == "redo" && board.Redoable(card):
 			v.Needs = "redo"
 		case h.Needs == "new_study":
 			v.Needs = "new_study"

@@ -434,7 +434,7 @@ describe('composer actions', () => {
     expect(blockedMessage(asked)).toBe('The agent asked you a question: answer it in Decisions.');
     const parked = card({ state: 'blocked', block_kind: 'parked', owner_id: 'u1' });
     expect(blockedActions(parked, 'u2')).toEqual(['comment']);
-    expect(blockedMessage(parked)).toBe('Parked: comment to redo this column.');
+    expect(blockedMessage(parked)).toBe('Parked. Redo this stage to continue.');
     expect(blockBadge(parked)).toBe('Parked');
   });
 });

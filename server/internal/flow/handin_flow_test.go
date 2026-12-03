@@ -346,7 +346,7 @@ func (l *lab) redo(t *testing.T, card uuid.UUID, user uuid.UUID, guidance string
 		if err != nil {
 			return err
 		}
-		restart, err = l.e.redo(t.Context(), tx, c, user, guidance)
+		restart, err = l.e.Redo(t.Context(), tx, c, user, guidance)
 		return err
 	})
 	if restart {
