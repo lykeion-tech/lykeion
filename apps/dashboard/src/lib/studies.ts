@@ -343,13 +343,13 @@ export function blockBadge(card: Card): string {
 
 export type ComposerAction = { kind: 'comment' } | { kind: 'stop' };
 
-// A Blocked study's picker: Comment, which redoes the column, for its owner,
-// and for anyone on a parked study. A study waiting on its agent's question
-// is answered in Decisions, not by a comment. Everyone else, and everyone on
-// an unblocked study, gets [] and keeps the ordinary picker.
+// A Blocked study's picker: Comment, for its owner alone. A comment no longer
+// redoes the column; the owner's Redo button does. A study waiting on its
+// agent's question is answered in Decisions. Everyone else, and everyone on an
+// unblocked study, gets [] and keeps the ordinary picker.
 export function blockedActions(card: Card, viewer: string | undefined): ComposerAction['kind'][] {
   if (card.ending || card.state !== 'blocked' || card.block_kind === 'decision') return [];
-  return card.block_kind === 'parked' || card.owner_id === viewer ? ['comment'] : [];
+  return card.owner_id === viewer ? ['comment'] : [];
 }
 
 // How many studies have an agent at work, and how many have a run waiting

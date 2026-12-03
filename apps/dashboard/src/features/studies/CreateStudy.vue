@@ -33,6 +33,7 @@ const props = defineProps<{
   projectId?: string;
   workflow?: string;
   coresearchDraft?: CoresearchStudyDraft;
+  question?: string;
 }>();
 const emit = defineEmits<{ close: [] }>();
 const client = useQueryClient();
@@ -63,7 +64,7 @@ watch(
 );
 onUnmounted(() => generation++);
 const title = ref(props.coresearchDraft?.title ?? '');
-const question = ref(props.coresearchDraft?.description ?? '');
+const question = ref(props.coresearchDraft?.description ?? props.question ?? '');
 const deadline = ref('');
 const priority = ref<'none' | 'urgent' | 'high' | 'medium' | 'low'>('none');
 const priorities = [

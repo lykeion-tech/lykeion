@@ -11,6 +11,7 @@ const composer = reactive<{
   projectId?: string;
   workflow?: string;
   coresearchDraft?: CoresearchStudyDraft;
+  question?: string;
 }>({
   open: false,
 });
@@ -20,8 +21,9 @@ function openComposer(
   projectId?: string,
   workflow?: string,
   coresearchDraft?: CoresearchStudyDraft,
+  question?: string,
 ) {
-  Object.assign(composer, { open: true, assignee, projectId, workflow, coresearchDraft });
+  Object.assign(composer, { open: true, assignee, projectId, workflow, coresearchDraft, question });
 }
 function closeComposer() {
   Object.assign(composer, {
@@ -30,6 +32,7 @@ function closeComposer() {
     projectId: undefined,
     workflow: undefined,
     coresearchDraft: undefined,
+    question: undefined,
   });
 }
 

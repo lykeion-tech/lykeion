@@ -1237,6 +1237,7 @@ onUnmounted(() => {
       :project-id="composer.projectId"
       :workflow="composer.workflow"
       :coresearch-draft="composer.coresearchDraft"
+      :question="composer.question"
       @close="closeComposer()"
     />
     <ReleaseHighlights v-if="showReleaseHighlights" @close="acknowledgeRelease" />

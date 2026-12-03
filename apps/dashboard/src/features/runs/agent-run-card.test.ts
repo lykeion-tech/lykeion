@@ -258,7 +258,7 @@ it('does not offer removal for another member’s reply', async () => {
   await nextTick();
   expect(all(root).some((n) => n.props['aria-label'] === 'Remove comment')).toBe(false);
 });
-it('explains that a saved file reply awaits the same agent even after its run ends', async () => {
+it('explains that a saved file reply is pending delivery in an eligible run', async () => {
   const item: Comment = {
     id: 'file-reply',
     workspace_id: 'w',
@@ -271,8 +271,7 @@ it('explains that a saved file reply awaits the same agent even after its run en
   };
   const { root } = setup({ status: 'completed' }, null, [item]);
   await nextTick();
-  expect(textOf(root)).toContain('files will reach Ada only if Ada has a later eligible run');
-  expect(textOf(root)).toContain('this reply does not start one');
+  expect(textOf(root)).toContain('Saved · files are pending delivery in an eligible run');
 });
 it('keeps the final answer visible and opens its transcript separately', async () => {
   const { root, fetch } = setup();

@@ -146,7 +146,7 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
         keys.cards(ws),
         keys.runtimes(ws),
         keys.analytics(ws),
-        ...own(keys.runs, keys.card),
+        ...own(keys.runs, keys.card, keys.comments),
         ...(card && e.type !== 'agent_run.usage_updated' ? [keys.agentWorkAll(ws)] : []),
       ];
     case 'inbox':
