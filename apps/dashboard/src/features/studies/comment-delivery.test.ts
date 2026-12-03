@@ -107,6 +107,12 @@ it('explains an unanswered comment by who sent it', () => {
   expect(deliveryLine(null, { working: false, fromOwner: true })).toBe(
     'Comment saved · no agent has worked on this study yet',
   );
+  expect(deliveryLine(null, { working: false, fromOwner: true, agentsRan: true })).toBe(
+    'Comment saved',
+  );
+  expect(deliveryLine(null, { working: false, fromOwner: false, agentsRan: true })).toBe(
+    "Comment saved · only the study owner's messages get an agent reply",
+  );
   expect(deliveryLine(null, { working: false, fromOwner: false })).toBe(
     "Comment saved · only the study owner's messages get an agent reply",
   );

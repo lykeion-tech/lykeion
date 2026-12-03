@@ -332,6 +332,7 @@ function commentLine(comment: Comment) {
     cancelled: comment.cancelled,
     reply: comment.reply,
     fromOwner: comment.author_id === c.value?.owner_id,
+    agentsRan: agentRuns.value.length > 0,
     files: !!comment.attachments?.length,
     who: roleNames.value.get(comment.delivery?.role ?? ''),
   });

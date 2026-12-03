@@ -41,6 +41,7 @@ export function deliveryLine(
     reply,
     files,
     fromOwner,
+    agentsRan,
   }: {
     working: boolean;
     who?: string;
@@ -49,6 +50,7 @@ export function deliveryLine(
     reply?: CommentReply | null;
     files?: boolean;
     fromOwner?: boolean;
+    agentsRan?: boolean;
   },
 ): string {
   if (cancelled)
@@ -63,9 +65,9 @@ export function deliveryLine(
     if (files) return 'Saved · files are pending delivery in an eligible run';
     if (unavailable) return `Pending · ${unavailable}`;
     if (working) return '';
-    return fromOwner
-      ? 'Comment saved · no agent has worked on this study yet'
-      : "Comment saved · only the study owner's messages get an agent reply";
+    if (fromOwner)
+      return agentsRan ? 'Comment saved' : 'Comment saved · no agent has worked on this study yet';
+    return "Comment saved · only the study owner's messages get an agent reply";
   }
   const name = who || (d.role === 'leader' ? 'the leader' : 'a Team member');
   switch (d.how) {

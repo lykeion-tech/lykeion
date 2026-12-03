@@ -1292,6 +1292,77 @@ describe('no Follows from', () => {
   });
 });
 
+describe('redo from a blocked study', () => {
+  const blockedStudy = (extra: Record<string, unknown> = {}) => (c: QueryClient) =>
+    seedStudy(c, { state: 'blocked', block_kind: 'low_score', ...extra });
+  // What a refetch of the study returns: the same blocked study.
+  const refetched = (() => {
+    const c = new QueryClient();
+    blockedStudy()(c);
+    return c.getQueryData(keys.card('w', 'c'));
+  })();
+  const fetchStub = (redo: () => Response) => {
+    const fetch = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? redo()
+        : new Response(
+            String(path).endsWith('/api/cards/c') ? JSON.stringify(refetched) : '[]',
+          ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  };
+  const redoButton = (t: Awaited<ReturnType<typeof mount>>) => t.button(/^Redo this stage$/);
+
+  it('offers Redo only to the owner of a redoable blocked study', async () => {
+    fetchStub(() => new Response('{}'));
+    for (const [extra, shown] of [
+      [{}, true],
+      [{ block_kind: 'parked' }, true],
+      [{ owner_id: 'u2' }, false],
+      [{ block_kind: 'decision' }, false],
+    ] as const) {
+      const t = await mount(StudyDetail, () => ({ id: 'c' }), '/', blockedStudy(extra));
+      try {
+        expect(!!redoButton(t), JSON.stringify(extra)).toBe(shown);
+      } finally {
+        t.unmount();
+      }
+    }
+  });
+
+  it('is disabled until there is guidance, then posts it and clears the draft', async () => {
+    const fetch = fetchStub(() => new Response('{}'));
+    const t = await mount(StudyDetail, () => ({ id: 'c' }), '/', blockedStudy());
+    try {
+      expect(redoButton(t)!.props.disabled).toBe(true);
+      await t.fill('Comment', '  try a larger sample  ');
+      expect(redoButton(t)!.props.disabled).toBe(false);
+      await t.click(/^Redo this stage$/);
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards/c/redo');
+      expect(JSON.parse(String(posted![1]?.body))).toEqual({ guidance: 'try a larger sample' });
+      expect(redoButton(t)!.props.disabled).toBe(true); // draft cleared
+    } finally {
+      t.unmount();
+    }
+  });
+
+  it('shows the API error and keeps the draft', async () => {
+    fetchStub(() => new Response(JSON.stringify({ error: 'study is not blocked' }), { status: 409 }));
+    const t = await mount(StudyDetail, () => ({ id: 'c' }), '/', blockedStudy());
+    try {
+      await t.fill('Comment', 'again');
+      await t.click(/^Redo this stage$/);
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      expect(t.text()).toContain('study is not blocked');
+      expect(redoButton(t)!.props.disabled).toBe(false);
+    } finally {
+      t.unmount();
+    }
+  });
+});
+
 describe('hidden services, no study variables', () => {
   it('has no Study variables in the new-study window and posts none', async () => {
     const fetch = vi.fn(
