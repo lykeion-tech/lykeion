@@ -20,14 +20,6 @@ const releases: Record<string, readonly Highlight[]> = {
       color: 'blue',
       details: ['Reopen study', 'Redo this stage', 'Start a follow-up study'],
     },
-    {
-      title: 'Messages reach a running agent',
-      description:
-        'While an agent is mid-turn, your message goes straight into its turn, now for Codex as well as Claude Code. Other members’ messages reach it too, but only the owner’s start a reply.',
-      icon: 'team',
-      color: 'green',
-      details: ['Claude Code and Codex', 'Mid-turn delivery', 'Owner replies'],
-    },
   ],
   '0.2.1': [
     {

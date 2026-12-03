@@ -1336,8 +1336,11 @@ describe('redo from a blocked study', () => {
     const t = await mount(StudyDetail, () => ({ id: 'c' }), '/', blockedStudy());
     try {
       expect(redoButton(t)!.props.disabled).toBe(true);
+      expect(redoButton(t)!.props['aria-describedby']).toBe('study-redo-hint');
+      expect(t.text()).toContain('Write guidance in the comment box first');
       await t.fill('Comment', '  try a larger sample  ');
       expect(redoButton(t)!.props.disabled).toBe(false);
+      expect(redoButton(t)!.props['aria-describedby']).toBeUndefined();
       await t.click(/^Redo this stage$/);
       for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/cards/c/redo');

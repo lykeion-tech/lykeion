@@ -718,7 +718,7 @@ When a message asks for more work, the reply offers a choice for you to confirm:
 - **Redo this stage** for a blocked study. The blocked study's bar also offers it directly, using the text in the composer as guidance.
 - **Start a follow-up study** for a stopped study. An ended study is never reopened.
 
-While an agent is mid-turn, the owner's message goes straight into that turn, for Claude Code and Codex alike. Other members' messages reach a running agent, mid-turn or on its next run, but they don't start a reply. A comment no longer restarts a blocked study.
+While a Claude Code agent is mid-turn, the owner's message goes straight into that turn instead of starting a reply. A Codex turn takes messages mid-turn only on a machine whose daemon runs with \`LYK_CODEX_STEERING=1\`; otherwise the owner gets a reply and the agent reads the message on its next run. Other members' messages reach a running agent, mid-turn or on its next run, but they don't start a reply. A comment no longer restarts a blocked study.
 
 Success means you can explain the attempt's outcome and find its deliverable or blocker. Continue with [evidence and results](/docs/evidence-and-results/) for research review and [troubleshooting](/docs/troubleshooting/) for a short diagnostic sequence.
 `,

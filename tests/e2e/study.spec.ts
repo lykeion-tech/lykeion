@@ -736,7 +736,11 @@ test('a blocked study is redone from the composer', async ({ page }) => {
   await expect(page.getByText(note)).toBeVisible();
   await page.screenshot({ path: `${shots}/blocked-composer.png`, fullPage: true });
   await page.getByRole('textbox', { name: 'Comment' }).fill('Cite the primary papers.');
-  await page.getByRole('button', { name: 'Send' }).click();
+  const redo = page.waitForRequest(
+    (r) => r.method() === 'POST' && r.url().endsWith(`/api/cards/${study.id}/redo`),
+  );
+  await page.getByRole('button', { name: 'Redo this stage' }).click();
+  expect((await redo).postDataJSON()).toEqual({ guidance: 'Cite the primary papers.' });
   await expect(page.getByText(note)).toHaveCount(0);
 });
 

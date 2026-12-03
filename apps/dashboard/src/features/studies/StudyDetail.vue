@@ -497,6 +497,7 @@ async function send() {
   }
 }
 // Redo reruns the blocked stage with the draft comment as guidance.
+const redoHint = 'Write guidance in the comment box first: it is sent as the redo’s guidance.';
 async function redo() {
   const guidance = comment.value.trim();
   if (busy.value || !guidance || !c.value) return;
@@ -760,10 +761,13 @@ function pin() {
               type="button"
               class="text-button"
               :disabled="busy || !comment.trim()"
+              :title="comment.trim() ? undefined : redoHint"
+              :aria-describedby="comment.trim() ? undefined : 'study-redo-hint'"
               @click="redo"
             >
               Redo this stage
             </button>
+            <span id="study-redo-hint" class="redo-hint">{{ redoHint }}</span>
           </p>
           <p v-if="composerHint" id="study-composer-hint" class="type-caption" role="status">
             {{ composerHint }}
@@ -1392,6 +1396,15 @@ function pin() {
 }
 .pinned-composer .study-comment {
   margin-top: 8px;
+}
+/* Read by assistive technology only, as the disabled Redo button's hint. */
+.redo-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .block-bar {
   margin: 0;
