@@ -437,6 +437,21 @@ func (h *H) daemonCommentLaunch(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, out)
 }
+
+// daemonCommentRelease takes back the running_turn receipts of comments the
+// run's turn ended before delivering.
+func (h *H) daemonCommentRelease(w http.ResponseWriter, r *http.Request) {
+	id, in, ok := h.agentRunCall(w, r)
+	if !ok {
+		return
+	}
+	if err := h.AgentRuns.ReleaseComments(r.Context(), user(r), in.RuntimeRef, id, in.CommentIDs); err != nil {
+		agentRunFail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *H) daemonCommentAck(w http.ResponseWriter, r *http.Request) {
 	id, in, ok := h.agentRunCall(w, r)
 	if !ok {

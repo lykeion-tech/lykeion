@@ -846,3 +846,61 @@ func (l *teamLab) reservationContext(t *testing.T, body string) string {
 	}
 	return id
 }
+
+func (l *teamLab) releaseComments(t *testing.T, run teamRun, ref map[string]any, ids ...string) int {
+	t.Helper()
+	body := map[string]any{}
+	for k, v := range ref {
+		body[k] = v
+	}
+	body["comment_ids"] = ids
+	return l.s.call(t, "POST", "/api/daemon/agent-runs/"+run.id+"/comments/release", l.personal, "", body, nil)
+}
+
+// A running turn that ended before a comment it took reached its agent gives
+// the comment back: only the running_turn receipt this run's attempt wrote
+// goes, and the comment is undelivered again. Another run, another
+// workspace or another attempt takes back nothing.
+func TestReleaseRunningTurnComment(t *testing.T) {
+	l, leader := groundingLab(t)
+	_, _ = l.ask(t, leader.token, "member-1", "Find papers.")
+	member := l.claim(t)
+	id := l.comment(t, "Prefer human cohorts.")
+	if code, got := l.runComments(t, leader); code != 200 || len(got) != 1 || got[0].ID != id {
+		t.Fatalf("take %d %+v", code, got)
+	}
+	if code := l.releaseComments(t, member, member.ref, id); code != 204 {
+		t.Fatalf("member release %d", code)
+	}
+	elsewhere := map[string]any{}
+	for k, v := range leader.ref {
+		elsewhere[k] = v
+	}
+	elsewhere["workspace_id"] = l.s.workspace(t, l.jwt, "elsewhere").ID
+	if code := l.releaseComments(t, leader, elsewhere, id); code < 400 {
+		t.Fatalf("release from another workspace %d", code)
+	}
+	stale := map[string]any{}
+	for k, v := range leader.ref {
+		stale[k] = v
+	}
+	stale["attempt"] = 2
+	if code := l.releaseComments(t, leader, stale, id); code < 400 {
+		t.Fatalf("release from another attempt %d", code)
+	}
+	if n := l.receipts(t, id); n != 1 {
+		t.Fatalf("%d receipts after foreign releases", n)
+	}
+	if code := l.releaseComments(t, leader, leader.ref, id); code != 204 {
+		t.Fatalf("release %d", code)
+	}
+	if n := l.receipts(t, id); n != 0 {
+		t.Fatalf("%d receipts after release", n)
+	}
+	if d := l.listComments(t)[id].Delivery; d != nil {
+		t.Fatalf("released comment shows %+v", d)
+	}
+	if code, got := l.runComments(t, leader); code != 200 || len(got) != 1 || got[0].ID != id {
+		t.Fatalf("retake %d %+v", code, got)
+	}
+}

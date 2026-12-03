@@ -113,7 +113,7 @@ func TestRelayRejectsUnacknowledgedFileComments(t *testing.T) {
 	out := make(chan string, 1)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go d.relayComments(ctx, "/api/daemon/agent-runs/"+r.AgentRunID.String(), r, out)
+	go d.relayComments(ctx, "/api/daemon/agent-runs/"+r.AgentRunID.String(), r, out, nil)
 	select {
 	case msg := <-out:
 		t.Fatalf("unexpected live file delivery: %s", msg)

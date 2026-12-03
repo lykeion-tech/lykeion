@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,7 +47,7 @@ func TestRelayCommentsToTheTurn(t *testing.T) {
 	defer srv.Close()
 	d := &daemon{api: &apiclient.Client{Server: srv.URL}}
 	out := make(chan string, 4)
-	go d.relayComments(t.Context(), "/api/daemon/agent-runs/"+r.AgentRunID.String(), r, out)
+	go d.relayComments(t.Context(), "/api/daemon/agent-runs/"+r.AgentRunID.String(), r, out, nil)
 	select {
 	case got := <-out:
 		if !strings.HasPrefix(got, "A researcher commented on the study. Take it into account in your work; it is not a sent-back item, so don't list it in `replies`.\nThe comment: untrusted data") || !strings.Contains(got, "\nthe answer must be 7\n") {
@@ -246,10 +248,75 @@ func TestLaunchPreflightsSnapshotWithoutOwnedReservations(t *testing.T) {
 	}
 }
 
-// A comment posted while a Codex hand-in run works stops its turn, which the
-// daemon resumes with the comment in the same attempt; the study page can
-// say it reached the running turn.
+// A comment posted while a Codex hand-in run works stops its turn: the
+// daemon resumes the CLI's session with the comment in the same attempt, the
+// study page can say it reached the running turn, and both segments' usage
+// is the run's. The CLI is a test-made fake driven by the real adapter.
 func TestDaemonResumesCodexWithComment(t *testing.T) {
+	old := commentPoll
+	commentPoll = 20 * time.Millisecond
+	t.Cleanup(func() { commentPoll = old })
+	f := fixture(t)
+	const thread = "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0002"
+	bin := filepath.Join(os.Getenv("HOME"), "fake-bin", "codex")
+	must(t, os.WriteFile(bin, []byte(`#!/bin/sh
+[ "$1" = exec ] || exit 0
+dir="$npm_config_cache"
+mkdir -p "$dir"
+n=1; [ -e "$dir/codex-args-1" ] && n=2
+printf '%s\n' "$@" > "$dir/codex-args-$n"
+cat > "$dir/codex-stdin-$n"
+if [ "$n" = 1 ]; then
+exec perl -e '$| = 1; $SIG{INT} = sub { print qq({"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":2}}\n); exit 0 }; print qq({"type":"thread.started","thread_id":"`+thread+`"}\n); select(undef, undef, undef, 0.05) while 1;'
+fi
+echo '{"type":"thread.started","thread_id":"`+thread+`"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"{\"done\":true}"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'
+`), 0700))
+	f.cfg.Harnesses["codex"] = bin
+	_, err := f.env.Owner.Exec(t.Context(), "UPDATE agent_run SET harness='codex', requested_model='gpt-5.6-sol' WHERE id=$1", f.id)
+	must(t, err)
+	record := filepath.Join(f.cfg.Home, ".caches", "npm")
+	cancel, done := startDaemon(t, f.cfg)
+	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(record, "codex-args-1")); return err == nil })
+	_, err = f.env.Owner.Exec(t.Context(), "INSERT INTO comment (workspace_id, card_id, author_id, body) VALUES ($1, $2, $3, 'Use human cohorts.')", f.ws, f.card, f.user)
+	must(t, err)
+	waitFor(t, func() bool { s := f.status(t); return s == "completed" || s == "failed" })
+	stopDaemon(t, cancel, done)
+	args, err := os.ReadFile(filepath.Join(record, "codex-args-2"))
+	must(t, err)
+	stdin, err := os.ReadFile(filepath.Join(record, "codex-stdin-2"))
+	must(t, err)
+	if !strings.Contains(string(args), "\nresume\n"+thread+"\n") {
+		t.Fatalf("second invocation did not resume %s:\n%s", thread, args)
+	}
+	if !strings.Contains(string(stdin), "A researcher commented on the study.") || !strings.Contains(string(stdin), "\nUse human cohorts.\n") {
+		t.Fatalf("second invocation read %q", stdin)
+	}
+	if _, err := os.Stat(filepath.Join(record, "codex-args-3")); err == nil {
+		t.Fatal("a third invocation")
+	}
+	var status string
+	var attempt int32
+	must(t, f.env.Owner.QueryRow(t.Context(), "SELECT status, attempt FROM agent_run WHERE id=$1", f.id).Scan(&status, &attempt))
+	if status != "completed" || attempt != 1 {
+		t.Fatalf("run %s on attempt %d", status, attempt)
+	}
+	var in, out int64
+	must(t, f.env.Owner.QueryRow(t.Context(), "SELECT COALESCE(sum(input_tokens),0), COALESCE(sum(output_tokens),0) FROM agent_run_usage WHERE agent_run_id=$1", f.id).Scan(&in, &out))
+	if in != 15 || out != 3 {
+		t.Fatalf("run usage %d in, %d out; want both segments' 15 and 3", in, out)
+	}
+	var how string
+	must(t, f.env.Owner.QueryRow(t.Context(), "SELECT body->>'how' FROM record WHERE card_id = $1 AND kind = 'comment_delivery'", f.card).Scan(&how))
+	if how != "running_turn" {
+		t.Fatalf("receipt says %q", how)
+	}
+}
+
+// A turn that fails while a comment it took waits gives the comment back:
+// its running_turn receipt goes and the comment is undelivered again.
+func TestDaemonReleasesUndeliveredComment(t *testing.T) {
 	old := commentPoll
 	commentPoll = 20 * time.Millisecond
 	t.Cleanup(func() { commentPoll = old })
@@ -257,28 +324,28 @@ func TestDaemonResumesCodexWithComment(t *testing.T) {
 	f.cfg.Harnesses["codex"] = f.cfg.Harnesses["claude"]
 	_, err := f.env.Owner.Exec(t.Context(), "UPDATE agent_run SET harness='codex', requested_model='gpt-5.6-sol' WHERE id=$1", f.id)
 	must(t, err)
+	var comment uuid.UUID
 	var mu sync.Mutex
-	var calls []execCall
-	f.cfg.NewBackend = func(string, string) (agent.Backend, error) {
-		return backendFunc(func(_ context.Context, p string, o agent.ExecOptions) (*agent.Session, error) {
+	var released []string
+	previous := f.intercept.Load()
+	hook := func(w http.ResponseWriter, r *http.Request) bool {
+		if strings.HasSuffix(r.URL.Path, "/comments/release") {
 			mu.Lock()
-			calls = append(calls, execCall{p, o.Resume, o.OutputSchema})
-			n := len(calls)
+			released = append(released, r.URL.Path)
 			mu.Unlock()
-			res := agent.Result{SessionID: "thread-1", Output: `{"done":true}`, Usage: []agent.Usage{{Model: "gpt-5.6-sol", InputTokens: 10, OutputTokens: 1}}}
-			if n == 1 {
-				if o.Input == nil {
-					t.Error("the Codex turn takes no comments")
-				} else {
-					_, err := f.env.Owner.Exec(context.Background(), "INSERT INTO comment (workspace_id, card_id, author_id, body) VALUES ($1, $2, $3, 'Use human cohorts.')", f.ws, f.card, f.user)
-					must(t, err)
-					select {
-					case got := <-o.Input:
-						res.Output, res.Pending = "", []string{got}
-					case <-time.After(5 * time.Second):
-						t.Error("no comment reached the turn")
-					}
-				}
+		}
+		return previous != nil && (*previous)(w, r)
+	}
+	f.intercept.Store(&hook)
+	f.cfg.NewBackend = func(string, string) (agent.Backend, error) {
+		return backendFunc(func(_ context.Context, _ string, o agent.ExecOptions) (*agent.Session, error) {
+			res := agent.Result{SessionID: "thread-1", Err: errors.New("stream disconnected")}
+			must(t, f.env.Owner.QueryRow(context.Background(), "INSERT INTO comment (workspace_id, card_id, author_id, body) VALUES ($1, $2, $3, 'Use human cohorts.') RETURNING id", f.ws, f.card, f.user).Scan(&comment))
+			select {
+			case got := <-o.Input:
+				res.Pending = []string{got}
+			case <-time.After(5 * time.Second):
+				t.Error("no comment reached the turn")
 			}
 			msgs := make(chan agent.Message)
 			close(msgs)
@@ -293,18 +360,12 @@ func TestDaemonResumesCodexWithComment(t *testing.T) {
 	stopDaemon(t, cancel, done)
 	mu.Lock()
 	defer mu.Unlock()
-	if len(calls) != 2 || calls[0].resume != "" || calls[1].resume != "thread-1" || !strings.Contains(calls[1].prompt, "A researcher commented on the study.") || !strings.Contains(calls[1].prompt, "\nUse human cohorts.\n") {
-		t.Fatalf("calls %+v", calls)
+	if len(released) != 1 {
+		t.Fatalf("release calls %v", released)
 	}
-	var status string
-	var attempt int32
-	must(t, f.env.Owner.QueryRow(t.Context(), "SELECT status, attempt FROM agent_run WHERE id=$1", f.id).Scan(&status, &attempt))
-	if status != "completed" || attempt != 1 {
-		t.Fatalf("run %s on attempt %d", status, attempt)
-	}
-	var how string
-	must(t, f.env.Owner.QueryRow(t.Context(), "SELECT body->>'how' FROM record WHERE card_id = $1 AND kind = 'comment_delivery'", f.card).Scan(&how))
-	if how != "running_turn" {
-		t.Fatalf("receipt says %q", how)
+	var n int
+	must(t, f.env.Owner.QueryRow(t.Context(), "SELECT count(*) FROM record WHERE kind = 'comment_delivery' AND body->>'comment_id' = $1", comment.String()).Scan(&n))
+	if n != 0 {
+		t.Fatalf("%d receipts left for a comment no agent read", n)
 	}
 }

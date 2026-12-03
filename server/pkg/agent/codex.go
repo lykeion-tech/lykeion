@@ -277,16 +277,15 @@ func (in *codexInput) finish(ctx context.Context, model string) func(*Result, em
 		defer in.mu.Unlock()
 		in.closed = true
 		close(in.done)
+		// Undelivered messages go back even with an error: the caller must
+		// give them back to the server if it can't deliver them.
+		res.Pending = in.pending
 		if !in.interrupted {
-			if res.Err == nil {
-				res.Pending = in.pending
-			}
 			return
 		}
 		// The exit the interrupt caused is no failure; a bad event still is.
 		if !in.failed && ctx.Err() == nil {
 			res.Err, res.Reason = nil, ""
-			res.Pending = in.pending
 		}
 		if !in.usage {
 			// Usage arrives only with turn.completed: flag the cost, never zero.

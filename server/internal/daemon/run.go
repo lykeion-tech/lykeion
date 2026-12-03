@@ -461,17 +461,43 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 		return err
 	}
+	// pendingIDs are the comments behind the last turn's Result.Pending.
+	var pendingIDs []uuid.UUID
 	// turn runs one CLI session segment: the launch error, or the result and
 	// the stream error.
 	turn := func(prompt string, turnOpts agent.ExecOptions) (res agent.Result, streamErr, launchErr error) {
 		lastTextSeq = 0
+		pendingIDs = nil
+		var taken []service.SentComment
+		var takenMu sync.Mutex
+		endRelay := func() {}
 		if takesComments {
 			input := make(chan string, 16)
 			turnCtx, endTurn := context.WithCancel(runCtx)
-			defer endTurn()
+			relayed := make(chan struct{})
+			endRelay = func() { endTurn(); <-relayed }
+			defer endRelay()
 			turnOpts.Input = input
-			go d.relayComments(turnCtx, base, messageRef, input)
+			go func() {
+				defer close(relayed)
+				d.relayComments(turnCtx, base, messageRef, input, func(id uuid.UUID, text string) {
+					takenMu.Lock()
+					taken = append(taken, service.SentComment{ID: id, Body: text})
+					takenMu.Unlock()
+				})
+			}()
 		}
+		// Pending names the texts the turn didn't deliver; match them to the
+		// comments the relay passed on.
+		defer func() {
+			endRelay()
+			for _, text := range res.Pending {
+				if i := slices.IndexFunc(taken, func(c service.SentComment) bool { return c.Body == text }); i >= 0 {
+					pendingIDs = append(pendingIDs, taken[i].ID)
+					taken = slices.Delete(taken, i, i+1)
+				}
+			}
+		}()
 		sess, err := backend.Execute(runCtx, prompt, turnOpts)
 		if err != nil {
 			return res, sandboxNote(err), err
@@ -506,20 +532,41 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	}
 	// execute runs the turn. A turn stopped to take comments (Codex) resumes
 	// its session with them, in the same attempt, until one ends without.
+	// A turn that ends with comments it never delivered gives them back, so
+	// a later run takes them; the server had counted them delivered.
+	release := func(ids []uuid.UUID) {
+		if len(ids) == 0 {
+			return
+		}
+		ctx, done := context.WithTimeout(context.WithoutCancel(runCtx), 30*time.Second)
+		defer done()
+		body := reportBody(r)
+		body["comment_ids"] = ids
+		if err := d.api.Do(ctx, "POST", base+"/comments/release", body, nil); err != nil {
+			slog.Warn("comments the turn never delivered could not be given back", "agent_run_id", c.AgentRun.ID, "err", err)
+		}
+	}
 	execute := func() (agent.Result, error, error) {
 		res, streamErr, launchErr := turn(prompt, opts)
-		for launchErr == nil && streamErr == nil && res.Err == nil && len(res.Pending) > 0 && res.SessionID != "" && runCtx.Err() == nil {
+		for len(res.Pending) > 0 {
+			pending, texts := pendingIDs, res.Pending
+			res.Pending = nil
+			if launchErr != nil || streamErr != nil || res.Err != nil || res.SessionID == "" || runCtx.Err() != nil {
+				release(pending)
+				break
+			}
 			more := opts
 			more.Resume, more.ClaudeBaseline = res.SessionID, res.ClaudeSnapshot
-			next, nextStream, err := turn(strings.Join(res.Pending, "\n\n"), more)
+			next, nextStream, err := turn(strings.Join(texts, "\n\n"), more)
 			next.Usage = addUsage(res.Usage, next.Usage)
-			if err != nil {
-				res.Err = err
-				return res, nextStream, nil
-			}
-			if next.ResumeRefused {
-				next.ResumeRefused = false
-				next.Err = errors.Join(next.Err, errors.New("the CLI refused to resume session "+res.SessionID+" with a comment"))
+			if err != nil || next.ResumeRefused {
+				// The comments never reached the agent.
+				release(pending)
+				if err == nil {
+					err = errors.New("the CLI refused to resume session " + res.SessionID + " with a comment")
+				}
+				res.Usage, res.Err = next.Usage, errors.Join(next.Err, err)
+				return res, errors.Join(streamErr, nextStream), launchErr
 			}
 			if next.SessionID == "" {
 				next.SessionID = res.SessionID

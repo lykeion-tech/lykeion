@@ -166,6 +166,7 @@ func NewRouter(h *H) http.Handler {
 			r.Get("/agent-runs/{id}/comments", h.daemonComments)
 			r.Post("/agent-runs/{id}/comments/launch", h.daemonCommentLaunch)
 			r.Post("/agent-runs/{id}/comments/ack", h.daemonCommentAck)
+			r.Post("/agent-runs/{id}/comments/release", h.daemonCommentRelease)
 			r.Post("/agent-runs/{id}/cancel-ack", h.daemonCancelAck())
 		})
 		// Cancel opens its own service transaction; keep it outside Scope's transaction.

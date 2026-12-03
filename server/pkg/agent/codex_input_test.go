@@ -93,3 +93,29 @@ sleep 30`)
 		t.Fatalf("result %+v", res)
 	}
 }
+
+// A turn that fails while a message waits for an open item still hands the
+// message back, so the caller can return it undelivered.
+func TestCodexFailedTurnKeepsPending(t *testing.T) {
+	bin := script(t, `cat >/dev/null
+echo '{"type":"thread.started","thread_id":"t3"}'
+echo '{"type":"item.started","item":{"id":"item_1","type":"command_execution"}}'
+sleep 1
+echo '{"type":"turn.failed","error":{"message":"stream disconnected"}}'`)
+	input := make(chan string, 1)
+	opts := ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), Model: "gpt-5.6-sol", Input: input}
+	opts.OnMessage = func(m Message) error {
+		if strings.Contains(string(m.Content), `"item.started"`) {
+			input <- "kept"
+		}
+		return nil
+	}
+	s, err := Codex{Bin: bin}.Execute(t.Context(), "p", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := collectWithin(t, s, 10*time.Second)
+	if res.Err == nil || !slices.Equal(res.Pending, []string{"kept"}) {
+		t.Fatalf("result %+v", res)
+	}
+}
