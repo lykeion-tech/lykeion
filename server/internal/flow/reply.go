@@ -40,6 +40,13 @@ func (e *Engine) queueReply(ctx context.Context, tx *store.Tx, c db.Card, commen
 	}
 	run, err := tx.Q.QueuedReplyRun(ctx, db.QueuedReplyRunParams{WorkspaceID: tx.WS, CardID: c.ID})
 	fresh := errors.Is(err, pgx.ErrNoRows)
+	// A queued reply whose machine was removed can never be claimed: a fresh
+	// run replaces it and answers its messages too.
+	var stale *db.AgentRun
+	if err == nil && run.PinnedRuntimeID == nil {
+		old := run
+		stale, fresh = &old, true
+	}
 	if fresh {
 		var leads []db.AgentRun
 		if leads, err = tx.Q.StudyLeadCandidates(ctx, db.StudyLeadCandidatesParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
@@ -47,6 +54,10 @@ func (e *Engine) queueReply(ctx context.Context, tx *store.Tx, c db.Card, commen
 		}
 		i := slices.IndexFunc(leads, func(r db.AgentRun) bool { return handin.Leads(r.Role) })
 		if i < 0 {
+			// No machine left to answer on: the stale reply fails.
+			if stale != nil {
+				return false, e.AgentRuns.CancelInTx(ctx, tx, uuid.Nil, *stale)
+			}
 			return false, nil
 		}
 		lead := leads[i]
@@ -61,6 +72,14 @@ func (e *Engine) queueReply(ctx context.Context, tx *store.Tx, c db.Card, commen
 	}
 	if err != nil {
 		return false, err
+	}
+	if stale != nil {
+		if err := tx.Q.RelinkCommentReplies(ctx, db.RelinkCommentRepliesParams{WorkspaceID: tx.WS, FromRun: stale.ID, ToRun: run.ID}); err != nil {
+			return false, err
+		}
+		if err := e.AgentRuns.CancelInTx(ctx, tx, uuid.Nil, *stale); err != nil {
+			return false, err
+		}
 	}
 	if err := tx.Q.LinkCommentReply(ctx, db.LinkCommentReplyParams{WorkspaceID: tx.WS, CommentID: comment.ID, AgentRunID: run.ID}); err != nil {
 		return false, err

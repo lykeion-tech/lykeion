@@ -81,3 +81,27 @@ func TestRedoRefusals(t *testing.T) {
 		t.Fatalf("other workspace: %d", code)
 	}
 }
+
+// Reopening a study that wrote a report cancels its open report run and
+// clears the report, so its next finish builds a fresh one.
+func TestReopenClearsTheReport(t *testing.T) {
+	l, leader := replyLab(t)
+	l.settleAs(t, leader, "done", "")
+	var report string
+	if err := l.s.Env.Owner.QueryRow(t.Context(), `INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, board_column, round, role, harness, prompt, continuity_scope, pinned_runtime_id)
+		SELECT workspace_id, 'report', card_id, responsible_user_id, board_column, round, 'reporter', harness, 'p', 'report:' || card_id::text, runtime_id
+		FROM agent_run WHERE id = $1 RETURNING id::text`, leader.id).Scan(&report); err != nil {
+		t.Fatal(err)
+	}
+	l.s.mustUpdate(t, `INSERT INTO report_build (workspace_id, card_id, agent_run_id, status, checks_status) VALUES ($1, $2, $3, 'queued', 'done')`, l.ws, l.card.ID, report)
+	l.s.mustUpdate(t, `INSERT INTO report_concept (workspace_id, card_id, key, label, type) VALUES ($1, $2, 'k', 'K', 'method')`, l.ws, l.card.ID)
+	if code := l.act(t, l.jwt, "reopen", "Add the mouse papers."); code != 200 {
+		t.Fatalf("reopen %d", code)
+	}
+	if n := l.s.count(t, `SELECT count(*) FROM agent_run WHERE id = $1 AND status = 'cancelled'`, report); n != 1 {
+		t.Fatal("the report run is still open")
+	}
+	if n := l.s.count(t, `SELECT (SELECT count(*) FROM report_build WHERE card_id = $1) + (SELECT count(*) FROM report_concept WHERE card_id = $1)`, l.card.ID); n != 0 {
+		t.Fatalf("%d report rows left", n)
+	}
+}

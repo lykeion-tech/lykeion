@@ -188,7 +188,8 @@ func (h *H) reopenCard(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Column, s.State, s.Round = c.ScopeTo, board.Working, c.Round+1
 		s.HandoffNote = "The researcher reopened this study:\n" + guidance
-		return nil, nil
+		// Finishing again writes a fresh report.
+		return nil, h.Engine.ResetReport(r.Context(), tx, c.ID)
 	})
 }
 

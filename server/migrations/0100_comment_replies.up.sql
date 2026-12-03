@@ -63,22 +63,33 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
             AND t.status IN ('completed', 'failed', 'cancelled')))
 $$;
 
--- The study owners' messages of the last day that no reply run answers,
--- though one would have: no role run on a CLI that takes comments mid-turn
--- was working when the message was sent (for a message aimed at one run,
--- that run), and an agent has led the study on a runtime. The engine's wake
--- after a message can be lost; the board's tick answers these instead. A
--- message younger than a minute is still the wake's.
+-- A daemon run with LYK_CODEX_STEERING=1 takes comments into a running
+-- Codex turn; other Codex runtimes take them at the next run.
+ALTER TABLE runtime ADD COLUMN codex_steering boolean NOT NULL DEFAULT false;
+
+-- When replies began: the tick never answers a message older than this, so
+-- an upgrade does not answer the messages written before it.
+CREATE TABLE comment_reply_epoch (since timestamptz NOT NULL);
+INSERT INTO comment_reply_epoch VALUES (now());
+
+-- The study owners' messages of the last day that nothing answered: no reply
+-- run, no agent took it (a delivery receipt) and no run's prompt holds it (a
+-- live reservation), on a study an agent has led on a runtime. The engine's
+-- wake after a message can be lost, and a comment a turn gave back is left
+-- for whoever comes next; the board's tick answers these instead. A message
+-- younger than a minute is still the wake's or the running turn's.
 CREATE FUNCTION unanswered_owner_comments() RETURNS TABLE (workspace_id uuid, card_id uuid, comment_id uuid, author_id uuid, reply_run_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT m.workspace_id, m.card_id, m.id, m.author_id, m.reply_run_id
   FROM comment m JOIN card c ON c.workspace_id = m.workspace_id AND c.id = m.card_id AND c.owner_id = m.author_id
   WHERE m.created_at > now() - interval '1 day' AND m.created_at < now() - interval '1 minute'
+    AND m.created_at >= (SELECT since FROM comment_reply_epoch)
     AND NOT EXISTS (SELECT 1 FROM comment_reply cr WHERE cr.workspace_id = m.workspace_id AND cr.comment_id = m.id)
     AND NOT EXISTS (SELECT 1 FROM comment_cancellation x WHERE x.workspace_id = m.workspace_id AND x.comment_id = m.id)
-    AND NOT EXISTS (SELECT 1 FROM agent_run t WHERE t.workspace_id = m.workspace_id AND t.card_id = m.card_id
-      AND t.kind = 'role' AND t.harness IN ('claude', 'codex') AND (m.reply_run_id IS NULL OR t.id = m.reply_run_id)
-      AND t.dispatched_at <= m.created_at AND (t.completed_at IS NULL OR t.completed_at > m.created_at))
+    AND NOT EXISTS (SELECT 1 FROM record r WHERE r.workspace_id = m.workspace_id AND r.card_id = m.card_id
+      AND r.kind = 'comment_delivery' AND COALESCE(r.body->>'historical_unconfirmed', 'false') <> 'true' AND r.body->>'comment_id' = m.id::text)
+    AND NOT EXISTS (SELECT 1 FROM comment_reservation cr JOIN agent_run t ON t.workspace_id = cr.workspace_id AND t.id = cr.agent_run_id
+      WHERE cr.workspace_id = m.workspace_id AND cr.comment_id = m.id AND (cr.acknowledged_at IS NOT NULL OR t.status IN ('queued', 'dispatched', 'running')))
     AND EXISTS (SELECT 1 FROM agent_run t WHERE t.workspace_id = m.workspace_id AND t.card_id = m.card_id
       AND t.kind = 'role' AND t.role IN ('leader', 'agent') AND t.runtime_id IS NOT NULL)
   ORDER BY m.created_at

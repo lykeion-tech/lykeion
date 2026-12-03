@@ -6,6 +6,15 @@ RETURNING *;
 -- name: GetReportBuild :one
 SELECT * FROM report_build WHERE workspace_id = @workspace_id AND card_id = @card_id;
 
+-- name: DeleteReportBuild :exec
+DELETE FROM report_build WHERE workspace_id = @workspace_id AND card_id = @card_id;
+
+-- The study's report runs that are still open.
+-- name: OpenReportRuns :many
+SELECT id FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'report' AND status IN ('queued', 'dispatched', 'running')
+ORDER BY created_at, id;
+
 -- A build that settles (done, failed or skipped) is stamped finished.
 -- name: SetReportBuildStatus :execrows
 UPDATE report_build SET status = @status,
@@ -89,12 +98,16 @@ WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'repl
 ORDER BY created_at, id LIMIT 1;
 
 -- Whether an agent of the study is mid-turn and takes a comment itself: a
--- role run on a CLI that reads comments while it works, or, for a comment
--- aimed at one run, that run.
+-- running role run on a CLI that reads comments while it works (Claude, or
+-- Codex on a daemon that says it steers Codex), or, for a comment aimed at
+-- one run, that run. A dispatched run takes only comments posted after it
+-- starts, so it is not mid-turn yet.
 -- name: StudyAgentMidTurn :one
-SELECT EXISTS (SELECT 1 FROM agent_run
-  WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'role' AND harness IN ('claude', 'codex')
-    AND status IN ('dispatched', 'running') AND (sqlc.narg(target)::uuid IS NULL OR id = sqlc.narg(target)::uuid));
+SELECT EXISTS (SELECT 1 FROM agent_run t
+  WHERE t.workspace_id = @workspace_id AND t.card_id = @card_id::uuid AND t.kind = 'role' AND t.status = 'running'
+    AND (t.harness = 'claude' OR (t.harness = 'codex' AND EXISTS (
+      SELECT 1 FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.id = t.runtime_id AND r.codex_steering)))
+    AND (sqlc.narg(target)::uuid IS NULL OR t.id = sqlc.narg(target)::uuid));
 
 -- name: CommentHasReply :one
 SELECT EXISTS (SELECT 1 FROM comment_reply WHERE workspace_id = @workspace_id AND comment_id = @comment_id);
@@ -106,6 +119,12 @@ SELECT EXISTS (SELECT 1 FROM comment_reply WHERE workspace_id = @workspace_id AN
 SELECT workspace_id::uuid AS workspace_id, card_id::uuid AS card_id, comment_id::uuid AS comment_id,
   author_id::uuid AS author_id, COALESCE(reply_run_id, '00000000-0000-0000-0000-000000000000')::uuid AS reply_run_id
 FROM unanswered_owner_comments();
+
+-- Moves the messages of a reply run that can never run to the one that
+-- replaces it.
+-- name: RelinkCommentReplies :exec
+UPDATE comment_reply SET agent_run_id = @to_run
+WHERE workspace_id = @workspace_id AND agent_run_id = @from_run;
 
 -- name: LinkCommentReply :exec
 INSERT INTO comment_reply (workspace_id, comment_id, agent_run_id)
@@ -137,10 +156,11 @@ SELECT cr.comment_id, cr.agent_run_id, t.status,
   COALESCE(CASE WHEN t.kind = 'reply' THEN (
     -- A queued reply runs only on its pinned machine, for a member owner.
     SELECT CASE WHEN t.status <> 'queued' THEN NULL
+      WHEN r.id IS NULL THEN 'Waiting for the study''s machine: it was removed.'
       WHEN NOT EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = t.responsible_user_id)
-        THEN 'Waiting for ' || COALESCE(r.custom_name, r.device_name, 'the study''s machine') || ': the study owner is no longer a member of this workspace.'
-      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, r.device_name) || ': it is offline.' END
-    FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id)
+        THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': the study owner is no longer a member of this workspace.'
+      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': it is offline.' END
+    FROM (SELECT 1) one LEFT JOIN runtime r ON r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id)
     ELSE agent_run_waiting(t.workspace_id, t.id) END, '')::text AS waiting,
   h.body->'hand_in' AS hand_in
 FROM comment_reply cr

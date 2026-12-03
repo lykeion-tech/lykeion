@@ -32,10 +32,11 @@ SELECT cr.comment_id, cr.agent_run_id, t.status,
   COALESCE(CASE WHEN t.kind = 'reply' THEN (
     -- A queued reply runs only on its pinned machine, for a member owner.
     SELECT CASE WHEN t.status <> 'queued' THEN NULL
+      WHEN r.id IS NULL THEN 'Waiting for the study''s machine: it was removed.'
       WHEN NOT EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = t.responsible_user_id)
-        THEN 'Waiting for ' || COALESCE(r.custom_name, r.device_name, 'the study''s machine') || ': the study owner is no longer a member of this workspace.'
-      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, r.device_name) || ': it is offline.' END
-    FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id)
+        THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': the study owner is no longer a member of this workspace.'
+      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': it is offline.' END
+    FROM (SELECT 1) one LEFT JOIN runtime r ON r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id)
     ELSE agent_run_waiting(t.workspace_id, t.id) END, '')::text AS waiting,
   h.body->'hand_in' AS hand_in
 FROM comment_reply cr
@@ -89,6 +90,20 @@ func (q *Queries) CommentReplies(ctx context.Context, arg CommentRepliesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteReportBuild = `-- name: DeleteReportBuild :exec
+DELETE FROM report_build WHERE workspace_id = $1 AND card_id = $2
+`
+
+type DeleteReportBuildParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+func (q *Queries) DeleteReportBuild(ctx context.Context, arg DeleteReportBuildParams) error {
+	_, err := q.db.Exec(ctx, deleteReportBuild, arg.WorkspaceID, arg.CardID)
+	return err
 }
 
 const deleteReportChecks = `-- name: DeleteReportChecks :exec
@@ -679,6 +694,38 @@ func (q *Queries) ListReportLinks(ctx context.Context, arg ListReportLinksParams
 	return items, nil
 }
 
+const openReportRuns = `-- name: OpenReportRuns :many
+SELECT id FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2::uuid AND kind = 'report' AND status IN ('queued', 'dispatched', 'running')
+ORDER BY created_at, id
+`
+
+type OpenReportRunsParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// The study's report runs that are still open.
+func (q *Queries) OpenReportRuns(ctx context.Context, arg OpenReportRunsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, openReportRuns, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const queuedReplyRun = `-- name: QueuedReplyRun :one
 SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation FROM agent_run
 WHERE workspace_id = $1 AND card_id = $2::uuid AND kind = 'reply' AND status = 'queued'
@@ -752,6 +799,24 @@ func (q *Queries) QueuedReplyRun(ctx context.Context, arg QueuedReplyRunParams) 
 		&i.RequiresOutputAttestation,
 	)
 	return i, err
+}
+
+const relinkCommentReplies = `-- name: RelinkCommentReplies :exec
+UPDATE comment_reply SET agent_run_id = $1
+WHERE workspace_id = $2 AND agent_run_id = $3
+`
+
+type RelinkCommentRepliesParams struct {
+	ToRun       uuid.UUID `json:"to_run"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	FromRun     uuid.UUID `json:"from_run"`
+}
+
+// Moves the messages of a reply run that can never run to the one that
+// replaces it.
+func (q *Queries) RelinkCommentReplies(ctx context.Context, arg RelinkCommentRepliesParams) error {
+	_, err := q.db.Exec(ctx, relinkCommentReplies, arg.ToRun, arg.WorkspaceID, arg.FromRun)
+	return err
 }
 
 const replyRunComments = `-- name: ReplyRunComments :many
@@ -889,9 +954,11 @@ func (q *Queries) SetReportChecksStatus(ctx context.Context, arg SetReportChecks
 }
 
 const studyAgentMidTurn = `-- name: StudyAgentMidTurn :one
-SELECT EXISTS (SELECT 1 FROM agent_run
-  WHERE workspace_id = $1 AND card_id = $2::uuid AND kind = 'role' AND harness IN ('claude', 'codex')
-    AND status IN ('dispatched', 'running') AND ($3::uuid IS NULL OR id = $3::uuid))
+SELECT EXISTS (SELECT 1 FROM agent_run t
+  WHERE t.workspace_id = $1 AND t.card_id = $2::uuid AND t.kind = 'role' AND t.status = 'running'
+    AND (t.harness = 'claude' OR (t.harness = 'codex' AND EXISTS (
+      SELECT 1 FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.id = t.runtime_id AND r.codex_steering)))
+    AND ($3::uuid IS NULL OR t.id = $3::uuid))
 `
 
 type StudyAgentMidTurnParams struct {
@@ -901,8 +968,10 @@ type StudyAgentMidTurnParams struct {
 }
 
 // Whether an agent of the study is mid-turn and takes a comment itself: a
-// role run on a CLI that reads comments while it works, or, for a comment
-// aimed at one run, that run.
+// running role run on a CLI that reads comments while it works (Claude, or
+// Codex on a daemon that says it steers Codex), or, for a comment aimed at
+// one run, that run. A dispatched run takes only comments posted after it
+// starts, so it is not mid-turn yet.
 func (q *Queries) StudyAgentMidTurn(ctx context.Context, arg StudyAgentMidTurnParams) (bool, error) {
 	row := q.db.QueryRow(ctx, studyAgentMidTurn, arg.WorkspaceID, arg.CardID, arg.Target)
 	var exists bool

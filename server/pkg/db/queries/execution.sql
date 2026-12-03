@@ -3,11 +3,11 @@
 SELECT id FROM workspace WHERE id = @id FOR NO KEY UPDATE;
 
 -- name: UpsertRuntime :one
-INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, status, last_seen_at)
-VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, 'online', now())
+INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, status, last_seen_at)
+VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, @codex_steering, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, status = 'online', last_seen_at = now()
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now()
   WHERE runtime.owner_id = EXCLUDED.owner_id
 RETURNING *;
 

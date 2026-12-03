@@ -1,5 +1,7 @@
 DROP INDEX comment_created;
 DROP FUNCTION unanswered_owner_comments();
+DROP TABLE comment_reply_epoch;
+ALTER TABLE runtime DROP COLUMN codex_steering;
 CREATE OR REPLACE FUNCTION board_candidates() RETURNS TABLE (workspace_id uuid, card_id uuid, board_column text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT c.workspace_id, c.id, c.board_column FROM card c
@@ -35,6 +37,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
 $$;
 
 DROP TABLE comment_reply;
+DELETE FROM record WHERE role = 'replier';
 DELETE FROM agent_run WHERE kind = 'reply';
 ALTER TABLE agent_run
   DROP CONSTRAINT agent_run_kind_shape,

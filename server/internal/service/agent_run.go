@@ -523,7 +523,7 @@ func (s *AgentRuns) Register(ctx context.Context, user, ws uuid.UUID, daemonID, 
 		}
 		for _, h := range harnesses {
 			r, err := tx.Q.UpsertRuntime(ctx, db.UpsertRuntimeParams{WorkspaceID: ws, OwnerID: user, DaemonID: daemonID, Harness: h, DeviceName: device, CliVersion: agent.VersionLine(versions[h]),
-				Os: platform.OS, Arch: platform.Arch, Kernel: platform.Kernel, Language: platform.Language})
+				Os: platform.OS, Arch: platform.Arch, Kernel: platform.Kernel, Language: platform.Language, CodexSteering: platform.CodexSteering && h == "codex"})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotYours // the daemon id belongs to someone else
 			}

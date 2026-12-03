@@ -474,3 +474,117 @@ func TestReplyListingIsWorkspaceScoped(t *testing.T) {
 		t.Fatalf("a stranger listed the comments: %d", c)
 	}
 }
+
+// register adds another of the owner's machines, running Claude.
+func (l *teamLab) register(t *testing.T, daemon string) string {
+	t.Helper()
+	var rts []struct{ ID string }
+	if c := l.s.call(t, "POST", "/api/daemon/register", l.personal, "", map[string]any{"workspace_id": l.ws, "daemon_id": daemon, "harnesses": []string{"claude"}}, &rts); c != 200 || len(rts) != 1 {
+		t.Fatalf("register %d %+v", c, rts)
+	}
+	return rts[0].ID
+}
+
+// The study's machine is offline: the reply waits for it, saying so, and no
+// other machine of the owner's takes it.
+func TestReplyWaitsForItsOfflineMachine(t *testing.T) {
+	l, leader := replyLab(t)
+	l.settleAs(t, leader, "done", "")
+	other := l.register(t, "d2")
+	// A machine that never said its name is still named.
+	l.s.mustUpdate(t, `UPDATE runtime SET status = 'offline', device_name = '' WHERE id = $1`, l.rts)
+	id := l.comment(t, "What did the second cohort show?")
+	if got, ok := l.tryClaim(t, other); ok {
+		t.Fatalf("another machine claimed %s", got)
+	}
+	if got := l.listedReply(t, id).Reply; got == nil || got.Status != "queued" || got.Waiting != "Waiting for the study's machine: it is offline." {
+		t.Fatalf("listed %+v", got)
+	}
+}
+
+// A queued reply whose machine was removed can never run: the owner's next
+// message replaces it with one on a machine the study still has, answering
+// both messages.
+func TestReplyWhoseMachineWasRemovedIsReplaced(t *testing.T) {
+	l, leader := replyLab(t)
+	l.settleAs(t, leader, "done", "")
+	gone := l.register(t, "d2")
+	// The study's newest leading run was on the machine about to go.
+	l.s.mustUpdate(t, `INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness, prompt, continuity_scope, status, completed_at, runtime_id, created_at)
+		SELECT workspace_id, 'role', card_id, responsible_user_id, agent_id, board_column, round, role, harness, 'p', continuity_scope, 'completed', now(), $2, now() + interval '1 second'
+		FROM agent_run WHERE id = $1`, leader.id, gone)
+	first := l.comment(t, "Question A.")
+	rs := l.replyRuns(t)
+	if len(rs) != 1 || rs[0].pinned.String() != gone {
+		t.Fatalf("reply runs %+v", rs)
+	}
+	l.s.mustUpdate(t, `DELETE FROM runtime WHERE id = $1`, gone)
+	if got := l.listedReply(t, first).Reply; got.Status != "queued" || !strings.Contains(got.Waiting, "removed") {
+		t.Fatalf("listed %+v", got)
+	}
+	l.comment(t, "Question B.")
+	rs = l.replyRuns(t)
+	if len(rs) != 2 || rs[0].status != "cancelled" || rs[1].status != "queued" || rs[1].pinned.String() != l.rts ||
+		!strings.Contains(rs[1].prompt, "Question A.") || !strings.Contains(rs[1].prompt, "Question B.") {
+		t.Fatalf("reply runs %+v", rs)
+	}
+	if got, ok := l.tryClaim(t, l.rts); !ok || got != rs[1].id {
+		t.Fatalf("claimed %q %v", got, ok)
+	}
+	if got := l.listedReply(t, first).Reply; got.AgentRunID != rs[1].id {
+		t.Fatalf("the first message is answered by %s", got.AgentRunID)
+	}
+}
+
+// A run that is dispatched but not yet running takes only comments posted
+// after it starts, so the owner's message gets a reply.
+func TestCommentWhileRunDispatchedGetsReply(t *testing.T) {
+	l, leader := replyLab(t)
+	l.s.mustUpdate(t, `UPDATE agent_run SET status = 'dispatched', started_at = NULL WHERE id = $1`, leader.id)
+	l.comment(t, "Prefer human cohorts.")
+	if rs := l.replyRuns(t); len(rs) != 1 || rs[0].status != "queued" {
+		t.Fatalf("reply runs %+v", rs)
+	}
+}
+
+// A running Codex turn takes the owner's message only on a daemon that
+// steers Codex; otherwise the message gets a reply.
+func TestCodexTurnTakesCommentsOnlyWhenItsDaemonSteers(t *testing.T) {
+	l, leader := replyLab(t)
+	l.s.mustUpdate(t, `UPDATE agent_run SET harness = 'codex' WHERE id = $1`, leader.id)
+	first := l.comment(t, "Prefer human cohorts.")
+	if got := l.listedReply(t, first).Reply; got == nil || got.Status != "queued" {
+		t.Fatalf("without steering: %+v", got)
+	}
+	l.s.mustUpdate(t, `UPDATE runtime SET codex_steering = true WHERE id = $1`, l.rts)
+	second := l.comment(t, "And the older ones.")
+	if got := l.listedReply(t, second).Reply; got != nil {
+		t.Fatalf("a steered Codex turn's message got a reply: %+v", got)
+	}
+}
+
+// Only a Codex runtime of a daemon that says it steers Codex is marked so.
+func TestRegisterMarksCodexSteering(t *testing.T) {
+	l, _ := replyLab(t)
+	register := func(platform map[string]any) map[string]bool {
+		var rts []struct {
+			Harness       string
+			CodexSteering bool `json:"codex_steering"`
+		}
+		body := map[string]any{"workspace_id": l.ws, "daemon_id": "d3", "harnesses": []string{"claude", "codex"}, "platform": platform}
+		if c := l.s.call(t, "POST", "/api/daemon/register", l.personal, "", body, &rts); c != 200 || len(rts) != 2 {
+			t.Fatalf("register %d %+v", c, rts)
+		}
+		out := map[string]bool{}
+		for _, r := range rts {
+			out[r.Harness] = r.CodexSteering
+		}
+		return out
+	}
+	if got := register(map[string]any{"codex_steering": true}); got["claude"] || !got["codex"] {
+		t.Fatalf("steering daemon: %v", got)
+	}
+	if got := register(map[string]any{}); got["claude"] || got["codex"] {
+		t.Fatalf("daemon without steering: %v", got)
+	}
+}

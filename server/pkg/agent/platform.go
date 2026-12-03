@@ -20,6 +20,10 @@ type Platform struct {
 	// Language is the Python the machine runs agents' scripts with, as it
 	// reports its own version.
 	Language string `json:"language"`
+	// CodexSteering says the daemon takes comments into a running Codex
+	// turn (LYK_CODEX_STEERING=1); the server then counts such a turn as
+	// taking its owner's messages itself.
+	CodexSteering bool `json:"codex_steering,omitempty"`
 }
 
 // DetectPlatform reads the machine's platform once, at daemon start.
@@ -38,7 +42,7 @@ func DetectPlatform(ctx context.Context) Platform {
 
 // Clean caps each field at what the server stores.
 func (p Platform) Clean() Platform {
-	return Platform{OS: capRunes(p.OS, 32), Arch: capRunes(p.Arch, 32), Kernel: VersionLine(p.Kernel), Language: VersionLine(p.Language)}
+	return Platform{OS: capRunes(p.OS, 32), Arch: capRunes(p.Arch, 32), Kernel: VersionLine(p.Kernel), Language: VersionLine(p.Language), CodexSteering: p.CodexSteering}
 }
 
 func capRunes(s string, n int) string {
