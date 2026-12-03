@@ -333,6 +333,13 @@ type CommentCancellation struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+type CommentReply struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CommentID   uuid.UUID `json:"comment_id"`
+	AgentRunID  uuid.UUID `json:"agent_run_id"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
 type CommentReservation struct {
 	WorkspaceID     uuid.UUID  `json:"workspace_id"`
 	CommentID       uuid.UUID  `json:"comment_id"`

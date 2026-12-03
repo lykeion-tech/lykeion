@@ -68,10 +68,10 @@ func TestQueuedLegacyCommentReceiptBecomesReservation(t *testing.T) {
 				}
 				return b
 			}
-			// Comment attachments build on the reservation migration, so they
-			// come off first and go back on after it.
+			// Comment attachments and replies build on the reservation
+			// migration, so they come off first and go back on after it.
 			down, up := read("0063_comment_reservations.down.sql"), read("0063_comment_reservations.up.sql")
-			_, err := env.Owner.Exec(ctx, string(read("0065_comment_attachments.down.sql"))+"\n"+string(down))
+			_, err := env.Owner.Exec(ctx, string(read("0100_comment_replies.down.sql"))+"\n"+string(read("0065_comment_attachments.down.sql"))+"\n"+string(down))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,7 +86,7 @@ func TestQueuedLegacyCommentReceiptBecomesReservation(t *testing.T) {
 			if _, err = env.Owner.Exec(ctx, `INSERT INTO record(workspace_id,card_id,board_column,round,kind,role,body,agent_run_id) VALUES($1,$2,'grounding',1,'comment_delivery','leader',jsonb_build_object('comment_id',$3::text,'how','next_run'),$4)`, ws, card, comment, run); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = env.Owner.Exec(ctx, string(up)+"\n"+string(read("0065_comment_attachments.up.sql"))); err != nil {
+			if _, err = env.Owner.Exec(ctx, string(up)+"\n"+string(read("0065_comment_attachments.up.sql"))+"\n"+string(read("0100_comment_replies.up.sql"))); err != nil {
 				t.Fatal(err)
 			}
 			var pending, retained int

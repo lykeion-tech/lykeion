@@ -279,7 +279,7 @@ func (q *Queries) GetCardByNumber(ctx context.Context, arg GetCardByNumberParams
 const inFlightMemberRun = `-- name: InFlightMemberRun :one
 SELECT id FROM agent_run WHERE workspace_id = $1 AND card_id = $2::uuid
   AND board_column = $3 AND round = $4
-  AND role NOT IN ('', 'leader', 'auditor', 'agent', 'objector', 'rerun', 'reporter') AND status IN ('queued', 'dispatched', 'running')
+  AND role NOT IN ('', 'leader', 'auditor', 'agent', 'objector', 'rerun', 'reporter', 'replier') AND status IN ('queued', 'dispatched', 'running')
 ORDER BY created_at LIMIT 1
 `
 
@@ -293,7 +293,7 @@ type InFlightMemberRunParams struct {
 // A member's run of a column's round that has not ended: queued, dispatched
 // or running. Members are every role but the leader, the auditor, a study's
 // single agent, Validation's system runs (the objector and the rerun) and
-// a finished study's report run.
+// a finished study's report run and its reply runs.
 func (q *Queries) InFlightMemberRun(ctx context.Context, arg InFlightMemberRunParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, inFlightMemberRun,
 		arg.WorkspaceID,
@@ -544,15 +544,15 @@ func (q *Queries) MoveLaboratoryWaits(ctx context.Context, arg MoveLaboratoryWai
 const offlineRuntimesWithQueuedRuns = `-- name: OfflineRuntimesWithQueuedRuns :many
 SELECT r.id, r.owner_id, COALESCE(r.custom_name, r.device_name)::text AS machine, count(*)::int AS queued
 FROM runtime r
-JOIN agent_run t ON t.workspace_id = r.workspace_id AND t.status = 'queued' AND t.kind IN ('role', 'rerun', 'report')
+JOIN agent_run t ON t.workspace_id = r.workspace_id AND t.status = 'queued' AND t.kind IN ('role', 'rerun', 'report', 'reply')
   AND (t.harness = r.harness OR t.kind = 'rerun')
 JOIN card c ON c.id = t.card_id AND c.workspace_id = t.workspace_id
 LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) AS la(id, owner_id, runtime_id, name) ON true
 WHERE r.workspace_id = $1 AND r.status = 'offline'
-  AND ((t.kind <> 'report' AND la.id IS NOT NULL AND (r.id = la.runtime_id
+  AND ((t.kind NOT IN ('report', 'reply') AND la.id IS NOT NULL AND (r.id = la.runtime_id
       OR (t.kind = 'rerun' AND r.daemon_id = (SELECT b.daemon_id FROM runtime b WHERE b.workspace_id = t.workspace_id AND b.id = la.runtime_id))))
-    OR (t.kind = 'report' AND r.id = t.pinned_runtime_id)
-    OR (t.kind <> 'report' AND la.id IS NULL AND (c.machine = r.daemon_id OR (c.machine IS NULL AND t.responsible_user_id = r.owner_id))))
+    OR (t.kind IN ('report', 'reply') AND r.id = t.pinned_runtime_id)
+    OR (t.kind NOT IN ('report', 'reply') AND la.id IS NULL AND (c.machine = r.daemon_id OR (c.machine IS NULL AND t.responsible_user_id = r.owner_id))))
 GROUP BY r.id
 `
 

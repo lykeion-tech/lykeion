@@ -72,6 +72,62 @@ SELECT c.workspace_id, 'report', c.id, c.owner_id, sqlc.narg(agent_id), @board_c
 FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @card_id
 RETURNING *;
 
+-- A reply run answers the card owner's follow-up messages, queued for the
+-- owner on the runtime the study's newest leading run used.
+-- name: InsertReplyAgentRun :one
+INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness,
+  pinned_runtime_id, prompt, continuity_scope)
+SELECT c.workspace_id, 'reply', c.id, c.owner_id, sqlc.narg(agent_id), @board_column, @round, 'replier', @harness,
+  @pinned_runtime_id, @prompt, 'reply:' || c.id::text
+FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @card_id
+RETURNING *;
+
+-- The study's queued reply run, if any.
+-- name: QueuedReplyRun :one
+SELECT * FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'reply' AND status = 'queued'
+ORDER BY created_at, id LIMIT 1;
+
+-- name: LinkCommentReply :exec
+INSERT INTO comment_reply (workspace_id, comment_id, agent_run_id)
+VALUES (@workspace_id, @comment_id, @agent_run_id)
+ON CONFLICT DO NOTHING;
+
+-- The messages a reply run answers, oldest first, without cancelled ones.
+-- name: ReplyRunComments :many
+SELECT c.* FROM comment_reply cr JOIN comment c ON c.workspace_id = cr.workspace_id AND c.id = cr.comment_id
+WHERE cr.workspace_id = @workspace_id AND cr.agent_run_id = @agent_run_id
+  AND NOT EXISTS (SELECT 1 FROM comment_cancellation x WHERE x.workspace_id = c.workspace_id AND x.comment_id = c.id)
+ORDER BY c.created_at, c.id;
+
+-- name: SetQueuedRunPrompt :execrows
+UPDATE agent_run SET prompt = @prompt
+WHERE workspace_id = @workspace_id AND id = @id AND status = 'queued';
+
+-- A study's role runs that ran on a runtime, any status, newest first: the
+-- newest whose role leads is the one a reply run is pinned to.
+-- name: StudyLeadCandidates :many
+SELECT * FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'role' AND runtime_id IS NOT NULL
+ORDER BY created_at DESC, id DESC;
+
+-- A study's messages answered by a reply run, with the run's state and its
+-- latest attempt's hand-in.
+-- name: CommentReplies :many
+SELECT cr.comment_id, cr.agent_run_id, t.status,
+  COALESCE(agent_run_waiting(t.workspace_id, t.id), '')::text AS waiting,
+  h.body->'hand_in' AS hand_in
+FROM comment_reply cr
+JOIN agent_run t ON t.workspace_id = cr.workspace_id AND t.id = cr.agent_run_id
+LEFT JOIN LATERAL (
+  SELECT r.body FROM record r
+  WHERE r.workspace_id = t.workspace_id AND r.card_id = t.card_id AND r.agent_run_id = t.id
+    AND r.kind = 'hand_in' AND r.superseded_at IS NULL AND r.body->>'attempt' = t.attempt::text
+  ORDER BY r.created_at DESC LIMIT 1
+) h ON true
+WHERE cr.workspace_id = @workspace_id AND t.card_id = @card_id::uuid
+ORDER BY cr.created_at, cr.comment_id;
+
 -- A study's completed role runs that ran on a runtime, newest first: the
 -- newest whose role leads is the study's final run.
 -- name: StudyCompletedRoleRuns :many

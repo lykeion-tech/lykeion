@@ -136,6 +136,11 @@ func (s *HandIns) SubmitWithEnvironment(ctx context.Context, user uuid.UUID, ref
 			probs, err = submitReport(ctx, tx, t, raw, messageSeq)
 			return err
 		}
+		if k == ReplyRun {
+			var err error
+			probs, err = submitReply(ctx, tx, t, raw, messageSeq)
+			return err
+		}
 		if t.CardID == nil {
 			probs = []string{"not yet supported"}
 			return nil
@@ -330,6 +335,16 @@ func hasHypothesisReviewInput(study []db.Record, round int32) bool {
 // hand-in once the run settles. The attempt's hand-in, once kept, is accepted
 // again and writes nothing.
 func submitReport(ctx context.Context, tx *store.Tx, t db.AgentRun, raw json.RawMessage, messageSeq int32) ([]string, error) {
+	return keepHandIn(ctx, tx, t, raw, messageSeq, func(b []byte) []string { _, p := ParseReport(b); return p })
+}
+
+// submitReply records a reply run's hand-in as the run's hand_in record and
+// writes nothing else: the study's state is the owner's to change.
+func submitReply(ctx context.Context, tx *store.Tx, t db.AgentRun, raw json.RawMessage, messageSeq int32) ([]string, error) {
+	return keepHandIn(ctx, tx, t, raw, messageSeq, func(b []byte) []string { _, p := ParseReply(b); return p })
+}
+
+func keepHandIn(ctx context.Context, tx *store.Tx, t db.AgentRun, raw json.RawMessage, messageSeq int32, parse func([]byte) []string) ([]string, error) {
 	recs, err := tx.Q.AgentRunRecords(ctx, db.AgentRunRecordsParams{WorkspaceID: tx.WS, AgentRunID: &t.ID})
 	if err != nil {
 		return nil, err
@@ -342,7 +357,7 @@ func submitReport(ctx context.Context, tx *store.Tx, t db.AgentRun, raw json.Raw
 	if t.Status != "running" {
 		return nil, service.ErrConflict
 	}
-	if _, probs := ParseReport(raw); len(probs) > 0 {
+	if probs := parse(raw); len(probs) > 0 {
 		return probs, nil
 	}
 	w := service.Writer{Card: *t.CardID, AgentRun: t.ID, Column: t.BoardColumn, Role: t.Role, Round: t.Round}

@@ -11,6 +11,63 @@ import (
 	"github.com/google/uuid"
 )
 
+const commentReplies = `-- name: CommentReplies :many
+SELECT cr.comment_id, cr.agent_run_id, t.status,
+  COALESCE(agent_run_waiting(t.workspace_id, t.id), '')::text AS waiting,
+  h.body->'hand_in' AS hand_in
+FROM comment_reply cr
+JOIN agent_run t ON t.workspace_id = cr.workspace_id AND t.id = cr.agent_run_id
+LEFT JOIN LATERAL (
+  SELECT r.body FROM record r
+  WHERE r.workspace_id = t.workspace_id AND r.card_id = t.card_id AND r.agent_run_id = t.id
+    AND r.kind = 'hand_in' AND r.superseded_at IS NULL AND r.body->>'attempt' = t.attempt::text
+  ORDER BY r.created_at DESC LIMIT 1
+) h ON true
+WHERE cr.workspace_id = $1 AND t.card_id = $2::uuid
+ORDER BY cr.created_at, cr.comment_id
+`
+
+type CommentRepliesParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+type CommentRepliesRow struct {
+	CommentID  uuid.UUID   `json:"comment_id"`
+	AgentRunID uuid.UUID   `json:"agent_run_id"`
+	Status     string      `json:"status"`
+	Waiting    string      `json:"waiting"`
+	HandIn     interface{} `json:"hand_in"`
+}
+
+// A study's messages answered by a reply run, with the run's state and its
+// latest attempt's hand-in.
+func (q *Queries) CommentReplies(ctx context.Context, arg CommentRepliesParams) ([]CommentRepliesRow, error) {
+	rows, err := q.db.Query(ctx, commentReplies, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CommentRepliesRow
+	for rows.Next() {
+		var i CommentRepliesRow
+		if err := rows.Scan(
+			&i.CommentID,
+			&i.AgentRunID,
+			&i.Status,
+			&i.Waiting,
+			&i.HandIn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteReportChecks = `-- name: DeleteReportChecks :exec
 DELETE FROM report_check WHERE workspace_id = $1 AND card_id = $2
 `
@@ -87,6 +144,100 @@ func (q *Queries) GetReportBuild(ctx context.Context, arg GetReportBuildParams) 
 		&i.ChecksStatus,
 		&i.CreatedAt,
 		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const insertReplyAgentRun = `-- name: InsertReplyAgentRun :one
+INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness,
+  pinned_runtime_id, prompt, continuity_scope)
+SELECT c.workspace_id, 'reply', c.id, c.owner_id, $1, $2, $3, 'replier', $4,
+  $5, $6, 'reply:' || c.id::text
+FROM card c WHERE c.workspace_id = $7 AND c.id = $8
+RETURNING id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation
+`
+
+type InsertReplyAgentRunParams struct {
+	AgentID         *uuid.UUID `json:"agent_id"`
+	BoardColumn     string     `json:"board_column"`
+	Round           int32      `json:"round"`
+	Harness         string     `json:"harness"`
+	PinnedRuntimeID *uuid.UUID `json:"pinned_runtime_id"`
+	Prompt          string     `json:"prompt"`
+	WorkspaceID     uuid.UUID  `json:"workspace_id"`
+	CardID          uuid.UUID  `json:"card_id"`
+}
+
+// A reply run answers the card owner's follow-up messages, queued for the
+// owner on the runtime the study's newest leading run used.
+func (q *Queries) InsertReplyAgentRun(ctx context.Context, arg InsertReplyAgentRunParams) (AgentRun, error) {
+	row := q.db.QueryRow(ctx, insertReplyAgentRun,
+		arg.AgentID,
+		arg.BoardColumn,
+		arg.Round,
+		arg.Harness,
+		arg.PinnedRuntimeID,
+		arg.Prompt,
+		arg.WorkspaceID,
+		arg.CardID,
+	)
+	var i AgentRun
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.CardID,
+		&i.ResponsibleUserID,
+		&i.BoardColumn,
+		&i.Round,
+		&i.Role,
+		&i.Harness,
+		&i.Prompt,
+		&i.Skill,
+		&i.Status,
+		&i.QueueReason,
+		&i.RuntimeID,
+		&i.PrepareLeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.SessionID,
+		&i.ContinuityScope,
+		&i.ProfileMode,
+		&i.PolicyDigest,
+		&i.Model,
+		&i.Error,
+		&i.FailureReason,
+		&i.CostUsd,
+		&i.LateUsageAt,
+		&i.CreatedAt,
+		&i.HandoffNote,
+		&i.InputLeaseExpiresAt,
+		&i.InputFetchExpiresAt,
+		&i.InputFetchID,
+		&i.InputOutcomes,
+		&i.AddonHash,
+		&i.AddonMcp,
+		&i.Kind,
+		&i.RequesterID,
+		&i.RequestedModel,
+		&i.AgentID,
+		&i.Assignment,
+		&i.CancelReason,
+		&i.MachineName,
+		&i.MachineOwnerID,
+		&i.CoresearchChatID,
+		&i.CoresearchBuildID,
+		&i.RetryAfter,
+		&i.InfraFailures,
+		&i.AttachmentSnapshot,
+		&i.LabChatID,
+		&i.LabPurpose,
+		&i.PinnedRuntimeID,
+		&i.FirstStartedAt,
+		&i.LegacyUnverifiedStarted,
+		&i.RequiresOutputAttestation,
 	)
 	return i, err
 }
@@ -336,6 +487,23 @@ func (q *Queries) InsertReportLink(ctx context.Context, arg InsertReportLinkPara
 	return err
 }
 
+const linkCommentReply = `-- name: LinkCommentReply :exec
+INSERT INTO comment_reply (workspace_id, comment_id, agent_run_id)
+VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type LinkCommentReplyParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CommentID   uuid.UUID `json:"comment_id"`
+	AgentRunID  uuid.UUID `json:"agent_run_id"`
+}
+
+func (q *Queries) LinkCommentReply(ctx context.Context, arg LinkCommentReplyParams) error {
+	_, err := q.db.Exec(ctx, linkCommentReply, arg.WorkspaceID, arg.CommentID, arg.AgentRunID)
+	return err
+}
+
 const listReportChecks = `-- name: ListReportChecks :many
 SELECT workspace_id, card_id, node_id, check_id, question, choice, p, status, evidence, basis FROM report_check WHERE workspace_id = $1 AND card_id = $2 ORDER BY node_id, check_id
 `
@@ -486,6 +654,123 @@ func (q *Queries) ListReportLinks(ctx context.Context, arg ListReportLinksParams
 	return items, nil
 }
 
+const queuedReplyRun = `-- name: QueuedReplyRun :one
+SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2::uuid AND kind = 'reply' AND status = 'queued'
+ORDER BY created_at, id LIMIT 1
+`
+
+type QueuedReplyRunParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// The study's queued reply run, if any.
+func (q *Queries) QueuedReplyRun(ctx context.Context, arg QueuedReplyRunParams) (AgentRun, error) {
+	row := q.db.QueryRow(ctx, queuedReplyRun, arg.WorkspaceID, arg.CardID)
+	var i AgentRun
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.CardID,
+		&i.ResponsibleUserID,
+		&i.BoardColumn,
+		&i.Round,
+		&i.Role,
+		&i.Harness,
+		&i.Prompt,
+		&i.Skill,
+		&i.Status,
+		&i.QueueReason,
+		&i.RuntimeID,
+		&i.PrepareLeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.SessionID,
+		&i.ContinuityScope,
+		&i.ProfileMode,
+		&i.PolicyDigest,
+		&i.Model,
+		&i.Error,
+		&i.FailureReason,
+		&i.CostUsd,
+		&i.LateUsageAt,
+		&i.CreatedAt,
+		&i.HandoffNote,
+		&i.InputLeaseExpiresAt,
+		&i.InputFetchExpiresAt,
+		&i.InputFetchID,
+		&i.InputOutcomes,
+		&i.AddonHash,
+		&i.AddonMcp,
+		&i.Kind,
+		&i.RequesterID,
+		&i.RequestedModel,
+		&i.AgentID,
+		&i.Assignment,
+		&i.CancelReason,
+		&i.MachineName,
+		&i.MachineOwnerID,
+		&i.CoresearchChatID,
+		&i.CoresearchBuildID,
+		&i.RetryAfter,
+		&i.InfraFailures,
+		&i.AttachmentSnapshot,
+		&i.LabChatID,
+		&i.LabPurpose,
+		&i.PinnedRuntimeID,
+		&i.FirstStartedAt,
+		&i.LegacyUnverifiedStarted,
+		&i.RequiresOutputAttestation,
+	)
+	return i, err
+}
+
+const replyRunComments = `-- name: ReplyRunComments :many
+SELECT c.id, c.workspace_id, c.card_id, c.author_id, c.body, c.created_at, c.reply_run_id, c.steer_attempt FROM comment_reply cr JOIN comment c ON c.workspace_id = cr.workspace_id AND c.id = cr.comment_id
+WHERE cr.workspace_id = $1 AND cr.agent_run_id = $2
+  AND NOT EXISTS (SELECT 1 FROM comment_cancellation x WHERE x.workspace_id = c.workspace_id AND x.comment_id = c.id)
+ORDER BY c.created_at, c.id
+`
+
+type ReplyRunCommentsParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	AgentRunID  uuid.UUID `json:"agent_run_id"`
+}
+
+// The messages a reply run answers, oldest first, without cancelled ones.
+func (q *Queries) ReplyRunComments(ctx context.Context, arg ReplyRunCommentsParams) ([]Comment, error) {
+	rows, err := q.db.Query(ctx, replyRunComments, arg.WorkspaceID, arg.AgentRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Comment
+	for rows.Next() {
+		var i Comment
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.CardID,
+			&i.AuthorID,
+			&i.Body,
+			&i.CreatedAt,
+			&i.ReplyRunID,
+			&i.SteerAttempt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reportBuildsToResume = `-- name: ReportBuildsToResume :many
 SELECT workspace_id::uuid AS workspace_id, card_id::uuid AS card_id, judging::boolean AS judging
 FROM report_builds_to_resume()
@@ -517,6 +802,25 @@ func (q *Queries) ReportBuildsToResume(ctx context.Context) ([]ReportBuildsToRes
 		return nil, err
 	}
 	return items, nil
+}
+
+const setQueuedRunPrompt = `-- name: SetQueuedRunPrompt :execrows
+UPDATE agent_run SET prompt = $1
+WHERE workspace_id = $2 AND id = $3 AND status = 'queued'
+`
+
+type SetQueuedRunPromptParams struct {
+	Prompt      string    `json:"prompt"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	ID          uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetQueuedRunPrompt(ctx context.Context, arg SetQueuedRunPromptParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setQueuedRunPrompt, arg.Prompt, arg.WorkspaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setReportBuildStatus = `-- name: SetReportBuildStatus :execrows
@@ -574,6 +878,95 @@ type StudyCompletedRoleRunsParams struct {
 // newest whose role leads is the study's final run.
 func (q *Queries) StudyCompletedRoleRuns(ctx context.Context, arg StudyCompletedRoleRunsParams) ([]AgentRun, error) {
 	rows, err := q.db.Query(ctx, studyCompletedRoleRuns, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AgentRun
+	for rows.Next() {
+		var i AgentRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.CardID,
+			&i.ResponsibleUserID,
+			&i.BoardColumn,
+			&i.Round,
+			&i.Role,
+			&i.Harness,
+			&i.Prompt,
+			&i.Skill,
+			&i.Status,
+			&i.QueueReason,
+			&i.RuntimeID,
+			&i.PrepareLeaseExpiresAt,
+			&i.DispatchedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.SessionID,
+			&i.ContinuityScope,
+			&i.ProfileMode,
+			&i.PolicyDigest,
+			&i.Model,
+			&i.Error,
+			&i.FailureReason,
+			&i.CostUsd,
+			&i.LateUsageAt,
+			&i.CreatedAt,
+			&i.HandoffNote,
+			&i.InputLeaseExpiresAt,
+			&i.InputFetchExpiresAt,
+			&i.InputFetchID,
+			&i.InputOutcomes,
+			&i.AddonHash,
+			&i.AddonMcp,
+			&i.Kind,
+			&i.RequesterID,
+			&i.RequestedModel,
+			&i.AgentID,
+			&i.Assignment,
+			&i.CancelReason,
+			&i.MachineName,
+			&i.MachineOwnerID,
+			&i.CoresearchChatID,
+			&i.CoresearchBuildID,
+			&i.RetryAfter,
+			&i.InfraFailures,
+			&i.AttachmentSnapshot,
+			&i.LabChatID,
+			&i.LabPurpose,
+			&i.PinnedRuntimeID,
+			&i.FirstStartedAt,
+			&i.LegacyUnverifiedStarted,
+			&i.RequiresOutputAttestation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const studyLeadCandidates = `-- name: StudyLeadCandidates :many
+SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2::uuid AND kind = 'role' AND runtime_id IS NOT NULL
+ORDER BY created_at DESC, id DESC
+`
+
+type StudyLeadCandidatesParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// A study's role runs that ran on a runtime, any status, newest first: the
+// newest whose role leads is the one a reply run is pinned to.
+func (q *Queries) StudyLeadCandidates(ctx context.Context, arg StudyLeadCandidatesParams) ([]AgentRun, error) {
+	rows, err := q.db.Query(ctx, studyLeadCandidates, arg.WorkspaceID, arg.CardID)
 	if err != nil {
 		return nil, err
 	}

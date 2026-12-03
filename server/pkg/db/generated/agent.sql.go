@@ -30,7 +30,7 @@ func (q *Queries) AgentHarnessForHistory(ctx context.Context, arg AgentHarnessFo
 }
 
 const agentHasLiveRuns = `-- name: AgentHasLiveRuns :one
-SELECT EXISTS (SELECT 1 FROM agent_run WHERE workspace_id = $1 AND agent_id = $2 AND kind <> 'report' AND status IN ('queued', 'dispatched', 'running'))
+SELECT EXISTS (SELECT 1 FROM agent_run WHERE workspace_id = $1 AND agent_id = $2 AND kind NOT IN ('report', 'reply') AND status IN ('queued', 'dispatched', 'running'))
 `
 
 type AgentHasLiveRunsParams struct {

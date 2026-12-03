@@ -35,6 +35,8 @@ const (
 	Validation          Kind = "validation"
 	Objector            Kind = "objector"
 	Report              Kind = "report"
+	// ReplyRun is not named Reply: that is the per-item Reply struct below.
+	ReplyRun Kind = "reply"
 )
 
 // LabKind is the hand-in an Aristotle run owes in a chat of this purpose.
@@ -55,6 +57,8 @@ func KindFor(runKind, role, column string) (Kind, bool) {
 		return Autoresearch, true
 	case runKind == "report":
 		return Report, true
+	case runKind == "reply":
+		return ReplyRun, true
 	case role == "auditor":
 		return Auditor, true
 	case role == "objector" && column == board.Validation:
@@ -384,6 +388,10 @@ func Parse(k Kind, raw []byte) (HandIn, []string) {
 	var h HandIn
 	if k == Report {
 		_, probs := parseReport(raw)
+		return h, probs
+	}
+	if k == ReplyRun {
+		_, probs := ParseReply(raw)
 		return h, probs
 	}
 	var keys map[string]json.RawMessage
