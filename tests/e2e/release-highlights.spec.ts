@@ -38,9 +38,9 @@ for (const { renderer, previous } of [
     expect(bounds.y + bounds.height / 2).toBeCloseTo(viewport.height / 2, 0);
 
     const titles = [
-      'Draft a paper from a finished study',
-      'Let the Cowrite agent write it',
-      'Bring several studies into one paper',
+      'Agents answer your follow-ups',
+      'Create an agent without a stage',
+      'Choose Aristotle’s harness and model',
     ];
     for (const [index, title] of titles.entries()) {
       await expect(dialog.getByRole('heading', { name: title })).toBeVisible();

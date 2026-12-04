@@ -20,6 +20,22 @@ const releases: Record<string, readonly Highlight[]> = {
       color: 'blue',
       details: ['Reopen study', 'Redo this stage', 'Start a follow-up study'],
     },
+    {
+      title: 'Create an agent without a stage',
+      description:
+        'When you create an agent, choose No stage for a role that only works inside Teams. Set a stage later in its Settings when you want to assign it a one-agent study.',
+      icon: 'team',
+      color: 'green',
+      details: ['No stage', 'Team member', 'Stage set later'],
+    },
+    {
+      title: 'Choose Aristotle’s harness and model',
+      description:
+        'The model menu in Aristotle’s window lists your connected harnesses, then the models that harness offers, each with its description. Switching harness keeps the menu open so you can pick its model.',
+      icon: 'chat',
+      color: 'violet',
+      details: ['Harness', 'Model', 'Your machine'],
+    },
   ],
   '0.2.1': [
     {
