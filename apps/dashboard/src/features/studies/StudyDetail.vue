@@ -26,6 +26,7 @@ import StudyParticipants from './StudyParticipants.vue';
 import StudyPaperCard from './StudyPaperCard.vue';
 import CommentFiles from './CommentFiles.vue';
 import CommentReply from './CommentReply.vue';
+import RunStatus from '../runs/RunStatus.vue';
 import CommentFilePicker from './CommentFilePicker.vue';
 import { uploadAttachment } from '../../api/queries';
 import { useAttachments } from '../../lib/attachments';
@@ -336,6 +337,16 @@ function commentLine(comment: Comment) {
     files: !!comment.attachments?.length,
     who: roleNames.value.get(comment.delivery?.role ?? ''),
   });
+}
+// Same Working… status as an agent run card while the reply is on its way.
+function agentReplying(comment: Comment) {
+  const status = comment.reply?.status;
+  return (
+    !comment.delivery &&
+    !comment.cancelled &&
+    (status === 'queued' || status === 'running') &&
+    !comment.reply?.waiting
+  );
 }
 const working = computed(() => !!c.value && !c.value.ending && c.value.state === 'working');
 const composerUnavailable = computed(() =>
@@ -656,8 +667,15 @@ function pin() {
                 {{ entry.comment.body }}
               </p>
               <CommentFiles :comment="entry.comment" :study-id="id" />
+              <RunStatus
+                v-if="agentReplying(entry.comment)"
+                class="reply-working"
+                role="status"
+                text="Working…"
+                working
+              />
               <p
-                v-if="(!entry.comment.delivery || entry.comment.cancelled) && commentLine(entry.comment)"
+                v-else-if="(!entry.comment.delivery || entry.comment.cancelled) && commentLine(entry.comment)"
                 class="delivery type-caption"
                 :class="{ mine: entry.comment.author_id === me.data.value?.id }"
               >
@@ -1892,9 +1910,6 @@ function pin() {
   width: fit-content;
   max-width: calc(100% - 14px);
   line-height: 1.7;
-  background: var(--input);
-  border-radius: 12px;
-  padding: 10px 13px;
   font-size: 13.5px;
   margin: 0 0 0 14px;
   white-space: pre-wrap;
@@ -1903,7 +1918,15 @@ function pin() {
 .bubble.mine {
   margin-left: auto;
   margin-right: 0;
-  background: var(--fill-active);
+  text-align: right;
+}
+/* Sits where the agent's reply will appear, like Coresearch's run line. */
+.reply-working {
+  display: flex;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 .delivery {
   color: var(--muted);
