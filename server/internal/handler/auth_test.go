@@ -126,6 +126,39 @@ func TestSessionCookie(t *testing.T) {
 	}
 }
 
+// A website sign-in lasts a day; the desktop app's keeps the issuer's TTL.
+func TestSessionLifetime(t *testing.T) {
+	s := newServer(t)
+	s.H.JWT.TTL = 30 * 24 * time.Hour
+	signIn := func(email string, desktop bool) *http.Cookie {
+		s.call(t, "POST", "/auth/send-code", "", "", map[string]string{"email": email}, nil)
+		req, _ := http.NewRequest("POST", s.URL+"/auth/verify-code",
+			jsonBody(map[string]string{"email": email, "code": s.Mail.code(email)}))
+		req.Header.Set("Content-Type", "application/json")
+		if desktop {
+			req.Header.Set("X-Lykeion-Client", "desktop")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		for _, c := range resp.Cookies() {
+			if c.Name == "lyk_session" {
+				return c
+			}
+		}
+		t.Fatal("no session cookie")
+		return nil
+	}
+	if got := signIn("web@lab.org", false).MaxAge; got != 24*60*60 {
+		t.Fatalf("website session lasts %ds, want one day", got)
+	}
+	if got := signIn("desk@lab.org", true).MaxAge; got != 30*24*60*60 {
+		t.Fatalf("desktop session lasts %ds, want 30 days", got)
+	}
+}
+
 func TestConcurrentCodeSingleUse(t *testing.T) {
 	s := newServer(t)
 	email := "race@lab.org"

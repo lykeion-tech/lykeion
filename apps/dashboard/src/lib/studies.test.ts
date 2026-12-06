@@ -157,6 +157,7 @@ describe('study labels', () => {
     expect(stoppedReason(card({ ending: 'stopped', end_reason: 'no usable data' }))).toBe(
       'no usable data',
     );
+    expect(stoppedReason(card({ ending: 'stopped', end_reason: 'Stopped by user' }))).toBe('');
     expect(stoppedReason(card({ ending: 'released', end_reason: 'done' }))).toBe('');
     expect(stoppedReason(card({ ending: '', end_reason: '' }))).toBe('');
     expect(stopReason('  too little data  ')).toBe('too little data');

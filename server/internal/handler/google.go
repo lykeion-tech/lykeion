@@ -231,7 +231,11 @@ func (h *H) googleCallbackFlow(w http.ResponseWriter, r *http.Request, allowDesk
 		h.mobileGoogleComplete(w, r, challenge, redirect, u)
 		return
 	}
-	tok, err := h.JWT.Issue(u.ID, u.Email)
+	issuer := h.JWT
+	if port == "" {
+		issuer = h.sessionIssuer(r)
+	}
+	tok, err := issuer.Issue(u.ID, u.Email)
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -245,7 +249,7 @@ func (h *H) googleCallbackFlow(w http.ResponseWriter, r *http.Request, allowDesk
 		http.Redirect(w, r, callbackURL, http.StatusFound)
 		return
 	}
-	h.setSession(w, tok)
+	h.setSession(w, r, tok)
 	http.Redirect(w, r, h.dashboardURL(), http.StatusFound)
 }
 

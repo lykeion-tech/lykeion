@@ -7,6 +7,7 @@ import { workspaceId } from '../../api/session';
 import { lazyRecordedMarkdown } from '../../ui/lazy-recorded-markdown';
 import { useStudyComposer } from '../../state/study-composer';
 import type { CommentReply } from '../../api/types';
+import CopyButton from '../coresearch/CopyButton.vue';
 
 const props = defineProps<{
   reply: CommentReply;
@@ -51,6 +52,7 @@ async function post(action: 'reopen' | 'redo') {
       >{{ agentName }}
     </div>
     <RecordedMarkdown class="lyk-reading" :content="reply.answer" />
+    <div class="copy-row"><CopyButton :text="reply.answer" label="Copy reply" /></div>
     <div v-if="isOwner && reply.needs" class="actions">
       <button
         v-if="reply.needs === 'reopen'"
@@ -96,6 +98,36 @@ async function post(action: 'reopen' | 'redo') {
   align-items: center;
   gap: 6px;
   font-weight: 500;
+}
+.copy-row {
+  display: flex;
+  margin-top: -4px;
+  opacity: 0;
+}
+.comment-reply:hover .copy-row,
+.copy-row:focus-within {
+  opacity: 1;
+}
+.copy-row :deep(.quiet-action) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 6px;
+  margin-left: -6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+.copy-row :deep(.quiet-action:hover) {
+  color: var(--text);
+  background: var(--hover);
+}
+@media (hover: none) {
+  .copy-row {
+    opacity: 1;
+  }
 }
 .actions {
   display: flex;
