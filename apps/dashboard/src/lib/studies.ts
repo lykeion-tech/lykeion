@@ -101,8 +101,9 @@ export function endLabel(card: Card): string {
 }
 // The reason a stopped study shows in its properties; a released one's
 // reason already reads in its label.
+// The default reason says nothing the Stopped badge doesn't, so it is hidden.
 export function stoppedReason(card: Card): string {
-  return card.ending === 'stopped' ? card.end_reason : '';
+  return card.ending === 'stopped' && card.end_reason !== stopReason('') ? card.end_reason : '';
 }
 // What Stop sends: the typed text, or a default when none was typed.
 export function stopReason(text: string): string {

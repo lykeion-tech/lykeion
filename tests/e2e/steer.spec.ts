@@ -78,7 +78,7 @@ test('Stop ends the study after confirmation and removes the composer', async ({
   await openStudyDetails(page);
   await pane.getByRole('button', { name: 'Properties', exact: true }).click();
   await expect(pane.locator('.ending-chip')).toHaveText('Stopped');
-  await expect(pane.locator('.ending-reason')).toHaveText('Stopped by user');
+  await expect(pane.locator('.ending-reason')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Comment' })).toHaveCount(0);
 });
 

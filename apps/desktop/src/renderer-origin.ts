@@ -350,6 +350,9 @@ export function forward(
         request.setHeader(key, value);
     }
     if (marker) request.setHeader(nativeAuthHeader, marker);
+    // The server keeps a desktop sign-in for 30 days; a website sign-in lasts 1 day.
+    if (new URL(incoming.url).pathname === '/auth/verify-code')
+      request.setHeader('X-Lykeion-Client', 'desktop');
     let stream: Readable | undefined;
     const id = incoming.headers.get(requestHeader);
     const release = () => {

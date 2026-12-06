@@ -27,6 +27,7 @@ import StudyPaperCard from './StudyPaperCard.vue';
 import CommentFiles from './CommentFiles.vue';
 import CommentReply from './CommentReply.vue';
 import RunStatus from '../runs/RunStatus.vue';
+import CopyButton from '../coresearch/CopyButton.vue';
 import CommentFilePicker from './CommentFilePicker.vue';
 import { uploadAttachment } from '../../api/queries';
 import { useAttachments } from '../../lib/attachments';
@@ -657,7 +658,7 @@ function pin() {
             <div v-if="entry.kind === 'comment'" class="activity-comment">
               <div class="who" :class="{ mine: entry.comment.author_id === me.data.value?.id }">
                 <span class="avatar">{{ name(entry.comment.author_id)[0] }}</span
-                >{{ name(entry.comment.author_id) }}<span class="tm">{{ time(entry.at) }}</span>
+                >{{ name(entry.comment.author_id) }}
               </div>
               <p
                 v-if="entry.comment.body"
@@ -666,6 +667,13 @@ function pin() {
               >
                 {{ entry.comment.body }}
               </p>
+              <div
+                v-if="entry.comment.body"
+                class="copy-row"
+                :class="{ mine: entry.comment.author_id === me.data.value?.id }"
+              >
+                <CopyButton :text="entry.comment.body" label="Copy message" />
+              </div>
               <CommentFiles :comment="entry.comment" :study-id="id" />
               <RunStatus
                 v-if="agentReplying(entry.comment)"
@@ -914,7 +922,7 @@ function pin() {
             <label for="study-research">Project</label>
             <div class="v">
               <span class="property-icon"><Icon name="folder" :size="13" /></span>
-              <SelectPicker align="end">
+              <SelectPicker :fit-content-width="280">
                 <select
                   id="study-research"
                   aria-label="Project"
@@ -1902,10 +1910,6 @@ function pin() {
 .who.mine {
   justify-content: flex-end;
 }
-.who .tm {
-  color: var(--muted);
-  font-size: 12.5px;
-}
 .bubble {
   width: fit-content;
   max-width: calc(100% - 14px);
@@ -1921,6 +1925,41 @@ function pin() {
   text-align: right;
 }
 /* Sits where the agent's reply will appear, like Coresearch's run line. */
+/* Copy shows when the message is hovered or focused, like Coresearch's. */
+.copy-row {
+  display: flex;
+  margin-left: 14px;
+  padding-top: 2px;
+  opacity: 0;
+}
+.copy-row.mine {
+  justify-content: flex-end;
+}
+.bubble:hover + .copy-row,
+.copy-row:hover,
+.copy-row:focus-within {
+  opacity: 1;
+}
+.copy-row :deep(.quiet-action) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+.copy-row :deep(.quiet-action:hover) {
+  color: var(--text);
+  background: var(--hover);
+}
+@media (hover: none) {
+  .copy-row {
+    opacity: 1;
+  }
+}
 .reply-working {
   display: flex;
   margin-top: 6px;
@@ -2102,10 +2141,7 @@ function pin() {
 .property-project .v {
   flex-wrap: nowrap;
 }
-/* The picker fills the row and reads like the other property values until hovered. */
-.property-project .v > .select-picker {
-  flex: 1;
-}
+/* The picker hugs the project's name and reads like the other property values until hovered. */
 .property-project :deep(.select-picker-trigger) {
   min-height: 28px;
   gap: 4px;

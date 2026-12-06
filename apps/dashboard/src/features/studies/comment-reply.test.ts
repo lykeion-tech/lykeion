@@ -64,11 +64,11 @@ const answered = (needs?: Reply['needs']): Reply => ({
 });
 
 describe('an agent reply under a comment', () => {
-  it('shows the agent and its answer, and no button when nothing more is needed', async () => {
+  it('shows the agent and its answer, and only Copy when nothing more is needed', async () => {
     const { root } = await mount(answered());
     expect(textOf(root)).toContain('Ada');
     expect(textOf(root)).toContain('The sample size was 12.');
-    expect(buttons(root)).toEqual([]);
+    expect(buttons(root)).toEqual(['Copy']);
   });
   it('shows nothing while the reply is pending or failed', async () => {
     const { root } = await mount({ agent_run_id: 'r1', status: 'queued' });
@@ -80,11 +80,11 @@ describe('an agent reply under a comment', () => {
     ['new_study', 'Start a follow-up study'],
   ] as const)('offers only %s to the owner', async (needs, label) => {
     const { root } = await mount(answered(needs));
-    expect(buttons(root)).toEqual([label]);
+    expect(buttons(root)).toEqual(['Copy', label]);
   });
   it('offers nothing to a non-owner', async () => {
     const { root } = await mount(answered('reopen'), false);
-    expect(buttons(root)).toEqual([]);
+    expect(buttons(root)).toEqual(['Copy']);
   });
   it('posts the comment as guidance to reopen', async () => {
     const { root, fetch } = await mount(answered('reopen'));

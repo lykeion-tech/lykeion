@@ -192,7 +192,7 @@ func (h *H) verifyCode(w http.ResponseWriter, r *http.Request) {
 			_, err = tx.Exec(r.Context(), "INSERT INTO mobile_session(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '30 days')", hash, u.ID)
 		}
 	} else {
-		tok, err = h.JWT.Issue(u.ID, u.Email)
+		tok, err = h.sessionIssuer(r).Issue(u.ID, u.Email)
 	}
 	if err != nil {
 		fail(w, r, err)
@@ -203,7 +203,7 @@ func (h *H) verifyCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !mobileSignIn(r) {
-		h.setSession(w, tok)
+		h.setSession(w, r, tok)
 	}
 	writeJSON(w, 200, map[string]any{"token": tok, "user": u})
 }
@@ -212,9 +212,22 @@ func mobileCodeKey(email string) string { return "mobile/" + auth.Hash(email) }
 
 func mobileSignIn(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/auth/mobile/") }
 
-func (h *H) setSession(w http.ResponseWriter, tok string) {
+// webSessionTTL bounds a website sign-in; the desktop app and the CLI keep h.JWT.TTL.
+const webSessionTTL = 24 * time.Hour
+
+// desktopClientHeader marks a sign-in the desktop app forwards.
+const desktopClientHeader = "X-Lykeion-Client"
+
+func (h *H) sessionIssuer(r *http.Request) auth.Issuer {
+	if r.Header.Get(desktopClientHeader) == "desktop" {
+		return h.JWT
+	}
+	return auth.Issuer{Secret: h.JWT.Secret, TTL: min(webSessionTTL, h.JWT.TTL)}
+}
+
+func (h *H) setSession(w http.ResponseWriter, r *http.Request, tok string) {
 	http.SetCookie(w, &http.Cookie{Name: middleware.SessionCookie, Value: tok, Path: "/", HttpOnly: true,
-		Secure: h.Secure, SameSite: http.SameSiteLaxMode, MaxAge: int(h.JWT.TTL.Seconds())})
+		Secure: h.Secure, SameSite: http.SameSiteLaxMode, MaxAge: int(h.sessionIssuer(r).TTL.Seconds())})
 }
 
 func (h *H) logout(w http.ResponseWriter, _ *http.Request) {

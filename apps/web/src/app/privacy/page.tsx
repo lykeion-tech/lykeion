@@ -11,7 +11,7 @@ export default function PrivacyPage() {
           {'Lykeion'}
         </Link>
         <h1>{'Privacy Policy'}</h1>
-        <p className="updated">{'Last updated: 17 November 2026'}</p>
+        <p className="updated">{'Last updated: 6 December 2026'}</p>
         <h2>{'Who is responsible'}</h2>
         <p>
           {
@@ -69,7 +69,7 @@ export default function PrivacyPage() {
         <h2>{'Cookies'}</h2>
         <p>
           {
-            '\n        We set only cookies needed for the service: a sign-in cookie that keeps you signed in for up to 30 days, and a\n        short-lived cookie that protects Google sign-in. Neither is used for tracking, so no consent banner is needed.\n      '
+            '\n        We set only cookies needed for the service: a sign-in cookie that keeps you signed in for up to 1 day on the website or 30 days in the desktop app, and a\n        short-lived cookie that protects Google sign-in. Neither is used for tracking, so no consent banner is needed.\n      '
           }
         </p>
         <h2>{'Why we use it, and on what legal basis'}</h2>
