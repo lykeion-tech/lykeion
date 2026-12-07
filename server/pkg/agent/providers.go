@@ -16,14 +16,19 @@ const (
 type Provider struct {
 	Key, Name, Bin string
 	Protocol       Protocol
-	Args           []string       // ACP launch args
-	ConfigDir      string         // relative to $HOME
-	SignIn         []string       // files under ConfigDir lent to guest runs; empty = not offered on shared machines
-	Hidden         []string       // paths relative to $HOME a study run may not read (not to ConfigDir: some live beside it)
-	State          []string       // folders relative to $HOME the CLI writes on the owner's machine (sessions, logs, data, cache); nothing else of its config is writable
-	SkillsDir      string         // relative to the run folder; "" = skills through the door
-	DoorTitle      *regexp.Regexp // matches this CLI's title for a lyk_door tool call; nil = server name in content only
-	MinVersion     string
+	Args           []string // ACP launch args
+	ConfigDir      string   // relative to $HOME
+	SignIn         []string // files under ConfigDir lent to guest runs; empty = not offered on shared machines
+	Hidden         []string // paths relative to $HOME a study run may not read (not to ConfigDir: some live beside it)
+	// State are folders relative to $HOME the CLI writes on the owner's
+	// machine; nothing else of its config is writable. The person's own CLI
+	// reads them later outside any sandbox, so each holds only what the CLI
+	// writes and never runs or obeys: sessions, logs, snapshots, history.
+	// Never code, plugins, settings or a cache: the run's cache is private.
+	State      []string
+	SkillsDir  string         // relative to the run folder; "" = skills through the door
+	DoorTitle  *regexp.Regexp // matches this CLI's title for a lyk_door tool call; nil = server name in content only
+	MinVersion string
 }
 
 // Providers lists claude, codex, then the ACP batch. Launch args come from
@@ -46,31 +51,30 @@ var Providers = []Provider{
 	{Key: "codex", Name: "Codex", Bin: "codex", Protocol: ProtocolCodex},
 	{
 		Key: "opencode", Name: "OpenCode", Bin: "opencode", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/opencode",
-		State:  []string{".local/share/opencode", ".local/state/opencode", ".cache/opencode"},
+		State:  []string{".local/share/opencode/storage", ".local/share/opencode/log", ".local/share/opencode/snapshot", ".local/state/opencode"},
 		Hidden: []string{".config/opencode/AGENTS.md", ".config/opencode/agent", ".config/opencode/agents", ".config/opencode/command", ".config/opencode/commands", ".config/opencode/plugin", ".config/opencode/plugins", ".config/opencode/skills"},
 	},
 	{
 		Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi-code",
-		State:  []string{".kimi-code/sessions", ".kimi-code/logs", ".kimi-code/locks", ".kimi-code/worktrees"},
+		State:  []string{".kimi-code/sessions", ".kimi-code/logs", ".kimi-code/locks"},
 		Hidden: []string{".kimi-code/mcp.json", ".kimi-code/AGENTS.md", ".kimi-code/skills", ".kimi-code/plugins", ".kimi-code/credentials/mcp", ".kimi-code/user-history", ".agents/skills"},
 	},
 	// Grok also reads Claude's ~/.claude.json for MCP servers.
 	{Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, Args: []string{"agent", "stdio"}, ConfigDir: ".grok", SignIn: []string{"auth.json"}, State: []string{".grok/sessions", ".grok/logs"}, Hidden: []string{".grok/mcp_credentials.json", ".claude.json"}},
 	{
 		Key: "kiro", Name: "Kiro", Bin: "kiro-cli", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kiro",
-		State:  []string{".local/share/kiro-cli", "Library/Application Support/kiro-cli"},
 		Hidden: []string{".kiro/settings/mcp.json", ".kiro/steering", ".kiro/agents", ".kiro/prompts", ".kiro/skills"},
 	},
 	{
 		Key: "devin", Name: "Devin", Bin: "devin", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".local/share/devin", SignIn: []string{"credentials.toml"},
-		State: []string{".local/share/devin"}, Hidden: []string{".config/devin/mcp_config.json"},
+		Hidden: []string{".config/devin/mcp_config.json"},
 	},
 	// Qoder's docs launch it as `qoder --acp`; the design table said qodercli.
 	{Key: "qoder", Name: "Qoder", Bin: "qoder", Protocol: ProtocolACP, Args: []string{"--acp"}, ConfigDir: ".qoder"},
 	{Key: "hermes", Name: "Hermes", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{"auth.json"}, State: []string{".hermes/sessions", ".hermes/logs"}, Hidden: []string{".hermes/SOUL.md", ".hermes/memories", ".hermes/skills"}},
 	{
 		Key: "copilot", Name: "GitHub Copilot", Bin: "copilot", Protocol: ProtocolACP, Args: []string{"--acp", "--stdio"}, ConfigDir: ".copilot",
-		State:  []string{".copilot/logs", ".copilot/session-state", ".copilot/ide"},
+		State:  []string{".copilot/logs", ".copilot/session-state"},
 		Hidden: []string{".copilot/mcp-config.json", ".copilot/mcp-oauth-config", ".copilot/mcp-secrets", ".copilot/agents", ".copilot/copilot-instructions.md", ".copilot/instructions", ".copilot/hooks", ".copilot/skills", ".copilot/extensions", ".copilot/installed-plugins", ".copilot/lsp-config.json", ".copilot/command-history-state"},
 	},
 	{
@@ -80,7 +84,7 @@ var Providers = []Provider{
 	},
 	// Qwen loads only the door of all MCP servers, its settings.json's own
 	// included.
-	{Key: "qwen", Name: "Qwen Code", Bin: "qwen", Protocol: ProtocolACP, Args: []string{"--acp", "--allowed-mcp-server-names", "lyk_door"}, ConfigDir: ".qwen", State: []string{".qwen/tmp"}, Hidden: []string{".qwen/QWEN.md"}},
+	{Key: "qwen", Name: "Qwen Code", Bin: "qwen", Protocol: ProtocolACP, Args: []string{"--acp", "--allowed-mcp-server-names", "lyk_door"}, ConfigDir: ".qwen", Hidden: []string{".qwen/QWEN.md"}},
 }
 
 func ProviderByKey(key string) (Provider, bool) {

@@ -169,7 +169,11 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		return nil, err
 	}
 	if !o.Guest {
-		extra, err := acpEnv(a.Provider, o.CLIPaths.ConfigHome)
+		owner, err := os.UserHomeDir()
+		var extra []string
+		if err == nil {
+			extra, err = acpEnv(a.Provider, owner, o.CacheDir)
+		}
 		if err != nil {
 			kill()
 			cleanup(true)
@@ -658,49 +662,99 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 	return map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}, nil
 }
 
-// acpEnv is what a provider's CLI needs in its environment to leave the
-// person's own MCP servers unloaded where they sit in its one settings file
-// and the CLI documents a way. OpenCode merges OPENCODE_CONFIG_CONTENT over
-// its global config, so each of the person's servers is turned off there.
-func acpEnv(p Provider, config string) ([]string, error) {
-	if p.Key != "opencode" {
-		return nil, nil
+// acpEnv is what an ACP CLI on the owner's machine needs in its environment.
+//   - The XDG folders are pinned to the home's defaults, which the grants,
+//     the hidden paths and the sanitizer below all read: a relocated one in
+//     the daemon's environment would lead the CLI past them.
+//   - Its cache is the run's private one under cache, never the owner's,
+//     which the person's own CLI would later load code from.
+//   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
+//     each MCP server the person declared there is turned off.
+func acpEnv(p Provider, home, cache string) ([]string, error) {
+	env := []string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state")}
+	if cache != "" {
+		env = append(env, "XDG_CACHE_HOME="+filepath.Join(cache, "xdg", p.Key))
 	}
+	if p.Key != "opencode" {
+		return env, nil
+	}
+	config := filepath.Join(home, p.ConfigDir)
 	if _, err := os.Lstat(filepath.Join(config, "opencode.jsonc")); err == nil {
 		return nil, errors.New("OpenCode's opencode.jsonc can't be checked for MCP servers; use opencode.json")
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	b, err := os.ReadFile(filepath.Join(config, "opencode.json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+	var configs [][]byte
+	for _, name := range []string{"config.json", "opencode.json"} {
+		b, err := os.ReadFile(filepath.Join(config, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		configs = append(configs, b)
 	}
+	off, err := openCodeMCPOff(configs)
 	if err != nil {
 		return nil, err
 	}
-	off, err := openCodeMCPOff(b)
-	if err != nil || off == "" {
-		return nil, err
+	if off != "" {
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+off)
 	}
-	return []string{"OPENCODE_CONFIG_CONTENT=" + off}, nil
+	return env, nil
 }
 
-// openCodeMCPOff turns off every MCP server an OpenCode config declares,
-// leaving the rest of it as it is; "" when it declares none.
-func openCodeMCPOff(b []byte) (string, error) {
-	var c struct {
-		MCP map[string]json.RawMessage `json:"mcp"`
+// openCodeMCPOff turns off every MCP server OpenCode's global config files
+// declare, in shapes https://opencode.ai/config.json accepts: a legacy
+// mcp.<name> entry as {"enabled":false}, an mcp.servers.<name> one with its
+// type and command or url and "disabled":true. Nothing else is carried
+// over, environments and headers included. "" when there are none.
+func openCodeMCPOff(configs [][]byte) (string, error) {
+	legacy := map[string]any{}
+	servers := map[string]any{}
+	for _, b := range configs {
+		var c struct {
+			MCP map[string]json.RawMessage `json:"mcp"`
+		}
+		if err := json.Unmarshal(b, &c); err != nil {
+			return "", fmt.Errorf("OpenCode config: %w", err)
+		}
+		for name, raw := range c.MCP {
+			switch name {
+			case "timeout":
+			case "servers":
+				var ss map[string]struct {
+					Type    string   `json:"type"`
+					Command []string `json:"command,omitempty"`
+					URL     string   `json:"url,omitempty"`
+				}
+				if err := json.Unmarshal(raw, &ss); err != nil {
+					return "", fmt.Errorf("OpenCode config mcp.servers: %w", err)
+				}
+				for n, sv := range ss {
+					entry := map[string]any{"type": sv.Type, "disabled": true}
+					switch {
+					case sv.Type == "local" && len(sv.Command) > 0:
+						entry["command"] = sv.Command
+					case sv.Type == "remote" && sv.URL != "":
+						entry["url"] = sv.URL
+					default:
+						return "", fmt.Errorf("OpenCode MCP server %q has no command or url to turn it off by", n)
+					}
+					servers[n] = entry
+				}
+			default:
+				legacy[name] = map[string]bool{"enabled": false}
+			}
+		}
 	}
-	if err := json.Unmarshal(b, &c); err != nil {
-		return "", fmt.Errorf("OpenCode config: %w", err)
+	if len(servers) > 0 {
+		legacy["servers"] = servers
 	}
-	if len(c.MCP) == 0 {
+	if len(legacy) == 0 {
 		return "", nil
 	}
-	off := map[string]map[string]bool{}
-	for name := range c.MCP {
-		off[name] = map[string]bool{"enabled": false}
-	}
-	out, err := json.Marshal(map[string]any{"mcp": off})
+	out, err := json.Marshal(map[string]any{"mcp": legacy})
 	return string(out), err
 }

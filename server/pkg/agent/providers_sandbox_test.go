@@ -126,42 +126,111 @@ func TestSandboxPathsACPSignedOutLinux(t *testing.T) {
 	}
 }
 
+// Shapes valid under https://opencode.ai/config.json: a legacy mcp.<name>
+// entry may be just {"enabled":false}; an mcp.servers.<name> entry needs its
+// type and command or url, and turns off with "disabled":true.
 func TestOpenCodeMCPOff(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{`{"model":"x","provider":{"a":{}},"mcp":{"jira":{"type":"local","command":["j"]},"web":{"type":"remote","url":"u"}}}`, `{"mcp":{"jira":{"enabled":false},"web":{"enabled":false}}}`},
-		{`{"model":"x"}`, ``},
-		{`{"mcp":{}}`, ``},
+	for _, c := range []struct {
+		in   []string
+		want string
+	}{
+		{[]string{`{"model":"x","provider":{"a":{}},"mcp":{"jira":{"type":"local","command":["j"],"environment":{"T":"secret"}},"web":{"type":"remote","url":"u","headers":{"A":"secret"}}}}`},
+			`{"mcp":{"jira":{"enabled":false},"web":{"enabled":false}}}`},
+		{[]string{`{"mcp":{"timeout":{"startup":5},"servers":{"db":{"type":"local","command":["d"],"environment":{"T":"secret"}},"api":{"type":"remote","url":"https://x","headers":{"A":"secret"}}}}}`},
+			`{"mcp":{"servers":{"api":{"disabled":true,"type":"remote","url":"https://x"},"db":{"command":["d"],"disabled":true,"type":"local"}}}}`},
+		// config.json and opencode.json both load: their servers merge.
+		{[]string{`{"mcp":{"a":{"type":"local","command":["a"]}}}`, `{"mcp":{"b":{"type":"local","command":["b"]}}}`},
+			`{"mcp":{"a":{"enabled":false},"b":{"enabled":false}}}`},
+		{[]string{`{"model":"x"}`}, ``},
+		{[]string{`{"mcp":{}}`, `{}`}, ``},
 	} {
-		got, err := openCodeMCPOff([]byte(c.in))
+		var in [][]byte
+		for _, b := range c.in {
+			in = append(in, []byte(b))
+		}
+		got, err := openCodeMCPOff(in)
 		if err != nil || got != c.want {
 			t.Errorf("%s: got %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	if _, err := openCodeMCPOff([]byte(`{"mcp": // comment`)); err == nil {
+	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp": // comment`)}); err == nil {
 		t.Error("unparsable config accepted")
+	}
+	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp":{"servers":{"x":{"type":"local"}}}}`)}); err == nil {
+		t.Error("server without a command accepted")
 	}
 }
 
 func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	home := t.TempDir()
-	writeFiles(t, home, ".config/opencode/opencode.json")
-	if err := os.WriteFile(filepath.Join(home, ".config/opencode/opencode.json"), []byte(`{"mcp":{"jira":{"type":"local"}}}`), 0600); err != nil {
+	// The daemon's own XDG_CONFIG_HOME points elsewhere; the CLI is pinned
+	// to the folder the sanitizer and the grants read.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	config := filepath.Join(home, ".config/opencode")
+	writeFiles(t, config, "opencode.json", "config.json")
+	if err := os.WriteFile(filepath.Join(config, "opencode.json"), []byte(`{"mcp":{"jira":{"type":"local","command":["j"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "config.json"), []byte(`{"mcp":{"old":{"type":"local","command":["o"]}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := ProviderByKey("opencode")
-	env, err := acpEnv(p, filepath.Join(home, ".config/opencode"))
-	if err != nil || !slices.Equal(env, []string{`OPENCODE_CONFIG_CONTENT={"mcp":{"jira":{"enabled":false}}}`}) {
-		t.Fatalf("env %v, %v", env, err)
-	}
-	// A config OpenCode reads that can't be checked refuses the run.
-	if err := os.WriteFile(filepath.Join(home, ".config/opencode/opencode.jsonc"), []byte(`{}`), 0600); err != nil {
+	env, err := acpEnv(p, home, "/cache")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acpEnv(p, filepath.Join(home, ".config/opencode")); err == nil {
+	for _, want := range []string{
+		`OPENCODE_CONFIG_CONTENT={"mcp":{"jira":{"enabled":false},"old":{"enabled":false}}}`,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"XDG_DATA_HOME=" + filepath.Join(home, ".local/share"),
+		"XDG_STATE_HOME=" + filepath.Join(home, ".local/state"),
+		"XDG_CACHE_HOME=" + filepath.Join("/cache", "xdg", "opencode"),
+	} {
+		if !slices.Contains(env, want) {
+			t.Errorf("missing %s in %v", want, env)
+		}
+	}
+	// A config OpenCode reads that can't be checked refuses the run.
+	if err := os.WriteFile(filepath.Join(config, "opencode.jsonc"), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acpEnv(p, home, "/cache"); err == nil {
 		t.Fatal("opencode.jsonc accepted")
 	}
-	if env, err := acpEnv(testKimi(), filepath.Join(home, ".kimi")); err != nil || len(env) != 0 {
+	env, err = acpEnv(testKimi(), home, "")
+	if err != nil || slices.ContainsFunc(env, func(e string) bool {
+		return strings.HasPrefix(e, "OPENCODE_") || strings.HasPrefix(e, "XDG_CACHE_HOME=")
+	}) {
 		t.Fatalf("kimi env %v, %v", env, err)
+	}
+}
+
+// A State folder is written by a run and later read by the person's own CLI
+// outside any sandbox, so it may hold only what the CLI writes and never
+// runs or obeys.
+func TestRegistryStateIsInert(t *testing.T) {
+	deny := []string{"node_modules", "bin", "ide", "plugin", "plugins", "extensions", "skills", "agents", "hooks", "worktrees", "settings.json", "config.json", "config.toml", "config.yaml", "mcp.json"}
+	for _, p := range Providers {
+		for _, rel := range p.State {
+			parts := strings.Split(rel, "/")
+			for _, d := range deny {
+				if slices.Contains(parts, d) {
+					t.Errorf("%s: State %q holds %s", p.Key, rel, d)
+				}
+			}
+			if parts[0] == ".cache" {
+				t.Errorf("%s: State %q is a shared cache; the run gets a private one", p.Key, rel)
+			}
+			// Neither the config folder nor anything holding it.
+			if rel == p.ConfigDir || strings.HasPrefix(p.ConfigDir+"/", rel+"/") {
+				t.Errorf("%s: State %q is its config folder", p.Key, rel)
+			}
+			for _, h := range p.Hidden {
+				if strings.HasPrefix(h+"/", rel+"/") {
+					t.Errorf("%s: State %q holds hidden %s", p.Key, rel, h)
+				}
+			}
+		}
 	}
 }
 
