@@ -186,14 +186,14 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			case err == nil && fi.IsDir():
 				p.Write = append(p.Write, path)
 			case err == nil && fi.Mode().IsRegular() && strings.HasSuffix(rel, ".db"):
-				// An existing SQLite database and its side files, by exact
-				// name. Linux can only write files that exist, in place.
-				for _, side := range []string{"", "-wal", "-shm", "-journal"} {
-					file := path + side
-					if goos == "darwin" {
-						p.WriteFiles = append(p.WriteFiles, file)
-					} else if fi, err := os.Lstat(file); err == nil && fi.Mode().IsRegular() {
-						p.WriteData = append(p.WriteData, file)
+				// An existing SQLite database and its WAL files, written in
+				// place only: a grant to create or unlink one would let a
+				// run swap in a link, or plant a rollback journal, that the
+				// person's own unsandboxed CLI then writes through. Only
+				// regular files that exist now; never a journal.
+				for _, side := range []string{"", "-wal", "-shm"} {
+					if fi, err := os.Lstat(path + side); err == nil && fi.Mode().IsRegular() {
+						p.WriteData = append(p.WriteData, path+side)
 					}
 				}
 			case err != nil && !os.IsNotExist(err):

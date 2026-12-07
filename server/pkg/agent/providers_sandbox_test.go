@@ -111,6 +111,9 @@ func TestSandboxPathsACP(t *testing.T) {
 	}
 }
 
+// OpenCode's database is written in place only: a grant that could unlink
+// or create it would let a run swap in a link, or plant a journal, that the
+// person's own unsandboxed OpenCode then writes through.
 func TestSandboxPathsOpenCodeDatabase(t *testing.T) {
 	p, _ := ProviderByKey("opencode")
 	withProvider(t, p)
@@ -125,26 +128,32 @@ func TestSandboxPathsOpenCodeDatabase(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if writable(c, db) {
+			if writable(c, db) || writable(c, db+"-wal") {
 				t.Fatal("absent database granted")
 			}
-			writeFiles(t, home, ".local/share/opencode/opencode.db", ".local/share/opencode/opencode.db-wal")
+			writeFiles(t, home, ".local/share/opencode/opencode.db", ".local/share/opencode/opencode.db-wal", ".local/share/opencode/opencode.db-journal", "elsewhere")
+			if err := os.Symlink(filepath.Join(home, "elsewhere"), db+"-shm"); err != nil {
+				t.Fatal(err)
+			}
 			if c, err = SandboxPaths("opencode", home, t.TempDir(), "", goos); err != nil {
 				t.Fatal(err)
 			}
-			if !writable(c, db) || !writable(c, db+"-wal") {
-				t.Fatalf("database not writable: %+v", c)
+			if !slices.Contains(c.WriteData, db) || !slices.Contains(c.WriteData, db+"-wal") {
+				t.Fatalf("database not writable in place: %+v", c)
 			}
-			if goos == "darwin" && (!writable(c, db+"-shm") || !writable(c, db+"-journal")) {
-				t.Fatalf("SQLite side files not writable: %+v", c)
+			for _, f := range c.WriteFiles {
+				if strings.HasPrefix(f, db) {
+					t.Errorf("lifecycle grant on %s", f)
+				}
 			}
-			for _, other := range []string{"other.db", "bin/opencode", "opencode.json"} {
+			// A journal is never granted; a linked side file isn't either.
+			for _, other := range []string{"opencode.db-journal", "opencode.db-shm", "other.db", "bin/opencode", "opencode.json", "snapshot/x/config"} {
 				if writable(c, filepath.Join(data, other)) {
 					t.Errorf("%s writable", other)
 				}
 			}
-			if writable(c, data) {
-				t.Error("data folder writable")
+			if writable(c, data) || writable(c, filepath.Join(home, "elsewhere")) {
+				t.Error("data folder or a link's target writable")
 			}
 		})
 	}
@@ -227,7 +236,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := ProviderByKey("opencode")
-	env, err := acpEnv(p, home, "/cache")
+	env, err := acpEnv(p, home, "/cache/run")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +245,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local/share"),
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local/state"),
-		"XDG_CACHE_HOME=" + filepath.Join("/cache", "xdg", "opencode"),
+		"XDG_CACHE_HOME=/cache/run",
 	} {
 		if !slices.Contains(env, want) {
 			t.Errorf("missing %s in %v", want, env)
@@ -246,7 +255,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "opencode.jsonc"), []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acpEnv(p, home, "/cache"); err == nil {
+	if _, err := acpEnv(p, home, "/cache/run"); err == nil {
 		t.Fatal("opencode.jsonc accepted")
 	}
 	env, err = acpEnv(testKimi(), home, "")
@@ -260,8 +269,37 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 // A State folder is written by a run and later read by the person's own CLI
 // outside any sandbox, so it may hold only what the CLI writes and never
 // runs or obeys.
+func TestACPRunCache(t *testing.T) {
+	a, b := acpRunCache("/c", "opencode", "/runs/a"), acpRunCache("/c", "opencode", "/runs/b")
+	if a == b || !strings.HasPrefix(a, "/c/") || acpRunCache("/c", "opencode", "/runs/a") != a {
+		t.Fatalf("run caches %q %q", a, b)
+	}
+	if acpRunCache("", "opencode", "/runs/a") != "" {
+		t.Fatal("cache without a cache folder")
+	}
+}
+
+// A run's private cache goes when the run ends, so no later run loads what
+// it left there.
+func TestACPRunCacheRemoved(t *testing.T) {
+	o, _ := acpOptions(t)
+	o.CacheDir = t.TempDir()
+	dir, err := filepath.EvalSymlinks(o.Dir) // as the run resolves it
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := acpRunCache(o.CacheDir, "opencode", dir)
+	writeFiles(t, cache, "node_modules/plugin/index.js")
+	if _, res := runACPFixture(t, "opencode", "http-mcp", o); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatalf("run cache kept: %v", err)
+	}
+}
+
 func TestRegistryStateIsInert(t *testing.T) {
-	deny := []string{"node_modules", "bin", "ide", "plugin", "plugins", "extensions", "skills", "agents", "hooks", "worktrees", "settings.json", "config.json", "config.toml", "config.yaml", "mcp.json"}
+	deny := []string{"snapshot", ".git", "objects", "config", "node_modules", "bin", "ide", "plugin", "plugins", "extensions", "skills", "agents", "hooks", "worktrees", "settings.json", "config.json", "config.toml", "config.yaml", "mcp.json"}
 	for _, p := range Providers {
 		for _, rel := range p.State {
 			parts := strings.Split(rel, "/")

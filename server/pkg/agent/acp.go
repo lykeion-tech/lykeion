@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -172,7 +174,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		owner, err := os.UserHomeDir()
 		var extra []string
 		if err == nil {
-			extra, err = acpEnv(a.Provider, owner, o.CacheDir)
+			extra, err = acpEnv(a.Provider, owner, acpRunCache(o.CacheDir, a.Provider.Key, o.Dir))
 		}
 		if err != nil {
 			kill()
@@ -193,6 +195,9 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	r.c.notify, r.c.request = r.update, r.permit
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, _ emitMessage) {
+		if c := acpRunCache(o.CacheDir, a.Provider.Key, o.Dir); c != "" {
+			os.RemoveAll(c)
+		}
 		r.c.close()
 		out := <-outcome
 		res.SessionID, res.Model, res.Output, res.ResumeRefused, res.Pending = out.SessionID, out.Model, out.Output, out.ResumeRefused, out.Pending
@@ -666,14 +671,14 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //   - The XDG folders are pinned to the home's defaults, which the grants,
 //     the hidden paths and the sanitizer below all read: a relocated one in
 //     the daemon's environment would lead the CLI past them.
-//   - Its cache is the run's private one under cache, never the owner's,
-//     which the person's own CLI would later load code from.
+//   - Its cache is the run's own (acpRunCache), never the owner's, which
+//     the person's own CLI would later load code from.
 //   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
 //     each MCP server the person declared there is turned off.
 func acpEnv(p Provider, home, cache string) ([]string, error) {
 	env := []string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state")}
 	if cache != "" {
-		env = append(env, "XDG_CACHE_HOME="+filepath.Join(cache, "xdg", p.Key))
+		env = append(env, "XDG_CACHE_HOME="+cache)
 	}
 	if p.Key != "opencode" {
 		return env, nil
@@ -757,4 +762,16 @@ func openCodeMCPOff(configs [][]byte) (string, error) {
 	}
 	out, err := json.Marshal(map[string]any{"mcp": legacy})
 	return string(out), err
+}
+
+// acpRunCache is a run's private cache under the daemon's cache folder:
+// its own for each run folder, and removed when the run ends, so nothing a
+// run leaves there (plugins, packages) reaches another run. "" without a
+// cache folder.
+func acpRunCache(cache, key, dir string) string {
+	if cache == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return filepath.Join(cache, "xdg", key, hex.EncodeToString(sum[:8]))
 }
