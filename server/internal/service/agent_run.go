@@ -483,7 +483,7 @@ func (s *AgentRuns) Enqueue(ctx context.Context, tx *store.Tx, owner uuid.UUID, 
 			}
 		}
 	}
-	if t.Harness == "cursor" || t.Harness == "antigravity" {
+	if t.Harness == "cursor" {
 		return failRemovedHarness(ctx, tx, t)
 	}
 	return t, nil
@@ -549,6 +549,9 @@ var (
 	ErrNotLaboratory      = errors.New("only laboratory agents are bound to a machine")
 	ErrRuntimeNotAllowed  = errors.New("this machine isn't shared with the workspace owner")
 	ErrHarnessUnsupported = errors.New("this agent can't run on that CLI")
+	// ErrNotGuestCapable wraps a provider whose sign-in can't be lent to a
+	// shared machine's guest runs; its message starts with the provider's name.
+	ErrNotGuestCapable = errors.New("can't run on shared machines")
 )
 
 // BindLaboratoryRuntime sends every run of a laboratory agent to rt, a
@@ -568,6 +571,9 @@ func BindLaboratoryRuntime(ctx context.Context, tx *store.Tx, a db.Agent, rt db.
 	}
 	if !allowed {
 		return ErrRuntimeNotAllowed
+	}
+	if p, ok := agent.ProviderByKey(rt.Harness); ok && rt.OwnerID != a.OwnerID && !agent.GuestCapable(rt.Harness) {
+		return fmt.Errorf("%s %w", p.Name, ErrNotGuestCapable)
 	}
 	def, err := team.LaboratoryDef(ctx, tx, a.ID)
 	if err != nil {

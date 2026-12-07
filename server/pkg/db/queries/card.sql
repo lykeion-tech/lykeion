@@ -102,10 +102,10 @@ DELETE FROM card WHERE id = @id AND workspace_id = @workspace_id;
 -- agent it was started as, the latest text of its current attempt, when
 -- that attempt last recorded anything, how each earlier attempt ended and on
 -- which machine, why the run waits on a machine (agent_run_waiting), and the
--- answer of its latest hand-in.
+-- answer of its latest hand-in. Text an ACP CLI streams in chunks is joined.
 -- name: CardAgentRuns :many
 SELECT t.*, a.name AS agent_name,
-  COALESCE(agent_run_excerpt(t.workspace_id, t.id, t.attempt, t.harness = 'antigravity'), '')::text AS latest_text,
+  COALESCE(agent_run_excerpt(t.workspace_id, t.id, t.attempt, t.harness NOT IN ('claude', 'codex')), '')::text AS latest_text,
   m.created_at AS last_activity_at,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('attempt', rc.attempt, 'failure_reason', COALESCE(rc.result->>'failure_reason', ''),
       'machine', COALESCE(rc.result->>'machine_name', rt.custom_name, rt.device_name, '')) ORDER BY rc.attempt)

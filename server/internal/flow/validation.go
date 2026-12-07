@@ -39,6 +39,7 @@ var statusRank = map[string]int{review.Invalid: 0, review.Inconclusive: 1, revie
 const decideRouteBack = "route_back"
 
 // otherFamily is the CLI family the objector runs on, given the column's.
+// Any other lead (an ACP provider) gets Claude, else Codex.
 var otherFamily = map[string]string{"claude": "codex", "codex": "claude"}
 
 // objectorAssignment is what researchers read the objector was asked to do.
@@ -75,7 +76,9 @@ func (e *Engine) enqueueObjector(ctx context.Context, tx *store.Tx, c db.Card, b
 	}
 	if harness == "" {
 		harness = "claude"
-		if lead == "" {
+		// An ACP lead's objector runs on Claude, or Codex when only Codex is
+		// online; with neither, it falls back to the lead below.
+		if lead == "" || agent.IsACP(lead) {
 			claude, err := online("claude")
 			if err != nil {
 				return false, err

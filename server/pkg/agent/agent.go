@@ -395,12 +395,13 @@ func waitSupervised(cmd *exec.Cmd, nonce string) error {
 type SandboxCommand func(context.Context, CLIPaths, string, ...string) (*exec.Cmd, error)
 
 // ErrLabHarness is returned before a private question reaches an unsupported CLI.
-var ErrLabHarness = errors.New("Codex is unavailable for private lab questions because managed settings can change its provider and tools.")
+var ErrLabHarness = errors.New("This CLI is unavailable for private lab questions.")
 var ErrLabClaude = errors.New("Claude Code is unavailable for private lab questions because managed hooks can receive the question.")
 
-// LabAvailability reports whether the CLI can run lab questions.
+// LabAvailability reports whether the CLI can run lab questions: any provider
+// of the registry. An ACP provider's lab turn runs inside the ACP fence.
 func LabAvailability(harness string) error {
-	if harness == "claude" || harness == "codex" {
+	if _, ok := ProviderByKey(harness); ok {
 		return nil
 	}
 	return ErrLabHarness

@@ -24,6 +24,7 @@ import (
 	"lykeion/server/internal/store"
 	"lykeion/server/internal/team"
 	"lykeion/server/internal/workflow"
+	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -853,7 +854,8 @@ func (h *H) createComment(w http.ResponseWriter, r *http.Request) {
 			if run.CardID == nil || *run.CardID != id {
 				return pgx.ErrNoRows
 			}
-			if run.Status == "running" && run.Harness == "claude" && run.Kind == "role" {
+			// Claude and ACP providers take a comment in their running turn.
+			if run.Status == "running" && (run.Harness == "claude" || agent.IsACP(run.Harness)) && run.Kind == "role" {
 				attempt = &run.Attempt
 			}
 		}
@@ -1292,7 +1294,10 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 			continue
 		}
 		allowedAny = true
-		available[rt.Harness] = true
+		// A provider whose sign-in can't be lent runs only on its owner's machine.
+		if rt.OwnerID == v.OwnerID || agent.GuestCapable(rt.Harness) {
+			available[rt.Harness] = true
+		}
 	}
 	if v.MachineLabel == "" {
 		v.MachineLabel = *v.Machine
@@ -1327,9 +1332,9 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 			}
 		}
 	}
-	for _, harness := range []struct{ key, label string }{{"claude", "Claude Code"}, {"codex", "Codex"}} {
-		if needed[harness.key] && !available[harness.key] {
-			v.MachineNotice = "This study's machine has no " + harness.label + " shared with you; choose another."
+	for _, p := range agent.Providers {
+		if needed[p.Key] && !available[p.Key] {
+			v.MachineNotice = "This study's machine has no " + p.Name + " shared with you; choose another."
 			break
 		}
 	}

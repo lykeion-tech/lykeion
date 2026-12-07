@@ -112,11 +112,8 @@ func machineWaitText(machine, harness, reason, tool string) string {
 }
 
 func harnessName(harness string) string {
-	switch harness {
-	case "claude":
-		return "Claude Code"
-	case "codex":
-		return "Codex"
+	if p, ok := agent.ProviderByKey(harness); ok {
+		return p.Name
 	}
 	return harness
 }

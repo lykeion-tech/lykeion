@@ -120,11 +120,11 @@ func TestRunOnlyRefusesABrokenAddonAndRemovedHarness(t *testing.T) {
 		t.Fatalf("broken add-on: %s", reason(r))
 	}
 	f.exec(t, `DELETE FROM stage_addon`)
-	f.exec(t, `UPDATE workspace SET settings = '{"harness":{"default":"antigravity"}}' WHERE id = $1`, f.ws)
+	f.exec(t, `UPDATE workspace SET settings = '{"harness":{"default":"cursor"}}' WHERE id = $1`, f.ws)
 	if r := f.fire(t, ap, Admission{}); reason(r) != "failed/harness_unsupported" {
-		t.Fatalf("antigravity: %s", reason(r))
+		t.Fatalf("cursor: %s", reason(r))
 	}
-	f.exec(t, `UPDATE workspace SET settings = '{"harness":{"default":"antigravity","roles":{"autoresearch":"claude"}}}' WHERE id = $1`, f.ws)
+	f.exec(t, `UPDATE workspace SET settings = '{"harness":{"default":"cursor","roles":{"autoresearch":"claude"}}}' WHERE id = $1`, f.ws)
 	r := f.fire(t, ap, Admission{})
 	if r.Status != "running" {
 		t.Fatalf("a per-role harness: %s", reason(r))

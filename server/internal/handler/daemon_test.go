@@ -211,25 +211,36 @@ func TestRuntimeCustomNameSurvivesRegistrationAndEmitsEvents(t *testing.T) {
 }
 
 func TestDaemonCannotUseAnotherUsersRuntime(t *testing.T) {
+	for _, harness := range []string{"claude", "kimi"} {
+		t.Run(harness, func(t *testing.T) { testDaemonCannotUseAnotherUsersRuntime(t, harness) })
+	}
+}
+
+func testDaemonCannotUseAnotherUsersRuntime(t *testing.T, harness string) {
 	s := newServer(t)
 	a, b := s.signIn(t, "a@lab.org"), s.signIn(t, "b@lab.org")
 	at, bt := s.personalToken(t, a), s.personalToken(t, b)
 	w := s.workspace(t, a, "lab")
+	other := s.workspace(t, a, "other")
 	if got := s.call(t, "POST", "/api/invitations/"+s.invite(t, a, w.ID, "b@lab.org", "member")+"/accept", b, "", nil, nil); got != 200 {
 		t.Fatalf("accept invitation: %d", got)
 	}
 	var rts []struct{ ID string }
-	if got := s.call(t, "POST", "/api/daemon/register", at, "", map[string]any{"workspace_id": w.ID, "daemon_id": "d1", "harnesses": []string{"claude"}}, &rts); got != 200 || len(rts) != 1 {
+	if got := s.call(t, "POST", "/api/daemon/register", at, "", map[string]any{"workspace_id": w.ID, "daemon_id": "d1", "harnesses": []string{harness}}, &rts); got != 200 || len(rts) != 1 {
 		t.Fatalf("register: %d %+v", got, rts)
 	}
 	ref := map[string]any{"workspace_id": w.ID, "runtime_id": rts[0].ID}
+	// The runtime named under a workspace it doesn't belong to.
+	foreign := map[string]any{"workspace_id": other.ID, "runtime_id": rts[0].ID}
 	for _, tc := range []struct {
 		method, path, token, ws string
 		body                    any
 	}{
 		{"POST", "/api/daemon/agent-runs/claim", bt, "", map[string]any{"runtimes": []any{ref}, "slots": 1}},
 		{"POST", "/api/daemon/heartbeat", bt, "", map[string]any{"runtimes": []any{ref}}},
-		{"POST", "/api/daemon/register", bt, "", map[string]any{"workspace_id": w.ID, "daemon_id": "d1", "harnesses": []string{"claude"}}},
+		{"POST", "/api/daemon/register", bt, "", map[string]any{"workspace_id": w.ID, "daemon_id": "d1", "harnesses": []string{harness}}},
+		{"POST", "/api/daemon/register", bt, "", map[string]any{"workspace_id": other.ID, "daemon_id": "d2", "harnesses": []string{harness}}},
+		{"POST", "/api/daemon/agent-runs/claim", at, "", map[string]any{"runtimes": []any{foreign}, "slots": 1}},
 		{"DELETE", "/api/runtimes/" + rts[0].ID, b, w.ID, nil},
 		{"PATCH", "/api/runtimes/" + rts[0].ID, b, w.ID, map[string]any{"custom_name": "mine"}},
 	} {

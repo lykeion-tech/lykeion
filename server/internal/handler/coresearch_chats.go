@@ -15,6 +15,7 @@ import (
 	"lykeion/server/internal/coresearch"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/store"
+	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -93,8 +94,8 @@ func (h *H) createCoresearchChat(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Cli string `json:"cli"`
 		}
-		if e = readJSON(r, &in); e != nil || (in.Cli != "claude" && in.Cli != "codex") {
-			return cardInputError("cli must be claude or codex")
+		if e = readJSON(r, &in); e != nil || agent.Harnesses[in.Cli] == "" {
+			return cardInputError("unsupported CLI")
 		}
 		out, e = tx.Q.CreateCoresearchChat(r.Context(), db.CreateCoresearchChatParams{WorkspaceID: ws, ProjectID: p.ID, OwnerID: who, Cli: in.Cli, Mode: p.Mode})
 		if e != nil {

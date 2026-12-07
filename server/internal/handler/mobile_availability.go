@@ -20,7 +20,8 @@ type mobileModel struct {
 func (h *H) mobileAvailability(w http.ResponseWriter, r *http.Request) {
 	tx := middleware.TxFrom(r.Context())
 	harnesses := []string{}
-	for _, name := range []string{"codex", "claude"} {
+	for _, p := range agent.Providers {
+		name := p.Key
 		if agent.LabAvailability(name) != nil {
 			continue
 		}

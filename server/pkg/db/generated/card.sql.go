@@ -53,7 +53,7 @@ func (q *Queries) BindCommentReservations(ctx context.Context, arg BindCommentRe
 
 const cardAgentRuns = `-- name: CardAgentRuns :many
 SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t.round, t.role, t.harness, t.prompt, t.skill, t.status, t.queue_reason, t.runtime_id, t.prepare_lease_expires_at, t.dispatched_at, t.started_at, t.completed_at, t.attempt, t.max_attempts, t.session_id, t.continuity_scope, t.profile_mode, t.policy_digest, t.model, t.error, t.failure_reason, t.cost_usd, t.late_usage_at, t.created_at, t.handoff_note, t.input_lease_expires_at, t.input_fetch_expires_at, t.input_fetch_id, t.input_outcomes, t.addon_hash, t.addon_mcp, t.kind, t.requester_id, t.requested_model, t.agent_id, t.assignment, t.cancel_reason, t.machine_name, t.machine_owner_id, t.coresearch_chat_id, t.coresearch_build_id, t.retry_after, t.infra_failures, t.attachment_snapshot, t.lab_chat_id, t.lab_purpose, t.pinned_runtime_id, t.first_started_at, t.legacy_unverified_started, t.requires_output_attestation, a.name AS agent_name,
-  COALESCE(agent_run_excerpt(t.workspace_id, t.id, t.attempt, t.harness = 'antigravity'), '')::text AS latest_text,
+  COALESCE(agent_run_excerpt(t.workspace_id, t.id, t.attempt, t.harness NOT IN ('claude', 'codex')), '')::text AS latest_text,
   m.created_at AS last_activity_at,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('attempt', rc.attempt, 'failure_reason', COALESCE(rc.result->>'failure_reason', ''),
       'machine', COALESCE(rc.result->>'machine_name', rt.custom_name, rt.device_name, '')) ORDER BY rc.attempt)
@@ -160,7 +160,7 @@ type CardAgentRunsRow struct {
 // agent it was started as, the latest text of its current attempt, when
 // that attempt last recorded anything, how each earlier attempt ended and on
 // which machine, why the run waits on a machine (agent_run_waiting), and the
-// answer of its latest hand-in.
+// answer of its latest hand-in. Text an ACP CLI streams in chunks is joined.
 func (q *Queries) CardAgentRuns(ctx context.Context, arg CardAgentRunsParams) ([]CardAgentRunsRow, error) {
 	rows, err := q.db.Query(ctx, cardAgentRuns, arg.WorkspaceID, arg.CardID)
 	if err != nil {

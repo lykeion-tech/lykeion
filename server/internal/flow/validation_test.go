@@ -830,3 +830,25 @@ func TestTheObjectorsFamilyIsOneTheStudysMachineHasOnline(t *testing.T) {
 		t.Fatalf("the study's machine has only claude online: harness %q, same %v", run.Harness, same)
 	}
 }
+
+// An ACP lead's objector runs on Claude, else Codex, else the lead itself.
+func TestObjectorForACPLead(t *testing.T) {
+	for _, tc := range []struct {
+		online []string
+		want   string
+		same   bool
+	}{
+		{[]string{"claude", "codex", "kimi"}, "claude", false},
+		{[]string{"codex", "kimi"}, "codex", false},
+		{[]string{"kimi"}, "kimi", true},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			l := newLab(t)
+			l.online(t, "d1", tc.online...)
+			c := l.validationLead(t, "kimi")
+			if run, same := l.objector(t, c, "brief"); run.Harness != tc.want || same != tc.same {
+				t.Fatalf("online %v: harness %q, same %v", tc.online, run.Harness, same)
+			}
+		})
+	}
+}

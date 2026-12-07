@@ -442,7 +442,7 @@ func (h *H) askLabQuestion(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if in.Harness != "claude" && in.Harness != "codex" {
+	if _, ok := agent.Harnesses[in.Harness]; !ok {
 		writeErr(w, 400, "select a supported CLI")
 		return
 	}

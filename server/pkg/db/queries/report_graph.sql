@@ -98,15 +98,15 @@ WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind = 'repl
 ORDER BY created_at, id LIMIT 1;
 
 -- Whether an agent of the study is mid-turn and takes a comment itself: a
--- running role run on a CLI that reads comments while it works (Claude, or
--- Codex on a daemon that says it steers Codex), or, for a comment aimed at
+-- running role run on a CLI that reads comments while it works (Claude, an
+-- ACP provider, or Codex on a daemon that says it steers Codex), or, for a comment aimed at
 -- one run, that run. A dispatched run takes only comments posted after it
 -- starts, so it is not mid-turn yet.
 -- name: StudyAgentMidTurn :one
 SELECT EXISTS (SELECT 1 FROM agent_run t
   WHERE t.workspace_id = @workspace_id AND t.card_id = @card_id::uuid AND t.kind = 'role' AND t.status = 'running'
-    AND (t.harness = 'claude' OR (t.harness = 'codex' AND EXISTS (
-      SELECT 1 FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.id = t.runtime_id AND r.codex_steering)))
+    AND (t.harness <> 'codex' OR EXISTS (
+      SELECT 1 FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.id = t.runtime_id AND r.codex_steering))
     AND (sqlc.narg(target)::uuid IS NULL OR t.id = sqlc.narg(target)::uuid));
 
 -- name: CommentHasReply :one
