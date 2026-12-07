@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, X, FileText, ListTodo, Bot, Brain, Monitor, Link2, Maximize2 } from 'lucide-react';
+import { ArrowUpRight, X, ListTodo, Bot, Brain, Link2, Maximize2 } from 'lucide-react';
 import { loadSession } from '../bridge';
 import { typedWord } from '../typing';
 import DashboardPreview from './dashboard-preview';
@@ -9,6 +9,9 @@ import SiteFooter from './site-footer';
 import GetStarted from './get-started';
 import { cliIconPaths } from '../../../../packages/cli-icons';
 import { providers } from '../../../../packages/providers';
+
+// LobeHub colour marks (MIT, @lobehub/icons-static-svg 1.107.0); the rest have monochrome brands.
+const colorIcons = new Set(['kimi', 'kiro', 'devin', 'antigravity', 'qwen']);
 
 const cases = [
   ['Follow a study on the board', 'See a research question on the board and follow its progress through the stages of a study.', '/docs/studies/', 'Read about studies'],
@@ -96,8 +99,8 @@ export default function Home() {
   }, []);
   return <><header className="site-header"><div className="nav-inner"><a className="brand" href="#top" aria-label="Lykeion home"><img src="/lykeion.svg" alt=""/></a><div className="nav-actions"><a className="github" href="https://github.com/lykeion-tech/lykeion" aria-label="Lykeion on GitHub"><img src="/github.svg" alt="" width="17" height="17"/> <span>GitHub</span></a><a className="nav-login" href={cta}>Log in</a><a className="pill primary" href={cta}>Get started</a></div></div></header>
     <main id="top"><section className="hero"><div className="wrap"><h1>Research, better together.</h1><p>A workspace where agents carry out scientific work, evidence stays connected, and your lab can focus on <HeroPhrase/></p></div></section>
-    <div className="works-with" aria-label={`Works with ${providers.map(p => p.name).join(', ')}`}><span>Works with</span>{providers.map(p => <span className="works-with-provider" key={p.key}><svg viewBox="0 0 24 24" width="18" height="18" fill={p.key === 'claude' ? '#D97757' : 'currentColor'} aria-hidden="true"><path d={cliIconPaths[p.key as keyof typeof cliIconPaths]}/></svg>{p.name}</span>)}</div>
-    <div className="product-landscape"><section className="product-intro wrap"><h2>Lykeion</h2><p className="hero-origin"><strong>Designed</strong> and <strong>Engineered</strong> in 🇩🇰 by 🇮🇹 scholars</p><div className="download-buttons"><a className="pill primary" href="/download/">Download app</a><a className="pill demo-button" href="/contact-sales/">Book a demo</a></div><ul className="product-features"><li><Bot size={18} strokeWidth={1.7} aria-hidden="true"/><div><strong>Agents and Teams</strong><p>Work with one agent or choose a Team with roles for each stage.</p></div></li><li><Monitor size={18} strokeWidth={1.7} aria-hidden="true"/><div><strong>Your machine</strong><p>Run supported agent CLIs in the operating system’s sandbox.</p></div></li><li><FileText size={18} aria-hidden="true"/><div><strong>Evidence with provenance</strong><p>Recorded sources and outputs connect work to evidence.</p></div></li></ul></section>
+    <div className="works-with" aria-label={`Works with ${providers.map(p => p.name).join(', ')}`}><span>Works with</span><div className="works-with-track"><div className="works-with-marquee">{[0, 1].map(copy => <div className="works-with-set" key={copy} aria-hidden={copy === 1 || undefined}>{providers.map(p => <span className="works-with-provider" key={p.key}>{colorIcons.has(p.key) ? <img src={`/cli-icons/${p.key}.svg`} width="18" height="18" alt=""/> : <svg viewBox="0 0 24 24" width="18" height="18" fill={p.key === 'claude' ? '#D97757' : 'currentColor'} aria-hidden="true"><path d={cliIconPaths[p.key as keyof typeof cliIconPaths]}/></svg>}{p.name}</span>)}</div>)}</div></div></div>
+    <div className="product-landscape"><section className="product-intro wrap"><h2>Lykeion</h2><p className="hero-origin"><strong>Designed</strong> and <strong>Engineered</strong> in 🇩🇰 by 🇮🇹 scholars</p><div className="download-buttons"><a className="pill primary" href="/download/">Download app</a><a className="pill demo-button" href="/contact-sales/">Book a demo</a></div></section>
     <div className="dashboard-landscape"><DashboardPreview/></div></div>
     <section className="intro wrap" id="use-cases"><h2>Your questions. Your evidence.<br/>Your whole lab, working together.</h2><p>Set the direction for a study, then follow the evidence as<br/>agents carry out the work.</p></section>
     <section className="cases wrap" ref={casesRef}><div className="section-kicker"><span>USE CASES</span><span>{active + 1} / {cases.length}</span></div><div className="cases-grid"><div className="case-art"><img src={`/demo-use-cases/${photos[active][0]}`} alt={photos[active][1]} style={photos[active][2]}/></div><div className="accordion">{cases.map((item, i) => <div className="accordion-item" key={item[0]}>{active === i && canAnimate && casesVisible && <div className="case-progress" aria-hidden="true" key={`${i}-${rotationKey}`}/>}<button aria-expanded={active === i} onClick={() => { setActive(i); setRotationKey(k => k + 1); }}><span>{item[0]}</span></button>{active === i && <div><p>{item[1]}</p><a href={item[2]} className="pill primary">{item[3]} <ArrowUpRight size={15}/></a></div>}</div>)}</div></div></section>

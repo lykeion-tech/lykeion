@@ -9,7 +9,7 @@ it('keeps compatibility icons bounded before styles load', () => {
   const label = html.match(/<div class="works-with" aria-label="([^"]*)"/)?.[1];
   expect(label).toBe(`Works with ${providers.map((p) => p.name).join(', ')}`);
   expect(row.match(/<span class="works-with-provider"/g)).toHaveLength(providers.length);
-  const icons = row.match(/<svg\b[^>]*>/g) ?? [];
+  const icons = row.match(/<(?:svg|img)\b[^>]*>/g) ?? [];
   expect(icons).toHaveLength(providers.length);
   for (const icon of icons) {
     expect(icon).toContain('width="18"');
