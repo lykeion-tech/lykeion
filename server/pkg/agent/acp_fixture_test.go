@@ -91,12 +91,15 @@ func acpFixture(scenario string) {
 		case "session/prompt":
 			prompts++
 			switch scenario {
-			case "steer":
+			case "steer", "steer-die":
 				if prompts == 1 {
 					// Hold the turn until the client cancels it.
 					for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
 					}
 					reply(m.ID, map[string]string{"stopReason": "cancelled"})
+					if scenario == "steer-die" {
+						os.Exit(3)
+					}
 					continue
 				}
 			case "children":

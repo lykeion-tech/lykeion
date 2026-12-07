@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -262,12 +263,58 @@ func TestACPPermitNeverAllowAlways(t *testing.T) {
 		{ExecOptions{Lab: true}, "other", "run_code", opts, "ao"},
 		{ExecOptions{Lab: true}, "other", "web_browse", opts, "ro"},
 		{ExecOptions{Lab: true}, "fetch", "lyk_door fetch", opts, "ro"},
+		// No-tools runs: door calls and thinking only. Read-only runs: no
+		// changes, no commands.
+		{ExecOptions{NoTools: true, ReadOnly: true}, "read", "x", opts, "ro"},
+		{ExecOptions{NoTools: true, ReadOnly: true}, "other", "lyk_door: call_tool", opts, "ao"},
+		{ExecOptions{NoTools: true, ReadOnly: true}, "think", "x", opts, "ao"},
+		{ExecOptions{ReadOnly: true}, "search", "x", opts, "ao"},
+		{ExecOptions{ReadOnly: true}, "execute", "x", opts, "ro"},
+		{ExecOptions{ReadOnly: true}, "delete", "x", opts, "ro"},
+		{ExecOptions{ReadOnly: true, WebSearch: true}, "fetch", "x", opts, "ro"},
 		{ExecOptions{}, "read", "x", []ACPOption{{"aa", "allow_always"}, {"ra", "reject_always"}}, "ra"},
 		{ExecOptions{}, "read", "x", []ACPOption{{"aa", "allow_always"}}, ""},
 	} {
 		if got := ACPPermit(c.o, p, c.kind, c.title, c.options); got != c.want {
 			t.Errorf("lab=%v readOnly=%v web=%v coresearch=%v %q %q: got %q, want %q", c.o.Lab, c.o.ReadOnly, c.o.WebSearch, c.o.Coresearch, c.kind, c.title, got, c.want)
 		}
+	}
+}
+
+// A provider's own door-title pattern identifies only calls of kind other:
+// a standard kind keeps its policy whatever its title.
+func TestACPDoorTitleOnlyForOther(t *testing.T) {
+	p, _ := ProviderByKey("opencode")
+	p.DoorTitle = regexp.MustCompile(`^lyk_door`)
+	opts := []ACPOption{{"ao", "allow_once"}, {"ro", "reject_once"}}
+	for _, c := range []struct {
+		o           ExecOptions
+		kind, title string
+		want        string
+	}{
+		{ExecOptions{}, "other", "lyk_door ask", "ao"},
+		{ExecOptions{Lab: true}, "", "lyk_door ask", "ao"},
+		{ExecOptions{}, "other", "submit_output", "ro"},
+		{ExecOptions{ReadOnly: true}, "execute", "lyk_door run", "ro"},
+		{ExecOptions{}, "fetch", "lyk_door fetch", "ro"},
+		{ExecOptions{Lab: true}, "read", "lyk_door read", "ro"},
+	} {
+		if got := ACPPermit(c.o, p, c.kind, c.title, opts); got != c.want {
+			t.Errorf("%+v %q %q: got %q, want %q", c.o.ReadOnly, c.kind, c.title, got, c.want)
+		}
+	}
+}
+
+// A comment taken off the queue for the next turn goes back to Pending when
+// that turn never reaches the agent.
+func TestACPSteeringLostTurnKeepsComment(t *testing.T) {
+	o, _ := acpOptions(t)
+	in := make(chan string, 1)
+	in <- "also check the appendix"
+	o.Input = in
+	_, res := runACPFixture(t, "opencode", "steer-die", o)
+	if res.Err == nil || !slices.Equal(res.Pending, []string{"also check the appendix"}) {
+		t.Fatalf("%+v", res)
 	}
 }
 

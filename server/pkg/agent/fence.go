@@ -139,16 +139,16 @@ func ACPPermit(o ExecOptions, p Provider, kind, title string, options []ACPOptio
 var doorTools = []string{"ask_member", "call_tool", "fetch_text", "find_tools", "list_connectors", "list_outputs", "list_source_tools", "member_result", "read_output", "run_code", "run_script", "search_literature", "set_up_environment", "submit_output"}
 
 // acpDoorCall reports whether an ACP tool call is identifiably a door call.
-// A provider's DoorTitle decides when it has one. Otherwise only a call of
-// kind other (or none) is judged by its title: one naming lyk_door, or a
-// door tool's name after one lyk_door prefix. Calls of a standard kind keep
-// that kind's policy whatever their title says.
+// Only a call of kind other (or none) is judged by its title; a standard
+// kind keeps its own policy whatever its title says. A provider's DoorTitle
+// decides when it has one; otherwise the title must name lyk_door, or be a
+// door tool's name after one lyk_door prefix.
 func acpDoorCall(p Provider, kind, title string) bool {
-	if p.DoorTitle != nil {
-		return p.DoorTitle.MatchString(title)
-	}
 	if kind != "other" && kind != "" {
 		return false
+	}
+	if p.DoorTitle != nil {
+		return p.DoorTitle.MatchString(title)
 	}
 	if strings.Contains(title, doorServer) {
 		return true

@@ -380,9 +380,14 @@ func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
 	if o.OutputSchema != "" {
 		text += "\n\nFinish by calling the lyk_door tool submit_output with your final answer."
 	}
+	var steered []string // the comments this turn's prompt carries
 	for {
 		stop, err := r.turn(ctx, text)
 		if err != nil {
+			// A turn that never answered didn't take its comments.
+			r.mu.Lock()
+			r.pending = append(steered, r.pending...)
+			r.mu.Unlock()
 			out := r.failed(ctx, err)
 			out.Model = model
 			return out
@@ -391,12 +396,11 @@ func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
 		case "end_turn", "cancelled":
 			// A message that came in during the turn is the next prompt.
 			r.mu.Lock()
-			next := strings.Join(r.pending, "\n\n")
-			r.pending = nil
-			r.closed = next == ""
+			steered, r.pending = r.pending, nil
+			r.closed = len(steered) == 0
 			r.mu.Unlock()
-			if next != "" {
-				text = next
+			if len(steered) > 0 {
+				text = strings.Join(steered, "\n\n")
 				continue
 			}
 			if stop == "cancelled" {
@@ -440,10 +444,11 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 	}
 	r.mu.Lock()
 	r.inflight, r.cancelled = true, false
-	if len(r.pending) > 0 {
-		r.cancelTurn()
-	}
+	cancel := len(r.pending) > 0 && r.cancelTurn()
 	r.mu.Unlock()
+	if cancel {
+		r.sendCancel()
+	}
 	var resp struct {
 		StopReason string `json:"stopReason"`
 		Usage      *struct {
@@ -480,12 +485,19 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 	return resp.StopReason, err
 }
 
-// cancelTurn asks the agent to end the turn in flight. Call with mu held.
-func (r *acpRun) cancelTurn() {
+// cancelTurn marks the turn in flight cancelled, reporting whether the
+// caller must send the cancel. Call with mu held; send after unlocking, as
+// the output goroutine needs mu while the agent may be blocked writing.
+func (r *acpRun) cancelTurn() bool {
 	if r.inflight && !r.cancelled {
 		r.cancelled = true
-		_ = r.c.notifyAgent("session/cancel", map[string]string{"sessionId": r.sessionID})
+		return true
 	}
+	return false
+}
+
+func (r *acpRun) sendCancel() {
+	_ = r.c.notifyAgent("session/cancel", map[string]string{"sessionId": r.sessionID})
 }
 
 // relay takes messages for the running session: each cancels the turn in
@@ -501,11 +513,15 @@ func (r *acpRun) relay(input <-chan string, done <-chan struct{}) {
 			}
 			r.mu.Lock()
 			// A message arriving as the run ends has nowhere to go.
+			cancel := false
 			if !r.closed {
 				r.pending = append(r.pending, text)
-				r.cancelTurn()
+				cancel = r.cancelTurn()
 			}
 			r.mu.Unlock()
+			if cancel {
+				r.sendCancel()
+			}
 		}
 	}
 }
