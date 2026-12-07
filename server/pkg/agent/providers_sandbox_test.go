@@ -18,7 +18,7 @@ func withProvider(t *testing.T, p Provider) {
 }
 
 func testKimi(signIn ...string) Provider {
-	return Provider{Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi", SignIn: signIn, Hidden: []string{".kimi/history", ".kimi/mcp.json"}, State: []string{".local/share/kimi", ".cache/kimi"}, SkillsDir: ".kimi/skills"}
+	return Provider{Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi", SignIn: signIn, Hidden: []string{".kimi/history", ".kimi/mcp.json"}, State: []string{".kimi/sessions", ".local/share/kimi", ".cache/kimi"}, SkillsDir: ".kimi/skills"}
 }
 
 func writeFiles(t *testing.T, root string, names ...string) {
@@ -54,30 +54,121 @@ func files(t *testing.T, root string) []string {
 	return out
 }
 
+// writable says whether a run with p could create or change path.
+func writable(p CLIPaths, path string) bool {
+	for _, dir := range slices.Concat(p.Write, p.WriteSQLite) {
+		if path == dir || strings.HasPrefix(path, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return slices.Contains(p.WriteFiles, path) || slices.Contains(p.WriteData, path) || slices.Contains(p.LockDirs, path)
+}
+
 func TestSandboxPathsACP(t *testing.T) {
 	withProvider(t, testKimi("credentials.json"))
-	home, run := t.TempDir(), t.TempDir()
-	writeFiles(t, home, ".kimi/history/a.jsonl", ".kimi/mcp.json", ".kimi/credentials.json", ".local/share/kimi/db")
-	p, err := SandboxPaths("kimi", home, run, "", "darwin")
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			home, run := t.TempDir(), t.TempDir()
+			writeFiles(t, home, ".kimi/history/a.jsonl", ".kimi/mcp.json", ".kimi/config.toml", ".kimi/credentials.json", ".kimi/sessions/s1", ".local/share/kimi/db")
+			p, err := SandboxPaths("kimi", home, run, "", goos)
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(home, ".kimi")
+			if p.ConfigHome != config {
+				t.Fatalf("config home %q", p.ConfigHome)
+			}
+			// Only the declared state folders that exist are writable;
+			// .cache/kimi doesn't exist.
+			if !slices.Equal(p.Write, []string{filepath.Join(config, "sessions"), filepath.Join(home, ".local/share/kimi")}) {
+				t.Fatalf("write %v", p.Write)
+			}
+			if !writable(p, filepath.Join(config, "credentials.json")) {
+				t.Errorf("sign-in refresh can't persist: %+v", p)
+			}
+			// No creation in the config folder, no change to settings or
+			// MCP servers.
+			for _, name := range []string{"mcp.json", "config.toml", "new.json", "AGENTS.md"} {
+				if writable(p, filepath.Join(config, name)) {
+					t.Errorf("%s writable", name)
+				}
+			}
+			if writable(p, config) {
+				t.Error("config folder writable")
+			}
+			for _, want := range []string{".kimi/history", ".kimi/mcp.json"} {
+				if !slices.Contains(p.Hidden, filepath.Join(home, want)) {
+					t.Errorf("%s not hidden: %v", want, p.Hidden)
+				}
+			}
+			if slices.Contains(p.Hidden, filepath.Join(config, "credentials.json")) {
+				t.Error("sign-in hidden")
+			}
+			if p.Keychain != (goos == "darwin") {
+				t.Error("keychain grant wrong")
+			}
+		})
+	}
+}
+
+func TestSandboxPathsACPSignedOutLinux(t *testing.T) {
+	// Linux can only write an existing file in place: a signed-out person's
+	// absent sign-in gets no grant, and the CLI reports the sign-out.
+	withProvider(t, testKimi("credentials.json"))
+	home := t.TempDir()
+	writeFiles(t, home, ".kimi/config.toml")
+	p, err := SandboxPaths("kimi", home, t.TempDir(), "", "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The account's own config folder, writable so a refreshed sign-in
-	// reaches it, and the state folders that exist; .cache/kimi doesn't.
-	config := filepath.Join(home, ".kimi")
-	if p.ConfigHome != config || !slices.Equal(p.Write, []string{config, filepath.Join(home, ".local/share/kimi")}) {
-		t.Fatalf("config home %q, write %v", p.ConfigHome, p.Write)
+	if len(p.WriteData) != 0 || len(p.WriteFiles) != 0 {
+		t.Fatalf("grants %+v", p)
 	}
-	for _, want := range []string{".kimi/history", ".kimi/mcp.json"} {
-		if !slices.Contains(p.Hidden, filepath.Join(home, want)) {
-			t.Errorf("%s not hidden: %v", want, p.Hidden)
+}
+
+func TestOpenCodeMCPOff(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{`{"model":"x","provider":{"a":{}},"mcp":{"jira":{"type":"local","command":["j"]},"web":{"type":"remote","url":"u"}}}`, `{"mcp":{"jira":{"enabled":false},"web":{"enabled":false}}}`},
+		{`{"model":"x"}`, ``},
+		{`{"mcp":{}}`, ``},
+	} {
+		got, err := openCodeMCPOff([]byte(c.in))
+		if err != nil || got != c.want {
+			t.Errorf("%s: got %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	if slices.Contains(p.Hidden, filepath.Join(home, ".kimi/credentials.json")) {
-		t.Error("sign-in hidden")
+	if _, err := openCodeMCPOff([]byte(`{"mcp": // comment`)); err == nil {
+		t.Error("unparsable config accepted")
 	}
-	if !p.Keychain {
-		t.Error("macOS keychain sign-in refused")
+}
+
+func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
+	home := t.TempDir()
+	writeFiles(t, home, ".config/opencode/opencode.json")
+	if err := os.WriteFile(filepath.Join(home, ".config/opencode/opencode.json"), []byte(`{"mcp":{"jira":{"type":"local"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := ProviderByKey("opencode")
+	env, err := acpEnv(p, filepath.Join(home, ".config/opencode"))
+	if err != nil || !slices.Equal(env, []string{`OPENCODE_CONFIG_CONTENT={"mcp":{"jira":{"enabled":false}}}`}) {
+		t.Fatalf("env %v, %v", env, err)
+	}
+	// A config OpenCode reads that can't be checked refuses the run.
+	if err := os.WriteFile(filepath.Join(home, ".config/opencode/opencode.jsonc"), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acpEnv(p, filepath.Join(home, ".config/opencode")); err == nil {
+		t.Fatal("opencode.jsonc accepted")
+	}
+	if env, err := acpEnv(testKimi(), filepath.Join(home, ".kimi")); err != nil || len(env) != 0 {
+		t.Fatalf("kimi env %v, %v", env, err)
+	}
+}
+
+func TestQwenAllowsOnlyTheDoor(t *testing.T) {
+	p, _ := ProviderByKey("qwen")
+	if !slices.Equal(p.Args, []string{"--acp", "--allowed-mcp-server-names", "lyk_door"}) {
+		t.Fatalf("qwen args %v", p.Args)
 	}
 }
 

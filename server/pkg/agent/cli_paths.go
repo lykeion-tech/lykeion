@@ -169,21 +169,37 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 		}
 	default:
 		// An ACP provider runs on the account's own config folder, as Claude
-		// and Codex do: it and the provider's existing state folders are
-		// writable, so the sign-in works whatever its files and a refresh
-		// reaches the account. The registry's personal paths (MCP servers,
-		// instructions, skills, history) stay unreadable.
+		// and Codex do, with narrow grants: its declared state folders that
+		// exist, and its sign-in files so a refresh reaches the account.
+		// Nothing else there can be created or changed, so a run can't plant
+		// MCP servers or instructions the person's own CLI would load later.
+		// The registry's personal paths stay unreadable.
 		prov, ok := ProviderByKey(harness)
 		if !ok || prov.Protocol != ProtocolACP {
 			return p, fmt.Errorf("unsupported CLI %q", harness)
 		}
 		p.ConfigHome = filepath.Join(home, prov.ConfigDir)
-		p.Write = []string{p.ConfigHome}
 		for _, rel := range prov.State {
 			dir := filepath.Join(home, rel)
 			if fi, err := os.Lstat(dir); err == nil && fi.IsDir() {
 				p.Write = append(p.Write, dir)
 			} else if err != nil && !os.IsNotExist(err) {
+				return p, err
+			}
+		}
+		for _, name := range prov.SignIn {
+			file := filepath.Join(p.ConfigHome, name)
+			if slices.ContainsFunc(p.Write, func(dir string) bool { return strings.HasPrefix(file, dir+string(filepath.Separator)) }) {
+				continue
+			}
+			fi, err := os.Lstat(file)
+			switch {
+			case err == nil && fi.Mode().IsRegular() && goos == "linux":
+				// bubblewrap writes only an existing file, in place.
+				p.WriteData = append(p.WriteData, file)
+			case goos == "darwin" && (err == nil && fi.Mode().IsRegular() || os.IsNotExist(err)) && isDir(filepath.Dir(file)):
+				p.WriteFiles = append(p.WriteFiles, file)
+			case err != nil && !os.IsNotExist(err):
 				return p, err
 			}
 		}
@@ -199,6 +215,11 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 		}
 	}
 	return p, nil
+}
+
+func isDir(path string) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.IsDir()
 }
 
 // hide lists an existing personal entry as hidden. The sandbox refuses links

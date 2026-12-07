@@ -20,7 +20,7 @@ type Provider struct {
 	ConfigDir      string         // relative to $HOME
 	SignIn         []string       // files under ConfigDir lent to guest runs; empty = not offered on shared machines
 	Hidden         []string       // paths relative to $HOME a study run may not read (not to ConfigDir: some live beside it)
-	State          []string       // other folders relative to $HOME the CLI writes on the owner's machine (data, cache)
+	State          []string       // folders relative to $HOME the CLI writes on the owner's machine (sessions, logs, data, cache); nothing else of its config is writable
 	SkillsDir      string         // relative to the run folder; "" = skills through the door
 	DoorTitle      *regexp.Regexp // matches this CLI's title for a lyk_door tool call; nil = server name in content only
 	MinVersion     string
@@ -51,10 +51,11 @@ var Providers = []Provider{
 	},
 	{
 		Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi-code",
+		State:  []string{".kimi-code/sessions", ".kimi-code/logs", ".kimi-code/locks", ".kimi-code/worktrees"},
 		Hidden: []string{".kimi-code/mcp.json", ".kimi-code/AGENTS.md", ".kimi-code/skills", ".kimi-code/plugins", ".kimi-code/credentials/mcp", ".kimi-code/user-history", ".agents/skills"},
 	},
 	// Grok also reads Claude's ~/.claude.json for MCP servers.
-	{Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, Args: []string{"agent", "stdio"}, ConfigDir: ".grok", SignIn: []string{"auth.json"}, Hidden: []string{".grok/mcp_credentials.json", ".claude.json"}},
+	{Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, Args: []string{"agent", "stdio"}, ConfigDir: ".grok", SignIn: []string{"auth.json"}, State: []string{".grok/sessions", ".grok/logs"}, Hidden: []string{".grok/mcp_credentials.json", ".claude.json"}},
 	{
 		Key: "kiro", Name: "Kiro", Bin: "kiro-cli", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kiro",
 		State:  []string{".local/share/kiro-cli", "Library/Application Support/kiro-cli"},
@@ -62,21 +63,24 @@ var Providers = []Provider{
 	},
 	{
 		Key: "devin", Name: "Devin", Bin: "devin", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".local/share/devin", SignIn: []string{"credentials.toml"},
-		State: []string{".config/devin"}, Hidden: []string{".config/devin/mcp_config.json"},
+		State: []string{".local/share/devin"}, Hidden: []string{".config/devin/mcp_config.json"},
 	},
 	// Qoder's docs launch it as `qoder --acp`; the design table said qodercli.
 	{Key: "qoder", Name: "Qoder", Bin: "qoder", Protocol: ProtocolACP, Args: []string{"--acp"}, ConfigDir: ".qoder"},
-	{Key: "hermes", Name: "Hermes", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{"auth.json"}, Hidden: []string{".hermes/SOUL.md", ".hermes/memories", ".hermes/skills"}},
+	{Key: "hermes", Name: "Hermes", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{"auth.json"}, State: []string{".hermes/sessions", ".hermes/logs"}, Hidden: []string{".hermes/SOUL.md", ".hermes/memories", ".hermes/skills"}},
 	{
 		Key: "copilot", Name: "GitHub Copilot", Bin: "copilot", Protocol: ProtocolACP, Args: []string{"--acp", "--stdio"}, ConfigDir: ".copilot",
+		State:  []string{".copilot/logs", ".copilot/session-state", ".copilot/ide"},
 		Hidden: []string{".copilot/mcp-config.json", ".copilot/mcp-oauth-config", ".copilot/mcp-secrets", ".copilot/agents", ".copilot/copilot-instructions.md", ".copilot/instructions", ".copilot/hooks", ".copilot/skills", ".copilot/extensions", ".copilot/installed-plugins", ".copilot/lsp-config.json", ".copilot/command-history-state"},
 	},
 	{
 		Key: "antigravity", Name: "Antigravity", Bin: "agy", Protocol: ProtocolACP, Args: []string{"acp"},
-		ConfigDir: ".gemini/antigravity-cli", SkillsDir: ".agents/skills",
+		ConfigDir: ".gemini/antigravity-cli", SkillsDir: ".agents/skills", State: []string{".gemini/antigravity-cli/log"},
 		Hidden: []string{".gemini/config/skills", ".gemini/config/plugins", ".gemini/antigravity-cli/skills", ".gemini/skills", ".gemini/config/mcp_config.json", ".antigravity/mcp_config.json"},
 	},
-	{Key: "qwen", Name: "Qwen Code", Bin: "qwen", Protocol: ProtocolACP, Args: []string{"--acp"}, ConfigDir: ".qwen", Hidden: []string{".qwen/QWEN.md"}},
+	// Qwen loads only the door of all MCP servers, its settings.json's own
+	// included.
+	{Key: "qwen", Name: "Qwen Code", Bin: "qwen", Protocol: ProtocolACP, Args: []string{"--acp", "--allowed-mcp-server-names", "lyk_door"}, ConfigDir: ".qwen", State: []string{".qwen/tmp"}, Hidden: []string{".qwen/QWEN.md"}},
 }
 
 func ProviderByKey(key string) (Provider, bool) {

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -165,6 +167,15 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		kill()
 		cleanup(true)
 		return nil, err
+	}
+	if !o.Guest {
+		extra, err := acpEnv(a.Provider, o.CLIPaths.ConfigHome)
+		if err != nil {
+			kill()
+			cleanup(true)
+			return nil, err
+		}
+		cmd.Env = append(cmd.Env, extra...)
 	}
 	stdin, input, err := os.Pipe()
 	if err != nil {
@@ -645,4 +656,51 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 		return map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": id}}, nil
 	}
 	return map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}, nil
+}
+
+// acpEnv is what a provider's CLI needs in its environment to leave the
+// person's own MCP servers unloaded where they sit in its one settings file
+// and the CLI documents a way. OpenCode merges OPENCODE_CONFIG_CONTENT over
+// its global config, so each of the person's servers is turned off there.
+func acpEnv(p Provider, config string) ([]string, error) {
+	if p.Key != "opencode" {
+		return nil, nil
+	}
+	if _, err := os.Lstat(filepath.Join(config, "opencode.jsonc")); err == nil {
+		return nil, errors.New("OpenCode's opencode.jsonc can't be checked for MCP servers; use opencode.json")
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	b, err := os.ReadFile(filepath.Join(config, "opencode.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	off, err := openCodeMCPOff(b)
+	if err != nil || off == "" {
+		return nil, err
+	}
+	return []string{"OPENCODE_CONFIG_CONTENT=" + off}, nil
+}
+
+// openCodeMCPOff turns off every MCP server an OpenCode config declares,
+// leaving the rest of it as it is; "" when it declares none.
+func openCodeMCPOff(b []byte) (string, error) {
+	var c struct {
+		MCP map[string]json.RawMessage `json:"mcp"`
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		return "", fmt.Errorf("OpenCode config: %w", err)
+	}
+	if len(c.MCP) == 0 {
+		return "", nil
+	}
+	off := map[string]map[string]bool{}
+	for name := range c.MCP {
+		off[name] = map[string]bool{"enabled": false}
+	}
+	out, err := json.Marshal(map[string]any{"mcp": off})
+	return string(out), err
 }
