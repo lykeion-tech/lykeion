@@ -572,7 +572,10 @@ func BindLaboratoryRuntime(ctx context.Context, tx *store.Tx, a db.Agent, rt db.
 	if !allowed {
 		return ErrRuntimeNotAllowed
 	}
-	if p, ok := agent.ProviderByKey(rt.Harness); ok && rt.OwnerID != a.OwnerID && !agent.GuestCapable(rt.Harness) {
+	// A laboratory agent runs colleagues' studies: a colleague's machine, or
+	// any Linux machine (ClaimAgentRun lends it to guests), would run them as
+	// guest runs. On macOS colleagues' runs wait instead.
+	if p, ok := agent.ProviderByKey(rt.Harness); ok && !agent.GuestCapable(rt.Harness) && (rt.OwnerID != a.OwnerID || rt.Os == "linux") {
 		return fmt.Errorf("%s %w", p.Name, ErrNotGuestCapable)
 	}
 	def, err := team.LaboratoryDef(ctx, tx, a.ID)
@@ -663,7 +666,7 @@ func bindUnbound(ctx context.Context, tx *store.Tx, runtimes []db.Runtime) error
 	for _, a := range agents {
 		for _, rt := range runtimes {
 			err := BindLaboratoryRuntime(ctx, tx, a, rt)
-			if errors.Is(err, ErrRuntimeNotAllowed) || errors.Is(err, ErrHarnessUnsupported) {
+			if errors.Is(err, ErrRuntimeNotAllowed) || errors.Is(err, ErrHarnessUnsupported) || errors.Is(err, ErrNotGuestCapable) {
 				continue
 			}
 			if err != nil {

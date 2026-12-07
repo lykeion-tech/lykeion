@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -34,6 +35,20 @@ func TestDaemonRegisterDropsUnknownHarness(t *testing.T) {
 	if code := s.call(t, "POST", "/api/daemon/register", tok, "", map[string]any{"workspace_id": w.ID, "daemon_id": "d3",
 		"harnesses": []string{"kimi", "antigravity"}}, &rts); code != 200 || len(rts) != 2 {
 		t.Fatalf("ACP providers: %d %+v", code, rts)
+	}
+	// Many unknown names from a newer daemon don't refuse the known ones.
+	many := []string{"claude"}
+	for i := range 20 {
+		many = append(many, fmt.Sprintf("future-%d", i))
+	}
+	rts = nil
+	if code := s.call(t, "POST", "/api/daemon/register", tok, "", map[string]any{"workspace_id": w.ID, "daemon_id": "d4",
+		"harnesses": many}, &rts); code != 200 || len(rts) != 1 {
+		t.Fatalf("many names: %d %+v", code, rts)
+	}
+	if code := s.call(t, "POST", "/api/daemon/register", tok, "", map[string]any{"workspace_id": w.ID, "daemon_id": "d5",
+		"harnesses": make([]string, 65)}, nil); code != 400 {
+		t.Fatalf("over the bound: %d", code)
 	}
 }
 
@@ -152,9 +167,12 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 	})
 	t.Run("mobile availability", func(t *testing.T) {
 		s, a, _, _, ws, _ := csFixture(t)
-		csRegister(t, s, a, ws, "kimi-mobile", "kimi")
+		for _, h := range []string{"kimi", "claude", "grok", "codex"} {
+			csRegister(t, s, a, ws, h+"-mobile", h)
+		}
+		// Installed apps default to the first entry: Codex stays first.
 		var out struct{ Harnesses []string }
-		if code := s.call(t, "GET", "/api/mobile/availability", a, ws, nil, &out); code != 200 || !slices.Equal(out.Harnesses, []string{"kimi"}) {
+		if code := s.call(t, "GET", "/api/mobile/availability", a, ws, nil, &out); code != 200 || !slices.Equal(out.Harnesses, []string{"codex", "claude", "kimi", "grok"}) {
 			t.Fatalf("availability: %d %+v", code, out)
 		}
 	})
@@ -194,8 +212,9 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 	})
 }
 
-// A provider whose sign-in can't be lent as files isn't bound to a colleague's
-// shared machine; on the owner's own machine it is.
+// A provider whose sign-in can't be lent as files isn't bound to any machine
+// that would run colleagues' studies as guest runs: a colleague's machine, or
+// the agent owner's own Linux machine. The owner's macOS machine is fine.
 func TestSharedMachineRefusesKeychainProvider(t *testing.T) {
 	if p, _ := agent.ProviderByKey("kimi"); len(p.SignIn) != 0 || agent.GuestCapable("kimi") {
 		t.Fatal("the fixture needs a provider with no lendable sign-in")
@@ -219,9 +238,13 @@ func TestSharedMachineRefusesKeychainProvider(t *testing.T) {
 	if _, err := s.Env.Owner.Exec(ctx, `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"kimi": "k2", "grok": "g"}') WHERE id = $1`, packID); err != nil {
 		t.Fatal(err)
 	}
-	machine := func(user uuid.UUID, daemon, harness string) string {
+	machine := func(user uuid.UUID, daemon, harness string, os ...string) string {
 		t.Helper()
-		rs, err := s.H.AgentRuns.Register(ctx, user, wsID, daemon, daemon, []string{harness}, nil, agent.Platform{OS: "linux"})
+		platform := agent.Platform{OS: "linux"}
+		if len(os) > 0 {
+			platform.OS = os[0]
+		}
+		rs, err := s.H.AgentRuns.Register(ctx, user, wsID, daemon, daemon, []string{harness}, nil, platform)
 		if err != nil || len(rs) != 1 {
 			t.Fatalf("register %s: %v", daemon, err)
 		}
@@ -239,5 +262,39 @@ func TestSharedMachineRefusesKeychainProvider(t *testing.T) {
 	}
 	bind(machine(member, "member-kimi", "kimi"), 422, "Kimi Code can't run on shared machines")
 	bind(machine(member, "member-grok", "grok"), 200, "")
-	bind(machine(owner, "owner-kimi", "kimi"), 200, "")
+	// A laboratory agent runs colleagues' studies, and its owner's Linux
+	// machine claims them as guest runs.
+	bind(machine(owner, "owner-kimi", "kimi"), 422, "Kimi Code can't run on shared machines")
+	// On macOS colleagues' runs wait for the owner's own studies only.
+	bind(machine(owner, "owner-mac-kimi", "kimi", "darwin"), 200, "")
+}
+
+// A workspace owner's Linux registration never auto-binds a laboratory agent
+// to a provider that can't run colleagues' studies, and doesn't fail on it.
+func TestRegisterSkipsNonGuestCapableAutoBind(t *testing.T) {
+	s, a, _, _, ws, _ := csFixture(t)
+	ctx := t.Context()
+	owner, wsID := uuid.MustParse(s.userID(t, a)), uuid.MustParse(ws)
+	if err := s.H.Store.InWorkspace(ctx, wsID, owner, func(tx *store.Tx) error {
+		return pack.InstallShipped(ctx, tx, s.H.Blobs, pack.Shipped())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.H.Store.InWorkspace(ctx, wsID, uuid.Nil, func(tx *store.Tx) error { return team.InstallLaboratory(ctx, tx) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Env.Owner.Exec(ctx, `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"kimi": "k2", "claude": "sonnet"}') WHERE workspace_id = $1`, ws); err != nil {
+		t.Fatal(err)
+	}
+	bound := func() int {
+		var n int
+		if err := s.Env.Owner.QueryRow(ctx, `SELECT count(*) FROM agent a JOIN runtime r ON r.id = a.runtime_id WHERE a.workspace_id = $1 AND r.harness = 'kimi'`, ws).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	csRegister(t, s, a, ws, "owner-linux", "kimi")
+	if n := bound(); n != 0 {
+		t.Fatalf("%d laboratory agents bound to Kimi Code on Linux", n)
+	}
 }

@@ -62,7 +62,7 @@ func (h *H) daemonRegister(w http.ResponseWriter, r *http.Request) {
 		Versions    map[string]string `json:"versions"`
 		Platform    agent.Platform    `json:"platform"`
 	}
-	if err := readJSON(r, &in); err != nil || in.WorkspaceID == uuid.Nil || strings.TrimSpace(in.DaemonID) == "" || len(in.Harnesses) == 0 || len(in.Harnesses) > 16 {
+	if err := readJSON(r, &in); err != nil || in.WorkspaceID == uuid.Nil || strings.TrimSpace(in.DaemonID) == "" || len(in.Harnesses) == 0 || len(in.Harnesses) > 64 {
 		writeErr(w, 400, "workspace_id, daemon_id and harnesses required")
 		return
 	}
