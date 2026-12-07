@@ -401,7 +401,7 @@ const lastActive = computed(
         <textarea
           :value="reply"
           :aria-label="`Reply to ${name}`"
-          placeholder="Leave a reply…"
+          placeholder="Leave a comment…"
           rows="1"
           @input="reply = ($event.target as HTMLTextAreaElement).value"
           @keydown.meta.enter.prevent="sendReply"
