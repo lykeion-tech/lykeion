@@ -24,7 +24,7 @@ var notInRunFolder = map[string]string{
 	".ssh":          "personal home credential store", ".aws": "personal home credential store", ".gnupg": "personal home credential store", ".netrc": "personal home credential file", ".docker": "personal home credential store", ".kube": "personal home credential store", ".npmrc": "personal home credential file", ".pypirc": "personal home credential file", ".git-credentials": "personal home credential file", ".caches": "shared cache beside run folders",
 
 	".py": "a script extension", ".r": "a script extension", ".R": "a script extension", ".jl": "a script extension",
-	".json": "a file suffix", ".jsonl": "a file suffix", ".tmp": "a file suffix", ".overflow.json": "a file suffix", ".config.toml": "a file suffix",
+	".db": "a file suffix of an ACP provider's database under $HOME", ".json": "a file suffix", ".jsonl": "a file suffix", ".tmp": "a file suffix", ".overflow.json": "a file suffix", ".config.toml": "a file suffix",
 	".d":      "extracted attachment tree suffix in the daemon state cache",
 	".ok":     "attachment verification marker suffix in the daemon state cache",
 	".part":   "partial extraction suffix in daemon-owned attachment caches and service folders",
