@@ -43,9 +43,14 @@ type ExecOptions struct {
 	// DoorURL and DoorToken reach the daemon's tool door, the one MCP server
 	// the CLI is given; every connector call goes through it.
 	DoorURL, DoorToken string
-	Sandbox            SandboxCommand
-	CLIPaths           CLIPaths
-	CacheDir           string
+	// RelayBin is the lyk binary, whose door-relay subcommand gives an
+	// ACP agent without HTTP MCP the door over stdio.
+	RelayBin string
+	// Submitted returns the run's submit_output hand-in, if the door took one.
+	Submitted func() (string, bool)
+	Sandbox   SandboxCommand
+	CLIPaths  CLIPaths
+	CacheDir  string
 	// ConfigHome overrides the account config home for this run.
 	ConfigHome string
 	// SkillsFrom is a folder of skill folders Lykeion staged for this run.

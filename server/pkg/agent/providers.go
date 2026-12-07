@@ -1,10 +1,6 @@
 package agent
 
-import (
-	"context"
-	"errors"
-	"regexp"
-)
+import "regexp"
 
 type Protocol string
 
@@ -67,16 +63,6 @@ func ProviderByKey(key string) (Provider, bool) {
 func IsACP(key string) bool {
 	p, ok := ProviderByKey(key)
 	return ok && p.Protocol == ProtocolACP
-}
-
-// ACP runs a provider over the Agent Client Protocol. Stub until the ACP client lands.
-type ACP struct {
-	Provider Provider
-	Bin      string
-}
-
-func (ACP) Execute(context.Context, string, ExecOptions) (*Session, error) {
-	return nil, errors.New("ACP backend not implemented")
 }
 
 func init() {

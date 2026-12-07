@@ -1154,9 +1154,6 @@ func TestReadOnlyHarnessesMatchTheAdapters(t *testing.T) {
 		}
 	}
 	for h := range Harnesses {
-		if IsACP(h) {
-			continue // the ACP stub can't run yet; Task 4 covers it
-		}
 		b, _ := New(h, script(t, "exit 0"))
 		s, err := b.Execute(context.Background(), "p", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), ReadOnly: true})
 		if s != nil {

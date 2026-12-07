@@ -1,0 +1,587 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ACP runs a provider over the Agent Client Protocol (agentclientprotocol.com,
+// protocol version 1) on the CLI's stdio.
+type ACP struct {
+	Provider Provider
+	Bin      string
+}
+
+var (
+	// acpStartTimeout bounds initialize and session/new; a CLI that doesn't
+	// answer them is broken.
+	acpStartTimeout = 60 * time.Second
+	// acpExitGrace is how long the agent has to answer a cancel or to exit
+	// once its input ends, before its process group is killed.
+	acpExitGrace = 2 * time.Second
+)
+
+var errResumeRefused = errors.New("the CLI refused to resume the session")
+
+type acpInit struct {
+	AgentCapabilities struct {
+		LoadSession     bool `json:"loadSession"`
+		MCPCapabilities struct {
+			HTTP bool `json:"http"`
+		} `json:"mcpCapabilities"`
+	} `json:"agentCapabilities"`
+}
+
+type acpNewSession struct {
+	SessionID string `json:"sessionId"`
+	Models    struct {
+		CurrentModelID  string `json:"currentModelId"`
+		AvailableModels []struct {
+			ModelID     string `json:"modelId"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"availableModels"`
+	} `json:"models"`
+}
+
+// acpRun is one launched agent: the connection, and the state its output
+// and its driver share.
+type acpRun struct {
+	a     ACP
+	o     ExecOptions
+	c     *acpConn
+	tools map[string][2]string // toolCallId → kind, title; output goroutine only
+
+	mu                                     sync.Mutex
+	replay                                 bool // a session/load is replaying history
+	text                                   strings.Builder
+	cost                                   *float64
+	usage                                  Usage
+	sessionID                              string
+	pending                                []string
+	inflight, cancelled, closed, usageSeen bool
+}
+
+func (a ACP) bin() string {
+	if a.Bin != "" {
+		return a.Bin
+	}
+	return a.Provider.Bin
+}
+
+func (a ACP) args(httpDoor bool) []string {
+	args := slices.Clone(a.Provider.Args)
+	// Antigravity's docs say HTTP MCP servers need a process per session.
+	if httpDoor && a.Provider.Key == "antigravity" {
+		args = append(args, "--process-per-session")
+	}
+	return args
+}
+
+// launch starts the agent through the sandbox and supervisor and runs drive
+// beside it. drive's Result decides the run's outcome; the agent's own exit
+// only reports a failure drive saw as a lost agent.
+func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive func(context.Context, *acpRun) Result) (*Session, error) {
+	_, cleanup, err := prepareScratch(&o, a.Provider.Key)
+	if err != nil {
+		return nil, err
+	}
+	// The run's context outlives ctx so a cancel can reach the agent first.
+	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
+	cmd, err := command(runCtx, a.bin(), "", o, args...)
+	if err != nil {
+		kill()
+		cleanup(true)
+		return nil, err
+	}
+	stdin, input, err := os.Pipe()
+	if err != nil {
+		kill()
+		cleanup(true)
+		return nil, err
+	}
+	defer stdin.Close()
+	cmd.Stdin = stdin
+	r := &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string][2]string{}}
+	r.c.notify, r.c.request = r.update, r.permit
+	outcome := make(chan Result, 1)
+	finish := func(res *Result, _ emitMessage) {
+		r.c.close()
+		out := <-outcome
+		res.SessionID, res.Model, res.Output, res.ResumeRefused, res.Pending = out.SessionID, out.Model, out.Output, out.ResumeRefused, out.Pending
+		r.mu.Lock()
+		if r.usageSeen || r.cost != nil {
+			u := r.usage
+			u.Model, u.CostUSD = out.Model, r.cost
+			if u.Model == "" {
+				u.Model = "unknown"
+			}
+			res.Usage = []Usage{u}
+		}
+		r.mu.Unlock()
+		if errors.Is(out.Err, errACPGone) && res.Err != nil {
+			out.Err = errors.Join(out.Err, res.Err) // how it exited
+		}
+		res.Err, res.Reason = out.Err, out.Reason
+	}
+	session, err := run(runCtx, cmd, cleanup, r.c.parse, finish, o.OnMessage)
+	if err != nil {
+		input.Close()
+		kill()
+		return nil, err
+	}
+	go func() {
+		out := drive(ctx, r)
+		r.c.closeInput()
+		if ctx.Err() != nil {
+			kill()
+		} else {
+			select {
+			case <-r.c.gone:
+			case <-time.After(acpExitGrace):
+				if stopProcessTree(o.Dir) != nil {
+					kill()
+				}
+			}
+		}
+		outcome <- out
+	}()
+	return session, nil
+}
+
+func (a ACP) Execute(ctx context.Context, prompt string, o ExecOptions) (*Session, error) {
+	httpDoor := false
+	if a.Provider.Key == "antigravity" && o.DoorURL != "" {
+		// The flag goes on the command line, before initialize says whether
+		// the agent takes HTTP MCP, so a first launch asks only that.
+		probe := o
+		probe.OnMessage = func(Message) error { return nil }
+		s, err := a.launch(ctx, probe, a.args(false), func(ctx context.Context, r *acpRun) Result {
+			init, err := r.initialize(ctx)
+			httpDoor = err == nil && init.AgentCapabilities.MCPCapabilities.HTTP
+			return Result{Err: err}
+		})
+		if err != nil {
+			return nil, err
+		}
+		<-s.Done
+	}
+	return a.launch(ctx, o, a.args(httpDoor), func(ctx context.Context, r *acpRun) Result { return r.drive(ctx, prompt) })
+}
+
+// ACPProbe is the no-prompt health check: initialize + session/new + close.
+func ACPProbe(ctx context.Context, p Provider, bin string, o ExecOptions) (models []Model, reason string, err error) {
+	a := ACP{Provider: p, Bin: bin}
+	o.OnMessage = func(Message) error { return nil }
+	s, err := a.launch(ctx, o, a.args(false), func(ctx context.Context, r *acpRun) Result {
+		init, err := r.initialize(ctx)
+		if err != nil {
+			return r.failed(ctx, err)
+		}
+		servers, err := r.door(init)
+		if err != nil {
+			return r.failed(ctx, err)
+		}
+		var s acpNewSession
+		if err := r.startCall(ctx, "session/new", map[string]any{"cwd": r.o.Dir, "mcpServers": servers}, &s); err != nil {
+			return r.failed(ctx, err)
+		}
+		for _, m := range s.Models.AvailableModels {
+			label := m.Name
+			if label == "" {
+				label = m.ModelID
+			}
+			models = append(models, Model{Value: m.ModelID, Label: label, Description: m.Description})
+		}
+		return Result{}
+	})
+	if err != nil {
+		return nil, ReasonCLIBroken, err
+	}
+	res := <-s.Done
+	if res.Err != nil {
+		return nil, res.Reason, res.Err
+	}
+	if !ValidModels(models) {
+		models = nil
+	}
+	return models, "", nil
+}
+
+// startCall is a start-up request, which must be answered in time.
+func (r *acpRun) startCall(ctx context.Context, method string, params, out any) error {
+	tctx, cancel := context.WithTimeout(ctx, acpStartTimeout)
+	defer cancel()
+	err := r.c.call(tctx, method, params, out)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return fmt.Errorf("ACP %s: no answer within %v", method, acpStartTimeout)
+	}
+	return err
+}
+
+func (r *acpRun) initialize(ctx context.Context) (acpInit, error) {
+	var init acpInit
+	err := r.startCall(ctx, "initialize", map[string]any{
+		"protocolVersion":    1,
+		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
+		"clientInfo":         map[string]string{"name": "lykeion"},
+	}, &init)
+	return init, err
+}
+
+// door is the one MCP server the agent gets. The token travels in the
+// session/new message on stdin, never in argv.
+func (r *acpRun) door(init acpInit) ([]any, error) {
+	o := r.o
+	if o.DoorURL == "" {
+		return []any{}, nil
+	}
+	if init.AgentCapabilities.MCPCapabilities.HTTP {
+		return []any{map[string]any{"type": "http", "name": doorServer, "url": o.DoorURL,
+			"headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + o.DoorToken}}}}, nil
+	}
+	if o.RelayBin == "" {
+		return nil, errors.New("the CLI takes only stdio MCP servers and no door relay was given")
+	}
+	return []any{map[string]any{"name": doorServer, "command": o.RelayBin, "args": []string{"door-relay"},
+		"env": []map[string]string{{"name": "LYK_DOOR_URL", "value": o.DoorURL}, {"name": "LYK_DOOR_TOKEN", "value": o.DoorToken}}}}, nil
+}
+
+// failed maps a start-up or turn error to a Result.
+func (r *acpRun) failed(ctx context.Context, err error) Result {
+	var rerr *rpcError
+	switch {
+	case ctx.Err() != nil:
+		return Result{Err: ctx.Err(), Reason: ReasonRuntimeOffline}
+	case errors.As(err, &rerr):
+		// ACP's auth_required is -32000.
+		if rerr.Code == -32000 || strings.Contains(strings.ToLower(rerr.Message), "authenticat") {
+			return Result{Err: err, Reason: ReasonSignIn}
+		}
+		return Result{Err: err, Reason: classify(rerr.Message)}
+	}
+	// The agent exited, stopped answering or can't be written to.
+	return Result{Err: err, Reason: ReasonCLIBroken}
+}
+
+func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
+	o := r.o
+	done := make(chan struct{})
+	if o.Input != nil {
+		go r.relay(o.Input, done)
+	}
+	defer func() {
+		r.mu.Lock()
+		r.closed = true
+		res.Pending, r.pending = r.pending, nil
+		res.SessionID = r.sessionID
+		r.mu.Unlock()
+		close(done)
+	}()
+	init, err := r.initialize(ctx)
+	if err != nil {
+		return r.failed(ctx, err)
+	}
+	servers, err := r.door(init)
+	if err != nil {
+		return r.failed(ctx, err)
+	}
+	model := o.Model
+	if o.Resume != "" {
+		if !init.AgentCapabilities.LoadSession {
+			return Result{Err: errResumeRefused, ResumeRefused: true}
+		}
+		r.mu.Lock()
+		r.replay = true
+		r.mu.Unlock()
+		err := r.startCall(ctx, "session/load", map[string]any{"sessionId": o.Resume, "cwd": o.Dir, "mcpServers": servers}, nil)
+		r.mu.Lock()
+		r.replay = false
+		r.mu.Unlock()
+		var rerr *rpcError
+		if errors.As(err, &rerr) && ctx.Err() == nil {
+			return Result{Err: fmt.Errorf("%w: %v", errResumeRefused, err), ResumeRefused: true}
+		}
+		if err != nil {
+			return r.failed(ctx, err)
+		}
+		r.sessionID = o.Resume
+	} else {
+		var s acpNewSession
+		if err := r.startCall(ctx, "session/new", map[string]any{"cwd": o.Dir, "mcpServers": servers}, &s); err != nil {
+			return r.failed(ctx, err)
+		}
+		r.sessionID = s.SessionID
+		if model == "" {
+			model = s.Models.CurrentModelID
+		}
+	}
+	if o.Model != "" {
+		if err := r.c.call(ctx, "session/set_model", map[string]any{"sessionId": r.sessionID, "modelId": o.Model}, nil); err != nil {
+			return r.failed(ctx, err)
+		}
+	}
+	text := prompt
+	if o.Instructions != "" {
+		text = "<instructions>\n" + o.Instructions + "\n</instructions>\n\n" + text
+	}
+	if o.OutputSchema != "" {
+		text += "\n\nFinish by calling the lyk_door tool submit_output with your final answer."
+	}
+	for {
+		stop, err := r.turn(ctx, text)
+		if err != nil {
+			out := r.failed(ctx, err)
+			out.Model = model
+			return out
+		}
+		switch stop {
+		case "end_turn", "cancelled":
+			// A message that came in during the turn is the next prompt.
+			r.mu.Lock()
+			next := strings.Join(r.pending, "\n\n")
+			r.pending = nil
+			r.closed = next == ""
+			r.mu.Unlock()
+			if next != "" {
+				text = next
+				continue
+			}
+			if stop == "cancelled" {
+				return Result{Err: errors.New("the agent cancelled its turn"), Reason: ReasonAgentError, Model: model}
+			}
+		case "max_tokens":
+			return Result{Err: errors.New("the agent reached its token limit"), Reason: ReasonContextExhausted, Model: model}
+		case "refusal":
+			return Result{Err: errors.New("the agent refused to continue"), Reason: ReasonAgentError, Model: model}
+		default:
+			return Result{Err: fmt.Errorf("the agent stopped: %s", stop), Reason: ReasonAgentError, Model: model}
+		}
+		out := Result{Model: model}
+		if o.OutputSchema == "" {
+			r.mu.Lock()
+			out.Output = r.text.String()
+			r.mu.Unlock()
+			return out
+		}
+		// The hand-in is only ever a schema-valid submit_output, never final text.
+		if o.Submitted != nil {
+			if v, ok := o.Submitted(); ok {
+				out.Output = v
+				return out
+			}
+		}
+		out.Err, out.Reason = errors.New("the agent finished without calling submit_output"), ReasonHandInInvalid
+		return out
+	}
+}
+
+// turn sends one prompt and waits for its stop reason. On ctx's end it
+// cancels the turn and gives the agent a grace period to answer.
+func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
+	r.mu.Lock()
+	r.text.Reset()
+	r.mu.Unlock()
+	ch, err := r.c.start("session/prompt", map[string]any{"sessionId": r.sessionID, "prompt": []map[string]string{{"type": "text", "text": text}}})
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	r.inflight, r.cancelled = true, false
+	if len(r.pending) > 0 {
+		r.cancelTurn()
+	}
+	r.mu.Unlock()
+	var resp struct {
+		StopReason string `json:"stopReason"`
+		Usage      *struct {
+			Input      int64 `json:"inputTokens"`
+			Output     int64 `json:"outputTokens"`
+			CacheRead  int64 `json:"cachedReadTokens"`
+			CacheWrite int64 `json:"cachedWriteTokens"`
+		} `json:"usage"`
+	}
+	err = r.c.await(ctx, ch, &resp)
+	if ctx.Err() != nil {
+		_ = r.c.notifyAgent("session/cancel", map[string]string{"sessionId": r.sessionID})
+		grace, cancel := context.WithTimeout(context.Background(), acpExitGrace)
+		_ = r.c.await(grace, ch, nil)
+		cancel()
+		return "", ctx.Err()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inflight = false
+	if u := resp.Usage; err == nil && u != nil {
+		// Usage counts input apart from cached input, where ACP's input
+		// tokens hold it.
+		input := u.Input
+		if u.CacheRead >= 0 && u.CacheWrite >= 0 && u.CacheRead+u.CacheWrite <= input {
+			input -= u.CacheRead + u.CacheWrite
+		}
+		r.usage.InputTokens += input
+		r.usage.OutputTokens += u.Output
+		r.usage.CacheReadTokens += u.CacheRead
+		r.usage.CacheWriteTokens += u.CacheWrite
+		r.usageSeen = true
+	}
+	return resp.StopReason, err
+}
+
+// cancelTurn asks the agent to end the turn in flight. Call with mu held.
+func (r *acpRun) cancelTurn() {
+	if r.inflight && !r.cancelled {
+		r.cancelled = true
+		_ = r.c.notifyAgent("session/cancel", map[string]string{"sessionId": r.sessionID})
+	}
+}
+
+// relay takes messages for the running session: each cancels the turn in
+// flight and is sent as the next prompt once the turn has answered.
+func (r *acpRun) relay(input <-chan string, done <-chan struct{}) {
+	for {
+		select {
+		case <-done:
+			return
+		case text, ok := <-input:
+			if !ok {
+				return
+			}
+			r.mu.Lock()
+			// A message arriving as the run ends has nowhere to go.
+			if !r.closed {
+				r.pending = append(r.pending, text)
+				r.cancelTurn()
+			}
+			r.mu.Unlock()
+		}
+	}
+}
+
+// update normalizes session/update notifications into messages.
+func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage, _ *Result) {
+	if method != "session/update" {
+		return
+	}
+	var p struct {
+		Update struct {
+			SessionUpdate string `json:"sessionUpdate"`
+			Content       struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+			ToolCallID string `json:"toolCallId"`
+			Kind       string `json:"kind"`
+			Title      string `json:"title"`
+			Status     string `json:"status"`
+			Cost       *struct {
+				Amount   float64 `json:"amount"`
+				Currency string  `json:"currency"`
+			} `json:"cost"`
+		} `json:"update"`
+	}
+	// The content field differs by update kind; decode what fits.
+	_ = json.Unmarshal(params, &p)
+	u := p.Update
+	r.mu.Lock()
+	replay := r.replay
+	r.mu.Unlock()
+	if replay {
+		return
+	}
+	switch u.SessionUpdate {
+	case "agent_message_chunk":
+		if u.Content.Type == "text" {
+			r.mu.Lock()
+			r.text.WriteString(u.Content.Text)
+			r.mu.Unlock()
+			emit(Message{Type: "text", Content: raw(u.Content.Text)})
+		}
+	case "agent_thought_chunk":
+		if u.Content.Type == "text" {
+			emit(Message{Type: "thinking", Content: raw(u.Content.Text)})
+		}
+	case "tool_call", "tool_call_update":
+		t, seen := r.tools[u.ToolCallID]
+		next := t
+		if u.Kind != "" {
+			next[0] = u.Kind
+		}
+		if u.Title != "" {
+			next[1] = u.Title
+		}
+		r.tools[u.ToolCallID] = next
+		// A call is judged when it starts, and again whenever an update
+		// changes what it is.
+		if !seen || next != t {
+			emit(r.toolUse(u.ToolCallID, next[0], next[1]))
+		}
+		if u.Status == "completed" || u.Status == "failed" {
+			emit(Message{Type: "tool_result", Content: append(json.RawMessage(nil), params...)})
+		}
+	case "usage_update":
+		if c := u.Cost; c != nil && c.Currency == "USD" {
+			r.mu.Lock()
+			amount := c.Amount // cumulative for the session
+			r.cost = &amount
+			r.mu.Unlock()
+		}
+	}
+}
+
+func (r *acpRun) toolUse(id, kind, title string) Message {
+	m := Message{Type: "tool_use", Tool: title, Content: raw(map[string]string{"kind": kind, "title": title, "toolCallId": id})}
+	if m.Tool == "" {
+		m.Tool = kind
+	}
+	if d := r.a.Provider.DoorTitle; d != nil && d.MatchString(title) {
+		m.Server = doorServer
+	}
+	return m
+}
+
+// permit answers the agent's requests. Only permission requests are served:
+// Lykeion offers no file system or terminal.
+func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) {
+	if method != "session/request_permission" {
+		return nil, &rpcError{Code: -32601, Message: "method not found: " + method}
+	}
+	var p struct {
+		ToolCall struct {
+			ToolCallID string `json:"toolCallId"`
+			Kind       string `json:"kind"`
+			Title      string `json:"title"`
+		} `json:"toolCall"`
+		Options []struct {
+			OptionID string `json:"optionId"`
+			Kind     string `json:"kind"`
+		} `json:"options"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, &rpcError{Code: -32602, Message: "invalid params"}
+	}
+	kind, title := p.ToolCall.Kind, p.ToolCall.Title
+	if known, ok := r.tools[p.ToolCall.ToolCallID]; ok {
+		if kind == "" {
+			kind = known[0]
+		}
+		if title == "" {
+			title = known[1]
+		}
+	}
+	options := make([]ACPOption, 0, len(p.Options))
+	for _, opt := range p.Options {
+		options = append(options, ACPOption{ID: opt.OptionID, Kind: opt.Kind})
+	}
+	if id := ACPPermit(r.o, r.a.Provider, kind, title, options); id != "" {
+		return map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": id}}, nil
+	}
+	return map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}, nil
+}

@@ -87,3 +87,46 @@ func codexFenced(m Message, lab, webSearch bool) (bool, string) {
 	}
 	return true, what
 }
+
+// ACPOption is one answer an ACP agent offers to a permission request.
+type ACPOption struct{ ID, Kind string } // Kind: allow_once | allow_always | reject_once | reject_always
+
+// acpAllowed judges an ACP tool call by its standard kind. A study run may
+// use the CLI's own tools, which the OS sandbox confines to the run folder;
+// the lab and no-tools runs only the door and thinking. A kind it doesn't
+// know, "other" among them, is allowed only as an identified door call.
+func acpAllowed(o ExecOptions, p Provider, kind, title string) bool {
+	if kind == "think" || p.DoorTitle != nil && p.DoorTitle.MatchString(title) {
+		return true
+	}
+	if o.Lab || o.NoTools {
+		return false
+	}
+	switch kind {
+	case "read", "search":
+		return true
+	case "edit", "delete", "move", "execute":
+		return !o.ReadOnly
+	case "fetch":
+		return o.nativeWebSearch()
+	}
+	return false
+}
+
+// ACPPermit decides one permission request: the chosen optionId, or "" to
+// cancel it. It never picks allow_always, so every call keeps being asked.
+// A Coresearch chat has no fence; the OS sandbox is its boundary.
+func ACPPermit(o ExecOptions, p Provider, kind, title string, options []ACPOption) string {
+	kinds := []string{"reject_once", "reject_always"}
+	if o.Coresearch || acpAllowed(o, p, kind, title) {
+		kinds = append([]string{"allow_once"}, kinds...)
+	}
+	for _, k := range kinds {
+		for _, opt := range options {
+			if opt.Kind == k {
+				return opt.ID
+			}
+		}
+	}
+	return ""
+}

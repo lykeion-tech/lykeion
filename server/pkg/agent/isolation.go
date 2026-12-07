@@ -120,7 +120,13 @@ func prepareScratch(o *ExecOptions, harness string) (home string, cleanup scratc
 	if err = placeSkills(o, harness); err != nil {
 		return "", cleanup, err
 	}
-	o.CLIPaths, err = SandboxPaths(harness, runConfigHome(harness, o.ConfigHome), dir, o.Resume, runtime.GOOS)
+	config := runConfigHome(harness, o.ConfigHome)
+	if config == "" && IsACP(harness) {
+		// An ACP provider without a known account home gets a private one
+		// in the scratch.
+		config = home
+	}
+	o.CLIPaths, err = SandboxPaths(harness, config, dir, o.Resume, runtime.GOOS)
 	if err != nil {
 		return "", cleanup, err
 	}

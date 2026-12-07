@@ -1,0 +1,121 @@
+package agent
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"strconv"
+)
+
+// A fake ACP agent: the test binary re-executed with --acp-fixture <scenario>.
+// It appends its argv and every line it receives to $ACP_FIXTURE_OUT.
+func init() {
+	if len(os.Args) < 3 || os.Args[1] != "--acp-fixture" {
+		return
+	}
+	acpFixture(os.Args[2])
+	os.Exit(0)
+}
+
+type fixtureMsg struct {
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+func acpFixture(scenario string) {
+	out, _ := os.OpenFile(os.Getenv("ACP_FIXTURE_OUT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	record := func(b []byte) { out.Write(append(append([]byte(nil), b...), '\n')) }
+	record(raw(map[string]any{"argv": os.Args}))
+	enc := json.NewEncoder(os.Stdout)
+	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
+	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }
+	update := func(u map[string]any) {
+		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "s-new", "update": u}})
+	}
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(nil, 1<<20)
+	next := func() (fixtureMsg, bool) {
+		if !in.Scan() {
+			return fixtureMsg{}, false
+		}
+		record(in.Bytes())
+		var m fixtureMsg
+		json.Unmarshal(in.Bytes(), &m)
+		return m, true
+	}
+	ask := func(kind, title string, options ...map[string]string) {
+		send(map[string]any{"id": 100, "method": "session/request_permission", "params": map[string]any{
+			"sessionId": "s-new", "toolCall": map[string]string{"toolCallId": "p1", "kind": kind, "title": title}, "options": options}})
+		next() // the answer, recorded
+	}
+	prompts := 0
+	for {
+		m, ok := next()
+		if !ok {
+			return
+		}
+		switch m.Method {
+		case "initialize":
+			if scenario == "hang-init" {
+				continue
+			}
+			reply(m.ID, map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{
+				"loadSession": scenario != "noload", "mcpCapabilities": map[string]bool{"http": scenario == "http-mcp"}}})
+		case "session/new":
+			if scenario == "auth" {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "Authentication required"}})
+				continue
+			}
+			reply(m.ID, map[string]any{"sessionId": "s-new", "models": map[string]any{
+				"currentModelId": "m1", "availableModels": []map[string]string{{"modelId": "m1", "name": "Model One"}}}})
+		case "session/load":
+			if scenario == "badload" {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32602, "message": "unknown session"}})
+				continue
+			}
+			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "replayed"}})
+			reply(m.ID, nil)
+		case "session/set_model":
+			reply(m.ID, map[string]any{})
+		case "session/prompt":
+			prompts++
+			switch scenario {
+			case "steer":
+				if prompts == 1 {
+					// Hold the turn until the client cancels it.
+					for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
+					}
+					reply(m.ID, map[string]string{"stopReason": "cancelled"})
+					continue
+				}
+			case "children":
+				child := exec.Command("sleep", "30")
+				child.Start()
+				os.WriteFile(os.Getenv("ACP_FIXTURE_OUT")+".child", []byte(strconv.Itoa(child.Process.Pid)), 0o600)
+				continue // never answers, ignores session/cancel
+			case "perm-always-only":
+				ask("read", "Read notes.md", map[string]string{"optionId": "aa", "kind": "allow_always", "name": "Always"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+			case "tool-other":
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t9", "title": "mystery", "kind": "other", "status": "pending"})
+				ask("other", "mystery", map[string]string{"optionId": "ao", "kind": "allow_once", "name": "Yes"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+			case "ok":
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "hello"}})
+				update(map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]string{"type": "text", "text": "hmm"}})
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read notes.md", "kind": "read", "status": "pending"})
+				update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"})
+				update(map[string]any{"sessionUpdate": "usage_update", "used": 100, "size": 1000, "cost": map[string]any{"amount": 0.25, "currency": "USD"}})
+				reply(m.ID, map[string]any{"stopReason": "end_turn", "usage": map[string]int{"totalTokens": 15, "inputTokens": 10, "outputTokens": 5}})
+				continue
+			}
+			reply(m.ID, map[string]string{"stopReason": "end_turn"})
+		case "":
+			// a notification or a response the scenario doesn't wait for
+		default:
+			if len(m.ID) > 0 {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "method not found"}})
+			}
+		}
+	}
+}

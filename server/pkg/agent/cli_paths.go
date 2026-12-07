@@ -168,7 +168,10 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			}
 		}
 	default:
-		return p, fmt.Errorf("unsupported CLI %q", harness)
+		// An ACP provider gets no grants into an account home yet.
+		if !IsACP(harness) {
+			return p, fmt.Errorf("unsupported CLI %q", harness)
+		}
 	}
 	for _, dir := range p.Write {
 		if err := PrepareCLIStateDir(home, dir); err != nil {
