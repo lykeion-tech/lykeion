@@ -167,12 +167,12 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 	})
 	t.Run("mobile availability", func(t *testing.T) {
 		s, a, _, _, ws, _ := csFixture(t)
-		for _, h := range []string{"kimi", "claude", "grok", "codex"} {
+		for _, h := range []string{"kimi", "claude", "devin", "codex"} {
 			csRegister(t, s, a, ws, h+"-mobile", h)
 		}
 		// Installed apps default to the first entry: Codex stays first.
 		var out struct{ Harnesses []string }
-		if code := s.call(t, "GET", "/api/mobile/availability", a, ws, nil, &out); code != 200 || !slices.Equal(out.Harnesses, []string{"codex", "claude", "kimi", "grok"}) {
+		if code := s.call(t, "GET", "/api/mobile/availability", a, ws, nil, &out); code != 200 || !slices.Equal(out.Harnesses, []string{"codex", "claude", "kimi", "devin"}) {
 			t.Fatalf("availability: %d %+v", code, out)
 		}
 	})
@@ -180,7 +180,7 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 		f, guest, _ := machineStudy(t)
 		var rts []struct{ ID string }
 		if code := f.s.call(t, "POST", "/api/daemon/register", f.token, "", map[string]any{"workspace_id": f.ws, "daemon_id": "skills-daemon", "device_name": "laptop",
-			"platform": map[string]string{"os": "linux"}, "harnesses": []string{"claude", "kimi", "grok"}}, &rts); code != 200 || len(rts) != 3 {
+			"platform": map[string]string{"os": "linux"}, "harnesses": []string{"claude", "kimi", "devin"}}, &rts); code != 200 || len(rts) != 3 {
 			t.Fatalf("register: %d %+v", code, rts)
 		}
 		if code := f.s.call(t, "PUT", "/api/runtimes/"+f.rt+"/sharing", f.jwt, f.ws, map[string]any{"visibility": "workspace"}, nil); code != 200 {
@@ -196,10 +196,10 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 			t.Fatal(code)
 		}
 		// Kimi Code's sign-in can't be lent, so a guest's study can't use it;
-		// Grok Build's can.
+		// Devin's can.
 		for _, tc := range []struct{ harness, notice string }{
 			{"kimi", "This study's machine has no Kimi Code shared with you; choose another."},
-			{"grok", ""},
+			{"devin", ""},
 		} {
 			if _, err := f.s.Env.Owner.Exec(t.Context(), "UPDATE agent SET harness=$1 WHERE workspace_id=$2", tc.harness, f.ws); err != nil {
 				t.Fatal(err)
@@ -235,7 +235,7 @@ func TestSharedMachineRefusesKeychainProvider(t *testing.T) {
 		WHERE t.workspace_id = $1 AND t.user_id IS NULL AND t.member = 'leader' AND p.source = 'shipped' AND p.stage = 'grounding'`, ws).Scan(&leader, &packID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Env.Owner.Exec(ctx, `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"kimi": "k2", "grok": "g"}') WHERE id = $1`, packID); err != nil {
+	if _, err := s.Env.Owner.Exec(ctx, `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"kimi": "k2", "devin": "g"}') WHERE id = $1`, packID); err != nil {
 		t.Fatal(err)
 	}
 	machine := func(user uuid.UUID, daemon, harness string, os ...string) string {
@@ -261,7 +261,7 @@ func TestSharedMachineRefusesKeychainProvider(t *testing.T) {
 		}
 	}
 	bind(machine(member, "member-kimi", "kimi"), 422, "Kimi Code can't run on shared machines")
-	bind(machine(member, "member-grok", "grok"), 200, "")
+	bind(machine(member, "member-devin", "devin"), 200, "")
 	// A laboratory agent runs colleagues' studies, and its owner's Linux
 	// machine claims them as guest runs.
 	bind(machine(owner, "owner-kimi", "kimi"), 422, "Kimi Code can't run on shared machines")

@@ -45,8 +45,8 @@ type Provider struct {
 //
 // Hidden names each provider's personal MCP servers, instructions, skills and
 // history where they have files of their own. Where a CLI mixes its MCP
-// servers into its one settings file (OpenCode's opencode.json, Grok's
-// config.toml, Qoder's and Qwen's settings.json, Hermes's config.yaml), that
+// servers into its one settings file (OpenCode's opencode.json, Qwen's
+// settings.json), that
 // file stays readable: hiding it would drop the CLI's own setup, sign-in type
 // included. The fence still refuses any tool call that isn't the door's.
 var Providers = []Provider{
@@ -62,8 +62,7 @@ var Providers = []Provider{
 		State:  []string{".kimi-code/sessions", ".kimi-code/logs", ".kimi-code/locks"},
 		Hidden: []string{".kimi-code/mcp.json", ".kimi-code/AGENTS.md", ".kimi-code/skills", ".kimi-code/plugins", ".kimi-code/credentials/mcp", ".kimi-code/user-history", ".agents/skills"},
 	},
-	// Grok also reads Claude's ~/.claude.json for MCP servers.
-	{Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, Args: []string{"agent", "stdio"}, ConfigDir: ".grok", SignIn: []string{"auth.json"}, State: []string{".grok/sessions", ".grok/logs"}, Hidden: []string{".grok/mcp_credentials.json", ".claude.json"}},
+	// excluded: grok — loads personal MCP servers from its settings; re-add once a sanitized-config route exists
 	{
 		Key: "kiro", Name: "Kiro", Bin: "kiro-cli", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kiro",
 		Hidden: []string{".kiro/settings/mcp.json", ".kiro/steering", ".kiro/agents", ".kiro/prompts", ".kiro/skills"},
@@ -72,9 +71,8 @@ var Providers = []Provider{
 		Key: "devin", Name: "Devin", Bin: "devin", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".local/share/devin", SignIn: []string{"credentials.toml"},
 		Hidden: []string{".config/devin/mcp_config.json"},
 	},
-	// Qoder's docs launch it as `qoder --acp`; the design table said qodercli.
-	{Key: "qoder", Name: "Qoder", Bin: "qoder", Protocol: ProtocolACP, Args: []string{"--acp"}, ConfigDir: ".qoder"},
-	{Key: "hermes", Name: "Hermes", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{"auth.json"}, State: []string{".hermes/sessions", ".hermes/logs"}, Hidden: []string{".hermes/SOUL.md", ".hermes/memories", ".hermes/skills"}},
+	// excluded: qoder — loads personal MCP servers from its settings; re-add once a sanitized-config route exists
+	// excluded: hermes — loads personal MCP servers from its settings; re-add once a sanitized-config route exists
 	{
 		Key: "copilot", Name: "GitHub Copilot", Bin: "copilot", Protocol: ProtocolACP, Args: []string{"--acp", "--stdio"}, ConfigDir: ".copilot",
 		State:  []string{".copilot/logs", ".copilot/session-state"},

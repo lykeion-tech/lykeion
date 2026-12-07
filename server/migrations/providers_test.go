@@ -2,6 +2,8 @@ package migrations_test
 
 import (
 	"io/fs"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,22 +65,35 @@ func TestWaitingMessageNamesEveryProvider(t *testing.T) {
 	}
 }
 
-// The CLI checks of Coresearch chats and conversation snapshots take every
-// provider; nothing else.
-func TestCoresearchCLIChecksTakeEveryProvider(t *testing.T) {
+// Every harness check takes exactly the registry's providers. runtime, agent
+// and agent_run also keep 'cursor' so old rows can explain why they no
+// longer run, and agent_run keeps '' for runs with no harness.
+func TestHarnessChecksTakeEveryProvider(t *testing.T) {
 	env := testutil.Setup(t)
-	for _, name := range []string{"coresearch_chat_cli_check", "coresearch_conversation_snapshot_harness_check"} {
+	value := regexp.MustCompile(`'([^']*)'::text`)
+	for name, extra := range map[string][]string{
+		"coresearch_chat_cli_check":                      nil,
+		"coresearch_conversation_snapshot_harness_check": nil,
+		"runtime_harness_check":                          {"cursor"},
+		"agent_harness_check":                            {"cursor"},
+		"agent_run_harness_check":                        {"cursor", ""},
+	} {
 		var def string
 		if err := env.Owner.QueryRow(t.Context(), `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname=$1`, name).Scan(&def); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := strings.Count(def, "'::text"), len(agent.Providers); got != want {
-			t.Errorf("%s lists %d values, want %d: %s", name, got, want, def)
+		var got []string
+		for _, m := range value.FindAllStringSubmatch(def, -1) {
+			got = append(got, m[1])
 		}
+		want := slices.Clone(extra)
 		for _, p := range agent.Providers {
-			if !strings.Contains(def, "'"+p.Key+"'") {
-				t.Errorf("%s misses %s", name, p.Key)
-			}
+			want = append(want, p.Key)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s takes %q, want %q", name, got, want)
 		}
 	}
 }

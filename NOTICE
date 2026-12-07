@@ -101,7 +101,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-Lykeion's dashboard draws the logos of the agent CLIs it can run (OpenCode, Kimi, Grok, Kiro, Devin, Qoder, Hermes, Antigravity and Qwen) with SVG path data from LobeHub Icons, in packages/cli-icons.ts
+Lykeion's dashboard draws the logos of the agent CLIs it can run (OpenCode, Kimi, Kiro, Devin, Antigravity and Qwen) with SVG path data from LobeHub Icons, in packages/cli-icons.ts
 https://github.com/lobehub/lobe-icons
 @lobehub/icons-static-svg version 1.107.0, paths copied unmodified from its icons/*.svg
 

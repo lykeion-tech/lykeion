@@ -31,7 +31,7 @@ it('offers only own online healthy providers', () => {
     ({ owner_id: 'me', status: 'online', harness, ...extra }) as Runtime;
   expect(
     ownOnlineClis(
-      [rt('kimi'), rt('qwen', { status: 'offline' }), rt('grok', { unhealthy_reason: 'x' }), rt('codex', { owner_id: 'o' })],
+      [rt('kimi'), rt('qwen', { status: 'offline' }), rt('devin', { unhealthy_reason: 'x' }), rt('codex', { owner_id: 'o' })],
       'me',
     ),
   ).toEqual(['kimi']);

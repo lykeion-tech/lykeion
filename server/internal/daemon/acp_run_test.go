@@ -363,9 +363,9 @@ func TestGuestPolicyACPHome(t *testing.T) {
 		key, config string
 		ok          bool
 	}{
-		{"grok", guestACPHome(d.cfg.StateDir, guest, "run-1", "grok"), true},
-		{"grok", guestACPHome(d.cfg.StateDir, guest, "run-2", "grok"), false},
-		{"grok", filepath.Join(d.cfg.StateDir, "guests", guest, "grok"), false},
+		{"devin", guestACPHome(d.cfg.StateDir, guest, "run-1", "devin"), true},
+		{"devin", guestACPHome(d.cfg.StateDir, guest, "run-2", "devin"), false},
+		{"devin", filepath.Join(d.cfg.StateDir, "guests", guest, "devin"), false},
 		{"kimi", guestACPHome(d.cfg.StateDir, guest, "run-1", "kimi"), false},
 	} {
 		must(t, os.MkdirAll(tc.config, 0o700))
@@ -376,7 +376,7 @@ func TestGuestPolicyACPHome(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		for _, path := range []string{filepath.Join(home, ".grok"), filepath.Join(home, ".kimi-code"), filepath.Join(home, ".grok", "sessions"), filepath.Join(home, ".local", "share", "opencode", "storage")} {
+		for _, path := range []string{filepath.Join(home, ".local", "share", "devin"), filepath.Join(home, ".kimi-code"), filepath.Join(home, ".kimi-code", "sessions"), filepath.Join(home, ".local", "share", "opencode", "storage")} {
 			if !slices.Contains(p.Hidden, path) {
 				t.Errorf("owner's %s not hidden from a guest", path)
 			}
@@ -412,35 +412,37 @@ func TestACPSignInFileWritableInSandbox(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	grok := filepath.Join(home, ".grok")
-	must(t, os.MkdirAll(filepath.Join(grok, "sessions"), 0o700))
-	must(t, os.WriteFile(filepath.Join(grok, "auth.json"), []byte("{}"), 0o600))
-	must(t, os.WriteFile(filepath.Join(grok, "config.toml"), []byte("personal"), 0o600))
+	devin := filepath.Join(home, ".local", "share", "devin")
+	kimi := filepath.Join(home, ".kimi-code")
+	must(t, os.MkdirAll(devin, 0o700))
+	must(t, os.MkdirAll(filepath.Join(kimi, "sessions"), 0o700))
+	must(t, os.WriteFile(filepath.Join(devin, "credentials.toml"), []byte("x"), 0o600))
+	must(t, os.WriteFile(filepath.Join(devin, "config.toml"), []byte("personal"), 0o600))
 	scratch := t.TempDir()
 	run := filepath.Join(scratch, "run")
 	must(t, os.MkdirAll(run, 0o700))
-	paths, err := agent.SandboxPaths("grok", home, run, "", "darwin")
-	must(t, err)
-	paths.Keychain = false
 	d := &daemon{cfg: Config{Home: scratch, StateDir: t.TempDir()}}
-	probe := func(script string) error {
+	probe := func(key, script string) error {
+		paths, err := agent.SandboxPaths(key, home, run, "", "darwin")
+		must(t, err)
+		paths.Keychain = false
 		cmd, err := d.cliSandbox(run, nil, false)(t.Context(), paths, "/bin/sh", "-c", script)
 		must(t, err)
 		cmd.Dir = run
 		return cmd.Run()
 	}
-	auth := filepath.Join(grok, "auth.json")
-	if err := probe("echo '{\"t\":1}' > " + strconv.Quote(auth)); err != nil {
+	auth := filepath.Join(devin, "credentials.toml")
+	if err := probe("devin", "echo x > "+strconv.Quote(auth)); err != nil {
 		t.Errorf("sign-in not writable in place: %v", err)
 	}
-	if err := probe("rm -f " + strconv.Quote(auth) + " && echo x > " + strconv.Quote(auth)); err != nil {
+	if err := probe("devin", "rm -f "+strconv.Quote(auth)+" && echo x > "+strconv.Quote(auth)); err != nil {
 		t.Errorf("sign-in not replaceable: %v", err)
 	}
-	if err := probe("echo x > " + strconv.Quote(filepath.Join(grok, "sessions", "s1"))); err != nil {
+	if err := probe("kimi", "echo x > "+strconv.Quote(filepath.Join(kimi, "sessions", "s1"))); err != nil {
 		t.Errorf("state folder not writable: %v", err)
 	}
-	for _, path := range []string{filepath.Join(grok, "config.toml"), filepath.Join(grok, "mcp.json")} {
-		if probe("echo x > "+strconv.Quote(path)) == nil {
+	for _, path := range []string{filepath.Join(devin, "config.toml"), filepath.Join(devin, "mcp.json"), filepath.Join(kimi, "mcp.json")} {
+		if probe("devin", "echo x > "+strconv.Quote(path)) == nil || probe("kimi", "echo x > "+strconv.Quote(path)) == nil {
 			t.Errorf("wrote %s", path)
 		}
 	}

@@ -555,7 +555,7 @@ it('lists only the harnesses whose runtime is available, by registry name', asyn
       { owner_id: 'me', harness: 'claude', status: 'online' },
       { owner_id: 'me', harness: 'kimi', status: 'online' },
       { owner_id: 'me', harness: 'qwen', status: 'offline' },
-      { owner_id: 'me', harness: 'grok', status: 'online', unhealthy_reason: 'sign_in' },
+      { owner_id: 'me', harness: 'devin', status: 'online', unhealthy_reason: 'sign_in' },
       { owner_id: 'other', harness: 'codex', status: 'online' },
     ],
   });
@@ -565,5 +565,5 @@ it('lists only the harnesses whose runtime is available, by registry name', asyn
   await settle();
   const rows = all(t.root).filter((n) => String(n.props.class ?? '').includes('model-name'));
   expect(rows.slice(0, 2).map((n) => textOf(n).trim())).toEqual(['Claude Code', 'Kimi Code']);
-  expect(textOf(t.root)).not.toMatch(/Qwen|Grok|Codex/);
+  expect(textOf(t.root)).not.toMatch(/Qwen|Devin|Codex/);
 });

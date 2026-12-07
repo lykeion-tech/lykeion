@@ -3,15 +3,15 @@
 -- can still explain why they no longer run. card.study_cli and auditor_cli
 -- stay Claude Code or Codex.
 ALTER TABLE runtime DROP CONSTRAINT runtime_harness_check,
-  ADD CONSTRAINT runtime_harness_check CHECK (harness IN ('claude', 'codex', 'opencode', 'kimi', 'grok', 'kiro', 'devin', 'qoder', 'hermes', 'copilot', 'antigravity', 'qwen', 'cursor'));
+  ADD CONSTRAINT runtime_harness_check CHECK (harness IN ('claude', 'codex', 'opencode', 'kimi', 'kiro', 'devin', 'copilot', 'antigravity', 'qwen', 'cursor'));
 ALTER TABLE agent DROP CONSTRAINT agent_harness_check,
-  ADD CONSTRAINT agent_harness_check CHECK (harness IN ('claude', 'codex', 'opencode', 'kimi', 'grok', 'kiro', 'devin', 'qoder', 'hermes', 'copilot', 'antigravity', 'qwen', 'cursor'));
+  ADD CONSTRAINT agent_harness_check CHECK (harness IN ('claude', 'codex', 'opencode', 'kimi', 'kiro', 'devin', 'copilot', 'antigravity', 'qwen', 'cursor'));
 ALTER TABLE agent_run DROP CONSTRAINT agent_run_harness_check,
-  ADD CONSTRAINT agent_run_harness_check CHECK (harness IN ('claude', 'codex', 'opencode', 'kimi', 'grok', 'kiro', 'devin', 'qoder', 'hermes', 'copilot', 'antigravity', 'qwen', 'cursor', ''));
+  ADD CONSTRAINT agent_run_harness_check CHECK (harness IN ('claude', 'codex', 'opencode', 'kimi', 'kiro', 'devin', 'copilot', 'antigravity', 'qwen', 'cursor', ''));
 ALTER TABLE coresearch_chat DROP CONSTRAINT coresearch_chat_cli_check,
-  ADD CONSTRAINT coresearch_chat_cli_check CHECK (cli IN ('claude', 'codex', 'opencode', 'kimi', 'grok', 'kiro', 'devin', 'qoder', 'hermes', 'copilot', 'antigravity', 'qwen'));
+  ADD CONSTRAINT coresearch_chat_cli_check CHECK (cli IN ('claude', 'codex', 'opencode', 'kimi', 'kiro', 'devin', 'copilot', 'antigravity', 'qwen'));
 ALTER TABLE coresearch_conversation DROP CONSTRAINT coresearch_conversation_snapshot_harness_check,
-  ADD CONSTRAINT coresearch_conversation_snapshot_harness_check CHECK (snapshot_harness IN ('claude', 'codex', 'opencode', 'kimi', 'grok', 'kiro', 'devin', 'qoder', 'hermes', 'copilot', 'antigravity', 'qwen'));
+  ADD CONSTRAINT coresearch_conversation_snapshot_harness_check CHECK (snapshot_harness IN ('claude', 'codex', 'opencode', 'kimi', 'kiro', 'devin', 'copilot', 'antigravity', 'qwen'));
 
 -- "Waiting for <CLI>" names each provider.
 CREATE OR REPLACE FUNCTION agent_run_waiting(ws uuid, run uuid)
@@ -55,7 +55,7 @@ RETURNS text LANGUAGE sql STABLE AS $$
      FROM t CROSS JOIN agent_run_laboratory(t.workspace_id, t.id) la
      LEFT JOIN runtime b ON b.workspace_id = t.workspace_id AND b.id = la.runtime_id
      WHERE t.kind = 'role' AND NOT EXISTS (SELECT 1 FROM machines)),
-    (SELECT 'Waiting for ' || CASE t.harness WHEN 'claude' THEN 'Claude Code' WHEN 'codex' THEN 'Codex' WHEN 'opencode' THEN 'OpenCode' WHEN 'kimi' THEN 'Kimi Code' WHEN 'grok' THEN 'Grok Build' WHEN 'kiro' THEN 'Kiro' WHEN 'devin' THEN 'Devin' WHEN 'qoder' THEN 'Qoder' WHEN 'hermes' THEN 'Hermes' WHEN 'copilot' THEN 'GitHub Copilot' WHEN 'antigravity' THEN 'Antigravity' WHEN 'qwen' THEN 'Qwen Code' ELSE t.harness END || ': connect this CLI on the selected machine.'
+    (SELECT 'Waiting for ' || CASE t.harness WHEN 'claude' THEN 'Claude Code' WHEN 'codex' THEN 'Codex' WHEN 'opencode' THEN 'OpenCode' WHEN 'kimi' THEN 'Kimi Code' WHEN 'kiro' THEN 'Kiro' WHEN 'devin' THEN 'Devin' WHEN 'copilot' THEN 'GitHub Copilot' WHEN 'antigravity' THEN 'Antigravity' WHEN 'qwen' THEN 'Qwen Code' ELSE t.harness END || ': connect this CLI on the selected machine.'
      FROM t JOIN card c ON c.workspace_id = t.workspace_id AND c.id = t.card_id
      WHERE c.study_cli IS NOT NULL AND c.auditor_cli IS NOT NULL AND NOT EXISTS (SELECT 1 FROM machines)
        AND NOT EXISTS (SELECT 1 FROM agent_run_laboratory(t.workspace_id, t.id)))
