@@ -161,7 +161,8 @@ export async function readDesktopAuthResponse(response: Response): Promise<unkno
       const result = await reader.read();
       if (result.done) break;
       size += result.value.length;
-      if (size > 64 * 1024) throw new Error('Desktop authentication response too large');
+      // /api/me carries the avatar as a data URL of up to 512 KB (about 700 KB in base64).
+      if (size > 1024 * 1024) throw new Error('Desktop authentication response too large');
       chunks.push(result.value);
     }
   } finally {

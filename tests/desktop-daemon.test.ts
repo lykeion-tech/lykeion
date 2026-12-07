@@ -24,6 +24,7 @@ import {
   DaemonManager,
   requestDaemonAPI,
   desktopDaemonOptions,
+  readDesktopAuthResponse,
 } from '../apps/desktop/src/daemon-manager.js';
 import { createDaemonSession } from '../apps/dashboard/src/lib/daemon-session';
 import {
@@ -1258,5 +1259,17 @@ describe('desktop authentication HTTP transport', () => {
         new Promise<void>((r) => target.close(() => r())),
       ]);
     }
+  });
+});
+
+describe('readDesktopAuthResponse', () => {
+  it('accepts an account whose avatar is the largest the server stores', async () => {
+    const avatar = 'data:image/png;base64,' + 'A'.repeat(Math.ceil((512 * 1024 * 4) / 3));
+    const me = { id: 'u1', avatar_url: avatar };
+    await expect(readDesktopAuthResponse(new Response(JSON.stringify(me)))).resolves.toEqual(me);
+  });
+  it('still refuses an oversized response', async () => {
+    const body = JSON.stringify({ id: 'u1', avatar_url: 'x'.repeat(2 * 1024 * 1024) });
+    await expect(readDesktopAuthResponse(new Response(body))).rejects.toThrow('too large');
   });
 });
