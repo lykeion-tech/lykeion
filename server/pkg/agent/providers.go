@@ -25,6 +25,8 @@ type Provider struct {
 	// reads them later outside any sandbox, so each holds only what the CLI
 	// writes and never runs or obeys: sessions, logs, snapshots, history.
 	// Never code, plugins, settings or a cache: the run's cache is private.
+	// An entry ending in .db is an existing SQLite database, granted with
+	// its side files by exact name (OpenCode's sign-in and sessions).
 	State      []string
 	SkillsDir  string         // relative to the run folder; "" = skills through the door
 	DoorTitle  *regexp.Regexp // matches this CLI's title for a lyk_door tool call; nil = server name in content only
@@ -51,7 +53,7 @@ var Providers = []Provider{
 	{Key: "codex", Name: "Codex", Bin: "codex", Protocol: ProtocolCodex},
 	{
 		Key: "opencode", Name: "OpenCode", Bin: "opencode", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/opencode",
-		State:  []string{".local/share/opencode/storage", ".local/share/opencode/log", ".local/share/opencode/snapshot", ".local/state/opencode"},
+		State:  []string{".local/share/opencode/storage", ".local/share/opencode/log", ".local/share/opencode/snapshot", ".local/state/opencode", ".local/share/opencode/opencode.db"},
 		Hidden: []string{".config/opencode/AGENTS.md", ".config/opencode/agent", ".config/opencode/agents", ".config/opencode/command", ".config/opencode/commands", ".config/opencode/plugin", ".config/opencode/plugins", ".config/opencode/skills"},
 	},
 	{

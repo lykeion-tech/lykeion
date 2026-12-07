@@ -111,6 +111,58 @@ func TestSandboxPathsACP(t *testing.T) {
 	}
 }
 
+func TestSandboxPathsOpenCodeDatabase(t *testing.T) {
+	p, _ := ProviderByKey("opencode")
+	withProvider(t, p)
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			home := t.TempDir()
+			data := filepath.Join(home, ".local/share/opencode")
+			db := filepath.Join(data, "opencode.db")
+			// No database yet: nothing is granted, so none can be planted.
+			writeFiles(t, home, ".local/share/opencode/storage/s")
+			c, err := SandboxPaths("opencode", home, t.TempDir(), "", goos)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if writable(c, db) {
+				t.Fatal("absent database granted")
+			}
+			writeFiles(t, home, ".local/share/opencode/opencode.db", ".local/share/opencode/opencode.db-wal")
+			if c, err = SandboxPaths("opencode", home, t.TempDir(), "", goos); err != nil {
+				t.Fatal(err)
+			}
+			if !writable(c, db) || !writable(c, db+"-wal") {
+				t.Fatalf("database not writable: %+v", c)
+			}
+			if goos == "darwin" && (!writable(c, db+"-shm") || !writable(c, db+"-journal")) {
+				t.Fatalf("SQLite side files not writable: %+v", c)
+			}
+			for _, other := range []string{"other.db", "bin/opencode", "opencode.json"} {
+				if writable(c, filepath.Join(data, other)) {
+					t.Errorf("%s writable", other)
+				}
+			}
+			if writable(c, data) {
+				t.Error("data folder writable")
+			}
+		})
+	}
+	// A link where the database belongs is not followed.
+	home := t.TempDir()
+	writeFiles(t, home, "elsewhere.db", ".local/share/opencode/storage/s")
+	if err := os.Symlink(filepath.Join(home, "elsewhere.db"), filepath.Join(home, ".local/share/opencode/opencode.db")); err != nil {
+		t.Fatal(err)
+	}
+	c, err := SandboxPaths("opencode", home, t.TempDir(), "", "darwin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if writable(c, filepath.Join(home, ".local/share/opencode/opencode.db")) || writable(c, filepath.Join(home, "elsewhere.db")) {
+		t.Fatal("linked database granted")
+	}
+}
+
 func TestSandboxPathsACPSignedOutLinux(t *testing.T) {
 	// Linux can only write an existing file in place: a signed-out person's
 	// absent sign-in gets no grant, and the CLI reports the sign-out.

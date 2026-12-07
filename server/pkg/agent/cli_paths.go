@@ -180,10 +180,23 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 		}
 		p.ConfigHome = filepath.Join(home, prov.ConfigDir)
 		for _, rel := range prov.State {
-			dir := filepath.Join(home, rel)
-			if fi, err := os.Lstat(dir); err == nil && fi.IsDir() {
-				p.Write = append(p.Write, dir)
-			} else if err != nil && !os.IsNotExist(err) {
+			path := filepath.Join(home, rel)
+			fi, err := os.Lstat(path)
+			switch {
+			case err == nil && fi.IsDir():
+				p.Write = append(p.Write, path)
+			case err == nil && fi.Mode().IsRegular() && strings.HasSuffix(rel, ".db"):
+				// An existing SQLite database and its side files, by exact
+				// name. Linux can only write files that exist, in place.
+				for _, side := range []string{"", "-wal", "-shm", "-journal"} {
+					file := path + side
+					if goos == "darwin" {
+						p.WriteFiles = append(p.WriteFiles, file)
+					} else if fi, err := os.Lstat(file); err == nil && fi.Mode().IsRegular() {
+						p.WriteData = append(p.WriteData, file)
+					}
+				}
+			case err != nil && !os.IsNotExist(err):
 				return p, err
 			}
 		}
