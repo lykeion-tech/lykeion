@@ -503,3 +503,39 @@ func TestACPSignInFileWritableInSandbox(t *testing.T) {
 		}
 	}
 }
+
+// An ACP run on the owner's machine reads no other CLI's sign-in, in a
+// Coresearch chat too.
+func TestACPRunCannotReadOtherSignIns(t *testing.T) {
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	devin := filepath.Join(home, ".local", "share", "devin", "credentials.toml")
+	codex := filepath.Join(home, ".codex", "auth.json")
+	must(t, os.MkdirAll(filepath.Join(home, ".kimi-code"), 0o700))
+	for _, f := range []string{devin, codex} {
+		must(t, os.MkdirAll(filepath.Dir(f), 0o700))
+		must(t, os.WriteFile(f, []byte("secret"), 0o600))
+	}
+	scratch := t.TempDir()
+	run := filepath.Join(scratch, "run")
+	must(t, os.MkdirAll(run, 0o700))
+	real, err := filepath.EvalSymlinks(run)
+	must(t, err)
+	d := &daemon{cfg: Config{Home: scratch, StateDir: t.TempDir()}}
+	for _, managed := range []string{"", filepath.Join(real, ".agents", "skills")} {
+		paths, err := agent.SandboxPaths("kimi", home, run, "", runtime.GOOS)
+		must(t, err)
+		paths.Keychain, paths.ManagedSkills = false, managed
+		for _, f := range []string{devin, codex} {
+			cmd, err := d.cliSandbox(run, nil, false)(t.Context(), paths, "/bin/cat", f)
+			must(t, err)
+			cmd.Dir = run
+			if out, err := cmd.Output(); err == nil {
+				t.Errorf("managed=%q read %s: %q", managed, f, out)
+			}
+		}
+	}
+}

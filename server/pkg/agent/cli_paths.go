@@ -30,8 +30,11 @@ type CLIPaths struct {
 	WriteSQLite []string
 	Blocked     []string
 	// Hidden are the person's own CLI files a study run may not read.
-	Hidden   []string
-	Keychain bool
+	Hidden []string
+	// OtherSignIn are other CLIs' sign-in files, unreadable to every run of
+	// this one, Coresearch chats included.
+	OtherSignIn []string
+	Keychain    bool
 }
 
 // ClaudeProjectDir encodes a working folder as Claude's project store name.
@@ -221,6 +224,20 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 				return p, err
 			}
 		}
+		// A run reads no other CLI's sign-in. Absent files hold nothing.
+		others := []string{".claude/.credentials.json", ".codex/auth.json"}
+		for _, q := range Providers {
+			for _, name := range q.SignIn {
+				if q.Key != prov.Key {
+					others = append(others, filepath.Join(q.ConfigDir, name))
+				}
+			}
+		}
+		for _, rel := range others {
+			if err := hideIn(&p.OtherSignIn, filepath.Join(home, rel)); err != nil {
+				return p, err
+			}
+		}
 	}
 	for _, dir := range p.Write {
 		if err := PrepareCLIStateDir(home, dir); err != nil {
@@ -239,7 +256,9 @@ func isDir(path string) bool {
 // in the home, and a read through a link reaches what it leads to, so a link
 // is hidden by its target, wherever that lies. A link that leads nowhere
 // holds nothing to hide.
-func (p *CLIPaths) hide(path string) error {
+func (p *CLIPaths) hide(path string) error { return hideIn(&p.Hidden, path) }
+
+func hideIn(list *[]string, path string) error {
 	fi, err := os.Lstat(path)
 	if err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		path, err = filepath.EvalSymlinks(path)
@@ -250,8 +269,8 @@ func (p *CLIPaths) hide(path string) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(p.Hidden, path) {
-		p.Hidden = append(p.Hidden, path)
+	if !slices.Contains(*list, path) {
+		*list = append(*list, path)
 	}
 	return nil
 }

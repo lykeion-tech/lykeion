@@ -121,6 +121,7 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		p.Hidden = hideCLIHomes(p.Hidden, home)
 	}
 	p.Hidden = append(p.Hidden, private...)
+	p.Hidden = append(p.Hidden, cli.OtherSignIn...)
 	if guest == "" && cli.ManagedSkills == "" {
 		// Coresearch projects the account's customizations itself. A hidden
 		// file stays hidden even where the CLI would otherwise write it.

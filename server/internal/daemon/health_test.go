@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -606,5 +607,46 @@ func TestIdleOnlyDesktopShutdownWaitsForWork(t *testing.T) {
 	d.claim(context.Background())
 	if d.claiming != 0 {
 		t.Fatal("claim ran while draining")
+	}
+}
+
+// A server older than the provider registry refuses a registration naming a
+// CLI it doesn't know; the daemon registers the ones it does, once.
+func TestRegisterRetriesWithOldHarnesses(t *testing.T) {
+	ws := uuid.New()
+	var mu sync.Mutex
+	var sent [][]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/daemon/workspaces" {
+			_ = json.NewEncoder(w).Encode([]map[string]uuid.UUID{{"id": ws}})
+			return
+		}
+		var in struct{ Harnesses []string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		mu.Lock()
+		sent = append(sent, in.Harnesses)
+		mu.Unlock()
+		for _, h := range in.Harnesses {
+			if h != "claude" && h != "codex" {
+				w.WriteHeader(400)
+				fmt.Fprintf(w, `{"error":"unknown harness %q"}`, h)
+				return
+			}
+		}
+		_, _ = w.Write([]byte(`[{"id":"` + uuid.NewString() + `","harness":"codex"}]`))
+	}))
+	defer srv.Close()
+	d := &daemon{cfg: Config{Server: srv.URL, Harnesses: map[string]string{"codex": "/x/codex", "kimi": "/x/kimi", "qwen": "/x/qwen"}}, id: uuid.NewString(), api: &apiclient.Client{Server: srv.URL}, knownWorkspaces: map[uuid.UUID]bool{}}
+	if err := d.register(t.Context(), d.id); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 2 || !slices.Equal(sent[0], []string{"codex", "kimi", "qwen"}) || !slices.Equal(sent[1], []string{"codex"}) || len(d.refs) != 1 {
+		t.Fatalf("sent %v, refs %v", sent, d.refs)
+	}
+	// With no CLI the old server knows, the refusal stands.
+	sent = nil
+	d.cfg.Harnesses = map[string]string{"kimi": "/x/kimi"}
+	if err := d.register(t.Context(), d.id); err == nil || len(sent) != 1 {
+		t.Fatalf("err %v, sent %v", err, sent)
 	}
 }

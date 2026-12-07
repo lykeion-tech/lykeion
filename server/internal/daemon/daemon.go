@@ -401,7 +401,25 @@ func (d *daemon) register(ctx context.Context, id string) error {
 			OwnerID uuid.UUID `json:"owner_id"`
 			Harness string    `json:"harness"`
 		}
-		if err := d.api.Do(ctx, "POST", "/api/daemon/register", map[string]any{"workspace_id": ws.ID, "daemon_id": id, "device_name": d.cfg.Device, "harnesses": harnesses, "versions": d.versions, "platform": d.platform}, &runtimes); err != nil {
+		body := map[string]any{"workspace_id": ws.ID, "daemon_id": id, "device_name": d.cfg.Device, "harnesses": harnesses, "versions": d.versions, "platform": d.platform}
+		err := d.api.Do(ctx, "POST", "/api/daemon/register", body, &runtimes)
+		// A server older than the provider registry refuses any CLI it
+		// doesn't know: register the ones it does.
+		var he *apiclient.HTTPError
+		if errors.As(err, &he) && he.Status == http.StatusBadRequest && strings.Contains(he.Msg, "unknown harness") {
+			var old []string
+			for _, h := range harnesses {
+				if h == "claude" || h == "codex" {
+					old = append(old, h)
+				}
+			}
+			if len(old) > 0 {
+				slog.Warn("daemon register: server knows only Claude Code and Codex; registering those", "workspace_id", ws.ID, "detected", harnesses)
+				body["harnesses"] = old
+				err = d.api.Do(ctx, "POST", "/api/daemon/register", body, &runtimes)
+			}
+		}
+		if err != nil {
 			return err
 		}
 		d.mu.Lock()

@@ -331,6 +331,28 @@ func TestQwenAllowsOnlyTheDoor(t *testing.T) {
 	}
 }
 
+// An ACP run reads no other CLI's sign-in: the registry's, Claude's and
+// Codex's. Its own stays writable.
+func TestSandboxPathsACPHidesOtherSignIns(t *testing.T) {
+	home := t.TempDir()
+	writeFiles(t, home, ".local/share/devin/credentials.toml", ".claude/.credentials.json", ".codex/auth.json", ".kimi-code/config.toml")
+	p, err := SandboxPaths("kimi", home, t.TempDir(), "", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(home, ".local/share/devin/credentials.toml")}
+	if !slices.Equal(p.OtherSignIn, want) {
+		t.Fatalf("other sign-ins %v", p.OtherSignIn)
+	}
+	p, err = SandboxPaths("devin", home, t.TempDir(), "", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(p.OtherSignIn, filepath.Join(home, ".local/share/devin/credentials.toml")) || len(p.OtherSignIn) != 2 {
+		t.Fatalf("devin's own sign-in hidden: %v", p.OtherSignIn)
+	}
+}
+
 func TestSandboxPathsACPRefusesUnknown(t *testing.T) {
 	if _, err := SandboxPaths("nope", t.TempDir(), t.TempDir(), "", "linux"); err == nil {
 		t.Fatal("unknown CLI accepted")
