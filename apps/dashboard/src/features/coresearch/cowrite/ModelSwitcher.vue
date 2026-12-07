@@ -111,7 +111,7 @@ onUnmounted(() => {
       :disabled="disabled"
       @click="toggle"
     >
-      <CliIcon v-if="cli === 'claude' || cli === 'codex'" :cli="cli" />
+      <CliIcon v-if="cli" :cli="cli" />
       <span class="cli-pill-name">{{ label }}</span>
       <svg
         class="cli-chevron"
@@ -171,7 +171,7 @@ onUnmounted(() => {
             :aria-pressed="item === cli"
             @click="emit('update:cli', item)"
           >
-            <CliIcon v-if="item === 'claude' || item === 'codex'" :cli="item" />
+            <CliIcon :cli="item" />
             {{ cliLabel(item) }}
           </button>
         </div>

@@ -151,7 +151,7 @@ watch(
     picked.value = undefined;
   },
 );
-const harness = ref<'claude' | 'codex'>('claude');
+const harness = ref<string>('claude');
 const model = ref(''),
   draft = ref(''),
   sending = ref(false),
@@ -177,7 +177,7 @@ watch(clis, (list) => {
 }, { immediate: true });
 const choices = computed(() => modelChoices(harness.value, models.value));
 // Switching harness keeps the menu open, since its models change with it.
-function chooseHarness(cli: 'claude' | 'codex') {
+function chooseHarness(cli: string) {
   if (cli !== harness.value) model.value = '';
   harness.value = cli;
 }

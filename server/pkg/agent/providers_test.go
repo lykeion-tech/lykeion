@@ -78,7 +78,7 @@ func TestAntigravityEntry(t *testing.T) {
 func TestProviderKeysMatchTS(t *testing.T) {
 	src, err := os.ReadFile("../../../packages/providers.ts")
 	if err != nil {
-		t.Skip("packages/providers.ts not created yet")
+		t.Fatal(err)
 	}
 	var got, want []string
 	for _, m := range regexp.MustCompile(`key:\s*'([^']+)'`).FindAllStringSubmatch(string(src), -1) {

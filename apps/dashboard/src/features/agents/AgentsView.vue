@@ -14,7 +14,7 @@ import Icon from '../../ui/Icon.vue';
 import ModelSwitcher from '../coresearch/cowrite/ModelSwitcher.vue';
 import '../coresearch/l2.css';
 import { modelChoices } from '../coresearch/api';
-import { backends, backendLabel } from '../../lib/backends';
+import { backendLabel, reportedBackends } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
 import { columnName, stages, timeAgo } from '../../lib/studies';
 import { agentDisplayName, agentNameWithoutCli } from '../../lib/agent-name';
@@ -48,6 +48,12 @@ const empty = () => ({
   visibility: 'workspace' as 'workspace' | 'private',
 });
 const draft = ref(empty());
+const harnessChoices = computed(() =>
+  reportedBackends(
+    (runtimes.data.value ?? []).filter((r) => r.owner_id === me.data.value?.id && r.status === 'online' && !r.unhealthy_reason).map((r) => r.harness),
+    draft.value.harness,
+  ).map((backend) => ({ value: backend.id, label: backend.label })),
+);
 const choices = computed(() => {
   const runtime = runtimes.data.value?.find(
     (r) =>
@@ -350,7 +356,7 @@ async function save() {
         <div class="new-agent-model-field">
           <span>Harness</span>
           <div class="coresearch new-agent-model-picker">
-            <ModelSwitcher v-model="draft.harness" :models="backends.map((backend) => ({ value: backend.id, label: backend.label }))" label="Harness" open-up />
+            <ModelSwitcher v-model="draft.harness" :models="harnessChoices" label="Harness" open-up />
           </div>
         </div>
         <div class="new-agent-model-field">

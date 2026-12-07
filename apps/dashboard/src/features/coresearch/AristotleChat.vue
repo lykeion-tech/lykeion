@@ -246,17 +246,17 @@ const harness = computed(
   () =>
     (!startsSession.value && conversation.value?.snapshot_harness) ||
     (selectedCli.value &&
-      availableClis.value.includes(selectedCli.value as 'claude' | 'codex') &&
+      availableClis.value.includes(selectedCli.value) &&
       selectedCli.value) ||
     (agent.value?.harness &&
-      availableClis.value.includes(agent.value.harness as 'claude' | 'codex') &&
+      availableClis.value.includes(agent.value.harness) &&
       agent.value.harness) ||
     availableClis.value[0] ||
     agent.value?.harness ||
     'claude',
 );
 function chooseCli(value: string) {
-  if (!availableClis.value.includes(value as 'claude' | 'codex') || value === harness.value) return;
+  if (!availableClis.value.includes(value) || value === harness.value) return;
   selectedCli.value = value;
   selectedRuntime.value = undefined;
   selectedModel.value = null;
