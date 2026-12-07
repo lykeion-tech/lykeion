@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { ArrowUp, Brain, Check, ChevronDown, CircleDot, GripVertical, Minus, Plus, Trash2, X } from '@lucide/vue';
 import Aristotle from '../coresearch/Aristotle.vue';
 import { modelChoices, ownOnlineClis } from '../coresearch/api';
+import { backendLabel } from '../../lib/backends';
 import { useRuntimes } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import { api, ApiError } from '../../api/client';
@@ -631,7 +632,7 @@ onUnmounted(() => {
             :aria-pressed="harness === cli"
             @click="chooseHarness(cli)"
           >
-            <span class="model-main"><span class="model-name">{{ cli === 'claude' ? 'Claude Code' : 'Codex' }}</span></span>
+            <span class="model-main"><span class="model-name">{{ backendLabel(cli) }}</span></span>
             <Check v-if="harness === cli" :size="14" class="model-check" />
           </button>
           <small class="model-head">Model</small>

@@ -71,7 +71,7 @@ async function mount(onlyAnswer = false, offline = false, pages?: (path: string)
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
   client.setQueryData(keys.cards('lab'), [{ id: 's', title: 'Lab study' }]);
-  client.setQueryData(keys.runtimes('lab'), [
+  client.setQueryData(keys.runtimes('lab'), extra.runtimes ?? [
     { owner_id: 'me', harness: 'claude', status: 'online' },
   ]);
   const router = createRouter({
@@ -547,4 +547,23 @@ it('keeps an uncorrelated legacy proposal visible without guessing its frozen in
   const t = await mount(false, false, pages, { draftChat: 'draft', manualDraft: manual, onManualProposal: apply });
   expect(apply).not.toHaveBeenCalled();
   expect(textOf(t.root)).toContain('Legacy proposal');
+});
+
+it('lists only the harnesses whose runtime is available, by registry name', async () => {
+  const t = await mount(false, false, undefined, {
+    runtimes: [
+      { owner_id: 'me', harness: 'claude', status: 'online' },
+      { owner_id: 'me', harness: 'kimi', status: 'online' },
+      { owner_id: 'me', harness: 'qwen', status: 'offline' },
+      { owner_id: 'me', harness: 'grok', status: 'online', unhealthy_reason: 'sign_in' },
+      { owner_id: 'other', harness: 'codex', status: 'online' },
+    ],
+  });
+  await t.click('Ask Aristotle');
+  const model = all(t.root).find((n) => n.tag === 'button' && /model/i.test(String(n.props['aria-label'] ?? '')));
+  (model!.props.onClick as Function)({ currentTarget: model });
+  await settle();
+  const rows = all(t.root).filter((n) => String(n.props.class ?? '').includes('model-name'));
+  expect(rows.slice(0, 2).map((n) => textOf(n).trim())).toEqual(['Claude Code', 'Kimi Code']);
+  expect(textOf(t.root)).not.toMatch(/Qwen|Grok|Codex/);
 });

@@ -29,7 +29,10 @@ const project = (id: string, role = 'owner', updated_at = '2026-01-01') => ({
   updated_at,
   archived_at: null,
 });
-async function mount(projects = [project('Older'), project('Newest', 'member', '2026-02-01')]) {
+async function mount(
+  projects = [project('Older'), project('Newest', 'member', '2026-02-01')],
+  cli?: string,
+) {
   vi.stubGlobal('document', { activeElement: null });
   vi.stubGlobal('Document', class Document {});
   vi.stubGlobal('ShadowRoot', class ShadowRoot {});
@@ -42,7 +45,10 @@ async function mount(projects = [project('Older'), project('Newest', 'member', '
   client.setQueryData(keys.me, { id: 'me', name: 'Ada' });
   client.setQueryData(keys.members('lab'), [{ user_id: 'me', name: 'Ada' }]);
   client.setQueryData(keys.coresearchProjects('lab'), projects);
-  for (const p of projects) client.setQueryData(keys.coresearchChats('lab', p.id), []);
+  for (const p of projects) client.setQueryData(
+      keys.coresearchChats('lab', p.id),
+      cli ? [{ id: 'c', cli, created_at: '2026-01-01' }] : [],
+    );
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
@@ -64,6 +70,20 @@ async function mount(projects = [project('Older'), project('Newest', 'member', '
   });
   return { root, client, router, settle };
 }
+describe('Coresearch rows show the harness of the latest run', () => {
+  const icons = (root: ReturnType<typeof node>) =>
+    all(root).filter((n) => n.tag === 'svg' && n.props.role === 'img');
+  it('names a registry provider and draws its icon', async () => {
+    const { root } = await mount([project('One')], 'kimi');
+    expect(textOf(root)).toContain('Kimi Code');
+    expect(icons(root)[0]!.props['aria-label']).toBe('Kimi Code');
+  });
+  it('shows an unknown harness raw with the generic icon', async () => {
+    const { root } = await mount([project('One')], 'future-cli');
+    expect(textOf(root)).toContain('future-cli');
+    expect(icons(root)[0]!.props['aria-label']).toBe('future-cli');
+  });
+});
 describe('Coresearch foundation', () => {
   it('rows come newest first', async () => {
     const { root } = await mount();
