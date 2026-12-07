@@ -417,10 +417,8 @@ async function remove(d: Daemon) {
                   <td>
                     <span class="runtime-name"
                       ><i class="harness-icon" :class="r.harness" aria-hidden="true"
-                        ><CliIcon
-                          v-if="r.harness === 'claude' || r.harness === 'codex'"
-                          :cli="r.harness"
-                        /><template v-else>{{ r.harness[0] }}</template></i
+                        ><CliIcon :cli="r.harness"
+                        /></i
                       >{{ cliName(r.harness) }}</span
                     >
                   </td>
@@ -538,10 +536,8 @@ async function remove(d: Daemon) {
                 :key="r.id"
                 :class="r.harness"
                 :title="cliName(r.harness) + (r.cli_version ? ' ' + r.cli_version : '')"
-                ><CliIcon
-                  v-if="r.harness === 'claude' || r.harness === 'codex'"
-                  :cli="r.harness"
-                /><template v-else>{{ r.harness[0] }}</template></i
+                ><CliIcon :cli="r.harness"
+                /></i
               ></span
             >
             <small class="runs">{{

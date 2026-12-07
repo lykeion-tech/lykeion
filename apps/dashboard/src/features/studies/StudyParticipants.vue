@@ -8,6 +8,7 @@ import type { AgentDefinition, AgentRun, Member, Runtime } from '../../api/types
 import AvatarDisplay from '../../ui/AvatarDisplay.vue';
 import ChatAgentAvatar from '../coresearch/ChatAgentAvatar.vue';
 import { agentDisplayName } from '../../lib/agent-name';
+import { backendLabel } from '../../lib/backends';
 
 type Capabilities = {
   skills: string[] | null;
@@ -62,8 +63,8 @@ function label(run: AgentRun) {
 function runtime(run: AgentRun) {
   const machine = props.runtimes.find((item) => item.id === run.runtime_id);
   return machine
-    ? `${run.harness} · ${machine.custom_name || machine.device_name}`
-    : run.harness || 'Unavailable';
+    ? `${backendLabel(run.harness)} · ${machine.custom_name || machine.device_name}`
+    : run.harness ? backendLabel(run.harness) : 'Unavailable';
 }
 </script>
 <template>

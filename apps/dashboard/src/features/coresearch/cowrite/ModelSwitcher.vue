@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import type { RuntimeModel } from '../../../api/types';
 import CliIcon from '../CliIcon.vue';
+import { backendLabel } from '../../../lib/backends';
 const props = defineProps<{
   models: (RuntimeModel & { disabled?: boolean })[];
   modelValue: string;
@@ -16,7 +17,7 @@ const props = defineProps<{
   defaultLabel?: string;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [string]; 'update:cli': [string] }>();
-const cliLabel = (cli: string) => (cli === 'codex' ? 'Codex' : 'Claude Code');
+const cliLabel = backendLabel;
 const defaultLabelFor = (value: string) =>
   value === '' || value === 'default' ? props.defaultLabel : undefined;
 const choices = computed(() =>

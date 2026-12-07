@@ -503,10 +503,8 @@ async function logOut() {
           </div>
           <div v-for="r in runtimes.data.value ?? []" :key="r.id" class="runtime-row">
             <span
-              ><CliIcon
-                v-if="r.harness === 'claude' || r.harness === 'codex'"
-                :cli="r.harness"
-              /><template v-else>{{ r.harness[0] }}</template></span
+              ><CliIcon :cli="r.harness"
+            /></span
             >
             <div>
               {{ backendLabel(r.harness)

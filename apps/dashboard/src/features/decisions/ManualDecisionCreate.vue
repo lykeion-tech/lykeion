@@ -33,8 +33,7 @@ const chat = ref(''),
 const setup = ref(false), selectedRuntimeID = ref(''), selectedModel = ref('');
 const builderPending = ref(false);
 const availableRuntimes = computed(() => (runtimes.data.value ?? []).filter((runtime) =>
-  runtime.owner_id === me.data.value?.id && runtime.status === 'online' && !runtime.unhealthy_reason &&
-  (runtime.harness === 'claude' || runtime.harness === 'codex'),
+  runtime.owner_id === me.data.value?.id && runtime.status === 'online' && !runtime.unhealthy_reason,
 ));
 watch(availableRuntimes, (list) => {
   if (!selectedRuntimeID.value && list.length) selectedRuntimeID.value = list[0]!.id;

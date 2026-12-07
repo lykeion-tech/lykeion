@@ -336,7 +336,7 @@ watch(
         draft.value = held.body;
         mode.value = held.mode;
         template.value = held.template;
-        if (held.harness === 'claude' || held.harness === 'codex') selectedCli.value = held.harness;
+        if (held.harness) selectedCli.value = held.harness;
         if (held.harness === harness.value) {
           selectedRuntime.value = held.runtime;
           selectedModel.value = held.model;

@@ -388,7 +388,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
             ></span></span
           ><span>{{ a.name }}</span
           ><span
-            v-if="a.harness === 'claude' || a.harness === 'codex'"
+            v-if="a.harness"
             class="picker-cli"
             role="img"
             :aria-label="backendLabel(a.harness)"
@@ -482,7 +482,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
               ></span></span
             ><span>{{ a.name }}</span
             ><span
-              v-if="a.harness === 'claude' || a.harness === 'codex'"
+              v-if="a.harness"
               class="picker-cli"
               role="img"
               :aria-label="backendLabel(a.harness)"
