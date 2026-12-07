@@ -29,6 +29,9 @@ var claudeAllowed = map[string]bool{
 // Fenced reports whether m is a tool call outside what a study run may use,
 // and names the call for the person.
 func Fenced(harness string, m Message, webSearch bool) (breach bool, what string) {
+	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP {
+		return acpFenced(p, m, ExecOptions{WebSearch: webSearch})
+	}
 	if harness == "codex" {
 		return codexFenced(m, false, webSearch)
 	}
@@ -42,11 +45,43 @@ func Fenced(harness string, m Message, webSearch bool) (breach bool, what string
 // LabFenced permits only the private lab door and the CLI machinery used
 // to produce the structured answer.
 func LabFenced(harness string, m Message) (bool, string) {
+	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP {
+		return acpFenced(p, m, ExecOptions{Lab: true})
+	}
 	if harness == "codex" {
 		return codexFenced(m, true, false)
 	}
 	if m.Type != "tool_use" || m.Server == doorServer && m.Tool == "mcp__lyk_door__call_tool" ||
 		m.Server == "" && m.Tool == "StructuredOutput" {
+		return false, ""
+	}
+	return true, m.Tool
+}
+
+// FencedRun judges m under a run's own options, so ACP providers also see
+// ReadOnly and NoTools. Claude and Codex keep Fenced and LabFenced.
+func FencedRun(harness string, m Message, o ExecOptions) (bool, string) {
+	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP {
+		return acpFenced(p, m, o)
+	}
+	if o.Lab {
+		return LabFenced(harness, m)
+	}
+	return Fenced(harness, m, o.nativeWebSearch())
+}
+
+// acpFenced applies acpAllowed to an ACP tool_use message; anything else is
+// not a tool call. The door server tags a call that is identifiably a door's.
+func acpFenced(p Provider, m Message, o ExecOptions) (bool, string) {
+	if m.Type != "tool_use" || m.Server == doorServer {
+		return false, ""
+	}
+	var c struct{ Kind, Title string }
+	_ = json.Unmarshal(m.Content, &c)
+	if c.Title == "" {
+		c.Title = m.Tool
+	}
+	if acpAllowed(o, p, c.Kind, c.Title) {
 		return false, ""
 	}
 	return true, m.Tool
