@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -17,7 +18,7 @@ func withProvider(t *testing.T, p Provider) {
 }
 
 func testKimi(signIn ...string) Provider {
-	return Provider{Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi", SignIn: signIn, Hidden: []string{".kimi/history"}, SkillsDir: ".kimi/skills"}
+	return Provider{Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi", SignIn: signIn, Hidden: []string{".kimi/history", ".kimi/mcp.json"}, State: []string{".local/share/kimi", ".cache/kimi"}, SkillsDir: ".kimi/skills"}
 }
 
 func writeFiles(t *testing.T, root string, names ...string) {
@@ -56,22 +57,33 @@ func files(t *testing.T, root string) []string {
 func TestSandboxPathsACP(t *testing.T) {
 	withProvider(t, testKimi("credentials.json"))
 	home, run := t.TempDir(), t.TempDir()
-	writeFiles(t, home, ".kimi/history/a.jsonl", ".kimi/mcp.json", ".kimi/credentials.json")
+	writeFiles(t, home, ".kimi/history/a.jsonl", ".kimi/mcp.json", ".kimi/credentials.json", ".local/share/kimi/db")
 	p, err := SandboxPaths("kimi", home, run, "", "darwin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	private := filepath.Join(run, ".cli-home")
-	if p.ConfigHome != private || !slices.Equal(p.Write, []string{private}) {
+	// The account's own config folder, writable so a refreshed sign-in
+	// reaches it, and the state folders that exist; .cache/kimi doesn't.
+	config := filepath.Join(home, ".kimi")
+	if p.ConfigHome != config || !slices.Equal(p.Write, []string{config, filepath.Join(home, ".local/share/kimi")}) {
 		t.Fatalf("config home %q, write %v", p.ConfigHome, p.Write)
 	}
-	for _, want := range []string{".kimi/history", ".kimi/mcp.json", ".kimi/credentials.json"} {
+	for _, want := range []string{".kimi/history", ".kimi/mcp.json"} {
 		if !slices.Contains(p.Hidden, filepath.Join(home, want)) {
 			t.Errorf("%s not hidden: %v", want, p.Hidden)
 		}
 	}
+	if slices.Contains(p.Hidden, filepath.Join(home, ".kimi/credentials.json")) {
+		t.Error("sign-in hidden")
+	}
 	if !p.Keychain {
 		t.Error("macOS keychain sign-in refused")
+	}
+}
+
+func TestSandboxPathsACPRefusesUnknown(t *testing.T) {
+	if _, err := SandboxPaths("nope", t.TempDir(), t.TempDir(), "", "linux"); err == nil {
+		t.Fatal("unknown CLI accepted")
 	}
 }
 
@@ -139,11 +151,16 @@ func TestScratchHasNoPersonalMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup(true)
-	if o.CLIPaths.ConfigHome != filepath.Join(o.Dir, ".cli-home") {
+	// The CLI runs on the account's own folder, with its MCP servers hidden
+	// and nothing copied.
+	if o.CLIPaths.ConfigHome != filepath.Join(home, ".kimi") {
 		t.Fatalf("config home %q", o.CLIPaths.ConfigHome)
 	}
-	if got := files(t, o.CLIPaths.ConfigHome); !slices.Equal(got, []string{filepath.Join(".kimi", "credentials.json")}) {
-		t.Fatalf("run config home holds %v", got)
+	if !slices.Contains(o.CLIPaths.Hidden, filepath.Join(home, ".kimi", "mcp.json")) {
+		t.Fatalf("personal MCP config readable: %v", o.CLIPaths.Hidden)
+	}
+	if got := files(t, filepath.Join(o.Dir, ".cli-home")); len(got) != 0 {
+		t.Fatalf("sign-in copied: %v", got)
 	}
 }
 
@@ -209,15 +226,18 @@ func TestACPSkillsWithoutFolderGoThroughTheDoor(t *testing.T) {
 	}
 }
 
-func TestACPHomeEnvPointsAtTheRunHome(t *testing.T) {
-	env := acpHomeEnv([]string{"HOME=/real", "XDG_CONFIG_HOME=/real/.config", "PATH=/bin"}, "/run/.cli-home")
-	for _, want := range []string{"HOME=/run/.cli-home", "XDG_CONFIG_HOME=/run/.cli-home/.config", "XDG_DATA_HOME=/run/.cli-home/.local/share", "XDG_STATE_HOME=/run/.cli-home/.local/state", "PATH=/bin"} {
-		if !slices.Contains(env, want) {
-			t.Errorf("missing %s in %v", want, env)
+func TestRegistryPathsStayInHome(t *testing.T) {
+	for _, p := range Providers {
+		for _, rel := range slices.Concat([]string{p.ConfigDir, p.SkillsDir}, p.SignIn, p.Hidden, p.State) {
+			if filepath.IsAbs(rel) || rel != "" && rel != filepath.Clean(rel) || slices.Contains(strings.Split(rel, "/"), "..") {
+				t.Errorf("%s: path %q leaves its folder", p.Key, rel)
+			}
 		}
-	}
-	if slices.Contains(env, "HOME=/real") || slices.Contains(env, "XDG_CONFIG_HOME=/real/.config") {
-		t.Fatalf("real home kept: %v", env)
+		for _, name := range p.SignIn {
+			if slices.Contains(p.Hidden, filepath.Join(p.ConfigDir, name)) {
+				t.Errorf("%s: sign-in %s is hidden", p.Key, name)
+			}
+		}
 	}
 }
 

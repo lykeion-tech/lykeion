@@ -34,8 +34,11 @@ type RunFolderPath struct {
 var RunFolderConfig = []RunFolderPath{
 	{Name: ".claude", Folder: true}, {Name: ".codex", Folder: true}, {Name: ".agents", Folder: true},
 	// ACP providers' project config folders, which can declare MCP servers,
-	// hooks or instructions.
+	// hooks or instructions (Grok also reads .cursor's). Project files such
+	// as opencode.json get no empty placeholder, which the CLI would fail to
+	// parse; the fence refuses calls to servers they add.
 	{Name: ".kimi-code", Folder: true}, {Name: ".kiro", Folder: true}, {Name: ".qwen", Folder: true}, {Name: ".opencode", Folder: true}, {Name: ".github", Folder: true},
+	{Name: ".grok", Folder: true}, {Name: ".devin", Folder: true}, {Name: ".qoder", Folder: true}, {Name: ".cursor", Folder: true},
 	{Name: ".cli-home", Folder: true, Hidden: true}, {Name: ".home", Folder: true, Hidden: true},
 	{Name: ".claude.json"}, {Name: ".mcp.json"}, {Name: ".lyk-mcp.json", Hidden: true}, {Name: ".lyk-config.json", Hidden: true}, {Name: ".lyk-output-schema.json"}, {Name: ".lyk-codex-models.json"},
 	{Name: "AGENTS.md"}, {Name: "AGENTS.override.md"}, {Name: "CLAUDE.md"}, {Name: "CLAUDE.local.md"}, {Name: "SKILL.md"},
@@ -139,23 +142,20 @@ func prepareScratch(o *ExecOptions, harness string) (home string, cleanup scratc
 	return home, cleanup, nil
 }
 
-// prepareACPHome gives an ACP run its private home: a guest's own, which
-// PrepareGuestHome filled, or the scratch's .cli-home with the owner's
-// sign-in files staged afresh. The CLI never runs out of the owner's real
-// config folder, so it loads none of their MCP servers or instructions.
+// prepareACPHome gives an ACP run the account's own config folder, or on a
+// shared machine the guest's home, which PrepareGuestHome filled with only
+// the lent sign-in.
 func prepareACPHome(o *ExecOptions, p Provider, dir string) error {
+	if o.ConfigHome != "" {
+		o.CLIPaths = CLIPaths{ConfigHome: o.ConfigHome, Write: []string{o.ConfigHome}}
+		return nil
+	}
 	owner, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	if o.CLIPaths, err = SandboxPaths(p.Key, owner, dir, o.Resume, runtime.GOOS); err != nil {
-		return err
-	}
-	if o.ConfigHome != "" {
-		o.CLIPaths.ConfigHome, o.CLIPaths.Write = o.ConfigHome, []string{o.ConfigHome}
-		return nil
-	}
-	return stageSignIn(p, filepath.Join(owner, p.ConfigDir), o.CLIPaths.ConfigHome, false)
+	o.CLIPaths, err = SandboxPaths(p.Key, owner, dir, o.Resume, runtime.GOOS)
+	return err
 }
 
 func privateDir(p string) error {

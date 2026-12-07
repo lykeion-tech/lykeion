@@ -41,7 +41,7 @@ var notInRunFolder = map[string]string{
 	".ack-":                    "acknowledged Coresearch receipt directory inside protected StateDir/coresearch-receipts, never a run folder",
 	".kimi":                    "an ACP provider's config dir under $HOME", ".grok": "an ACP provider's config dir under $HOME", ".kiro": "an ACP provider's config dir under $HOME",
 	".qoder": "an ACP provider's config dir under $HOME", ".hermes": "an ACP provider's config dir under $HOME", ".copilot": "an ACP provider's config dir under $HOME",
-	".gemini": "Antigravity's config dir under $HOME", ".qwen": "an ACP provider's config dir under $HOME",
+	".gemini": "Antigravity's config dir under $HOME", ".antigravity": "Antigravity's legacy MCP config dir under $HOME", ".qwen": "an ACP provider's config dir under $HOME",
 	".lyk-env": "a rerun's rebuilt environment inside the rerun's own folder, which runs no agent CLI; protectedStep keeps replayed scripts out of it",
 }
 

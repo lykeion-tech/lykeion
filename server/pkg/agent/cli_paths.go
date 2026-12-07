@@ -168,23 +168,22 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			}
 		}
 	default:
-		// An ACP provider runs on a private home in the run folder, which
-		// holds only its staged sign-in: home is the owner's own, and all
-		// of the provider's config folder there, with its MCP servers,
-		// instructions and history, stays unreadable, as do the registry's
-		// personal paths beside it.
+		// An ACP provider runs on the account's own config folder, as Claude
+		// and Codex do: it and the provider's existing state folders are
+		// writable, so the sign-in works whatever its files and a refresh
+		// reaches the account. The registry's personal paths (MCP servers,
+		// instructions, skills, history) stay unreadable.
 		prov, ok := ProviderByKey(harness)
 		if !ok || prov.Protocol != ProtocolACP {
 			return p, fmt.Errorf("unsupported CLI %q", harness)
 		}
-		p.ConfigHome = filepath.Join(runDir, ".cli-home")
+		p.ConfigHome = filepath.Join(home, prov.ConfigDir)
 		p.Write = []string{p.ConfigHome}
-		entries, err := os.ReadDir(filepath.Join(home, prov.ConfigDir))
-		if err != nil && !os.IsNotExist(err) {
-			return p, err
-		}
-		for _, e := range entries {
-			if err := p.hide(filepath.Join(home, prov.ConfigDir, e.Name())); err != nil {
+		for _, rel := range prov.State {
+			dir := filepath.Join(home, rel)
+			if fi, err := os.Lstat(dir); err == nil && fi.IsDir() {
+				p.Write = append(p.Write, dir)
+			} else if err != nil && !os.IsNotExist(err) {
 				return p, err
 			}
 		}
@@ -195,7 +194,7 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 		}
 	}
 	for _, dir := range p.Write {
-		if err := PrepareCLIStateDir(p.ConfigHome, dir); err != nil {
+		if err := PrepareCLIStateDir(home, dir); err != nil {
 			return p, err
 		}
 	}

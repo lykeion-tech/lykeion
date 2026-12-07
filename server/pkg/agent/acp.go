@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -167,7 +166,6 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		cleanup(true)
 		return nil, err
 	}
-	cmd.Env = acpHomeEnv(cmd.Env, o.CLIPaths.ConfigHome)
 	stdin, input, err := os.Pipe()
 	if err != nil {
 		kill()
@@ -647,21 +645,4 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 		return map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": id}}, nil
 	}
 	return map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}, nil
-}
-
-// acpHomeEnv points the CLI's home, and the XDG folders under it (cache
-// included: the owner's is not writable), at the
-// run's private home. Only the CLI gets it: a door child keeps the run's
-// ordinary environment.
-func acpHomeEnv(env []string, home string) []string {
-	set := map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_DATA_HOME": filepath.Join(home, ".local", "share"), "XDG_STATE_HOME": filepath.Join(home, ".local", "state"), "XDG_CACHE_HOME": filepath.Join(home, ".cache")}
-	out := slices.DeleteFunc(slices.Clone(env), func(e string) bool {
-		k, _, _ := strings.Cut(e, "=")
-		_, ok := set[k]
-		return ok
-	})
-	for k, v := range set {
-		out = append(out, k+"="+v)
-	}
-	return out
 }

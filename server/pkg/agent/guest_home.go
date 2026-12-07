@@ -3,7 +3,6 @@ package agent
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,7 +36,7 @@ func PrepareGuestHome(harness, ownerHome, dir string) error {
 		return err
 	}
 	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP {
-		return stageSignIn(p, ownerHome, dir, true)
+		return stageSignIn(p, ownerHome, dir)
 	}
 	if name == "" {
 		return nil
@@ -46,23 +45,14 @@ func PrepareGuestHome(harness, ownerHome, dir string) error {
 }
 
 // stageSignIn copies p's sign-in files from the owner's config folder into
-// p's ConfigDir under home. Unless required, a sign-in the owner doesn't have
-// is left out, and any earlier copy of it removed: the CLI reports the
-// sign-out itself.
-func stageSignIn(p Provider, owner, home string, required bool) error {
+// p's ConfigDir under home.
+func stageSignIn(p Provider, owner, home string) error {
 	for _, name := range p.SignIn {
 		dst := filepath.Join(home, p.ConfigDir, name)
 		if err := PrepareCLIStateDir(home, filepath.Dir(dst)); err != nil {
 			return err
 		}
-		err := copySignIn(filepath.Join(owner, name), dst)
-		if !required && errors.Is(err, fs.ErrNotExist) {
-			err = os.Remove(dst)
-			if errors.Is(err, fs.ErrNotExist) {
-				err = nil
-			}
-		}
-		if err != nil {
+		if err := copySignIn(filepath.Join(owner, name), dst); err != nil {
 			return err
 		}
 	}
