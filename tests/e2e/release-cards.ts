@@ -1,0 +1,10 @@
+import { readFileSync } from 'node:fs';
+
+export const { version } = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+) as { version: string };
+
+// "What's new" card titles per release; a bugfix release missing here ships
+// without cards, so the dialog never opens.
+const cards: Record<string, string[]> = { '0.2.3': ['Run on more agents'] };
+export const releaseCards = cards[version];

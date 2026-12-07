@@ -1,9 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-
-const { version } = JSON.parse(
-  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
-);
+import { releaseCards as titles, version } from './release-cards';
 
 for (const { renderer, previous } of [
   { renderer: 'web', previous: null },
@@ -30,6 +26,12 @@ for (const { renderer, previous } of [
     await page.reload();
 
     const dialog = page.getByRole('dialog', { name: 'What’s new in Lykeion' });
+    if (!titles) {
+      // A bugfix release ships without cards: nothing opens.
+      await expect(page.getByRole('heading', { name: 'Studies', exact: true })).toBeVisible();
+      await expect(dialog).toBeHidden();
+      return;
+    }
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(`Version ${version}`, { exact: true })).toBeVisible();
     const bounds = (await dialog.boundingBox())!;
@@ -37,7 +39,6 @@ for (const { renderer, previous } of [
     expect(bounds.x + bounds.width / 2).toBeCloseTo(viewport.width / 2, 0);
     expect(bounds.y + bounds.height / 2).toBeCloseTo(viewport.height / 2, 0);
 
-    const titles = ['Run on more agents'];
     for (const [index, title] of titles.entries()) {
       await expect(dialog.getByRole('heading', { name: title })).toBeVisible();
       if (index < titles.length - 1) await dialog.getByRole('button', { name: 'Next' }).click();
