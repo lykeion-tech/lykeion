@@ -93,7 +93,9 @@ func (d *daemon) sandboxStatus() error {
 // preflight checks one CLI the way a study run uses it: it starts and
 // reports its version, knows the schema flag, the sandbox works, the door
 // answers, and a one-turn hello inside the sandbox, with the door as its MCP
-// server, returns {"ok": true}. An empty reason means healthy.
+// server, returns {"ok": true}. An ACP provider sends no prompt, so the check
+// spends nothing on the person's account: it starts a session with the door
+// and reports the session's models. An empty reason means healthy.
 func (d *daemon) preflight(ctx context.Context, harness string) (reason string, detail string) {
 	bin := d.cfg.Harnesses[harness]
 	version := ""
@@ -106,18 +108,20 @@ func (d *daemon) preflight(ctx context.Context, harness string) (reason string, 
 	if harness == "claude" && claudeTooOld(version) {
 		return agent.ReasonCLITooOld, "claude " + version + " is older than 2.1.69"
 	}
-	probe := schemaFlags[harness]
-	help, err := cliOutput(ctx, bin, probe.help...)
-	if !strings.Contains(help, probe.flag) {
-		// A help command that failed says nothing about the flag: report the
-		// failure, which is checked again soon, not a CLI that is too old.
-		switch {
-		case errors.Is(err, context.DeadlineExceeded):
-			return "timeout", harness + " help did not answer in time"
-		case err != nil:
-			return agent.ReasonCLIBroken, harness + " help failed: " + err.Error()
+	acp := agent.IsACP(harness)
+	if probe, ok := schemaFlags[harness]; ok {
+		help, err := cliOutput(ctx, bin, probe.help...)
+		if !strings.Contains(help, probe.flag) {
+			// A help command that failed says nothing about the flag: report the
+			// failure, which is checked again soon, not a CLI that is too old.
+			switch {
+			case errors.Is(err, context.DeadlineExceeded):
+				return "timeout", harness + " help did not answer in time"
+			case err != nil:
+				return agent.ReasonCLIBroken, harness + " help failed: " + err.Error()
+			}
+			return agent.ReasonCLITooOld, harness + " has no " + probe.flag
 		}
-		return agent.ReasonCLITooOld, harness + " has no " + probe.flag
 	}
 	if err := d.refreshSandboxStatus(ctx); err != nil {
 		return agent.ReasonSandbox, err.Error()
@@ -172,18 +176,31 @@ func (d *daemon) preflight(ctx context.Context, harness string) (reason string, 
 	opts.DoorURL, opts.DoorToken = door.URL, door.Token
 	opts.Env = append(opts.Env, doorEnv(true, harness, door)...)
 
-	backend, err := d.cfg.NewBackend(harness, bin)
-	if err != nil {
-		return agent.ReasonCLIBroken, err.Error()
-	}
 	var res agent.Result
-	sess, err := backend.Execute(turn, preflightPrompt, opts)
-	if err == nil {
-		var ok bool
-		if res, ok = <-sess.Done; !ok {
-			res.Err = errors.New("backend closed without a result")
+	if acp {
+		if opts.RelayBin, err = os.Executable(); err != nil {
+			return agent.ReasonCLIBroken, err.Error()
 		}
-		err = res.Err
+		p, _ := agent.ProviderByKey(harness)
+		var models []agent.Model
+		models, res.Reason, err = agent.ACPProbe(turn, p, bin, opts)
+		if err == nil {
+			d.setACPModels(harness, models)
+		}
+	} else {
+		backend, e := d.cfg.NewBackend(harness, bin)
+		if e != nil {
+			return agent.ReasonCLIBroken, e.Error()
+		}
+		var sess *agent.Session
+		sess, err = backend.Execute(turn, preflightPrompt, opts)
+		if err == nil {
+			var ok bool
+			if res, ok = <-sess.Done; !ok {
+				res.Err = errors.New("backend closed without a result")
+			}
+			err = res.Err
+		}
 	}
 	if err == nil && turn.Err() != nil {
 		err = turn.Err()
@@ -197,6 +214,9 @@ func (d *daemon) preflight(ctx context.Context, harness string) (reason string, 
 			reason = agent.ReasonCLIBroken
 		}
 		return reason, err.Error()
+	}
+	if acp {
+		return "", ""
 	}
 	var answer struct {
 		OK bool `json:"ok"`

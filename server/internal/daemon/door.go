@@ -898,10 +898,14 @@ func (d *Door) list(ctx context.Context, t target) ([]toolroute.Tool, error) {
 }
 
 // placeRouted writes a routed skill's folder into the harness's skills
-// folder as lyk-<name>, replacing any earlier copy.
+// folder as lyk-<name>, replacing any earlier copy. A CLI with no skills
+// folder reads the skill's sections in find_tools' answer instead.
 func placeRouted(harness, dir string, s toolroute.RoutedSkill) error {
 	if !agent.ValidSkillName(s.Name) {
 		return fmt.Errorf("%q is not a skill name", s.Name)
+	}
+	if !agent.HasSkillsFolder(harness) {
+		return nil
 	}
 
 	root, err := agent.OpenSkillsRoot(harness, dir, false)

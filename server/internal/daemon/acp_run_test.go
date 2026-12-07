@@ -1,0 +1,447 @@
+package daemon
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"lykeion/server/internal/apiclient"
+	"lykeion/server/internal/daemon/sandbox"
+	"lykeion/server/internal/science"
+	"lykeion/server/internal/toolroute"
+	"lykeion/server/pkg/agent"
+)
+
+// A fake ACP agent: the test binary re-run as
+// `--acp-fixture <scenario> <log> [provider args]`. It appends each method it
+// receives, and the door tools it sees, to <log>. It always offers HTTP MCP,
+// so the door is reached without the relay.
+func init() {
+	if len(os.Args) < 4 || os.Args[1] != "--acp-fixture" {
+		return
+	}
+	if slices.Contains(os.Args, "--version") {
+		fmt.Println("fixture 1.0.0")
+		os.Exit(0)
+	}
+	daemonACPFixture(os.Args[2], os.Args[3])
+	os.Exit(0)
+}
+
+func daemonACPFixture(scenario, logPath string) {
+	logf, _ := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	record := func(s string) { fmt.Fprintln(logf, s) }
+	enc := json.NewEncoder(os.Stdout)
+	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
+	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }
+	var door struct{ url, token string }
+	callDoor := func(fn func(*mcp.ClientSession)) {
+		c := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+		s, err := c.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: door.url, HTTPClient: &http.Client{Transport: bearer(door.token)}, DisableStandaloneSSE: true}, nil)
+		if err != nil {
+			record("door error " + err.Error())
+			return
+		}
+		defer s.Close()
+		tools, err := s.ListTools(context.Background(), nil)
+		if err != nil {
+			record("door error " + err.Error())
+			return
+		}
+		var names []string
+		for _, t := range tools.Tools {
+			names = append(names, t.Name)
+		}
+		slices.Sort(names)
+		record("tools " + strings.Join(names, ","))
+		fn(s)
+	}
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(nil, 1<<20)
+	for in.Scan() {
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				MCPServers []struct {
+					URL     string `json:"url"`
+					Headers []struct{ Name, Value string }
+				} `json:"mcpServers"`
+				Prompt []struct{ Text string } `json:"prompt"`
+			} `json:"params"`
+		}
+		json.Unmarshal(in.Bytes(), &m)
+		if m.Method != "" {
+			record(m.Method)
+		}
+		switch m.Method {
+		case "initialize":
+			reply(m.ID, map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"mcpCapabilities": map[string]bool{"http": true}}})
+		case "session/new":
+			if scenario == "auth" {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "Authentication required"}})
+				continue
+			}
+			if len(m.Params.MCPServers) == 1 {
+				door.url = m.Params.MCPServers[0].URL
+				for _, h := range m.Params.MCPServers[0].Headers {
+					if h.Name == "Authorization" {
+						door.token = strings.TrimPrefix(h.Value, "Bearer ")
+					}
+				}
+			}
+			reply(m.ID, map[string]any{"sessionId": "s-1", "models": map[string]any{
+				"currentModelId": "m1", "availableModels": []map[string]string{{"modelId": "m1", "name": "Model One"}}}})
+		case "session/prompt":
+			for _, p := range m.Params.Prompt {
+				if strings.Contains(p.Text, "ROLE-MARKER") {
+					record("role in prompt")
+				}
+			}
+			switch scenario {
+			case "submit":
+				callDoor(func(s *mcp.ClientSession) {
+					res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: "submit_output", Arguments: map[string]any{"done": true}})
+					if err != nil || res.IsError {
+						record(fmt.Sprintf("submit failed %v %v", res, err))
+					}
+				})
+			case "lab-edit":
+				callDoor(func(*mcp.ClientSession) {})
+				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "s-1", "update": map[string]any{
+					"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit notes.md", "kind": "edit", "status": "pending"}}})
+			}
+			reply(m.ID, map[string]string{"stopReason": "end_turn"})
+		default:
+			if len(m.ID) > 0 && m.Method != "" {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "method not found"}})
+			}
+		}
+	}
+}
+
+// acpFixtureBin is a provider binary that runs the fixture in scenario and
+// logs to log.
+func acpFixtureBin(t *testing.T, scenario, log string) string {
+	t.Helper()
+	self, err := os.Executable()
+	must(t, err)
+	bin := filepath.Join(os.Getenv("HOME"), "installation", "kimi")
+	must(t, os.MkdirAll(filepath.Dir(bin), 0o700))
+	must(t, os.WriteFile(bin, []byte(fmt.Sprintf("#!/bin/sh\nexec %q --acp-fixture %q %q \"$@\"\n", self, scenario, log)), 0o700))
+	return bin
+}
+
+func fixtureLog(t *testing.T, path string) string {
+	t.Helper()
+	b, _ := os.ReadFile(path)
+	return string(b)
+}
+
+func TestDetectFindsACPProviders(t *testing.T) {
+	bin := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(bin, "kimi"), []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("PATH", bin)
+	if got := Detect(); got["kimi"] != filepath.Join(bin, "kimi") {
+		t.Fatalf("%v", got)
+	}
+}
+
+func preflightACP(t *testing.T, scenario string) (*daemon, string, string) {
+	t.Helper()
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	preflightHome(t)
+	d := &daemon{cfg: Config{Home: t.TempDir(), StateDir: t.TempDir(), NewBackend: agent.New}}
+	log := filepath.Join(d.cacheDir(), "acp-fixture.log")
+	must(t, os.MkdirAll(d.cacheDir(), 0o700))
+	d.cfg.Harnesses = map[string]string{"kimi": acpFixtureBin(t, scenario, log)}
+	reason, detail := d.preflight(t.Context(), "kimi")
+	if reason != "" {
+		t.Logf("preflight: %s %s", reason, detail)
+	}
+	return d, reason, fixtureLog(t, log)
+}
+
+// The health check spends nothing on the person's account: it starts a
+// session and reads its models, and never prompts.
+func TestPreflightACPSendsNoPrompt(t *testing.T) {
+	d, reason, log := preflightACP(t, "ok")
+	if reason != "" || !strings.Contains(log, "initialize\n") || !strings.Contains(log, "session/new\n") || strings.Contains(log, "session/prompt") {
+		t.Fatalf("reason %q, agent saw:\n%s", reason, log)
+	}
+	d.mu.Lock()
+	models := d.models["kimi"]
+	d.mu.Unlock()
+	if len(models) != 1 || models[0].Value != "m1" {
+		t.Fatalf("models %v", models)
+	}
+	// A later model probe keeps what the health check found.
+	d.probeModels(t.Context())
+	if got := d.models["kimi"]; len(got) != 1 || got[0].Value != "m1" {
+		t.Fatalf("models after probe %v", got)
+	}
+}
+
+func TestPreflightACPSignIn(t *testing.T) {
+	if _, reason, _ := preflightACP(t, "auth"); reason != agent.ReasonSignIn {
+		t.Fatalf("reason %q", reason)
+	}
+}
+
+// acpRig is a daemon whose kimi is the fixture, against a server that takes
+// every hand-in.
+type acpRig struct {
+	d             *daemon
+	ws, owner, rt uuid.UUID
+	log           string
+	mu            sync.Mutex
+	handIns       []string
+}
+
+func newACPRig(t *testing.T, scenario string) *acpRig {
+	t.Helper()
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	g := &acpRig{ws: uuid.New(), owner: uuid.New(), rt: uuid.New()}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/hand-in"):
+			b, _ := io.ReadAll(r.Body)
+			g.mu.Lock()
+			g.handIns = append(g.handIns, string(b))
+			g.mu.Unlock()
+			fmt.Fprint(w, `{"accepted":true}`)
+		case strings.HasSuffix(r.URL.Path, "/start") && r.URL.Query().Has("lab_history"):
+			fmt.Fprint(w, `{"Prompt":"What changed?"}`)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	state := filepath.Join(home, ".lyk", "daemon")
+	runRoot := filepath.Join(home, ".lyk", "runs")
+	must(t, os.MkdirAll(runRoot, 0o700))
+	g.d = &daemon{cfg: Config{Home: runRoot, StateDir: state, Server: srv.URL, NewBackend: agent.New}, api: &apiclient.Client{Server: srv.URL}, ownerOf: map[uuid.UUID]uuid.UUID{g.rt: g.owner}}
+	g.d.out = &Outbox{Dir: filepath.Join(state, "outbox")}
+	g.d.messages = &Outbox{Dir: filepath.Join(state, "messages")}
+	g.d.scopes = map[string]bool{}
+	must(t, os.MkdirAll(g.d.cacheDir(), 0o700))
+	g.log = filepath.Join(g.d.cacheDir(), "acp-fixture.log")
+	g.d.cfg.Harnesses = map[string]string{"kimi": acpFixtureBin(t, scenario, g.log)}
+	return g
+}
+
+func (g *acpRig) run(t *testing.T, kind, role, schema string) Report {
+	t.Helper()
+	cl := claimed{Token: "ltk_run", OutputSchema: schema}
+	cl.AgentRun.ID, cl.AgentRun.WorkspaceID, cl.AgentRun.ResponsibleUserID = uuid.New(), g.ws, g.owner
+	cl.AgentRun.RuntimeID = &g.rt
+	cl.AgentRun.Harness, cl.AgentRun.Attempt = "kimi", 1
+	cl.AgentRun.Kind, cl.AgentRun.Skill, cl.AgentRun.Prompt = kind, role, "Do the stage."
+	must(t, g.d.runAgentRun(t.Context(), cl))
+	report, err := readReport(g.d.out.file(Report{AgentRunID: cl.AgentRun.ID, Attempt: 1}))
+	must(t, err)
+	return report
+}
+
+const doneSchema = `{"type":"object","properties":{"done":{"type":"boolean"}},"required":["done"],"additionalProperties":false}`
+
+// An ACP provider hands in through the door's submit_output, and the daemon
+// posts that answer as the run's hand-in.
+func TestACPStageRunHandsInThroughDoor(t *testing.T) {
+	g := newACPRig(t, "submit")
+	report := g.run(t, "role", "# Role ROLE-MARKER", doneSchema)
+	log := fixtureLog(t, g.log)
+	if report.Kind != "complete" {
+		t.Fatalf("run %s %s %s\nagent saw:\n%s", report.Kind, report.FailureReason, report.Error, log)
+	}
+	if !strings.Contains(log, "submit_output") || !strings.Contains(log, "role in prompt") {
+		t.Fatalf("agent saw:\n%s", log)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.handIns) != 1 || !strings.Contains(g.handIns[0], `"hand_in":{"done":true}`) {
+		t.Fatalf("hand-ins %q", g.handIns)
+	}
+}
+
+// A lab question's ACP provider sees only the lab's call_tool and its
+// hand-in, and any tool of its own is a breach.
+func TestACPLabRunOnlyCallTool(t *testing.T) {
+	g := newACPRig(t, "lab-edit")
+	report := g.run(t, "aristotle", "", doneSchema)
+	log := fixtureLog(t, g.log)
+	if !strings.Contains(log, "tools call_tool,submit_output\n") {
+		t.Fatalf("agent saw:\n%s", log)
+	}
+	if report.Kind != "fail" || report.FailureReason != agent.ReasonFenceBreach {
+		t.Fatalf("run %s %s %s", report.Kind, report.FailureReason, report.Error)
+	}
+}
+
+// setSkillsDir gives kimi a skills folder for one test.
+func setSkillsDir(t *testing.T, dir string) {
+	i := slices.IndexFunc(agent.Providers, func(p agent.Provider) bool { return p.Key == "kimi" })
+	old := agent.Providers[i].SkillsDir
+	agent.Providers[i].SkillsDir = dir
+	t.Cleanup(func() { agent.Providers[i].SkillsDir = old })
+}
+
+func TestPlaceRoutedACPSkills(t *testing.T) {
+	s := toolroute.RoutedSkill{Name: "plots", Sections: []science.Section{{Heading: "Use", Text: "PLOT-SECTION"}}, Folder: skillFolder(t, map[string]string{"SKILL.md": "---\nname: plots\ndescription: d\n---\nbody"})}
+	t.Run("skills folder", func(t *testing.T) {
+		setSkillsDir(t, ".kimi/skills")
+		run := t.TempDir()
+		must(t, placeRouted("kimi", run, s))
+		must(t, placeClaimedSkills("kimi", run, []toolroute.RoutedSkill{s}))
+		if _, err := os.Stat(filepath.Join(run, ".kimi", "skills", agent.PinnedName("plots"), "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("through the door", func(t *testing.T) {
+		setSkillsDir(t, "")
+		run := t.TempDir()
+		must(t, placeRouted("kimi", run, s))
+		must(t, placeClaimedSkills("kimi", run, []toolroute.RoutedSkill{s}))
+		if entries, _ := os.ReadDir(run); len(entries) != 0 {
+			t.Fatalf("wrote %v", entries)
+		}
+		// Its staged skills reach it in the prompt instead.
+		if note := skillsNote("kimi", []toolroute.RoutedSkill{s}); !strings.Contains(note, "PLOT-SECTION") {
+			t.Fatalf("note %q", note)
+		}
+		skill, _ := json.Marshal(map[string]any{"skills": []toolroute.RoutedSkill{s}, "tools": []any{}})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(skill)
+		}))
+		t.Cleanup(srv.Close)
+		d := &Door{Server: srv.URL, RunToken: "ltk_run", HandIn: true, Harness: "kimi", Child: func() agent.ExecOptions { return agent.ExecOptions{Dir: run} }}
+		must(t, d.Start())
+		t.Cleanup(d.Close)
+		got, err := doorTool(t, d, "find_tools", map[string]any{"need": "plot"})
+		if err != nil || !strings.Contains(got, "plots") || !strings.Contains(got, "PLOT-SECTION") {
+			t.Fatalf("find_tools %q %v", got, err)
+		}
+		if entries, _ := os.ReadDir(run); len(entries) != 0 {
+			t.Fatalf("wrote %v", entries)
+		}
+	})
+}
+
+// A guest's ACP run gets a home of its own for that run, and only for a
+// provider whose sign-in can be lent; the owner's ACP homes stay hidden.
+func TestGuestPolicyACPHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	d := &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
+	guest := uuid.NewString()
+	run := filepath.Join(d.cfg.Home, "run-1")
+	must(t, os.MkdirAll(run, 0o700))
+	for _, tc := range []struct {
+		key, config string
+		ok          bool
+	}{
+		{"grok", guestACPHome(d.cfg.StateDir, guest, "run-1", "grok"), true},
+		{"grok", guestACPHome(d.cfg.StateDir, guest, "run-2", "grok"), false},
+		{"grok", filepath.Join(d.cfg.StateDir, "guests", guest, "grok"), false},
+		{"kimi", guestACPHome(d.cfg.StateDir, guest, "run-1", "kimi"), false},
+	} {
+		must(t, os.MkdirAll(tc.config, 0o700))
+		p, err := d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: tc.config, Write: []string{tc.config}}, guest)
+		if (err == nil) != tc.ok {
+			t.Fatalf("%s at %s: %v", tc.key, tc.config, err)
+		}
+		if err != nil {
+			continue
+		}
+		for _, path := range []string{filepath.Join(home, ".grok"), filepath.Join(home, ".kimi-code"), filepath.Join(home, ".grok", "sessions"), filepath.Join(home, ".local", "share", "opencode", "storage")} {
+			if !slices.Contains(p.Hidden, path) {
+				t.Errorf("owner's %s not hidden from a guest", path)
+			}
+		}
+	}
+}
+
+func TestGuestACPRunRefusedWithoutLendableSignIn(t *testing.T) {
+	g := newACPRig(t, "submit")
+	cl := claimed{Token: "ltk_run", OutputSchema: doneSchema}
+	cl.AgentRun.ID, cl.AgentRun.WorkspaceID, cl.AgentRun.ResponsibleUserID = uuid.New(), g.ws, uuid.New()
+	cl.AgentRun.RuntimeID = &g.rt
+	cl.AgentRun.Harness, cl.AgentRun.Attempt, cl.AgentRun.Kind = "kimi", 1, "role"
+	must(t, g.d.runAgentRun(t.Context(), cl))
+	report, err := readReport(g.d.out.file(Report{AgentRunID: cl.AgentRun.ID, Attempt: 1}))
+	must(t, err)
+	if report.Kind != "fail" || report.Error != "Kimi Code can't run on shared machines: its sign-in can't be lent" {
+		t.Fatalf("%s %q", report.Kind, report.Error)
+	}
+	if fixtureLog(t, g.log) != "" {
+		t.Fatal("the CLI started")
+	}
+}
+
+// On macOS an own-machine ACP run may refresh its sign-in file in place or
+// by replacing it, and nothing else in the account's config folder.
+func TestACPSignInFileWritableInSandbox(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("WriteFiles grants are macOS's")
+	}
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	grok := filepath.Join(home, ".grok")
+	must(t, os.MkdirAll(filepath.Join(grok, "sessions"), 0o700))
+	must(t, os.WriteFile(filepath.Join(grok, "auth.json"), []byte("{}"), 0o600))
+	must(t, os.WriteFile(filepath.Join(grok, "config.toml"), []byte("personal"), 0o600))
+	scratch := t.TempDir()
+	run := filepath.Join(scratch, "run")
+	must(t, os.MkdirAll(run, 0o700))
+	paths, err := agent.SandboxPaths("grok", home, run, "", "darwin")
+	must(t, err)
+	paths.Keychain = false
+	d := &daemon{cfg: Config{Home: scratch, StateDir: t.TempDir()}}
+	probe := func(script string) error {
+		cmd, err := d.cliSandbox(run, nil, false)(t.Context(), paths, "/bin/sh", "-c", script)
+		must(t, err)
+		cmd.Dir = run
+		return cmd.Run()
+	}
+	auth := filepath.Join(grok, "auth.json")
+	if err := probe("echo '{\"t\":1}' > " + strconv.Quote(auth)); err != nil {
+		t.Errorf("sign-in not writable in place: %v", err)
+	}
+	if err := probe("rm -f " + strconv.Quote(auth) + " && echo x > " + strconv.Quote(auth)); err != nil {
+		t.Errorf("sign-in not replaceable: %v", err)
+	}
+	if err := probe("echo x > " + strconv.Quote(filepath.Join(grok, "sessions", "s1"))); err != nil {
+		t.Errorf("state folder not writable: %v", err)
+	}
+	for _, path := range []string{filepath.Join(grok, "config.toml"), filepath.Join(grok, "mcp.json")} {
+		if probe("echo x > "+strconv.Quote(path)) == nil {
+			t.Errorf("wrote %s", path)
+		}
+	}
+}

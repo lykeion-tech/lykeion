@@ -14,6 +14,11 @@ func SessionReachable(harness, session string, configHome ...string) bool {
 	if !sessionToken.MatchString(session) {
 		return false
 	}
+	// An ACP provider's store is its own: session/load answers, and a
+	// refusal starts a fresh session.
+	if IsACP(harness) {
+		return true
+	}
 	home := accountHome(harness)
 	if len(configHome) != 0 {
 		home = runConfigHome(harness, configHome[0])

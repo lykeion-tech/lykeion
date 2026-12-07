@@ -143,6 +143,7 @@ type claimed struct {
 type daemon struct {
 	modelProbeMu sync.Mutex
 	models       map[string][]agent.Model
+	acpModels    map[string][]agent.Model // from ACP health checks
 	chatsMu      sync.Mutex
 	chats        map[uuid.UUID]*chatHost
 	coreActive   map[string]bool

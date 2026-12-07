@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"os/exec"
 	"slices"
 
@@ -33,6 +34,32 @@ func (d *daemon) probeModels(ctx context.Context) {
 		models[h] = list
 	}
 	d.mu.Lock()
+	// An ACP provider's models come from its health check's session.
+	for h, list := range d.acpModels {
+		if _, ok := d.cfg.Harnesses[h]; ok {
+			models[h] = list
+		}
+	}
 	d.models = models
 	d.mu.Unlock()
+}
+
+// setACPModels keeps the models an ACP provider's health check reported, for
+// the runtime-models report.
+func (d *daemon) setACPModels(harness string, list []agent.Model) {
+	if list == nil {
+		list = []agent.Model{}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.acpModels == nil {
+		d.acpModels = map[string][]agent.Model{}
+	}
+	d.acpModels[harness] = list
+	models := maps.Clone(d.models)
+	if models == nil {
+		models = map[string][]agent.Model{}
+	}
+	models[harness] = list
+	d.models = models
 }

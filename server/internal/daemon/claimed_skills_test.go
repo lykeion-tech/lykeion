@@ -70,12 +70,12 @@ func TestARunWithNoSkillsStillHasTheFolderItsCLIWatches(t *testing.T) {
 // The CLI lists a staged skill as lyk-<name>, so the run is told which of
 // those is which skill its Team names.
 func TestTheRunIsToldItsSkillsByTheNamesItsCLIShows(t *testing.T) {
-	got := skillsNote([]toolroute.RoutedSkill{{Name: "claim-check"}, {Name: "evidence-brief"}})
+	got := skillsNote("claude", []toolroute.RoutedSkill{{Name: "claim-check"}, {Name: "evidence-brief"}})
 	want := "\n\nYour skills are installed under these names: `lyk-claim-check` (the Team calls it claim-check), `lyk-evidence-brief` (the Team calls it evidence-brief). Use one when its task comes up."
 	if got != want {
 		t.Fatalf("note %q", got)
 	}
-	if skillsNote(nil) != "" {
+	if skillsNote("claude", nil) != "" {
 		t.Fatal("a run with no skills is told about skills")
 	}
 }

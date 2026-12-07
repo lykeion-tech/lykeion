@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"lykeion/server/internal/daemon"
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/daemon/sandbox"
+	"lykeion/server/pkg/agent"
 )
 
 type daemonOwner struct {
@@ -180,7 +182,8 @@ func scratchHome() (string, error) {
 func daemonCmd(e *env) *cobra.Command {
 	d := &cobra.Command{Use: "daemon", Short: "Run agents on this machine for your cards"}
 	var slots int
-	var claudeBin, codexBin, ownerNonce string
+	var ownerNonce string
+	bins := map[string]*string{}
 	var forDur time.Duration
 	run := &cobra.Command{Use: "run", Short: "Run in the foreground", RunE: func(cmd *cobra.Command, _ []string) error {
 		if err := e.signedIn(); err != nil {
@@ -191,19 +194,15 @@ func daemonCmd(e *env) *cobra.Command {
 			return fmt.Errorf("scratch home: %w", err)
 		}
 		h := daemon.Detect()
-		if claudeBin != "" {
-			bin, err := exec.LookPath(claudeBin)
-			if err != nil {
-				return fmt.Errorf("--claude-bin: %w", err)
+		for _, p := range agent.Providers {
+			if *bins[p.Key] == "" {
+				continue
 			}
-			h["claude"] = bin
-		}
-		if codexBin != "" {
-			bin, err := exec.LookPath(codexBin)
+			bin, err := exec.LookPath(*bins[p.Key])
 			if err != nil {
-				return fmt.Errorf("--codex-bin: %w", err)
+				return fmt.Errorf("--%s-bin: %w", p.Key, err)
 			}
-			h["codex"] = bin
+			h[p.Key] = bin
 		}
 
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -243,8 +242,9 @@ func daemonCmd(e *env) *cobra.Command {
 		return daemon.Run(ctx, cfg)
 	}}
 	run.Flags().IntVar(&slots, "slots", daemon.DefaultSlots, "agent runs at once")
-	run.Flags().StringVar(&claudeBin, "claude-bin", "", "path to claude")
-	run.Flags().StringVar(&codexBin, "codex-bin", "", "path to codex")
+	for _, p := range agent.Providers {
+		bins[p.Key] = run.Flags().String(p.Key+"-bin", "", "path to "+p.Bin)
+	}
 
 	run.Flags().DurationVar(&forDur, "for", 0, "stop after this long")
 	run.Flags().StringVar(&ownerNonce, "owner-nonce", "", "background ownership nonce")
@@ -374,14 +374,23 @@ func daemonCmd(e *env) *cobra.Command {
 }
 
 type prerequisiteReport struct {
-	Sandbox      bool   `json:"sandbox"`
-	Claude       bool   `json:"claude"`
-	Codex        bool   `json:"codex"`
-	SandboxIssue string `json:"sandbox_issue,omitempty"`
+	Sandbox bool `json:"sandbox"`
+	Claude  bool `json:"claude"`
+	Codex   bool `json:"codex"`
+	// Providers is every CLI found, by registry key; older desktop builds
+	// read only claude and codex.
+	Providers    []string `json:"providers"`
+	SandboxIssue string   `json:"sandbox_issue,omitempty"`
 }
 
 func prerequisiteFacts(sandboxErr error, tools map[string]string) prerequisiteReport {
-	report := prerequisiteReport{Sandbox: sandboxErr == nil, Claude: tools["claude"] != "", Codex: tools["codex"] != ""}
+	report := prerequisiteReport{Sandbox: sandboxErr == nil, Claude: tools["claude"] != "", Codex: tools["codex"] != "", Providers: []string{}}
+	for key, bin := range tools {
+		if bin != "" {
+			report.Providers = append(report.Providers, key)
+		}
+	}
+	slices.Sort(report.Providers)
 	if errors.Is(sandboxErr, accountlookup.ErrUnavailable) {
 		report.SandboxIssue = "account_lookup"
 	} else if errors.Is(sandboxErr, sandbox.ErrSelectedHome) {

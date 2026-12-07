@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -18,6 +19,7 @@ import (
 
 	"lykeion/server/internal/accountlookup"
 	"lykeion/server/internal/daemon/sandbox"
+	"lykeion/server/pkg/agent"
 )
 
 func TestDaemonPrerequisitesWithoutDaemonOrCredentials(t *testing.T) {
@@ -44,12 +46,12 @@ func TestDaemonPrerequisitesWithoutDaemonOrCredentials(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	var facts map[string]bool
+	var facts map[string]json.RawMessage
 	if err := json.Unmarshal(out.Bytes(), &facts); err != nil {
 		t.Fatal(err)
 	}
-	if len(facts) != 3 || !facts["codex"] || facts["claude"] || facts["sandbox"] {
-		t.Fatalf("unexpected prerequisites: %v", facts)
+	if len(facts) != 4 || string(facts["codex"]) != "true" || string(facts["claude"]) != "false" || string(facts["sandbox"]) != "false" || string(facts["providers"]) != `["codex"]` {
+		t.Fatalf("unexpected prerequisites: %s", out.String())
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("provider executed during discovery")
@@ -62,10 +64,10 @@ func TestPrerequisiteFactsExposeOnlyAccountIssueCode(t *testing.T) {
 		failure error
 		want    string
 	}{
-		{"ready", nil, `{"sandbox":true,"claude":true,"codex":false}`},
-		{"account lookup", fmt.Errorf("private path: %w", accountlookup.ErrUnavailable), `{"sandbox":false,"claude":true,"codex":false,"sandbox_issue":"account_lookup"}`},
-		{"other failure", errors.New("private: sensitive"), `{"sandbox":false,"claude":true,"codex":false}`},
-		{"selected home", sandbox.ErrSelectedHome, `{"sandbox":false,"claude":true,"codex":false,"sandbox_issue":"selected_home"}`},
+		{"ready", nil, `{"sandbox":true,"claude":true,"codex":false,"providers":["claude"]}`},
+		{"account lookup", fmt.Errorf("private path: %w", accountlookup.ErrUnavailable), `{"sandbox":false,"claude":true,"codex":false,"providers":["claude"],"sandbox_issue":"account_lookup"}`},
+		{"other failure", errors.New("private: sensitive"), `{"sandbox":false,"claude":true,"codex":false,"providers":["claude"]}`},
+		{"selected home", sandbox.ErrSelectedHome, `{"sandbox":false,"claude":true,"codex":false,"providers":["claude"],"sandbox_issue":"selected_home"}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			raw, err := json.Marshal(prerequisiteFacts(tt.failure, map[string]string{"claude": "/fixture"}))
@@ -73,6 +75,30 @@ func TestPrerequisiteFactsExposeOnlyAccountIssueCode(t *testing.T) {
 				t.Fatalf("facts %s: %v", raw, err)
 			}
 		})
+	}
+}
+
+// Older desktop builds read claude and codex; newer ones read providers.
+func TestPrerequisitesListsProviders(t *testing.T) {
+	r := prerequisiteFacts(nil, map[string]string{"kimi": "/k", "claude": "/c"})
+	if !r.Claude || r.Codex || !slices.Equal(r.Providers, []string{"claude", "kimi"}) {
+		t.Fatalf("%+v", r)
+	}
+	if raw, _ := json.Marshal(prerequisiteFacts(nil, nil)); !strings.Contains(string(raw), `"providers":[]`) {
+		t.Fatalf("no CLI: %s", raw)
+	}
+}
+
+// Every registry provider can be pointed at its own binary.
+func TestDaemonRunHasABinFlagPerProvider(t *testing.T) {
+	run, _, err := Root(strings.NewReader(""), &bytes.Buffer{}).Find([]string{"daemon", "run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range agent.Providers {
+		if run.Flags().Lookup(p.Key+"-bin") == nil {
+			t.Errorf("no --%s-bin", p.Key)
+		}
 	}
 }
 

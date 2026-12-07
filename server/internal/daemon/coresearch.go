@@ -684,7 +684,7 @@ func (d *daemon) runCoresearchTurn(ctx context.Context, c claimed) (localErr err
 		fail(errors.New("Coresearch requires the responsible user's own runtime"))
 		return nil
 	}
-	if c.AgentRun.Harness != "claude" && c.AgentRun.Harness != "codex" {
+	if _, ok := agent.ProviderByKey(c.AgentRun.Harness); !ok {
 		fail(agent.ErrHarnessRemoved)
 		return nil
 	}
@@ -785,6 +785,13 @@ func (d *daemon) runCoresearchTurn(ctx context.Context, c claimed) (localErr err
 	opts := agent.ExecOptions{Coresearch: true, WebSearch: true, Aristotle: c.Coresearch.Aristotle, SourcesURL: d.sourcesURL(), Dir: h.dir, ScratchReservation: reservation, Sandbox: d.cliSandboxWithRetention(h.dir, study, false, "", nil, cliDir), MCPToken: c.Token, CacheDir: d.cacheDir(), OnMessage: sink, Env: []string{"LYK_TOKEN=" + c.Token, "LYK_SERVER=" + d.cfg.Server, "LYK_CONFIG=" + filepath.Join(h.dir, ".lyk", "config.json")}}
 	if c.Coresearch.Aristotle {
 		opts.Model = c.AgentRun.RequestedModel
+	}
+	if agent.IsACP(c.AgentRun.Harness) {
+		// A CLI that takes only stdio MCP servers reaches the door through
+		// `lyk door-relay`. Coresearch has no fence: ACPPermit allows each
+		// request once, and the OS sandbox is the boundary, as for Claude
+		// and Codex.
+		opts.RelayBin = self
 	}
 	opts.Env = append(opts.Env, "PATH="+cliDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if study != nil {
