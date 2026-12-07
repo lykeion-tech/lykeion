@@ -68,6 +68,15 @@ func acpFixture(scenario string) {
 				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "Authentication required"}})
 				continue
 			}
+			if scenario == "config-models" {
+				// Session config options; models in a group, as the spec allows.
+				reply(m.ID, map[string]any{"sessionId": "s-new", "configOptions": []map[string]any{
+					{"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "ask", "options": []map[string]string{{"value": "ask", "name": "Ask"}}},
+					{"id": "llm", "name": "Model", "category": "model", "type": "select", "currentValue": "c1", "options": []map[string]any{
+						{"value": "c1", "name": "Config One"},
+						{"group": "more", "name": "More", "options": []map[string]string{{"value": "c2", "name": "Config Two", "description": "second"}}}}}}})
+				continue
+			}
 			reply(m.ID, map[string]any{"sessionId": "s-new", "models": map[string]any{
 				"currentModelId": "m1", "availableModels": []map[string]string{{"modelId": "m1", "name": "Model One"}}}})
 		case "session/load":
@@ -77,7 +86,7 @@ func acpFixture(scenario string) {
 			}
 			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "replayed"}})
 			reply(m.ID, nil)
-		case "session/set_model":
+		case "session/set_model", "session/set_config_option":
 			reply(m.ID, map[string]any{})
 		case "session/prompt":
 			prompts++

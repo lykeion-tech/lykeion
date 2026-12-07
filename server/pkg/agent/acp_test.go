@@ -246,11 +246,27 @@ func TestACPPermitNeverAllowAlways(t *testing.T) {
 		{ExecOptions{}, "fetch", "x", opts, "ro"},
 		{ExecOptions{WebSearch: true}, "fetch", "x", opts, "ao"},
 		{ExecOptions{Coresearch: true}, "other", "x", opts, "ao"},
+		// Door calls a CLI reports as kind other, by title.
+		{ExecOptions{}, "other", "lyk_door: call_tool", opts, "ao"},
+		{ExecOptions{}, "other", "submit_output", opts, "ao"},
+		{ExecOptions{}, "", "submit_output", opts, "ao"},
+		{ExecOptions{}, "other", "mcp__lyk_door__run_code", opts, "ao"},
+		{ExecOptions{}, "other", " lyk_door/find_tools ", opts, "ao"},
+		{ExecOptions{}, "other", "web_browse", opts, "ro"},
+		{ExecOptions{}, "other", "mcp__other__run_code", opts, "ro"},
+		{ExecOptions{}, "other", "run_code_elsewhere", opts, "ro"},
+		{ExecOptions{}, "fetch", "lyk_door fetch", opts, "ro"},
+		{ExecOptions{WebSearch: true}, "fetch", "lyk_door fetch", opts, "ao"},
+		{ExecOptions{ReadOnly: true}, "execute", "lyk_door: run_code", opts, "ro"},
+		{ExecOptions{Lab: true}, "other", "call_tool", opts, "ao"},
+		{ExecOptions{Lab: true}, "other", "run_code", opts, "ao"},
+		{ExecOptions{Lab: true}, "other", "web_browse", opts, "ro"},
+		{ExecOptions{Lab: true}, "fetch", "lyk_door fetch", opts, "ro"},
 		{ExecOptions{}, "read", "x", []ACPOption{{"aa", "allow_always"}, {"ra", "reject_always"}}, "ra"},
 		{ExecOptions{}, "read", "x", []ACPOption{{"aa", "allow_always"}}, ""},
 	} {
 		if got := ACPPermit(c.o, p, c.kind, c.title, c.options); got != c.want {
-			t.Errorf("%+v %s: got %q, want %q", c.o, c.kind, got, c.want)
+			t.Errorf("lab=%v readOnly=%v web=%v coresearch=%v %q %q: got %q, want %q", c.o.Lab, c.o.ReadOnly, c.o.WebSearch, c.o.Coresearch, c.kind, c.title, got, c.want)
 		}
 	}
 }
@@ -327,14 +343,65 @@ func TestACPKillsProcessGroup(t *testing.T) {
 	}
 }
 
+// Antigravity always gets the door over HTTP, which its docs say needs a
+// process per session, in one launch.
 func TestACPHTTPDoorAddsProcessPerSession(t *testing.T) {
-	for scenario, want := range map[string]bool{"http-mcp": true, "stdio-mcp": false} {
+	for _, scenario := range []string{"http-mcp", "stdio-mcp"} {
 		o, out := acpOptions(t)
 		if _, res := runACPFixture(t, "antigravity", scenario, o); res.Err != nil {
 			t.Fatalf("%s: %v", scenario, res.Err)
 		}
-		if got := slices.Contains(acpArgv(acpRecords(t, out)), "--process-per-session"); got != want {
-			t.Fatalf("%s: --process-per-session %v", scenario, got)
+		rs := acpRecords(t, out)
+		launches := 0
+		for _, r := range rs {
+			if r.Argv != nil {
+				launches++
+			}
+		}
+		var params struct{ MCPServers []struct{ Type string } }
+		json.Unmarshal(acpFind(rs, "session/new")[0].Params, &params)
+		if launches != 1 || !slices.Contains(acpArgv(rs), "--process-per-session") || len(params.MCPServers) != 1 || params.MCPServers[0].Type != "http" {
+			t.Fatalf("%s: launches %d argv %v servers %+v", scenario, launches, acpArgv(rs), params.MCPServers)
+		}
+	}
+	// Without a door there is no HTTP server to need the flag.
+	o, out := acpOptions(t)
+	o.DoorURL = ""
+	runACPFixture(t, "antigravity", "ok", o)
+	if slices.Contains(acpArgv(acpRecords(t, out)), "--process-per-session") {
+		t.Fatal("flag without a door")
+	}
+}
+
+// Both model shapes: legacy session models (session/set_model) and session
+// config options of category model (session/set_config_option).
+func TestACPModelShapes(t *testing.T) {
+	for _, c := range []struct {
+		scenario, model, method, params string
+		probed                          []Model
+	}{
+		{"ok", "m1", "session/set_model", `"modelId":"m1"`, []Model{{Value: "m1", Label: "Model One"}}},
+		{"config-models", "c2", "session/set_config_option", `"configId":"llm"`, []Model{{Value: "c1", Label: "Config One"}, {Value: "c2", Label: "Config Two", Description: "second"}}},
+	} {
+		o, out := acpOptions(t)
+		o.Model = c.model
+		_, res := runACPFixture(t, "opencode", c.scenario, o)
+		if res.Err != nil || res.Model != c.model {
+			t.Fatalf("%s: %+v", c.scenario, res)
+		}
+		set := acpFind(acpRecords(t, out), c.method)
+		if len(set) != 1 || !strings.Contains(string(set[0].Params), c.params) || !strings.Contains(string(set[0].Params), `"`+c.model+`"`) {
+			t.Fatalf("%s: %s calls %+v", c.scenario, c.method, set)
+		}
+		// Without a chosen model the run reports the session's current one.
+		o, _ = acpOptions(t)
+		if _, res := runACPFixture(t, "opencode", c.scenario, o); res.Model != c.probed[0].Value {
+			t.Fatalf("%s: current model %q", c.scenario, res.Model)
+		}
+		o, _ = acpOptions(t)
+		models, reason, err := ACPProbe(t.Context(), acpFixtureProvider("opencode", c.scenario).Provider, os.Args[0], o)
+		if err != nil || reason != "" || !slices.Equal(models, c.probed) {
+			t.Fatalf("%s: probe %+v %q %v", c.scenario, models, reason, err)
 		}
 	}
 }

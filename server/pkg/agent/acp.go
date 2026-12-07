@@ -39,9 +39,13 @@ type acpInit struct {
 	} `json:"agentCapabilities"`
 }
 
+// acpNewSession is session/new's answer; session/load's carries the same
+// model fields. Models come either as the legacy session models or as a
+// session config option of category model.
 type acpNewSession struct {
-	SessionID string `json:"sessionId"`
-	Models    struct {
+	SessionID     string            `json:"sessionId"`
+	ConfigOptions []acpConfigOption `json:"configOptions"`
+	Models        struct {
 		CurrentModelID  string `json:"currentModelId"`
 		AvailableModels []struct {
 			ModelID     string `json:"modelId"`
@@ -49,6 +53,64 @@ type acpNewSession struct {
 			Description string `json:"description"`
 		} `json:"availableModels"`
 	} `json:"models"`
+}
+
+type acpConfigValue struct {
+	Value       string `json:"value"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+type acpConfigOption struct {
+	ID           string `json:"id"`
+	Category     string `json:"category"`
+	CurrentValue string `json:"currentValue"`
+	// Options are values, or groups of values.
+	Options []struct {
+		acpConfigValue
+		Options []acpConfigValue `json:"options"`
+	} `json:"options"`
+}
+
+func (s acpNewSession) modelOption() *acpConfigOption {
+	for i := range s.ConfigOptions {
+		if s.ConfigOptions[i].Category == "model" {
+			return &s.ConfigOptions[i]
+		}
+	}
+	return nil
+}
+
+func (s acpNewSession) current() string {
+	if opt := s.modelOption(); opt != nil {
+		return opt.CurrentValue
+	}
+	return s.Models.CurrentModelID
+}
+
+func (s acpNewSession) models() []Model {
+	var values []acpConfigValue
+	if opt := s.modelOption(); opt != nil {
+		for _, v := range opt.Options {
+			if v.Value != "" {
+				values = append(values, v.acpConfigValue)
+			}
+			values = append(values, v.Options...)
+		}
+	} else {
+		for _, m := range s.Models.AvailableModels {
+			values = append(values, acpConfigValue{m.ModelID, m.Name, m.Description})
+		}
+	}
+	var models []Model
+	for _, v := range values {
+		label := v.Name
+		if label == "" {
+			label = v.Value
+		}
+		models = append(models, Model{Value: v.Value, Label: label, Description: v.Description})
+	}
+	return models
 }
 
 // acpRun is one launched agent: the connection, and the state its output
@@ -76,10 +138,13 @@ func (a ACP) bin() string {
 	return a.Provider.Bin
 }
 
-func (a ACP) args(httpDoor bool) []string {
+// alwaysHTTPDoor: Antigravity's docs give it HTTP MCP servers, which need a
+// process per session, a flag that must be on argv before initialize.
+func (a ACP) alwaysHTTPDoor() bool { return a.Provider.Key == "antigravity" }
+
+func (a ACP) args(o ExecOptions) []string {
 	args := slices.Clone(a.Provider.Args)
-	// Antigravity's docs say HTTP MCP servers need a process per session.
-	if httpDoor && a.Provider.Key == "antigravity" {
+	if o.DoorURL != "" && a.alwaysHTTPDoor() {
 		args = append(args, "--process-per-session")
 	}
 	return args
@@ -157,30 +222,14 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 }
 
 func (a ACP) Execute(ctx context.Context, prompt string, o ExecOptions) (*Session, error) {
-	httpDoor := false
-	if a.Provider.Key == "antigravity" && o.DoorURL != "" {
-		// The flag goes on the command line, before initialize says whether
-		// the agent takes HTTP MCP, so a first launch asks only that.
-		probe := o
-		probe.OnMessage = func(Message) error { return nil }
-		s, err := a.launch(ctx, probe, a.args(false), func(ctx context.Context, r *acpRun) Result {
-			init, err := r.initialize(ctx)
-			httpDoor = err == nil && init.AgentCapabilities.MCPCapabilities.HTTP
-			return Result{Err: err}
-		})
-		if err != nil {
-			return nil, err
-		}
-		<-s.Done
-	}
-	return a.launch(ctx, o, a.args(httpDoor), func(ctx context.Context, r *acpRun) Result { return r.drive(ctx, prompt) })
+	return a.launch(ctx, o, a.args(o), func(ctx context.Context, r *acpRun) Result { return r.drive(ctx, prompt) })
 }
 
 // ACPProbe is the no-prompt health check: initialize + session/new + close.
 func ACPProbe(ctx context.Context, p Provider, bin string, o ExecOptions) (models []Model, reason string, err error) {
 	a := ACP{Provider: p, Bin: bin}
 	o.OnMessage = func(Message) error { return nil }
-	s, err := a.launch(ctx, o, a.args(false), func(ctx context.Context, r *acpRun) Result {
+	s, err := a.launch(ctx, o, a.args(o), func(ctx context.Context, r *acpRun) Result {
 		init, err := r.initialize(ctx)
 		if err != nil {
 			return r.failed(ctx, err)
@@ -193,13 +242,7 @@ func ACPProbe(ctx context.Context, p Provider, bin string, o ExecOptions) (model
 		if err := r.startCall(ctx, "session/new", map[string]any{"cwd": r.o.Dir, "mcpServers": servers}, &s); err != nil {
 			return r.failed(ctx, err)
 		}
-		for _, m := range s.Models.AvailableModels {
-			label := m.Name
-			if label == "" {
-				label = m.ModelID
-			}
-			models = append(models, Model{Value: m.ModelID, Label: label, Description: m.Description})
-		}
+		models = s.models()
 		return Result{}
 	})
 	if err != nil {
@@ -243,7 +286,7 @@ func (r *acpRun) door(init acpInit) ([]any, error) {
 	if o.DoorURL == "" {
 		return []any{}, nil
 	}
-	if init.AgentCapabilities.MCPCapabilities.HTTP {
+	if init.AgentCapabilities.MCPCapabilities.HTTP || r.a.alwaysHTTPDoor() {
 		return []any{map[string]any{"type": "http", "name": doorServer, "url": o.DoorURL,
 			"headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + o.DoorToken}}}}, nil
 	}
@@ -293,7 +336,7 @@ func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
 	if err != nil {
 		return r.failed(ctx, err)
 	}
-	model := o.Model
+	var s acpNewSession
 	if o.Resume != "" {
 		if !init.AgentCapabilities.LoadSession {
 			return Result{Err: errResumeRefused, ResumeRefused: true}
@@ -301,7 +344,7 @@ func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
 		r.mu.Lock()
 		r.replay = true
 		r.mu.Unlock()
-		err := r.startCall(ctx, "session/load", map[string]any{"sessionId": o.Resume, "cwd": o.Dir, "mcpServers": servers}, nil)
+		err := r.startCall(ctx, "session/load", map[string]any{"sessionId": o.Resume, "cwd": o.Dir, "mcpServers": servers}, &s)
 		r.mu.Lock()
 		r.replay = false
 		r.mu.Unlock()
@@ -314,17 +357,19 @@ func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
 		}
 		r.sessionID = o.Resume
 	} else {
-		var s acpNewSession
 		if err := r.startCall(ctx, "session/new", map[string]any{"cwd": o.Dir, "mcpServers": servers}, &s); err != nil {
 			return r.failed(ctx, err)
 		}
 		r.sessionID = s.SessionID
-		if model == "" {
-			model = s.Models.CurrentModelID
-		}
 	}
+	model := s.current()
 	if o.Model != "" {
-		if err := r.c.call(ctx, "session/set_model", map[string]any{"sessionId": r.sessionID, "modelId": o.Model}, nil); err != nil {
+		model = o.Model
+		method, params := "session/set_model", map[string]any{"sessionId": r.sessionID, "modelId": o.Model}
+		if opt := s.modelOption(); opt != nil {
+			method, params = "session/set_config_option", map[string]any{"sessionId": r.sessionID, "configId": opt.ID, "value": o.Model}
+		}
+		if err := r.c.call(ctx, method, params, nil); err != nil {
 			return r.failed(ctx, err)
 		}
 	}
@@ -541,7 +586,7 @@ func (r *acpRun) toolUse(id, kind, title string) Message {
 	if m.Tool == "" {
 		m.Tool = kind
 	}
-	if d := r.a.Provider.DoorTitle; d != nil && d.MatchString(title) {
+	if acpDoorCall(r.a.Provider, kind, title) {
 		m.Server = doorServer
 	}
 	return m

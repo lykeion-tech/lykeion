@@ -1,6 +1,10 @@
 package agent
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+)
 
 // doorServer is the daemon's tool door, the one MCP server a study run may call.
 const doorServer = "lyk_door"
@@ -96,7 +100,7 @@ type ACPOption struct{ ID, Kind string } // Kind: allow_once | allow_always | re
 // the lab and no-tools runs only the door and thinking. A kind it doesn't
 // know, "other" among them, is allowed only as an identified door call.
 func acpAllowed(o ExecOptions, p Provider, kind, title string) bool {
-	if kind == "think" || p.DoorTitle != nil && p.DoorTitle.MatchString(title) {
+	if kind == "think" || acpDoorCall(p, kind, title) {
 		return true
 	}
 	if o.Lab || o.NoTools {
@@ -129,4 +133,32 @@ func ACPPermit(o ExecOptions, p Provider, kind, title string, options []ACPOptio
 		}
 	}
 	return ""
+}
+
+// doorTools mirrors the tool names internal/daemon/door.go serves.
+var doorTools = []string{"ask_member", "call_tool", "fetch_text", "find_tools", "list_connectors", "list_outputs", "list_source_tools", "member_result", "read_output", "run_code", "run_script", "search_literature", "set_up_environment", "submit_output"}
+
+// acpDoorCall reports whether an ACP tool call is identifiably a door call.
+// A provider's DoorTitle decides when it has one. Otherwise only a call of
+// kind other (or none) is judged by its title: one naming lyk_door, or a
+// door tool's name after one lyk_door prefix. Calls of a standard kind keep
+// that kind's policy whatever their title says.
+func acpDoorCall(p Provider, kind, title string) bool {
+	if p.DoorTitle != nil {
+		return p.DoorTitle.MatchString(title)
+	}
+	if kind != "other" && kind != "" {
+		return false
+	}
+	if strings.Contains(title, doorServer) {
+		return true
+	}
+	name := strings.TrimSpace(title)
+	for _, prefix := range []string{"mcp__lyk_door__", "lyk_door/", "lyk_door.", "lyk_door:"} {
+		if rest, ok := strings.CutPrefix(name, prefix); ok {
+			name = strings.TrimSpace(rest)
+			break
+		}
+	}
+	return slices.Contains(doorTools, name)
 }
