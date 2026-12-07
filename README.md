@@ -122,7 +122,7 @@ _Your machines, your data, your rules._
   curl -fsSL https://raw.githubusercontent.com/lykeion-tech/lykeion/main/scripts/install.sh | bash
   ```
 
-The one prerequisite: the computer that runs agents needs Claude Code or Codex installed and signed in. Lykeion drives them; it doesn't ship them.
+The one prerequisite: the computer that runs agents needs at least one [supported agent CLI](#agent-clis-and-the-sandbox) installed and signed in. Lykeion drives them; it doesn't ship them.
 
 ### Operate your lab from Claude Code or Codex
 
@@ -170,10 +170,19 @@ To run each part yourself instead, follow [Run locally](#run-locally) below.
 
 Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have already installed and signed in to, and runs each one inside the operating system's sandbox.
 
-| Agent CLI   | Command  | macOS sandbox | Linux sandbox |
-| ----------- | -------- | ------------- | ------------- |
-| Claude Code | `claude` | Seatbelt      | bubblewrap    |
-| Codex       | `codex`  | Seatbelt      | bubblewrap    |
+| Agent CLI      | Command    | Protocol                | macOS sandbox | Linux sandbox |
+| -------------- | ---------- | ----------------------- | ------------- | ------------- |
+| Claude Code    | `claude`   | Native                  | Seatbelt      | bubblewrap    |
+| Codex          | `codex`    | Native                  | Seatbelt      | bubblewrap    |
+| OpenCode       | `opencode` | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| Kimi Code      | `kimi`     | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| Kiro           | `kiro-cli` | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| Devin          | `devin`    | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| GitHub Copilot | `copilot`  | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| Antigravity    | `agy`      | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| Qwen Code      | `qwen`     | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+
+Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files.
 
 Windows can't run agents yet, because the daemon has no Windows sandbox. Installing and checking a runtime: [Connect a machine](https://app.lykeion.tech/docs/connect-machine/) · [Troubleshooting](https://app.lykeion.tech/docs/troubleshooting/)
 
@@ -211,7 +220,8 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
               └───────┬────────┘
                       │  starts, inside the OS sandbox
           ┌───────────┴────────────┐
-          │  Claude Code · Codex   │  sources and outputs go back to the server
+          │  Claude Code, Codex or │  sources and outputs go back to the server
+          │  an ACP agent CLI      │
           └────────────────────────┘
 ```
 
@@ -222,7 +232,7 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
 | Desktop        | Electron around the dashboard, managing the local daemon and its updates   |
 | Server         | Go (chi, sqlc, WebSocket, MCP)                                             |
 | Data           | PostgreSQL 17 with row-level security per workspace, Redis, local or S3 file storage |
-| Agent runtime  | The `lyk` daemon, running Claude Code or Codex in Seatbelt or bubblewrap   |
+| Agent runtime  | The `lyk` daemon, running Claude Code, Codex or an ACP agent CLI in Seatbelt or bubblewrap |
 
 ## Repository layout
 
@@ -244,7 +254,7 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
 - Go 1.26
 - Node.js with npm
 - PostgreSQL 17 and Redis 8
-- For agent runs: Claude Code or Codex signed in on your machine
+- For agent runs: a [supported agent CLI](#agent-clis-and-the-sandbox) signed in on your machine
 
 ## Run locally
 

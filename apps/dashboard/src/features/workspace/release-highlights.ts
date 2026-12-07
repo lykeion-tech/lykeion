@@ -11,7 +11,6 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
-  // Next release: bump package.json to 0.2.3 when it ships.
   '0.2.3': [
     {
       title: 'Run on more agents',
