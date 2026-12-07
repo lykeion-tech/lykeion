@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -61,17 +62,25 @@ func (h *H) daemonRegister(w http.ResponseWriter, r *http.Request) {
 		Versions    map[string]string `json:"versions"`
 		Platform    agent.Platform    `json:"platform"`
 	}
-	if err := readJSON(r, &in); err != nil || in.WorkspaceID == uuid.Nil || strings.TrimSpace(in.DaemonID) == "" || len(in.Harnesses) == 0 || len(in.Harnesses) > 16 {
+	if err := readJSON(r, &in); err != nil || in.WorkspaceID == uuid.Nil || strings.TrimSpace(in.DaemonID) == "" || len(in.Harnesses) == 0 || len(in.Harnesses) > 64 {
 		writeErr(w, 400, "workspace_id, daemon_id and harnesses required")
 		return
 	}
+	// A newer daemon may report CLIs this server doesn't know yet: register
+	// the known ones and refuse only when none is.
+	known := []string{}
 	for _, name := range in.Harnesses {
-		if _, ok := agent.Harnesses[name]; !ok {
-			writeErr(w, 400, fmt.Sprintf("unknown harness %q", name))
-			return
+		if _, ok := agent.Harnesses[name]; ok {
+			known = append(known, name)
+		} else {
+			slog.Warn("daemon register: unknown harness dropped", "harness", name, "daemon_id", in.DaemonID)
 		}
 	}
-	rts, err := h.AgentRuns.Register(r.Context(), user(r), in.WorkspaceID, in.DaemonID, in.DeviceName, in.Harnesses, in.Versions, in.Platform)
+	if len(known) == 0 {
+		writeErr(w, 400, fmt.Sprintf("unknown harness %q", in.Harnesses[0]))
+		return
+	}
+	rts, err := h.AgentRuns.Register(r.Context(), user(r), in.WorkspaceID, in.DaemonID, in.DeviceName, known, in.Versions, in.Platform)
 	if err != nil {
 		agentRunFail(w, r, err)
 		return

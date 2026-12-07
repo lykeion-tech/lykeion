@@ -17,6 +17,7 @@ import (
 	"lykeion/server/internal/skill"
 	"lykeion/server/internal/store"
 	"lykeion/server/internal/team"
+	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -82,7 +83,7 @@ func (h *H) listTeams(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					return err
 				}
-				if (a.Harness == "claude" || a.Harness == "codex") && !slices.Contains(clis, a.Harness) {
+				if _, ok := agent.Harnesses[a.Harness]; ok && !slices.Contains(clis, a.Harness) {
 					clis = append(clis, a.Harness)
 				}
 				if member.Member == identity.Leader.Name {

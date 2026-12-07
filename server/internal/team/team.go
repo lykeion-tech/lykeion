@@ -29,7 +29,7 @@ var ErrInvalid = errors.New("invalid team")
 
 // ErrNoHarness: a member names a model per harness and the user has no runtime
 // for any of them.
-var ErrNoHarness = errors.New("Connect Claude Code or Codex first")
+var ErrNoHarness = errors.New("Connect a CLI this Team supports first")
 
 const maxAgentName = 64
 

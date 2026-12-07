@@ -310,7 +310,7 @@ func TestTheAgentsAndJevSeeTheStudysTitle(t *testing.T) {
 }
 
 func TestStoredRemovedHarnessAgentFailsNewStudyRun(t *testing.T) {
-	for _, harness := range []string{"cursor", "antigravity"} {
+	for _, harness := range []string{"cursor"} {
 		t.Run(harness, func(t *testing.T) {
 			l := newLab(t)
 			id := l.agent(t, "old agent", harness, "", "inert")

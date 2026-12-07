@@ -24,7 +24,7 @@ var skillFolders = map[string]string{
 // started may have planted a link on the way there, so a link below dir is
 // refused: whoever writes skills there would follow it out of the folder.
 func SkillsDir(harness, dir string) (string, error) {
-	rel, ok := skillFolders[harness]
+	rel, ok := skillsFolder(harness)
 	if !ok {
 		return "", fmt.Errorf("no skills folder is known for harness %q", harness)
 	}
@@ -45,6 +45,22 @@ func SkillsDir(harness, dir string) (string, error) {
 	return filepath.Join(dir, filepath.FromSlash(rel)), nil
 }
 
+// skillsFolder is where harness reads project skills, relative to the run's
+// folder; false for a CLI that gets its skills through the door instead.
+func skillsFolder(harness string) (string, bool) {
+	if rel, ok := skillFolders[harness]; ok {
+		return rel, true
+	}
+	p, ok := ProviderByKey(harness)
+	return p.SkillsDir, ok && p.Protocol == ProtocolACP && p.SkillsDir != ""
+}
+
+// HasSkillsFolder reports whether harness reads skills from its run folder.
+func HasSkillsFolder(harness string) bool {
+	_, ok := skillsFolder(harness)
+	return ok
+}
+
 // PinnedName is the name a pinned skill is installed under, so it never
 // shares a name with one of the account's own skills.
 func PinnedName(name string) string { return "lyk-" + name }
@@ -55,6 +71,9 @@ func PinnedName(name string) string { return "lyk-" + name }
 func placeSkills(o *ExecOptions, harness string) error {
 	if o.SkillsFrom == "" {
 		return nil
+	}
+	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP && p.SkillsDir == "" {
+		return nil // its skills reach it through the door
 	}
 	es, err := os.ReadDir(o.SkillsFrom)
 	if err != nil {
@@ -197,7 +216,8 @@ func OpenSkillsRoot(harness, dir string, reset bool) (*os.Root, error) {
 		return nil, err
 	}
 	defer chat.Close()
-	rel := filepath.FromSlash(skillFolders[harness])
+	rel, _ := skillsFolder(harness)
+	rel = filepath.FromSlash(rel)
 	if reset {
 		if err = chat.RemoveAll(rel); err != nil {
 			return nil, err

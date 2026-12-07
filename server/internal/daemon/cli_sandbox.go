@@ -58,7 +58,11 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 	cache := d.runCacheDir(guest)
 	if guest != "" {
 		harness := filepath.Base(cli.ConfigHome)
-		if d.cfg.StateDir == "" || (harness != "claude" && harness != "codex") || cli.ConfigHome != filepath.Join(d.cfg.StateDir, "guests", guest, harness) {
+		want := filepath.Join(d.cfg.StateDir, "guests", guest, harness)
+		if agent.IsACP(harness) {
+			want = guestACPHome(d.cfg.StateDir, guest, filepath.Base(runDir), harness)
+		}
+		if d.cfg.StateDir == "" || !agent.GuestCapable(harness) || cli.ConfigHome != want {
 			return p, errors.New("guest CLI home does not match responsible user")
 		}
 		p = sandbox.Policy{StrictRead: true, Home: home, Write: []string{cache, cli.ConfigHome}, Blocked: cli.Blocked}
@@ -117,6 +121,7 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		p.Hidden = hideCLIHomes(p.Hidden, home)
 	}
 	p.Hidden = append(p.Hidden, private...)
+	p.Hidden = append(p.Hidden, cli.OtherSignIn...)
 	if guest == "" && cli.ManagedSkills == "" {
 		// Coresearch projects the account's customizations itself. A hidden
 		// file stays hidden even where the CLI would otherwise write it.
@@ -550,10 +555,26 @@ func protectCoresearchSkills(p *sandbox.Policy, run string, cli agent.CLIPaths, 
 	return nil
 }
 
+// guestACPHome is a guest ACP run's own CLI home, made for the run and
+// removed after it, so nothing one guest run leaves there reaches the next.
+func guestACPHome(stateDir, guest, run, harness string) string {
+	return filepath.Join(stateDir, "guests", guest, "runs", run, harness)
+}
+
 // hideCLIHomes adds the CLIs' homes, which hold the person's sign-ins and
 // config wherever they live, to hidden.
 func hideCLIHomes(hidden []string, home string) []string {
-	for _, path := range []string{filepath.Join(home, ".claude"), filepath.Join(home, ".claude.json"), filepath.Join(home, ".codex"), agent.AccountHome("claude"), agent.AccountHome("codex")} {
+	paths := []string{filepath.Join(home, ".claude"), filepath.Join(home, ".claude.json"), filepath.Join(home, ".codex"), agent.AccountHome("claude"), agent.AccountHome("codex")}
+	for _, p := range agent.Providers {
+		if p.Protocol != agent.ProtocolACP {
+			continue
+		}
+		paths = append(paths, filepath.Join(home, p.ConfigDir))
+		for _, rel := range p.State {
+			paths = append(paths, filepath.Join(home, rel))
+		}
+	}
+	for _, path := range paths {
 		if path != "" && !slices.Contains(hidden, path) {
 			hidden = append(hidden, path)
 		}

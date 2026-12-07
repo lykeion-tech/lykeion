@@ -17,7 +17,7 @@ func TestNewHarnessesRegisterAndUnknownOnesAreRefused(t *testing.T) {
 	}
 	var rejected struct{ Error string }
 	if code := s.call(t, "POST", "/api/daemon/register", tok, "", map[string]any{"workspace_id": w.ID, "daemon_id": "d2",
-		"harnesses": []string{"claude", "gemini"}}, &rejected); code != 400 || rejected.Error != `unknown harness "gemini"` {
+		"harnesses": []string{"gemini"}}, &rejected); code != 400 || rejected.Error != `unknown harness "gemini"` {
 		t.Fatalf("an unknown harness registered: %d", code)
 	}
 }
@@ -94,7 +94,8 @@ func TestRemovedHarnessRejected(t *testing.T) {
 	if code := s.call(t, "POST", "/api/agents", a, w.ID, map[string]string{"stage": "experimentation", "name": "supported", "harness": "claude"}, &baseline); code != 201 {
 		t.Fatal(code)
 	}
-	for _, harness := range []string{"cursor", "antigravity"} {
+	// Antigravity came back as an ACP provider; Cursor stays removed.
+	for _, harness := range []string{"cursor"} {
 		if code := s.call(t, "POST", "/api/agents", a, w.ID, map[string]string{"stage": "experimentation", "name": harness, "harness": harness}, nil); code != 400 {
 			t.Fatalf("create %s: %d", harness, code)
 		}

@@ -58,7 +58,7 @@ Sign in and follow onboarding. Add your research profile after Welcome, then cho
 
 ## 2. Connect a machine
 
-Use the [download page](/download/) to install the desktop app, which includes the daemon. Sign in to your lab account and install and authenticate Claude Code or Codex on that computer. For a remote computer, use the prebuilt CLI instructions on the same page, choose your workspace and start the daemon. Linux also needs bubblewrap. Open Settings → Connections → Machines to confirm the computer and intended runtime are online. See [connect a machine](/docs/connect-machine/) for the complete setup.
+Use the [download page](/download/) to install the desktop app, which includes the daemon. Sign in to your lab account and install and sign in to a supported agent CLI (Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity or Qwen Code) on that computer. For a remote computer, use the prebuilt CLI instructions on the same page, choose your workspace and start the daemon. Linux also needs bubblewrap. Open Settings → Connections → Machines to confirm the computer and intended runtime are online. See [connect a machine](/docs/connect-machine/) for the complete setup.
 
 ## 3. Create the study
 
@@ -172,7 +172,7 @@ This capture shows the setup form, before submitting another workspace. Existing
 
 ## 2. Connect execution
 
-Install the desktop app from the [download page](/download/) for your own computer, or follow its prebuilt CLI instructions for a remote macOS / Linux machine. Install and authenticate Claude Code or Codex there; Linux also needs bubblewrap. For the CLI, sign in to Lykeion, choose your workspace and start the daemon. Then open Settings → Connections → Machines to check runtime availability. See [connect a machine](/docs/connect-machine/) for the steps; the source-build dialog is an alternative. Keep credentials in the terminal flow; do not paste them into a study.
+Install the desktop app from the [download page](/download/) for your own computer, or follow its prebuilt CLI instructions for a remote macOS / Linux machine. Install and sign in to a supported agent CLI there (see [connect a machine](/docs/connect-machine/) for the list); Linux also needs bubblewrap. For the CLI, sign in to Lykeion, choose your workspace and start the daemon. Then open Settings → Connections → Machines to check runtime availability. See [connect a machine](/docs/connect-machine/) for the steps; the source-build dialog is an alternative. Keep credentials in the terminal flow; do not paste them into a study.
 
 [![Actual Claude Code and Codex runtime rows marked Online](/docs/machine-runtimes-detail.jpg)](/docs/machine-runtimes.jpg)
 
@@ -625,18 +625,20 @@ If no model is available, inspect [machine connection](/docs/connect-machine/) a
     section: 'Machine and execution',
     markdown: `# Connect a machine
 
-A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS or Linux execution machine and install and authenticate Claude Code or Codex there. Native Windows agent execution is not supported: the daemon has no Windows sandbox. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
+A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS or Linux execution machine and install and sign in to a supported agent CLI there: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity or Qwen Code. Native Windows agent execution is not supported: the daemon has no Windows sandbox. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
 
 ## Connect with the desktop app
 
 1. Open the [download page](/download/) and choose the desktop app for your platform.
 2. Install it and sign in to your lab account. The app includes the agent daemon.
 3. Check Settings → Connections → Machines for this computer and its detected runtimes. Use its daemon controls to start execution when needed.
-4. Confirm that the intended Claude Code or Codex runtime is online and healthy before assigning work.
+4. Confirm that the intended agent runtime is online and healthy before assigning work.
 
 ## Connect a remote computer with the prebuilt CLI
 
-Use the macOS / Linux instructions on the [download page](/download/). Linux also needs bubblewrap; macOS uses its built-in sandbox. Install and sign in to Claude Code or Codex on that machine first.
+Use the macOS / Linux instructions on the [download page](/download/). Linux also needs bubblewrap; macOS uses its built-in sandbox. Install and sign in to a supported agent CLI on that machine first.
+
+On a shared Linux machine, only Claude Code, Codex and Devin are offered, because their sign-in can be lent to a run as plain files. OpenCode, Kimi Code, Kiro, GitHub Copilot, Antigravity and Qwen Code keep their sign-in in a keychain or database, so they run only on a machine you own.
 
 Run the published installer, sign in to Lykeion, select your workspace and start the daemon:
 

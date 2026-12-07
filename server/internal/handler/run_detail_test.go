@@ -87,21 +87,25 @@ func TestStudyRunsNameTheirAgentAssignmentAndLatestText(t *testing.T) {
 	}
 }
 
-// Historical runs retain their recorded text-piece preview behavior.
+// An ACP provider streams its text in pieces; the preview joins them.
 func TestHistoricalHarnessPreviewJoinsItsTextPieces(t *testing.T) {
-	l := newTeamLab(t, 0)
-	leader := l.claim(t)
-	if _, err := l.s.Env.Owner.Exec(context.Background(), "UPDATE agent_run SET harness = 'antigravity' WHERE id = $1", leader.id); err != nil {
-		t.Fatal(err)
-	}
-	l.messages(t, leader,
-		map[string]any{"seq": 1, "type": "text", "content": "Earlier."},
-		map[string]any{"seq": 2, "type": "tool_use", "tool": "run_command", "content": map[string]any{}},
-		map[string]any{"seq": 3, "type": "text", "content": "Scoped"},
-		map[string]any{"seq": 4, "type": "text", "content": " the question."},
-	)
-	if got := l.runs(t)[leader.id].LatestText; got != "Scoped the question." {
-		t.Fatalf("preview %q", got)
+	for _, harness := range []string{"antigravity", "kimi"} {
+		t.Run(harness, func(t *testing.T) {
+			l := newTeamLab(t, 0)
+			leader := l.claim(t)
+			if _, err := l.s.Env.Owner.Exec(context.Background(), "UPDATE agent_run SET harness = $2 WHERE id = $1", leader.id, harness); err != nil {
+				t.Fatal(err)
+			}
+			l.messages(t, leader,
+				map[string]any{"seq": 1, "type": "text", "content": "Earlier."},
+				map[string]any{"seq": 2, "type": "tool_use", "tool": "run_command", "content": map[string]any{}},
+				map[string]any{"seq": 3, "type": "text", "content": "Scoped"},
+				map[string]any{"seq": 4, "type": "text", "content": " the question."},
+			)
+			if got := l.runs(t)[leader.id].LatestText; got != "Scoped the question." {
+				t.Fatalf("preview %q", got)
+			}
+		})
 	}
 }
 

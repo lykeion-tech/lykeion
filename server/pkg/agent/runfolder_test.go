@@ -24,7 +24,7 @@ var notInRunFolder = map[string]string{
 	".ssh":          "personal home credential store", ".aws": "personal home credential store", ".gnupg": "personal home credential store", ".netrc": "personal home credential file", ".docker": "personal home credential store", ".kube": "personal home credential store", ".npmrc": "personal home credential file", ".pypirc": "personal home credential file", ".git-credentials": "personal home credential file", ".caches": "shared cache beside run folders",
 
 	".py": "a script extension", ".r": "a script extension", ".R": "a script extension", ".jl": "a script extension",
-	".json": "a file suffix", ".jsonl": "a file suffix", ".tmp": "a file suffix", ".overflow.json": "a file suffix", ".config.toml": "a file suffix",
+	".db": "a file suffix of an ACP provider's database under $HOME", ".json": "a file suffix", ".jsonl": "a file suffix", ".tmp": "a file suffix", ".overflow.json": "a file suffix", ".config.toml": "a file suffix",
 	".d":      "extracted attachment tree suffix in the daemon state cache",
 	".ok":     "attachment verification marker suffix in the daemon state cache",
 	".part":   "partial extraction suffix in daemon-owned attachment caches and service folders",
@@ -39,7 +39,10 @@ var notInRunFolder = map[string]string{
 	".lock":                    "suffix of Claude's legacy lock beside the account's Claude home, not the run folder",
 	".scratch-retired-":        "beside the run folders, not in one",
 	".ack-":                    "acknowledged Coresearch receipt directory inside protected StateDir/coresearch-receipts, never a run folder",
-	".lyk-env":                 "a rerun's rebuilt environment inside the rerun's own folder, which runs no agent CLI; protectedStep keeps replayed scripts out of it",
+	".kimi":                    "an ACP provider's config dir under $HOME", ".grok": "an ACP provider's config dir under $HOME", ".kiro": "an ACP provider's config dir under $HOME",
+	".qoder": "an ACP provider's config dir under $HOME", ".hermes": "an ACP provider's config dir under $HOME", ".copilot": "an ACP provider's config dir under $HOME",
+	".gemini": "Antigravity's config dir under $HOME", ".antigravity": "Antigravity's legacy MCP config dir under $HOME", ".qwen": "an ACP provider's config dir under $HOME",
+	".lyk-env": "a rerun's rebuilt environment inside the rerun's own folder, which runs no agent CLI; protectedStep keeps replayed scripts out of it",
 }
 
 // Every name the adapters and the daemon keep at the top of a run's folder

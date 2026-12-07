@@ -153,7 +153,7 @@ func TestAristotleRemovalCancelsWorkAcrossRejoin(t *testing.T) {
 }
 
 func TestUnsupportedLabQuestionsRefusedBeforePersistence(t *testing.T) {
-	for _, harness := range []string{"cursor", "antigravity"} {
+	for _, harness := range []string{"cursor", "nope"} {
 		t.Run(harness, func(t *testing.T) {
 			f, runs, chat := labQueue(t)
 			err := runs.Store.InWorkspace(t.Context(), f.ws, f.user, func(tx *store.Tx) error {
@@ -211,7 +211,7 @@ func TestUnsupportedLabHarnessCancelsOpenRunsAndRevokesTokens(t *testing.T) {
 func TestSupportedLabRunsSurviveAvailabilityReconciliation(t *testing.T) {
 	f, runs, chat := labQueue(t)
 	ids := map[uuid.UUID]string{}
-	for _, harness := range []string{"claude", "codex"} {
+	for _, harness := range []string{"claude", "codex", "kimi", "antigravity"} {
 		for _, status := range []string{"queued", "dispatched", "running"} {
 			r := enqueueQuestion(t, f, runs, chat, "supported", "")
 			f.exec("UPDATE agent_run SET status=$2,harness=$3,attempt=1 WHERE id=$1", r.ID, status, harness)

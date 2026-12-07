@@ -609,7 +609,7 @@ export interface AgentDefinition {
   name: string;
   description: string;
   instructions: string;
-  harness: 'claude' | 'codex';
+  harness: string;
   model: string;
   stage: '' | 'grounding' | 'hypotheses' | 'experimentation' | 'validation';
   laboratory: '' | 'built-in';
@@ -654,8 +654,8 @@ export interface TeamManifest {
 // Team is built in: every workspace has it and it can't be changed.
 export interface StoreTeam {
   avatar_url: string;
-  agent_clis?: ('claude' | 'codex')[];
-  leader_cli?: 'claude' | 'codex';
+  agent_clis?: string[];
+  leader_cli?: string;
   id: string;
   created_at: string;
   name: string;
@@ -784,7 +784,7 @@ export type RuntimeSkillInventory = {
   name: string;
   description: string;
   source_path: string;
-  provider: 'claude' | 'codex';
+  provider: string;
   root: 'provider' | 'universal';
   file_count: number;
 };
@@ -947,7 +947,7 @@ export interface LabChartAgent {
   since: string | null;
   studies: { id: string; title: string }[];
   machine: string | null;
-  cli: 'claude' | 'codex' | null;
+  cli: string | null;
   /** "the researchers", "<Stage> leader", or "nobody: checks <Stage> independently". */
   reports_to: string;
 }

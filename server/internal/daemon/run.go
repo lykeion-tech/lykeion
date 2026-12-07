@@ -113,16 +113,22 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		fail(errors.New("unknown runtime owner"))
 		return nil
 	}
-	if c.AgentRun.Harness == "cursor" || c.AgentRun.Harness == "antigravity" {
+	if c.AgentRun.Harness == "cursor" {
 		fail(agent.ErrHarnessRemoved)
 		return nil
 	}
+	acp := agent.IsACP(c.AgentRun.Harness)
 	guest := ""
 	if c.AgentRun.ResponsibleUserID != owner {
 		guest = c.AgentRun.ResponsibleUserID.String()
 	}
+	if p, ok := agent.ProviderByKey(c.AgentRun.Harness); ok && guest != "" && !agent.GuestCapable(c.AgentRun.Harness) {
+		fail(fmt.Errorf("%s can't run on shared machines: its sign-in can't be lent", p.Name))
+		return nil
+	}
 	lab := c.AgentRun.Kind == "aristotle"
-	if lab {
+	// An ACP provider's lab turn has the ACP fence: the door and thinking.
+	if lab && !acp {
 		if err := agent.LabAvailability(c.AgentRun.Harness); err != nil {
 			fail(err)
 			return nil
@@ -231,7 +237,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		fail(err)
 		return nil
 	}
-	prompt += skillsNote(c.Skills)
+	prompt += skillsNote(c.AgentRun.Harness, c.Skills)
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watched := make(chan struct{})
@@ -268,6 +274,11 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	}
 	if lab || report {
 		fence = agent.LabFenced
+	}
+	if acp {
+		// ACP runs are judged by their own options, ReadOnly and NoTools too.
+		fenceOpts := agent.ExecOptions{Lab: lab, ReadOnly: lab || report, NoTools: report, Guest: guest != "", WebSearch: webSearch}
+		fence = func(harness string, m agent.Message) (bool, string) { return agent.FencedRun(harness, m, fenceOpts) }
 	}
 	sink := func(m agent.Message) error {
 		if reservedFinalOutput(m) {
@@ -339,8 +350,23 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	}
 	opts.Env = append(opts.Env, services.Env()...)
 	opts.CacheDir = d.runCacheDir(guest)
+	if acp {
+		// A CLI that takes only stdio MCP servers reaches the door through
+		// `lyk door-relay`.
+		if opts.RelayBin, err = os.Executable(); err != nil {
+			fail(err)
+			return nil
+		}
+	}
 	if guest != "" {
 		opts.ConfigHome = filepath.Join(d.cfg.StateDir, "guests", guest, c.AgentRun.Harness)
+		if acp {
+			// A fresh home per run, so nothing a guest run leaves there
+			// (MCP servers, settings) reaches the next one.
+			opts.ConfigHome = guestACPHome(d.cfg.StateDir, guest, filepath.Base(dir), c.AgentRun.Harness)
+			os.RemoveAll(filepath.Dir(opts.ConfigHome))
+			defer os.RemoveAll(filepath.Dir(opts.ConfigHome))
+		}
 		if err = agent.PrepareGuestHome(c.AgentRun.Harness, agent.AccountHome(c.AgentRun.Harness), opts.ConfigHome); err != nil {
 			fail(err)
 			return nil
@@ -373,6 +399,11 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			}
 			return opts
 		}}
+	if acp {
+		// Claude and Codex hold their answer to the schema themselves; Codex's
+		// lab tool list would hide submit_output anyway.
+		door.Submit = c.OutputSchema
+	}
 	if err = door.Start(); err != nil {
 		fail(err)
 		return nil
@@ -380,6 +411,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	defer door.Close()
 	doorToken = []byte(door.Token)
 	opts.DoorURL, opts.DoorToken = door.URL, door.Token
+	if acp {
+		opts.Submitted = door.Submitted
+	}
 	opts.Env = append(opts.Env, doorEnv(c.OutputSchema != "", c.AgentRun.Harness, door)...)
 	if cont, err = d.beginContinuity(c, pol); err != nil {
 		fail(err)
@@ -425,11 +459,12 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		return nil
 	}
 	// A turn that hands in takes comments while it runs. Claude reads them as
-	// further user messages; Codex can't take input mid-turn, so, when the
+	// further user messages, and an ACP provider as the next prompt of its
+	// live session; Codex can't take input mid-turn, so, when the
 	// daemon steers Codex, its turn stops between items and execute resumes
 	// the session with them; otherwise its comments wait for the next run. A
 	// report or reply run answers a brief and takes none.
-	takesComments := (c.AgentRun.Harness == "claude" || c.AgentRun.Harness == "codex" && d.cfg.CodexSteering) && c.OutputSchema != "" && c.AgentRun.CardID != nil && !report
+	takesComments := (c.AgentRun.Harness == "claude" || acp || c.AgentRun.Harness == "codex" && d.cfg.CodexSteering) && c.OutputSchema != "" && c.AgentRun.CardID != nil && !report
 	// Recheck cancellations immediately before launch, after setup. The frozen
 	// prompt does not absorb comments posted after enqueue.
 	var launchComments service.CommentLaunch
@@ -442,11 +477,12 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			fail(fmt.Errorf("comment attachments: %w", err))
 			return err
 		}
-		prompt = launchComments.Prompt + skillsNote(c.Skills)
+		prompt = launchComments.Prompt + skillsNote(c.AgentRun.Harness, c.Skills)
 	}
 	// Give Codex its study protocol at launch even if project document
-	// discovery is disabled. Resumed sessions already have the role.
-	roleInPrompt := (report || c.AgentRun.Kind == "role") && role != "" && c.AgentRun.Harness == "codex"
+	// discovery is disabled, and an ACP provider its role, which not every
+	// such CLI reads from AGENTS.md. Resumed sessions already have the role.
+	roleInPrompt := role != "" && (c.AgentRun.Harness == "codex" && (report || c.AgentRun.Kind == "role") || acp && !lab)
 	if roleInPrompt && opts.Resume == "" {
 		prompt = role + "\n\n" + prompt
 	}
@@ -1296,7 +1332,11 @@ func sandboxHint(text string) string {
 // skills, so the CLI finds them when it starts. Routing may later place the
 // same skill again; it replaces the copy. The folder is made even with no
 // skills: Claude Code only notices skills added to a folder it saw at start.
+// A CLI with no skills folder gets them in its prompt (skillsNote).
 func placeClaimedSkills(harness, dir string, skills []toolroute.RoutedSkill) error {
+	if !agent.HasSkillsFolder(harness) {
+		return nil
+	}
 	root, err := agent.OpenSkillsRoot(harness, dir, true)
 	if err != nil {
 		return err
@@ -1312,10 +1352,22 @@ func placeClaimedSkills(harness, dir string, skills []toolroute.RoutedSkill) err
 }
 
 // skillsNote tells the run its staged skills by the names its CLI lists them
-// under, each with the name its Team's instructions use.
-func skillsNote(skills []toolroute.RoutedSkill) string {
+// under, each with the name its Team's instructions use. A CLI with no
+// skills folder reads them here whole.
+func skillsNote(harness string, skills []toolroute.RoutedSkill) string {
 	if len(skills) == 0 {
 		return ""
+	}
+	if !agent.HasSkillsFolder(harness) {
+		var b strings.Builder
+		b.WriteString("\n\nYour skills follow. Use one when its task comes up.")
+		for _, s := range skills {
+			b.WriteString("\n\n## Skill: " + s.Name)
+			for _, sec := range s.Sections {
+				b.WriteString("\n\n### " + sec.Heading + "\n" + sec.Text)
+			}
+		}
+		return b.String()
 	}
 	names := make([]string, len(skills))
 	for i, s := range skills {

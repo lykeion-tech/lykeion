@@ -16,6 +16,7 @@ import (
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/store"
 	"lykeion/server/internal/workspacemcp"
+	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -213,7 +214,7 @@ func (h *H) acceptAristotleTurn(w http.ResponseWriter, r *http.Request) {
 		writeAccepted()
 		return
 	}
-	if in.Harness != nil && *in.Harness != "claude" && *in.Harness != "codex" {
+	if in.Harness != nil && agent.Harnesses[*in.Harness] == "" {
 		writeErr(w, 422, "unsupported CLI")
 		return
 	}

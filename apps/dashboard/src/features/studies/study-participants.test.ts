@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(runtime: Record<string, unknown> | null, aristotle = false) {
+async function open(runtime: Record<string, unknown> | null, aristotle = false, harness = 'claude') {
   vi.stubGlobal('document', {
     activeElement: null,
     addEventListener() {},
@@ -45,7 +45,7 @@ async function open(runtime: Record<string, unknown> | null, aristotle = false) 
             agent_name: 'searcher · Grounding Team',
             role: 'searcher',
             runtime_id: 'r1',
-            harness: 'claude',
+            harness,
             model: '',
             board_column: 'grounding',
           },
@@ -99,6 +99,14 @@ describe('a study participant card', () => {
     expect(textOf(root)).toContain('Active');
     expect(textOf(root)).not.toContain('Inactive');
     expect(String(dot(root).props.class)).not.toContain('inactive');
+  });
+  it.each([
+    ['claude', 'Claude Code'],
+    ['kimi', 'Kimi Code'],
+    ['future-cli', 'future-cli'],
+  ])('names the %s harness in the run detail as %s', async (harness, label) => {
+    const root = await open({ status: 'online', unhealthy_reason: null }, false, harness);
+    expect(textOf(root)).toContain(`${label} · Mac`);
   });
   it.each([
     ['offline', { status: 'offline', unhealthy_reason: null }],

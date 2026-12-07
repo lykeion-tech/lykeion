@@ -15,7 +15,8 @@ func TestDetectFindsOnlySupportedCLIs(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	got := Detect()
-	if len(got) != 2 || got["claude"] != filepath.Join(bin, "claude") || got["codex"] != filepath.Join(bin, "codex") {
+	// Antigravity (agy) is an ACP provider again; Cursor stays removed.
+	if len(got) != 3 || got["claude"] != filepath.Join(bin, "claude") || got["codex"] != filepath.Join(bin, "codex") || got["antigravity"] != filepath.Join(bin, "agy") {
 		t.Fatalf("%v", got)
 	}
 }

@@ -20,7 +20,14 @@ type mobileModel struct {
 func (h *H) mobileAvailability(w http.ResponseWriter, r *http.Request) {
 	tx := middleware.TxFrom(r.Context())
 	harnesses := []string{}
-	for _, name := range []string{"codex", "claude"} {
+	// Installed apps default to the first entry, which has always been Codex.
+	order := []string{"codex", "claude"}
+	for _, p := range agent.Providers {
+		if !slices.Contains(order, p.Key) {
+			order = append(order, p.Key)
+		}
+	}
+	for _, name := range order {
 		if agent.LabAvailability(name) != nil {
 			continue
 		}

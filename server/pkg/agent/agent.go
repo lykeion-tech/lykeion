@@ -43,9 +43,14 @@ type ExecOptions struct {
 	// DoorURL and DoorToken reach the daemon's tool door, the one MCP server
 	// the CLI is given; every connector call goes through it.
 	DoorURL, DoorToken string
-	Sandbox            SandboxCommand
-	CLIPaths           CLIPaths
-	CacheDir           string
+	// RelayBin is the lyk binary, whose door-relay subcommand gives an
+	// ACP agent without HTTP MCP the door over stdio.
+	RelayBin string
+	// Submitted returns the run's submit_output hand-in, if the door took one.
+	Submitted func() (string, bool)
+	Sandbox   SandboxCommand
+	CLIPaths  CLIPaths
+	CacheDir  string
 	// ConfigHome overrides the account config home for this run.
 	ConfigHome string
 	// SkillsFrom is a folder of skill folders Lykeion staged for this run.
@@ -133,20 +138,24 @@ type Backend interface {
 }
 
 // Harnesses maps every harness Lykeion can run to the binary the daemon looks
-// for on PATH. The database harness constraints mirror these names.
-var Harnesses = map[string]string{"claude": "claude", "codex": "codex"}
+// for on PATH. The database harness constraints mirror these names. Derived
+// from Providers in init.
+var Harnesses map[string]string
 
 // ReadOnlyHarnesses are the harnesses whose adapter honours ExecOptions.ReadOnly.
-var ReadOnlyHarnesses = map[string]bool{"claude": true, "codex": true}
+var ReadOnlyHarnesses map[string]bool
 
 func New(harness, bin string) (Backend, error) {
 	switch harness {
 	case "claude":
 		return Claude{Bin: bin}, nil
-	case "antigravity", "cursor":
+	case "cursor":
 		return nil, ErrHarnessRemoved
 	case "codex":
 		return Codex{Bin: bin}, nil
+	}
+	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP {
+		return ACP{Provider: p, Bin: bin}, nil
 	}
 	return nil, fmt.Errorf("unknown harness %q", harness)
 }
@@ -386,19 +395,20 @@ func waitSupervised(cmd *exec.Cmd, nonce string) error {
 type SandboxCommand func(context.Context, CLIPaths, string, ...string) (*exec.Cmd, error)
 
 // ErrLabHarness is returned before a private question reaches an unsupported CLI.
-var ErrLabHarness = errors.New("Codex is unavailable for private lab questions because managed settings can change its provider and tools.")
+var ErrLabHarness = errors.New("This CLI is unavailable for private lab questions.")
 var ErrLabClaude = errors.New("Claude Code is unavailable for private lab questions because managed hooks can receive the question.")
 
-// LabAvailability reports whether the CLI can run lab questions.
+// LabAvailability reports whether the CLI can run lab questions: any provider
+// of the registry. An ACP provider's lab turn runs inside the ACP fence.
 func LabAvailability(harness string) error {
-	if harness == "claude" || harness == "codex" {
+	if _, ok := ProviderByKey(harness); ok {
 		return nil
 	}
 	return ErrLabHarness
 }
 
 var ErrNoSandbox = errors.New("this run has no sandbox")
-var ErrHarnessRemoved = errors.New("Cursor and Antigravity are no longer supported; choose Claude Code or Codex")
+var ErrHarnessRemoved = errors.New("Cursor is no longer supported; choose Claude Code or Codex")
 
 func command(ctx context.Context, bin, prompt string, o ExecOptions, args ...string) (*exec.Cmd, error) {
 	if o.Sandbox == nil {

@@ -28,7 +28,7 @@ export interface Conversation {
   archived_at?: string | null;
   updated_at?: string;
   is_welcome: boolean;
-  snapshot_harness: 'claude' | 'codex' | null;
+  snapshot_harness: string | null;
   snapshot_model: string | null;
   snapshot_instructions: string | null;
 }

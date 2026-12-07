@@ -5,6 +5,7 @@ import type { LabChart, LabChartAgent, LabChartPerson, LabChartRoom } from '../.
 import Icon from '../../ui/Icon.vue';
 import LabChartList from './LabChartList.vue';
 import { addSurroundings, buildRooms, disposeObject, fitView, type Rooms } from './scene';
+import { backendLabel } from '../../lib/backends';
 
 const props = withDefaults(
   defineProps<{ chart: LabChart; preview?: boolean; height?: string; me?: string }>(),
@@ -96,7 +97,6 @@ function light() {
     r.outline.visible = key === hoveredRoom.value;
 }
 
-const CLI = { claude: 'Claude Code', codex: 'Codex' };
 function lasted(since: string | null) {
   if (!since) return '';
   const m = Math.max(1, Math.round((Date.now() - Date.parse(since)) / 60_000));
@@ -147,7 +147,7 @@ const panel = computed(() => {
         label: 'Machine',
         value: [
           a.machine
-            ? [a.machine, a.cli && CLI[a.cli]].filter(Boolean).join(' · ')
+            ? [a.machine, a.cli && backendLabel(a.cli)].filter(Boolean).join(' · ')
             : 'Not bound to a machine',
         ],
       },

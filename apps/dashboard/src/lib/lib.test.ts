@@ -215,8 +215,8 @@ describe('search', () => {
 describe('backend names', () => {
   it('labels supported providers and preserves historical or unknown names', () => {
     expect(
-      ['claude', 'codex', 'cursor', 'antigravity', 'other-provider'].map(backendLabel),
-    ).toEqual(['Claude Code', 'Codex', 'cursor', 'antigravity', 'other-provider']);
+      ['claude', 'codex', 'cursor', 'kimi', 'other-provider'].map(backendLabel),
+    ).toEqual(['Claude Code', 'Codex', 'cursor', 'Kimi Code', 'other-provider']);
   });
 });
 

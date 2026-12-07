@@ -138,6 +138,16 @@ it('cannot start the AI studio without a healthy machine', async () => {
   expect(button(root, 'Start conversation').props.disabled).toBe(true);
   expect(api.mock.calls.some((c) => c[0] === 'POST')).toBe(false);
 });
+it('starts the AI studio on a machine whose only provider is not claude or codex', async () => {
+  backend();
+  runtimes.value = [{ id: 'runtime-k', owner_id: 'me', harness: 'kimi', device_name: 'My Mac', status: 'online', unhealthy_reason: null, models: [] }];
+  const { root } = await mount(ManualDecisionCreate);
+  const choice = all(root).find((n) => n.tag === 'button' && textOf(n).includes('Create with AI'))!;
+  await (choice.props.onClick as Function)();
+  await settle();
+  expect(textOf(root)).not.toContain('No available machines');
+  expect(button(root, 'Start conversation').props.disabled).not.toBe(true);
+});
 it('keeps the full machine and CLI accessible for long names without an extra label', async () => {
   backend();
   runtimes.value = [{ id: 'runtime-1', owner_id: 'me', harness: 'codex', device_name: 'My extremely long research workstation', status: 'online', unhealthy_reason: null, models: [] }];

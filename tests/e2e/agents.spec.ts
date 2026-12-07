@@ -189,7 +189,9 @@ test('starts a new study with the viewed agent selected', async ({ page }) => {
   await expect(page.getByRole('dialog')).toContainText('Study agent');
 });
 
-test('starts a new study with a Team copy, and explains Aristotle cannot take one', async ({ page }) => {
+test('starts a new study with a Team copy, and explains Aristotle cannot take one', async ({
+  page,
+}) => {
   const { f, headers } = await inFixture(page);
   const team = await labPack(page.request, 'agent-study-team', f.workspace_id, {
     stage: 'grounding',
@@ -308,6 +310,19 @@ test('the agent page shows its studies and edits instructions, profile and acces
 
 test('supported backend selectors persist provider labels', async ({ page }) => {
   const { headers } = await inFixture(page);
+  // The picker lists only providers an online machine of yours reported.
+  const meId = (await (await page.request.get('/api/me')).json()).id;
+  await page.route('**/api/runtimes', (r) =>
+    r.fulfill({
+      json: ['claude', 'codex'].map((harness) => ({
+        id: harness,
+        owner_id: meId,
+        harness,
+        status: 'online',
+        models: [],
+      })),
+    }),
+  );
   for (const [harness, label] of [
     ['claude', 'Claude Code'],
     ['codex', 'Codex'],

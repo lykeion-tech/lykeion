@@ -1252,7 +1252,7 @@ func finishedFor(t *testing.T, state, dir, body string, age time.Duration) {
 }
 
 func TestRemovedHarnessRunFails(t *testing.T) {
-	for _, harness := range []string{"cursor", "antigravity"} {
+	for _, harness := range []string{"cursor"} { // Antigravity runs again, as an ACP provider.
 		t.Run(harness, func(t *testing.T) {
 			state, home := t.TempDir(), t.TempDir()
 			c := claimFor(uuid.New(), uuid.New(), uuid.New(), "analysis")

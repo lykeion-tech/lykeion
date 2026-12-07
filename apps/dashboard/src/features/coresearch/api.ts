@@ -64,7 +64,7 @@ export function ownOnlineClis(runtimes: Runtime[], user: string | undefined): Cl
       runtimes
         .filter((r) => r.owner_id === user && r.status === 'online' && !r.unhealthy_reason)
         .map((r) => r.harness)
-        .filter((cli): cli is Cli => cli === 'claude' || cli === 'codex'),
+        .filter((cli): cli is Cli => !!cli),
     ),
   ];
 }

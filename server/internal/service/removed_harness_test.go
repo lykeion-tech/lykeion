@@ -86,7 +86,7 @@ func TestRemovedHarnessCoresearchCannotBeClaimed(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		ordinary, err = tx.Q.EnqueueAutoresearchAgentRun(ctx, db.EnqueueAutoresearchAgentRunParams{WorkspaceID: f.WS, RequesterID: f.Owner, Harness: "antigravity"})
+		ordinary, err = tx.Q.EnqueueAutoresearchAgentRun(ctx, db.EnqueueAutoresearchAgentRunParams{WorkspaceID: f.WS, RequesterID: f.Owner, Harness: "cursor"})
 		return err
 	})
 	if err != nil {
@@ -159,8 +159,9 @@ func TestUpgradeClaimSettlesQueuedRemovedHarnesses(t *testing.T) {
 	ctx := context.Background()
 	var legacy []db.AgentRun
 	err := f.T.Store.InWorkspace(ctx, f.WS, f.Owner, func(tx *store.Tx) error {
-		for _, harness := range []string{"cursor", "antigravity"} {
-			a, err := tx.Q.CreateAgent(ctx, db.CreateAgentParams{WorkspaceID: f.WS, OwnerID: f.Owner, Name: harness, Harness: harness, Visibility: "workspace"})
+		for _, name := range []string{"cursor", "cursor 2"} {
+			harness := "cursor"
+			a, err := tx.Q.CreateAgent(ctx, db.CreateAgentParams{WorkspaceID: f.WS, OwnerID: f.Owner, Name: name, Harness: harness, Visibility: "workspace"})
 			if err != nil {
 				return err
 			}
@@ -269,7 +270,7 @@ func TestRemovedHarnessQueueRespectsOwnerAndWorkspace(t *testing.T) {
 	// A legacy card-less run uses its requester, as normal claims do.
 	var mine db.AgentRun
 	err = f.T.Store.InWorkspace(ctx, f.WS, f.Owner, func(tx *store.Tx) (err error) {
-		mine, err = tx.Q.EnqueueAutoresearchAgentRun(ctx, db.EnqueueAutoresearchAgentRunParams{WorkspaceID: f.WS, RequesterID: f.Owner, Harness: "antigravity"})
+		mine, err = tx.Q.EnqueueAutoresearchAgentRun(ctx, db.EnqueueAutoresearchAgentRunParams{WorkspaceID: f.WS, RequesterID: f.Owner, Harness: "cursor"})
 		return err
 	})
 	if err != nil {
@@ -292,5 +293,32 @@ func TestRemovedHarnessQueueRespectsOwnerAndWorkspace(t *testing.T) {
 		if status != "queued" {
 			t.Fatalf("another owner/workspace was mutated: %s", status)
 		}
+	}
+}
+
+// Antigravity came back as an ACP provider: its queued work waits for a
+// machine and is claimed, while Cursor's is still failed as removed.
+func TestAntigravityNoLongerRefused(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.enqueue(t, 1, "cursor")
+	f.enqueue(t, 1, "antigravity")
+	runs := map[string]db.AgentRun{}
+	if err := f.T.Store.InWorkspace(ctx, f.WS, f.Owner, func(tx *store.Tx) error {
+		rs, err := tx.Q.CardAgentRuns(ctx, db.CardAgentRunsParams{WorkspaceID: f.WS, CardID: &f.Card})
+		for _, r := range rs {
+			runs[r.Harness] = db.AgentRun{ID: r.ID, Status: r.Status}
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertRemovedRun(t, f, runs["cursor"].ID)
+	if runs["antigravity"].Status != "queued" {
+		t.Fatalf("antigravity run: %+v", runs["antigravity"])
+	}
+	got, err := f.T.Claim(ctx, f.Owner, []RuntimeRef{f.runtime(t, f.Owner, "agy", "antigravity")}, 1)
+	if err != nil || len(got) != 1 || got[0].AgentRun.Harness != "antigravity" {
+		t.Fatalf("antigravity claim: %+v, %v", got, err)
 	}
 }

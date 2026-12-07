@@ -1,0 +1,537 @@
+//go:build unix
+
+package agent
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+type acpRecord struct {
+	Argv   []string        `json:"argv"`
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+	Result json.RawMessage `json:"result"`
+}
+
+func acpFixtureProvider(key, scenario string) ACP {
+	p, _ := ProviderByKey(key)
+	p.Args = []string{"--acp-fixture", scenario}
+	return ACP{Provider: p, Bin: os.Args[0]}
+}
+
+func acpOptions(t *testing.T) (ExecOptions, string) {
+	out := filepath.Join(t.TempDir(), "fixture.jsonl")
+	return ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), Env: []string{"ACP_FIXTURE_OUT=" + out},
+		DoorURL: "http://127.0.0.1:1/mcp", DoorToken: "door-secret", RelayBin: "/opt/lyk/bin/lyk"}, out
+}
+
+func runACPFixture(t *testing.T, key, scenario string, o ExecOptions) ([]Message, Result) {
+	t.Helper()
+	s, err := acpFixtureProvider(key, scenario).Execute(t.Context(), "do the thing", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return collectWithin(t, s, 10*time.Second)
+}
+
+func acpRecords(t *testing.T, out string) []acpRecord {
+	t.Helper()
+	f, err := os.Open(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var rs []acpRecord
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		var r acpRecord
+		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
+			t.Fatalf("record %s: %v", sc.Bytes(), err)
+		}
+		rs = append(rs, r)
+	}
+	return rs
+}
+
+func acpFind(rs []acpRecord, method string) []acpRecord {
+	var found []acpRecord
+	for _, r := range rs {
+		if r.Method == method {
+			found = append(found, r)
+		}
+	}
+	return found
+}
+
+func acpArgv(rs []acpRecord) []string {
+	var argv []string
+	for _, r := range rs {
+		if r.Argv != nil {
+			argv = r.Argv
+		}
+	}
+	return argv
+}
+
+func TestACPOnlyDoorMCP(t *testing.T) {
+	type server struct {
+		Type, Name, URL, Command string
+		Args                     []string
+		Headers, Env             []struct{ Name, Value string }
+	}
+	for _, scenario := range []string{"http-mcp", "stdio-mcp"} {
+		o, out := acpOptions(t)
+		_, res := runACPFixture(t, "opencode", scenario, o)
+		if res.Err != nil {
+			t.Fatalf("%s: %v", scenario, res.Err)
+		}
+		rs := acpRecords(t, out)
+		var params struct{ MCPServers []server }
+		json.Unmarshal(acpFind(rs, "session/new")[0].Params, &params)
+		if len(params.MCPServers) != 1 || params.MCPServers[0].Name != "lyk_door" {
+			t.Fatalf("%s: mcpServers %+v", scenario, params.MCPServers)
+		}
+		s := params.MCPServers[0]
+		if slices.ContainsFunc(acpArgv(rs), func(a string) bool { return strings.Contains(a, "door-secret") }) {
+			t.Fatalf("%s: token in argv", scenario)
+		}
+		switch scenario {
+		case "http-mcp":
+			if s.Type != "http" || s.URL != o.DoorURL || len(s.Headers) != 1 || s.Headers[0].Name != "Authorization" || s.Headers[0].Value != "Bearer door-secret" {
+				t.Fatalf("http door %+v", s)
+			}
+		case "stdio-mcp":
+			env := map[string]string{}
+			for _, e := range s.Env {
+				env[e.Name] = e.Value
+			}
+			if s.Command != o.RelayBin || !slices.Equal(s.Args, []string{"door-relay"}) || env["LYK_DOOR_TOKEN"] != "door-secret" || env["LYK_DOOR_URL"] != o.DoorURL {
+				t.Fatalf("stdio door %+v", s)
+			}
+		}
+	}
+}
+
+func TestACPNormalizesUpdates(t *testing.T) {
+	o, out := acpOptions(t)
+	ms, res := runACPFixture(t, "opencode", "ok", o)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	var types []string
+	for _, m := range ms {
+		types = append(types, m.Type)
+		if m.Type == "tool_use" {
+			var c struct{ Kind, Title, ToolCallID string }
+			if json.Unmarshal(m.Content, &c) != nil || c.Kind != "read" || c.Title != "Read notes.md" || c.ToolCallID != "t1" {
+				t.Fatalf("tool_use content %s", m.Content)
+			}
+		}
+	}
+	if !slices.Equal(types, []string{"text", "thinking", "tool_use", "tool_result"}) {
+		t.Fatalf("messages %v", types)
+	}
+	if res.SessionID != "s-new" || res.Model != "m1" || res.Output != "hello" {
+		t.Fatalf("result %+v", res)
+	}
+	if len(res.Usage) != 1 || res.Usage[0].InputTokens != 10 || res.Usage[0].OutputTokens != 5 || res.Usage[0].CostUSD == nil || *res.Usage[0].CostUSD != 0.25 {
+		t.Fatalf("usage %+v", res.Usage)
+	}
+	var init struct {
+		ClientCapabilities struct {
+			FS       map[string]bool
+			Terminal bool
+		}
+	}
+	json.Unmarshal(acpFind(acpRecords(t, out), "initialize")[0].Params, &init)
+	if init.ClientCapabilities.FS["readTextFile"] || init.ClientCapabilities.FS["writeTextFile"] || init.ClientCapabilities.Terminal {
+		t.Fatalf("client capabilities %+v", init)
+	}
+}
+
+func TestACPResumeRefused(t *testing.T) {
+	for _, scenario := range []string{"noload", "badload"} {
+		o, _ := acpOptions(t)
+		o.Resume = "s1"
+		_, res := runACPFixture(t, "opencode", scenario, o)
+		if !res.ResumeRefused {
+			t.Fatalf("%s: %+v", scenario, res)
+		}
+	}
+	// An accepted load replays history, which is not this run's output.
+	o, out := acpOptions(t)
+	o.Resume = "s1"
+	ms, res := runACPFixture(t, "opencode", "stdio-mcp", o)
+	if res.Err != nil || res.ResumeRefused || res.SessionID != "s1" || len(ms) != 0 {
+		t.Fatalf("load: %+v %v", res, ms)
+	}
+	if len(acpFind(acpRecords(t, out), "session/new")) != 0 {
+		t.Fatal("a resumed run opened a new session")
+	}
+}
+
+// Consecutive chunks of one kind are one message; a tool call or the turn's
+// end closes it.
+func TestACPJoinsChunks(t *testing.T) {
+	o, _ := acpOptions(t)
+	ms, res := runACPFixture(t, "opencode", "chunks", o)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	var got []string
+	for _, m := range ms {
+		var text string
+		json.Unmarshal(m.Content, &text)
+		got = append(got, m.Type+":"+text)
+	}
+	if !slices.Equal(got, []string{"text:hello", "thinking:ab", "text:x", "tool_use:", "text:y"}) {
+		t.Fatalf("messages %q", got)
+	}
+	if res.Output != "helloxy" {
+		t.Fatalf("output %q", res.Output)
+	}
+}
+
+// A call announced pending is judged by its permission request: refused and
+// failed unrun, it is no tool_use for the fence; started anyway, it is.
+func TestACPPendingCallJudgedWhenItRuns(t *testing.T) {
+	for scenario, want := range map[string][]string{"pending-refused": nil, "pending-runs": {"tool_use", "tool_result"}} {
+		o, _ := acpOptions(t)
+		ms, res := runACPFixture(t, "opencode", scenario, o)
+		if res.Err != nil {
+			t.Fatal(res.Err)
+		}
+		var types []string
+		for _, m := range ms {
+			types = append(types, m.Type)
+			if m.Type == "tool_use" {
+				if b, _ := FencedRun("opencode", m, ExecOptions{}); !b {
+					t.Errorf("%s: fetch not a breach", scenario)
+				}
+			}
+		}
+		if !slices.Equal(types, want) {
+			t.Errorf("%s: messages %v", scenario, types)
+		}
+	}
+}
+
+// Choosing the model is a start-up request, answered in time or the CLI is
+// broken.
+func TestACPSetModelTimeout(t *testing.T) {
+	old := acpStartTimeout
+	acpStartTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { acpStartTimeout = old })
+	o, _ := acpOptions(t)
+	o.Model = "m1"
+	start := time.Now()
+	s, err := acpFixtureProvider("opencode", "hang-model").Execute(t.Context(), "p", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := collectWithin(t, s, 2*time.Second)
+	if res.Reason != ReasonCLIBroken || time.Since(start) > 2*time.Second {
+		t.Fatalf("%+v after %v", res, time.Since(start))
+	}
+}
+
+func TestACPSignIn(t *testing.T) {
+	o, _ := acpOptions(t)
+	if _, res := runACPFixture(t, "opencode", "auth", o); res.Reason != ReasonSignIn {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestACPInitTimeout(t *testing.T) {
+	old := acpStartTimeout
+	acpStartTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { acpStartTimeout = old })
+	o, _ := acpOptions(t)
+	in := make(chan string, 1)
+	in <- "a comment"
+	o.Input = in
+	start := time.Now()
+	s, err := acpFixtureProvider("opencode", "hang-init").Execute(t.Context(), "p", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := collectWithin(t, s, 2*time.Second)
+	if res.Reason != ReasonCLIBroken || time.Since(start) > 2*time.Second {
+		t.Fatalf("%+v after %v", res, time.Since(start))
+	}
+	// The failure variant of steering: the comment was never delivered.
+	if !slices.Equal(res.Pending, []string{"a comment"}) {
+		t.Fatalf("pending %v", res.Pending)
+	}
+}
+
+func TestACPPermitNeverAllowAlways(t *testing.T) {
+	for scenario, want := range map[string]string{"perm-always-only": "ro", "tool-other": "ro"} {
+		o, out := acpOptions(t)
+		runACPFixture(t, "opencode", scenario, o)
+		var answer struct {
+			Outcome struct{ Outcome, OptionID string }
+		}
+		for _, r := range acpRecords(t, out) {
+			if string(r.ID) == "100" && r.Method == "" {
+				json.Unmarshal(r.Result, &answer)
+			}
+		}
+		if answer.Outcome.Outcome != "selected" || answer.Outcome.OptionID != want {
+			t.Fatalf("%s: answer %+v", scenario, answer)
+		}
+	}
+	p, _ := ProviderByKey("opencode")
+	opts := []ACPOption{{"aa", "allow_always"}, {"ao", "allow_once"}, {"ra", "reject_always"}, {"ro", "reject_once"}}
+	for _, c := range []struct {
+		o           ExecOptions
+		kind, title string
+		options     []ACPOption
+		want        string
+	}{
+		{ExecOptions{}, "read", "x", opts, "ao"},
+		{ExecOptions{}, "edit", "x", opts, "ao"},
+		{ExecOptions{ReadOnly: true}, "edit", "x", opts, "ro"},
+		{ExecOptions{ReadOnly: true}, "read", "x", opts, "ao"},
+		{ExecOptions{Lab: true}, "read", "x", opts, "ro"},
+		{ExecOptions{Lab: true}, "think", "x", opts, "ao"},
+		{ExecOptions{}, "other", "x", opts, "ro"},
+		{ExecOptions{}, "fetch", "x", opts, "ro"},
+		{ExecOptions{WebSearch: true}, "fetch", "x", opts, "ao"},
+		{ExecOptions{Coresearch: true}, "other", "x", opts, "ao"},
+		// Door calls a CLI reports as kind other, by title.
+		{ExecOptions{}, "other", "lyk_door: call_tool", opts, "ao"},
+		{ExecOptions{}, "other", "submit_output", opts, "ao"},
+		{ExecOptions{}, "", "submit_output", opts, "ao"},
+		{ExecOptions{}, "other", "mcp__lyk_door__run_code", opts, "ao"},
+		{ExecOptions{}, "other", " lyk_door/find_tools ", opts, "ao"},
+		{ExecOptions{}, "other", "web_browse", opts, "ro"},
+		{ExecOptions{}, "other", "mcp__other__run_code", opts, "ro"},
+		{ExecOptions{}, "other", "fetch https://x/lyk_door", opts, "ro"},
+		{ExecOptions{}, "other", "lyk_door run_code", opts, "ro"},
+		{ExecOptions{}, "other", "run_code_elsewhere", opts, "ro"},
+		{ExecOptions{}, "fetch", "lyk_door fetch", opts, "ro"},
+		{ExecOptions{WebSearch: true}, "fetch", "lyk_door fetch", opts, "ao"},
+		{ExecOptions{ReadOnly: true}, "execute", "lyk_door: run_code", opts, "ro"},
+		{ExecOptions{Lab: true}, "other", "call_tool", opts, "ao"},
+		{ExecOptions{Lab: true}, "other", "run_code", opts, "ao"},
+		{ExecOptions{Lab: true}, "other", "web_browse", opts, "ro"},
+		{ExecOptions{Lab: true}, "fetch", "lyk_door fetch", opts, "ro"},
+		// No-tools runs: door calls and thinking only. Read-only runs: no
+		// changes, no commands.
+		{ExecOptions{NoTools: true, ReadOnly: true}, "read", "x", opts, "ro"},
+		{ExecOptions{NoTools: true, ReadOnly: true}, "other", "lyk_door: call_tool", opts, "ao"},
+		{ExecOptions{NoTools: true, ReadOnly: true}, "think", "x", opts, "ao"},
+		{ExecOptions{ReadOnly: true}, "search", "x", opts, "ao"},
+		{ExecOptions{ReadOnly: true}, "execute", "x", opts, "ro"},
+		{ExecOptions{ReadOnly: true}, "delete", "x", opts, "ro"},
+		{ExecOptions{ReadOnly: true, WebSearch: true}, "fetch", "x", opts, "ro"},
+		{ExecOptions{}, "read", "x", []ACPOption{{"aa", "allow_always"}, {"ra", "reject_always"}}, "ra"},
+		{ExecOptions{}, "read", "x", []ACPOption{{"aa", "allow_always"}}, ""},
+	} {
+		if got := ACPPermit(c.o, p, c.kind, c.title, c.options); got != c.want {
+			t.Errorf("lab=%v readOnly=%v web=%v coresearch=%v %q %q: got %q, want %q", c.o.Lab, c.o.ReadOnly, c.o.WebSearch, c.o.Coresearch, c.kind, c.title, got, c.want)
+		}
+	}
+}
+
+// A provider's own door-title pattern identifies only calls of kind other:
+// a standard kind keeps its policy whatever its title.
+func TestACPDoorTitleOnlyForOther(t *testing.T) {
+	p, _ := ProviderByKey("opencode")
+	p.DoorTitle = regexp.MustCompile(`lyk_door \w+`)
+	opts := []ACPOption{{"ao", "allow_once"}, {"ro", "reject_once"}}
+	for _, c := range []struct {
+		o           ExecOptions
+		kind, title string
+		want        string
+	}{
+		{ExecOptions{}, "other", "lyk_door ask", "ao"},
+		{ExecOptions{Lab: true}, "", "lyk_door ask", "ao"},
+		{ExecOptions{}, "other", "submit_output", "ro"},
+		// The pattern must match the whole title.
+		{ExecOptions{}, "other", "fetch https://x/lyk_door ask", "ro"},
+		{ExecOptions{ReadOnly: true}, "execute", "lyk_door run", "ro"},
+		{ExecOptions{}, "fetch", "lyk_door fetch", "ro"},
+		{ExecOptions{Lab: true}, "read", "lyk_door read", "ro"},
+	} {
+		if got := ACPPermit(c.o, p, c.kind, c.title, opts); got != c.want {
+			t.Errorf("%+v %q %q: got %q, want %q", c.o.ReadOnly, c.kind, c.title, got, c.want)
+		}
+	}
+}
+
+// A comment taken off the queue for the next turn goes back to Pending when
+// that turn never reaches the agent.
+func TestACPSteeringLostTurnKeepsComment(t *testing.T) {
+	o, _ := acpOptions(t)
+	in := make(chan string, 1)
+	in <- "also check the appendix"
+	o.Input = in
+	_, res := runACPFixture(t, "opencode", "steer-die", o)
+	if res.Err == nil || !slices.Equal(res.Pending, []string{"also check the appendix"}) {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestACPSteering(t *testing.T) {
+	o, out := acpOptions(t)
+	in := make(chan string, 1)
+	in <- "also check the appendix"
+	o.Input = in
+	_, res := runACPFixture(t, "opencode", "steer", o)
+	if res.Err != nil || len(res.Pending) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	rs := acpRecords(t, out)
+	var order []string
+	for _, r := range rs {
+		if r.Method == "session/cancel" || r.Method == "session/prompt" {
+			order = append(order, r.Method)
+		}
+	}
+	if !slices.Equal(order, []string{"session/prompt", "session/cancel", "session/prompt"}) {
+		t.Fatalf("order %v", order)
+	}
+	if p := acpFind(rs, "session/prompt")[1].Params; !strings.Contains(string(p), "also check the appendix") {
+		t.Fatalf("second prompt %s", p)
+	}
+}
+
+func TestACPHandIn(t *testing.T) {
+	o, _ := acpOptions(t)
+	o.OutputSchema = `{"type":"object"}`
+	o.Submitted = func() (string, bool) { return `{"a":1}`, true }
+	if _, res := runACPFixture(t, "opencode", "submit", o); res.Err != nil || res.Output != `{"a":1}` {
+		t.Fatalf("%+v", res)
+	}
+	o, _ = acpOptions(t)
+	o.OutputSchema = `{"type":"object"}`
+	o.Submitted = func() (string, bool) { return "", false }
+	if _, res := runACPFixture(t, "opencode", "nosubmit", o); res.Reason != ReasonHandInInvalid {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestACPKillsProcessGroup(t *testing.T) {
+	o, out := acpOptions(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s, err := acpFixtureProvider("opencode", "children").Execute(ctx, "p", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	for deadline := time.Now().Add(10 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no child started")
+		}
+		b, _ := os.ReadFile(out + ".child")
+		pid, _ = strconv.Atoi(string(b))
+	}
+	owner, err := readProcess(o.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	_, res := collectWithin(t, s, 10*time.Second)
+	if res.Err == nil {
+		t.Fatal("cancelled run reported success")
+	}
+	if members, err := processGroupMembers(owner.PID); err != nil || slices.ContainsFunc(members, func(m groupMember) bool { return !m.exited }) {
+		t.Fatalf("group survived: %+v %v", members, err)
+	}
+	if err := syscall.Kill(pid, 0); err == nil {
+		t.Fatalf("child %d survived", pid)
+	}
+}
+
+// Antigravity always gets the door over HTTP, which its docs say needs a
+// process per session, in one launch.
+func TestACPHTTPDoorAddsProcessPerSession(t *testing.T) {
+	for _, scenario := range []string{"http-mcp", "stdio-mcp"} {
+		o, out := acpOptions(t)
+		if _, res := runACPFixture(t, "antigravity", scenario, o); res.Err != nil {
+			t.Fatalf("%s: %v", scenario, res.Err)
+		}
+		rs := acpRecords(t, out)
+		launches := 0
+		for _, r := range rs {
+			if r.Argv != nil {
+				launches++
+			}
+		}
+		var params struct{ MCPServers []struct{ Type string } }
+		json.Unmarshal(acpFind(rs, "session/new")[0].Params, &params)
+		if launches != 1 || !slices.Contains(acpArgv(rs), "--process-per-session") || len(params.MCPServers) != 1 || params.MCPServers[0].Type != "http" {
+			t.Fatalf("%s: launches %d argv %v servers %+v", scenario, launches, acpArgv(rs), params.MCPServers)
+		}
+	}
+	// Without a door there is no HTTP server to need the flag.
+	o, out := acpOptions(t)
+	o.DoorURL = ""
+	runACPFixture(t, "antigravity", "ok", o)
+	if slices.Contains(acpArgv(acpRecords(t, out)), "--process-per-session") {
+		t.Fatal("flag without a door")
+	}
+}
+
+// Both model shapes: legacy session models (session/set_model) and session
+// config options of category model (session/set_config_option).
+func TestACPModelShapes(t *testing.T) {
+	for _, c := range []struct {
+		scenario, model, method, params string
+		probed                          []Model
+	}{
+		{"ok", "m1", "session/set_model", `"modelId":"m1"`, []Model{{Value: "m1", Label: "Model One"}}},
+		{"config-models", "c2", "session/set_config_option", `"configId":"llm"`, []Model{{Value: "c1", Label: "Config One"}, {Value: "c2", Label: "Config Two", Description: "second"}}},
+	} {
+		o, out := acpOptions(t)
+		o.Model = c.model
+		_, res := runACPFixture(t, "opencode", c.scenario, o)
+		if res.Err != nil || res.Model != c.model {
+			t.Fatalf("%s: %+v", c.scenario, res)
+		}
+		set := acpFind(acpRecords(t, out), c.method)
+		if len(set) != 1 || !strings.Contains(string(set[0].Params), c.params) || !strings.Contains(string(set[0].Params), `"`+c.model+`"`) {
+			t.Fatalf("%s: %s calls %+v", c.scenario, c.method, set)
+		}
+		// Without a chosen model the run reports the session's current one.
+		o, _ = acpOptions(t)
+		if _, res := runACPFixture(t, "opencode", c.scenario, o); res.Model != c.probed[0].Value {
+			t.Fatalf("%s: current model %q", c.scenario, res.Model)
+		}
+		o, _ = acpOptions(t)
+		models, reason, err := ACPProbe(t.Context(), acpFixtureProvider("opencode", c.scenario).Provider, os.Args[0], o)
+		if err != nil || reason != "" || !slices.Equal(models, c.probed) {
+			t.Fatalf("%s: probe %+v %q %v", c.scenario, models, reason, err)
+		}
+	}
+}
+
+func TestACPInstructionsPrepended(t *testing.T) {
+	o, out := acpOptions(t)
+	o.Instructions = "You are the reviewer."
+	o.OutputSchema = `{"type":"object"}`
+	o.Submitted = func() (string, bool) { return `{}`, true }
+	runACPFixture(t, "opencode", "submit", o)
+	var params struct{ Prompt []struct{ Type, Text string } }
+	json.Unmarshal(acpFind(acpRecords(t, out), "session/prompt")[0].Params, &params)
+	if len(params.Prompt) == 0 || !strings.HasPrefix(params.Prompt[0].Text, "<instructions>\nYou are the reviewer.\n</instructions>\n\ndo the thing") ||
+		!strings.HasSuffix(params.Prompt[0].Text, "Finish by calling the lyk_door tool submit_output with your final answer.") {
+		t.Fatalf("prompt %+v", params.Prompt)
+	}
+}

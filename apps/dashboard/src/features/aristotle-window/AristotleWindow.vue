@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { ArrowUp, Brain, Check, ChevronDown, CircleDot, GripVertical, Minus, Plus, Trash2, X } from '@lucide/vue';
 import Aristotle from '../coresearch/Aristotle.vue';
 import { modelChoices, ownOnlineClis } from '../coresearch/api';
+import { backendLabel } from '../../lib/backends';
 import { useRuntimes } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import { api, ApiError } from '../../api/client';
@@ -151,7 +152,7 @@ watch(
     picked.value = undefined;
   },
 );
-const harness = ref<'claude' | 'codex'>('claude');
+const harness = ref<string>('claude');
 const model = ref(''),
   draft = ref(''),
   sending = ref(false),
@@ -177,7 +178,7 @@ watch(clis, (list) => {
 }, { immediate: true });
 const choices = computed(() => modelChoices(harness.value, models.value));
 // Switching harness keeps the menu open, since its models change with it.
-function chooseHarness(cli: 'claude' | 'codex') {
+function chooseHarness(cli: string) {
   if (cli !== harness.value) model.value = '';
   harness.value = cli;
 }
@@ -631,7 +632,7 @@ onUnmounted(() => {
             :aria-pressed="harness === cli"
             @click="chooseHarness(cli)"
           >
-            <span class="model-main"><span class="model-name">{{ cli === 'claude' ? 'Claude Code' : 'Codex' }}</span></span>
+            <span class="model-main"><span class="model-name">{{ backendLabel(cli) }}</span></span>
             <Check v-if="harness === cli" :size="14" class="model-check" />
           </button>
           <small class="model-head">Model</small>

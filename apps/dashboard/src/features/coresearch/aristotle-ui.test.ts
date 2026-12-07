@@ -9,7 +9,7 @@ import ConversationRail from './ConversationRail.vue';
 import SidebarFooter from '../../ui/SidebarFooter.vue';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
-import { conversationKey } from './aristotle';
+import { conversationKey, holdComposerContinuation } from './aristotle';
 vi.mock('./Aristotle.vue', () => ({
   default: { render: () => null },
 }));
@@ -65,6 +65,8 @@ async function mount(
   cacheAgent = true,
   rail = false,
   cacheMessages = true,
+  runtimes: { owner_id: string; status: string; harness: string }[] | null = null,
+  held: Parameters<typeof holdComposerContinuation>[0] | null = null,
 ) {
   vi.stubGlobal('document', {
     activeElement: null,
@@ -86,7 +88,7 @@ async function mount(
   client.setQueryData(keys.members('lab'), []);
   client.setQueryData(
     keys.runtimes('lab'),
-    online ? [{ owner_id: 'me', status: 'online', harness: 'claude' }] : [],
+    runtimes ?? (online ? [{ owner_id: 'me', status: 'online', harness: 'claude' }] : []),
   );
   client.setQueryData(['ws', 'lab', 'aristotle', 'me', 'bootstrap'], {
     agent,
@@ -101,6 +103,7 @@ async function mount(
     routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
   });
   await router.push(path);
+  if (held) holdComposerContinuation(held);
   const app = createTreeApp({
     render: () =>
       rail
@@ -449,6 +452,35 @@ describe('Aristotle UI', () => {
       expect(textOf(root)).toContain('Getting started with Aristotle');
     },
   );
+  it('restores a held draft for a provider beyond claude and codex', async () => {
+    const { root } = await mount(
+      '/coresearch/new',
+      true,
+      false,
+      true,
+      false,
+      true,
+      [
+        { owner_id: 'me', status: 'online', harness: 'claude' },
+        { owner_id: 'me', status: 'online', harness: 'kimi' },
+      ],
+      {
+        scope: 'me:lab',
+        path: '/coresearch/new',
+        position: undefined,
+        agentId: '',
+        body: 'Held question',
+        mode: 'experiment',
+        template: 'blank',
+        harness: 'kimi',
+        model: null,
+        attachments: [],
+        pending: null,
+      } as never,
+    );
+    expect(all(root).filter((n) => n.tag === 'textarea').map((n) => n.props.value)).toContain('Held question');
+    expect(all(root).some((n) => String(n.props['aria-label'] ?? '').includes('CLI and model: Kimi Code'))).toBe(true);
+  });
   it('keeps the starter when only a shared session exists', async () => {
     const { root, client, settle } = await mount('/coresearch/new', true, false, true, true);
     client.setQueryData(conversationKey('lab', 'me'), [

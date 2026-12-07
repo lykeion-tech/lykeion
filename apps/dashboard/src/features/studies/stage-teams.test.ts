@@ -2604,7 +2604,7 @@ it('shows each study agent once and opens its recorded runtime and current team 
   expect(t.nodes().some((n) => n.tag === 'a' && n.props.href === '/colleagues/u1')).toBe(true);
   (avatars[0]!.props.onClick as () => void)();
   await nextTick();
-  expect(t.text()).toContain('codex · Lab Mac');
+  expect(t.text()).toContain('Codex · Lab Mac');
   expect(t.text()).toContain('model-one');
   expect(t.text()).toContain('statistics');
   expect(t.text()).toContain('Research assistant');

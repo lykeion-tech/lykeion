@@ -904,3 +904,19 @@ func TestReleaseRunningTurnComment(t *testing.T) {
 		t.Fatalf("retake %d %+v", code, got)
 	}
 }
+
+// A comment aimed at a running ACP turn reaches that turn, as for Claude.
+func TestTargetedCommentReachesRunningACPTurn(t *testing.T) {
+	l, leader := groundingLab(t)
+	if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET harness = 'kimi' WHERE id = $1", leader.id); err != nil {
+		t.Fatal(err)
+	}
+	var comment struct{ ID string }
+	if code := l.s.call(t, "POST", "/api/cards/"+l.card.ID+"/comments", l.jwt, l.ws,
+		map[string]any{"body": "Steer the ACP lead.", "target_run_id": leader.id}, &comment); code != 201 {
+		t.Fatalf("comment: %d", code)
+	}
+	if code, got := l.runComments(t, leader); code != 200 || len(got) != 1 || got[0].ID != comment.ID {
+		t.Fatalf("ACP target did not receive steering: %d %+v", code, got)
+	}
+}

@@ -39,8 +39,8 @@ func TestUpAppliesOnceInOrder(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 	fsys := fstest.MapFS{
-		"0101_a.up.sql": {Data: []byte("CREATE TABLE t_a (n int); INSERT INTO t_a VALUES (1);")},
-		"0102_b.up.sql": {Data: []byte("INSERT INTO t_a VALUES (2);")},
+		"9101_a.up.sql": {Data: []byte("CREATE TABLE t_a (n int); INSERT INTO t_a VALUES (1);")},
+		"9102_b.up.sql": {Data: []byte("INSERT INTO t_a VALUES (2);")},
 	}
 	for i := 0; i < 2; i++ {
 		if err := migrate.Up(ctx, conn, fsys); err != nil {

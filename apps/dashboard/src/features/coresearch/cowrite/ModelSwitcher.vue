@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import type { RuntimeModel } from '../../../api/types';
 import CliIcon from '../CliIcon.vue';
+import { backendLabel } from '../../../lib/backends';
 const props = defineProps<{
   models: (RuntimeModel & { disabled?: boolean })[];
   modelValue: string;
@@ -16,7 +17,7 @@ const props = defineProps<{
   defaultLabel?: string;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [string]; 'update:cli': [string] }>();
-const cliLabel = (cli: string) => (cli === 'codex' ? 'Codex' : 'Claude Code');
+const cliLabel = backendLabel;
 const defaultLabelFor = (value: string) =>
   value === '' || value === 'default' ? props.defaultLabel : undefined;
 const choices = computed(() =>
@@ -111,7 +112,7 @@ onUnmounted(() => {
       :disabled="disabled"
       @click="toggle"
     >
-      <CliIcon v-if="cli === 'claude' || cli === 'codex'" :cli="cli" />
+      <CliIcon v-if="cli" :cli="cli" />
       <span class="cli-pill-name">{{ label }}</span>
       <svg
         class="cli-chevron"
@@ -171,7 +172,7 @@ onUnmounted(() => {
             :aria-pressed="item === cli"
             @click="emit('update:cli', item)"
           >
-            <CliIcon v-if="item === 'claude' || item === 'codex'" :cli="item" />
+            <CliIcon :cli="item" />
             {{ cliLabel(item) }}
           </button>
         </div>

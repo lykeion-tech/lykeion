@@ -54,7 +54,7 @@ async function send() {
   if (!text || sending.value || pending.value || props.readonly || !props.runtime || !online.value) return;
   if ([...text].length > 8000) { error.value = 'Questions can contain up to 8,000 characters.'; return; }
   const ws = workspaceId.value;
-  const turn = { user_request: text, current_draft: { ...props.manualDraft }, harness: props.runtime.harness as 'claude' | 'codex', model: props.model };
+  const turn = { user_request: text, current_draft: { ...props.manualDraft }, harness: props.runtime.harness, model: props.model };
   const key = JSON.stringify(turn);
   if (retry?.key !== key) retry = { key, id: crypto.randomUUID() };
   sending.value = true; error.value = '';

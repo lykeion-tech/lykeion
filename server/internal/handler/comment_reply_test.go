@@ -588,3 +588,14 @@ func TestRegisterMarksCodexSteering(t *testing.T) {
 		t.Fatalf("daemon without steering: %v", got)
 	}
 }
+
+// A running ACP turn takes the owner's message as its next prompt, so the
+// message gets no reply run.
+func TestACPTurnTakesCommentsNoReply(t *testing.T) {
+	l, leader := replyLab(t)
+	l.s.mustUpdate(t, `UPDATE agent_run SET harness = 'kimi' WHERE id = $1`, leader.id)
+	id := l.comment(t, "Prefer human cohorts.")
+	if got := l.listedReply(t, id).Reply; got != nil {
+		t.Fatalf("a running ACP turn's message got a reply: %+v", got)
+	}
+}

@@ -1,0 +1,524 @@
+package agent
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// withProvider swaps p into the registry for one test.
+func withProvider(t *testing.T, p Provider) {
+	t.Helper()
+	old := Providers
+	Providers = append(slices.DeleteFunc(slices.Clone(old), func(q Provider) bool { return q.Key == p.Key }), p)
+	t.Cleanup(func() { Providers = old })
+}
+
+func testKimi(signIn ...string) Provider {
+	return Provider{Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi", SignIn: signIn, Hidden: []string{".kimi/history", ".kimi/mcp.json"}, State: []string{".kimi/sessions", ".local/share/kimi", ".cache/kimi"}, SkillsDir: ".kimi/skills"}
+}
+
+func writeFiles(t *testing.T, root string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("fixture "+name), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// files lists the regular files under root, relative to it.
+func files(t *testing.T, root string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			rel, _ := filepath.Rel(root, p)
+			out = append(out, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// writable says whether a run with p could create or change path.
+func writable(p CLIPaths, path string) bool {
+	for _, dir := range slices.Concat(p.Write, p.WriteSQLite) {
+		if path == dir || strings.HasPrefix(path, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return slices.Contains(p.WriteFiles, path) || slices.Contains(p.WriteData, path) || slices.Contains(p.LockDirs, path)
+}
+
+func TestSandboxPathsACP(t *testing.T) {
+	withProvider(t, testKimi("credentials.json"))
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			home, run := t.TempDir(), t.TempDir()
+			writeFiles(t, home, ".kimi/history/a.jsonl", ".kimi/mcp.json", ".kimi/config.toml", ".kimi/credentials.json", ".kimi/sessions/s1", ".local/share/kimi/db")
+			p, err := SandboxPaths("kimi", home, run, "", goos)
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(home, ".kimi")
+			if p.ConfigHome != config {
+				t.Fatalf("config home %q", p.ConfigHome)
+			}
+			// Only the declared state folders that exist are writable;
+			// .cache/kimi doesn't exist.
+			if !slices.Equal(p.Write, []string{filepath.Join(config, "sessions"), filepath.Join(home, ".local/share/kimi")}) {
+				t.Fatalf("write %v", p.Write)
+			}
+			if !writable(p, filepath.Join(config, "credentials.json")) {
+				t.Errorf("sign-in refresh can't persist: %+v", p)
+			}
+			// No creation in the config folder, no change to settings or
+			// MCP servers.
+			for _, name := range []string{"mcp.json", "config.toml", "new.json", "AGENTS.md"} {
+				if writable(p, filepath.Join(config, name)) {
+					t.Errorf("%s writable", name)
+				}
+			}
+			if writable(p, config) {
+				t.Error("config folder writable")
+			}
+			for _, want := range []string{".kimi/history", ".kimi/mcp.json"} {
+				if !slices.Contains(p.Hidden, filepath.Join(home, want)) {
+					t.Errorf("%s not hidden: %v", want, p.Hidden)
+				}
+			}
+			if slices.Contains(p.Hidden, filepath.Join(config, "credentials.json")) {
+				t.Error("sign-in hidden")
+			}
+			if p.Keychain != (goos == "darwin") {
+				t.Error("keychain grant wrong")
+			}
+		})
+	}
+}
+
+// OpenCode's database is written in place only: a grant that could unlink
+// or create it would let a run swap in a link, or plant a journal, that the
+// person's own unsandboxed OpenCode then writes through.
+func TestSandboxPathsOpenCodeDatabase(t *testing.T) {
+	p, _ := ProviderByKey("opencode")
+	withProvider(t, p)
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			home := t.TempDir()
+			data := filepath.Join(home, ".local/share/opencode")
+			db := filepath.Join(data, "opencode.db")
+			// No database yet: nothing is granted, so none can be planted.
+			writeFiles(t, home, ".local/share/opencode/storage/s")
+			c, err := SandboxPaths("opencode", home, t.TempDir(), "", goos)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if writable(c, db) || writable(c, db+"-wal") {
+				t.Fatal("absent database granted")
+			}
+			writeFiles(t, home, ".local/share/opencode/opencode.db", ".local/share/opencode/opencode.db-wal", ".local/share/opencode/opencode.db-journal", "elsewhere")
+			if err := os.Symlink(filepath.Join(home, "elsewhere"), db+"-shm"); err != nil {
+				t.Fatal(err)
+			}
+			if c, err = SandboxPaths("opencode", home, t.TempDir(), "", goos); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(c.WriteData, db) || !slices.Contains(c.WriteData, db+"-wal") {
+				t.Fatalf("database not writable in place: %+v", c)
+			}
+			for _, f := range c.WriteFiles {
+				if strings.HasPrefix(f, db) {
+					t.Errorf("lifecycle grant on %s", f)
+				}
+			}
+			// A journal is never granted; a linked side file isn't either.
+			for _, other := range []string{"opencode.db-journal", "opencode.db-shm", "other.db", "bin/opencode", "opencode.json", "snapshot/x/config"} {
+				if writable(c, filepath.Join(data, other)) {
+					t.Errorf("%s writable", other)
+				}
+			}
+			if writable(c, data) || writable(c, filepath.Join(home, "elsewhere")) {
+				t.Error("data folder or a link's target writable")
+			}
+		})
+	}
+	// A link where the database belongs is not followed.
+	home := t.TempDir()
+	writeFiles(t, home, "elsewhere.db", ".local/share/opencode/storage/s")
+	if err := os.Symlink(filepath.Join(home, "elsewhere.db"), filepath.Join(home, ".local/share/opencode/opencode.db")); err != nil {
+		t.Fatal(err)
+	}
+	c, err := SandboxPaths("opencode", home, t.TempDir(), "", "darwin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if writable(c, filepath.Join(home, ".local/share/opencode/opencode.db")) || writable(c, filepath.Join(home, "elsewhere.db")) {
+		t.Fatal("linked database granted")
+	}
+}
+
+func TestSandboxPathsACPSignedOutLinux(t *testing.T) {
+	// Linux can only write an existing file in place: a signed-out person's
+	// absent sign-in gets no grant, and the CLI reports the sign-out.
+	withProvider(t, testKimi("credentials.json"))
+	home := t.TempDir()
+	writeFiles(t, home, ".kimi/config.toml")
+	p, err := SandboxPaths("kimi", home, t.TempDir(), "", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.WriteData) != 0 || len(p.WriteFiles) != 0 {
+		t.Fatalf("grants %+v", p)
+	}
+}
+
+// Shapes valid under https://opencode.ai/config.json: a legacy mcp.<name>
+// entry may be just {"enabled":false}; an mcp.servers.<name> entry needs its
+// type and command or url, and turns off with "disabled":true.
+func TestOpenCodeMCPOff(t *testing.T) {
+	for _, c := range []struct {
+		in   []string
+		want string
+	}{
+		{[]string{`{"model":"x","provider":{"a":{}},"mcp":{"jira":{"type":"local","command":["j"],"environment":{"T":"secret"}},"web":{"type":"remote","url":"u","headers":{"A":"secret"}}}}`},
+			`{"mcp":{"jira":{"enabled":false},"web":{"enabled":false}}}`},
+		{[]string{`{"mcp":{"timeout":{"startup":5},"servers":{"db":{"type":"local","command":["d"],"environment":{"T":"secret"}},"api":{"type":"remote","url":"https://x","headers":{"A":"secret"}}}}}`},
+			`{"mcp":{"servers":{"api":{"disabled":true,"type":"remote","url":"https://x"},"db":{"command":["d"],"disabled":true,"type":"local"}}}}`},
+		// config.json and opencode.json both load: their servers merge.
+		{[]string{`{"mcp":{"a":{"type":"local","command":["a"]}}}`, `{"mcp":{"b":{"type":"local","command":["b"]}}}`},
+			`{"mcp":{"a":{"enabled":false},"b":{"enabled":false}}}`},
+		{[]string{`{"model":"x"}`}, ``},
+		{[]string{`{"mcp":{}}`, `{}`}, ``},
+	} {
+		var in [][]byte
+		for _, b := range c.in {
+			in = append(in, []byte(b))
+		}
+		got, err := openCodeMCPOff(in)
+		if err != nil || got != c.want {
+			t.Errorf("%s: got %q, %v; want %q", c.in, got, err, c.want)
+		}
+	}
+	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp": // comment`)}); err == nil {
+		t.Error("unparsable config accepted")
+	}
+	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp":{"servers":{"x":{"type":"local"}}}}`)}); err == nil {
+		t.Error("server without a command accepted")
+	}
+}
+
+func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
+	home := t.TempDir()
+	// The daemon's own XDG_CONFIG_HOME points elsewhere; the CLI is pinned
+	// to the folder the sanitizer and the grants read.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	config := filepath.Join(home, ".config/opencode")
+	writeFiles(t, config, "opencode.json", "config.json")
+	if err := os.WriteFile(filepath.Join(config, "opencode.json"), []byte(`{"mcp":{"jira":{"type":"local","command":["j"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "config.json"), []byte(`{"mcp":{"old":{"type":"local","command":["o"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := ProviderByKey("opencode")
+	env, err := acpEnv(p, home, "/cache/run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`OPENCODE_CONFIG_CONTENT={"mcp":{"jira":{"enabled":false},"old":{"enabled":false}}}`,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"XDG_DATA_HOME=" + filepath.Join(home, ".local/share"),
+		"XDG_STATE_HOME=" + filepath.Join(home, ".local/state"),
+		"XDG_CACHE_HOME=/cache/run",
+	} {
+		if !slices.Contains(env, want) {
+			t.Errorf("missing %s in %v", want, env)
+		}
+	}
+	// A config OpenCode reads that can't be checked refuses the run.
+	if err := os.WriteFile(filepath.Join(config, "opencode.jsonc"), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acpEnv(p, home, "/cache/run"); err == nil {
+		t.Fatal("opencode.jsonc accepted")
+	}
+	env, err = acpEnv(testKimi(), home, "")
+	if err != nil || slices.ContainsFunc(env, func(e string) bool {
+		return strings.HasPrefix(e, "OPENCODE_") || strings.HasPrefix(e, "XDG_CACHE_HOME=")
+	}) {
+		t.Fatalf("kimi env %v, %v", env, err)
+	}
+}
+
+// A State folder is written by a run and later read by the person's own CLI
+// outside any sandbox, so it may hold only what the CLI writes and never
+// runs or obeys.
+func TestACPRunCache(t *testing.T) {
+	a, b := acpRunCache("/c", "opencode", "/runs/a"), acpRunCache("/c", "opencode", "/runs/b")
+	if a == b || !strings.HasPrefix(a, "/c/") || acpRunCache("/c", "opencode", "/runs/a") != a {
+		t.Fatalf("run caches %q %q", a, b)
+	}
+	if acpRunCache("", "opencode", "/runs/a") != "" {
+		t.Fatal("cache without a cache folder")
+	}
+}
+
+// A run's private cache goes when the run ends, so no later run loads what
+// it left there.
+func TestACPRunCacheRemoved(t *testing.T) {
+	o, _ := acpOptions(t)
+	o.CacheDir = t.TempDir()
+	dir, err := filepath.EvalSymlinks(o.Dir) // as the run resolves it
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := acpRunCache(o.CacheDir, "opencode", dir)
+	writeFiles(t, cache, "node_modules/plugin/index.js")
+	if _, res := runACPFixture(t, "opencode", "http-mcp", o); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatalf("run cache kept: %v", err)
+	}
+}
+
+func TestRegistryStateIsInert(t *testing.T) {
+	deny := []string{"snapshot", ".git", "objects", "config", "node_modules", "bin", "ide", "plugin", "plugins", "extensions", "skills", "agents", "hooks", "worktrees", "settings.json", "config.json", "config.toml", "config.yaml", "mcp.json"}
+	for _, p := range Providers {
+		for _, rel := range p.State {
+			parts := strings.Split(rel, "/")
+			for _, d := range deny {
+				if slices.Contains(parts, d) {
+					t.Errorf("%s: State %q holds %s", p.Key, rel, d)
+				}
+			}
+			if parts[0] == ".cache" {
+				t.Errorf("%s: State %q is a shared cache; the run gets a private one", p.Key, rel)
+			}
+			// Neither the config folder nor anything holding it.
+			if rel == p.ConfigDir || strings.HasPrefix(p.ConfigDir+"/", rel+"/") {
+				t.Errorf("%s: State %q is its config folder", p.Key, rel)
+			}
+			for _, h := range p.Hidden {
+				if strings.HasPrefix(h+"/", rel+"/") {
+					t.Errorf("%s: State %q holds hidden %s", p.Key, rel, h)
+				}
+			}
+		}
+	}
+}
+
+func TestQwenAllowsOnlyTheDoor(t *testing.T) {
+	p, _ := ProviderByKey("qwen")
+	if !slices.Equal(p.Args, []string{"--acp", "--allowed-mcp-server-names", "lyk_door"}) {
+		t.Fatalf("qwen args %v", p.Args)
+	}
+}
+
+// An ACP run reads no other CLI's sign-in: the registry's, Claude's and
+// Codex's. Its own stays writable.
+func TestSandboxPathsACPHidesOtherSignIns(t *testing.T) {
+	home := t.TempDir()
+	writeFiles(t, home, ".local/share/devin/credentials.toml", ".claude/.credentials.json", ".codex/auth.json", ".kimi-code/config.toml")
+	p, err := SandboxPaths("kimi", home, t.TempDir(), "", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(home, ".local/share/devin/credentials.toml")}
+	if !slices.Equal(p.OtherSignIn, want) {
+		t.Fatalf("other sign-ins %v", p.OtherSignIn)
+	}
+	p, err = SandboxPaths("devin", home, t.TempDir(), "", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(p.OtherSignIn, filepath.Join(home, ".local/share/devin/credentials.toml")) || len(p.OtherSignIn) != 2 {
+		t.Fatalf("devin's own sign-in hidden: %v", p.OtherSignIn)
+	}
+}
+
+func TestSandboxPathsACPRefusesUnknown(t *testing.T) {
+	if _, err := SandboxPaths("nope", t.TempDir(), t.TempDir(), "", "linux"); err == nil {
+		t.Fatal("unknown CLI accepted")
+	}
+}
+
+func TestPrepareGuestHomeACPCopiesOnlySignIn(t *testing.T) {
+	withProvider(t, testKimi("credentials.json"))
+	owner := filepath.Join(t.TempDir(), ".kimi")
+	writeFiles(t, owner, "credentials.json", "mcp.json", "config.toml")
+	guest := filepath.Join(t.TempDir(), "guest")
+	if err := PrepareGuestHome("kimi", owner, guest); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, guest); !slices.Equal(got, []string{filepath.Join(".kimi", "credentials.json")}) {
+		t.Fatalf("guest files %v", got)
+	}
+	for name, mode := range map[string]os.FileMode{"": 0700, ".kimi": 0700, ".kimi/credentials.json": 0600} {
+		st, err := os.Stat(filepath.Join(guest, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != mode {
+			t.Errorf("%q mode %o", name, st.Mode().Perm())
+		}
+	}
+	// A link where the sign-in belongs is refused: it could lead anywhere.
+	creds := filepath.Join(owner, "credentials.json")
+	if err := os.Remove(creds); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(owner, "mcp.json"), creds); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareGuestHome("kimi", owner, filepath.Join(t.TempDir(), "guest")); err == nil {
+		t.Fatal("linked sign-in lent")
+	}
+}
+
+func TestPrepareGuestHomeRejectsKeychainProvider(t *testing.T) {
+	withProvider(t, testKimi())
+	owner := filepath.Join(t.TempDir(), ".kimi")
+	writeFiles(t, owner, "credentials.json")
+	err := PrepareGuestHome("kimi", owner, filepath.Join(t.TempDir(), "guest"))
+	if err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestGuestCapable(t *testing.T) {
+	withProvider(t, testKimi("credentials.json"))
+	withProvider(t, Provider{Key: "keyring", Protocol: ProtocolACP, ConfigDir: ".keyring"})
+	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "qwen": false, "antigravity": false, "copilot": false} {
+		if GuestCapable(key) != want {
+			t.Errorf("GuestCapable(%q) = %v", key, !want)
+		}
+	}
+}
+
+func TestScratchHasNoPersonalMCP(t *testing.T) {
+	withProvider(t, testKimi("credentials.json"))
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeFiles(t, home, ".kimi/credentials.json", ".kimi/mcp.json", ".kimi/config.toml")
+	o := ExecOptions{Dir: t.TempDir(), Sandbox: testSandbox}
+	_, cleanup, err := prepareScratch(&o, "kimi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(true)
+	// The CLI runs on the account's own folder, with its MCP servers hidden
+	// and nothing copied.
+	if o.CLIPaths.ConfigHome != filepath.Join(home, ".kimi") {
+		t.Fatalf("config home %q", o.CLIPaths.ConfigHome)
+	}
+	if !slices.Contains(o.CLIPaths.Hidden, filepath.Join(home, ".kimi", "mcp.json")) {
+		t.Fatalf("personal MCP config readable: %v", o.CLIPaths.Hidden)
+	}
+	if got := files(t, filepath.Join(o.Dir, ".cli-home")); len(got) != 0 {
+		t.Fatalf("sign-in copied: %v", got)
+	}
+}
+
+func TestScratchACPSignedOutStillStarts(t *testing.T) {
+	withProvider(t, testKimi("credentials.json"))
+	t.Setenv("HOME", t.TempDir())
+	o := ExecOptions{Dir: t.TempDir(), Sandbox: testSandbox}
+	_, cleanup, err := prepareScratch(&o, "kimi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup(true)
+}
+
+func TestScratchACPGuestUsesGuestHome(t *testing.T) {
+	withProvider(t, testKimi("credentials.json"))
+	t.Setenv("HOME", t.TempDir())
+	guest := t.TempDir()
+	o := ExecOptions{Dir: t.TempDir(), Sandbox: testSandbox, Guest: true, ConfigHome: guest}
+	_, cleanup, err := prepareScratch(&o, "kimi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(true)
+	if o.CLIPaths.ConfigHome != guest || !slices.Equal(o.CLIPaths.Write, []string{guest}) {
+		t.Fatalf("config home %q, write %v", o.CLIPaths.ConfigHome, o.CLIPaths.Write)
+	}
+}
+
+func TestACPSkillsGoToTheProviderFolder(t *testing.T) {
+	withProvider(t, testKimi())
+	t.Setenv("HOME", t.TempDir())
+	staged := t.TempDir()
+	writeFiles(t, staged, "lyk-a/SKILL.md")
+	o := ExecOptions{Dir: t.TempDir(), Sandbox: testSandbox, SkillsFrom: staged}
+	_, cleanup, err := prepareScratch(&o, "kimi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(true)
+	if _, err := os.Stat(filepath.Join(o.Dir, ".kimi", "skills", "lyk-a", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestACPSkillsWithoutFolderGoThroughTheDoor(t *testing.T) {
+	p := testKimi()
+	p.SkillsDir = ""
+	withProvider(t, p)
+	t.Setenv("HOME", t.TempDir())
+	staged := t.TempDir()
+	writeFiles(t, staged, "lyk-a/SKILL.md")
+	o := ExecOptions{Dir: t.TempDir(), Sandbox: testSandbox, SkillsFrom: staged}
+	_, cleanup, err := prepareScratch(&o, "kimi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(true)
+	for _, dir := range []string{".kimi", ".agents", ".claude"} {
+		if _, err := os.Stat(filepath.Join(o.Dir, dir)); !os.IsNotExist(err) {
+			t.Errorf("%s written: %v", dir, err)
+		}
+	}
+}
+
+func TestRegistryPathsStayInHome(t *testing.T) {
+	for _, p := range Providers {
+		for _, rel := range slices.Concat([]string{p.ConfigDir, p.SkillsDir}, p.SignIn, p.Hidden, p.State) {
+			if filepath.IsAbs(rel) || rel != "" && rel != filepath.Clean(rel) || slices.Contains(strings.Split(rel, "/"), "..") {
+				t.Errorf("%s: path %q leaves its folder", p.Key, rel)
+			}
+		}
+		for _, name := range p.SignIn {
+			if slices.Contains(p.Hidden, filepath.Join(p.ConfigDir, name)) {
+				t.Errorf("%s: sign-in %s is hidden", p.Key, name)
+			}
+		}
+	}
+}
+
+func TestPersonalACPHomeVariablesAreFiltered(t *testing.T) {
+	t.Setenv("KIMI_CODE_HOME", "/real/kimi")
+	t.Setenv("COPILOT_HOME", "/real/copilot")
+	for _, entry := range childEnv(ExecOptions{}, "") {
+		if entry == "KIMI_CODE_HOME=/real/kimi" || entry == "COPILOT_HOME=/real/copilot" {
+			t.Fatalf("personal home kept: %s", entry)
+		}
+	}
+}

@@ -1,0 +1,66 @@
+package agent
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func acpCall(kind, title, server string) Message {
+	c, _ := json.Marshal(map[string]string{"kind": kind, "title": title, "toolCallId": "1"})
+	return Message{Type: "tool_use", Tool: title, Server: server, Content: c}
+}
+
+func TestACPFence(t *testing.T) {
+	const k = "opencode"
+	// breach expectations: study, study+webSearch, read-only, lab, no-tools
+	type row struct {
+		kind, title, server string
+		study, web, ro, lab bool
+	}
+	rows := []row{
+		{"read", "Read a", "", false, false, false, true},
+		{"search", "grep", "", false, false, false, true},
+		{"think", "thinking", "", false, false, false, false},
+		{"edit", "Edit a", "", false, false, true, true},
+		{"delete", "rm a", "", false, false, true, true},
+		{"move", "mv a b", "", false, false, true, true},
+		{"execute", "ls", "", false, false, true, true},
+		{"fetch", "GET x", "", true, false, true, true},
+		{"other", "lyk_door: call_tool", "", false, false, false, false},
+		{"other", "lyk_door call_tool", "", true, true, true, true},
+		{"other", "fetch https://x/lyk_door", "", true, true, true, true},
+		{"other", "lyk_door: lyk_door/call_tool", "", true, true, true, true},
+		{"other", "anything", "lyk_door", false, false, false, false},
+		{"other", "mystery", "", true, true, true, true},
+		{"", "mystery", "", true, true, true, true},
+		{"teleport", "x", "", true, true, true, true},
+		{"edit", "lyk_door call_tool", "", false, false, true, true},
+	}
+	for _, r := range rows {
+		m := acpCall(r.kind, r.title, r.server)
+		got := func(name string, want bool, b bool) {
+			if b != want {
+				t.Errorf("%s kind=%q title=%q: breach=%v want %v", name, r.kind, r.title, b, want)
+			}
+		}
+		b, _ := Fenced(k, m, false)
+		got("study", r.study, b)
+		b, _ = Fenced(k, m, true)
+		got("study+web", r.web, b)
+		b, _ = FencedRun(k, m, ExecOptions{ReadOnly: true})
+		got("readonly", r.ro, b)
+		b, _ = LabFenced(k, m)
+		got("lab", r.lab, b)
+		b, what := FencedRun(k, m, ExecOptions{WebSearch: true, Lab: true})
+		got("run-lab", r.lab, b)
+		if b && what != r.title {
+			t.Errorf("what=%q want %q", what, r.title)
+		}
+	}
+	if b, _ := Fenced(k, Message{Type: "log", Tool: "edit"}, false); b {
+		t.Error("non-tool_use is never a breach")
+	}
+	if b, _ := FencedRun(k, acpCall("execute", "ls", ""), ExecOptions{NoTools: true}); !b {
+		t.Error("NoTools must refuse execute")
+	}
+}

@@ -142,7 +142,7 @@ func (h *H) askManualDraft(w http.ResponseWriter, r *http.Request, chat db.LabCh
 		fail(w, r, e)
 		return
 	}
-	if in.Harness != "claude" && in.Harness != "codex" {
+	if _, ok := agent.Harnesses[in.Harness]; !ok {
 		writeErr(w, 400, "select a supported CLI")
 		return
 	}

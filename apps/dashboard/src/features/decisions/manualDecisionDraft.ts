@@ -90,7 +90,7 @@ export function manualDeadlineLabel(
 export interface ManualDecisionTurn {
   user_request: string;
   current_draft: ManualDecisionDraft;
-  harness: 'claude' | 'codex';
+  harness: string;
   model: string;
   request_id: string;
 }

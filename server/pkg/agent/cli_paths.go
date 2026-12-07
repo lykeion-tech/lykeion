@@ -30,8 +30,11 @@ type CLIPaths struct {
 	WriteSQLite []string
 	Blocked     []string
 	// Hidden are the person's own CLI files a study run may not read.
-	Hidden   []string
-	Keychain bool
+	Hidden []string
+	// OtherSignIn are other CLIs' sign-in files, unreadable to every run of
+	// this one, Coresearch chats included.
+	OtherSignIn []string
+	Keychain    bool
 }
 
 // ClaudeProjectDir encodes a working folder as Claude's project store name.
@@ -168,7 +171,73 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			}
 		}
 	default:
-		return p, fmt.Errorf("unsupported CLI %q", harness)
+		// An ACP provider runs on the account's own config folder, as Claude
+		// and Codex do, with narrow grants: its declared state folders that
+		// exist, and its sign-in files so a refresh reaches the account.
+		// Nothing else there can be created or changed, so a run can't plant
+		// MCP servers or instructions the person's own CLI would load later.
+		// The registry's personal paths stay unreadable.
+		prov, ok := ProviderByKey(harness)
+		if !ok || prov.Protocol != ProtocolACP {
+			return p, fmt.Errorf("unsupported CLI %q", harness)
+		}
+		p.ConfigHome = filepath.Join(home, prov.ConfigDir)
+		for _, rel := range prov.State {
+			path := filepath.Join(home, rel)
+			fi, err := os.Lstat(path)
+			switch {
+			case err == nil && fi.IsDir():
+				p.Write = append(p.Write, path)
+			case err == nil && fi.Mode().IsRegular() && strings.HasSuffix(rel, ".db"):
+				// An existing SQLite database and its WAL files, written in
+				// place only: a grant to create or unlink one would let a
+				// run swap in a link, or plant a rollback journal, that the
+				// person's own unsandboxed CLI then writes through. Only
+				// regular files that exist now; never a journal.
+				for _, side := range []string{"", "-wal", "-shm"} {
+					if fi, err := os.Lstat(path + side); err == nil && fi.Mode().IsRegular() {
+						p.WriteData = append(p.WriteData, path+side)
+					}
+				}
+			case err != nil && !os.IsNotExist(err):
+				return p, err
+			}
+		}
+		for _, name := range prov.SignIn {
+			file := filepath.Join(p.ConfigHome, name)
+			if slices.ContainsFunc(p.Write, func(dir string) bool { return strings.HasPrefix(file, dir+string(filepath.Separator)) }) {
+				continue
+			}
+			fi, err := os.Lstat(file)
+			switch {
+			case err == nil && fi.Mode().IsRegular() && goos == "linux":
+				// bubblewrap writes only an existing file, in place.
+				p.WriteData = append(p.WriteData, file)
+			case goos == "darwin" && (err == nil && fi.Mode().IsRegular() || os.IsNotExist(err)) && isDir(filepath.Dir(file)):
+				p.WriteFiles = append(p.WriteFiles, file)
+			case err != nil && !os.IsNotExist(err):
+				return p, err
+			}
+		}
+		for _, rel := range prov.Hidden {
+			if err := p.hide(filepath.Join(home, rel)); err != nil {
+				return p, err
+			}
+		}
+		// A run reads no other CLI's sign-in. Absent files hold nothing.
+		others := []string{".claude/.credentials.json", ".codex/auth.json"}
+		for _, q := range Providers {
+			for _, name := range q.SignIn {
+				if q.Key != prov.Key {
+					others = append(others, filepath.Join(q.ConfigDir, name))
+				}
+			}
+		}
+		for _, rel := range others {
+			if err := hideIn(&p.OtherSignIn, filepath.Join(home, rel)); err != nil {
+				return p, err
+			}
+		}
 	}
 	for _, dir := range p.Write {
 		if err := PrepareCLIStateDir(home, dir); err != nil {
@@ -178,11 +247,18 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 	return p, nil
 }
 
+func isDir(path string) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.IsDir()
+}
+
 // hide lists an existing personal entry as hidden. The sandbox refuses links
 // in the home, and a read through a link reaches what it leads to, so a link
 // is hidden by its target, wherever that lies. A link that leads nowhere
 // holds nothing to hide.
-func (p *CLIPaths) hide(path string) error {
+func (p *CLIPaths) hide(path string) error { return hideIn(&p.Hidden, path) }
+
+func hideIn(list *[]string, path string) error {
 	fi, err := os.Lstat(path)
 	if err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		path, err = filepath.EvalSymlinks(path)
@@ -193,8 +269,8 @@ func (p *CLIPaths) hide(path string) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(p.Hidden, path) {
-		p.Hidden = append(p.Hidden, path)
+	if !slices.Contains(*list, path) {
+		*list = append(*list, path)
 	}
 	return nil
 }

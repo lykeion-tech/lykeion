@@ -616,8 +616,7 @@ onUnmounted(() => {
                 :data-cli="harness"
                 class="working-cli"
               >
-                <CliIcon v-if="harness === 'claude' || harness === 'codex'" :cli="harness" />
-                <span v-else>?</span>
+                <CliIcon :cli="harness" />
               </span>
             </span>
             <span v-if="workingGroups.length > 3" class="working-icon working-overflow"

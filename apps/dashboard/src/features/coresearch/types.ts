@@ -1,5 +1,5 @@
 export type SessionMode = 'experiment' | 'cowrite';
-export type Cli = 'claude' | 'codex';
+export type Cli = string;
 export interface ProjectRow {
   id: string;
   workspace_id: string;

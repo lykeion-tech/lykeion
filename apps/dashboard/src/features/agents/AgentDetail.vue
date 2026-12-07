@@ -23,7 +23,7 @@ import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
 import EmojiIcon from '../../ui/EmojiIcon.vue';
 import { useStudyComposer } from '../../state/study-composer';
-import { backends, backendLabel } from '../../lib/backends';
+import { backends, backendLabel, reportedBackends } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
 import {
   boardColumnOf,
@@ -109,7 +109,10 @@ const modelChoices = computed(() => {
   ];
 });
 const harnessChoices = computed(() => [
-  ...backends.map((backend) => ({ value: backend.id, label: backend.label })),
+  ...reportedBackends(
+    (runtimes.data.value ?? []).filter((r) => r.owner_id === me.data.value?.id && r.status === 'online' && !r.unhealthy_reason).map((r) => r.harness),
+    general.value.harness,
+  ).map((backend) => ({ value: backend.id, label: backend.label })),
   ...(backends.some((backend) => backend.id === general.value.harness)
     ? []
     : [{ value: general.value.harness, label: backendLabel(general.value.harness) }]),
