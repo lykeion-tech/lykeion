@@ -102,10 +102,13 @@ func TestStagedSkillsReachTheFolderTheCLIReadsAndNeverTheAccountsHome(t *testing
 }
 
 func TestRemovedHarnessHasNoSkillsFolder(t *testing.T) {
-	for _, h := range []string{"cursor", "antigravity"} {
-		if _, err := SkillsDir(h, t.TempDir()); err == nil {
-			t.Fatalf("removed harness %s accepted", h)
-		}
+	if _, err := SkillsDir("cursor", t.TempDir()); err == nil {
+		t.Fatal("removed harness cursor accepted")
+	}
+	// antigravity is back as an ACP provider, with the registry's folder.
+	dir := t.TempDir()
+	if got, err := SkillsDir("antigravity", dir); err != nil || got != filepath.Join(dir, ".agents", "skills") {
+		t.Fatalf("antigravity skills folder %q, %v", got, err)
 	}
 }
 

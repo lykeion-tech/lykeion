@@ -27,21 +27,23 @@ type Provider struct {
 
 // Providers lists claude, codex, then the ACP batch. Launch args come from
 // agentclientprotocol.com/overview/agents and each CLI's docs. SignIn is empty
-// wherever the docs don't show credentials as plain files.
+// wherever the docs don't show credentials as plain files of their own: kept
+// in a keychain or database, mixed with settings, or not named. ConfigDir is
+// where SignIn lives, so Devin's is its data folder, not its settings.
 //
 // excluded: traecli — `traecli acp serve` is only attested by third-party
 // projects, not Trae's public docs.
 var Providers = []Provider{
 	{Key: "claude", Name: "Claude Code", Bin: "claude", Protocol: ProtocolClaude},
 	{Key: "codex", Name: "Codex", Bin: "codex", Protocol: ProtocolCodex},
-	{Key: "opencode", Name: "OpenCode", Bin: "opencode", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/opencode"},
-	{Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi"},
-	{Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, Args: []string{"agent", "stdio"}, ConfigDir: ".grok"},
-	{Key: "kiro", Name: "Kiro", Bin: "kiro-cli", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kiro"},
-	{Key: "devin", Name: "Devin", Bin: "devin", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/devin"},
+	{Key: "opencode", Name: "OpenCode", Bin: "opencode", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/opencode", Hidden: []string{".local/share/opencode"}},
+	{Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi-code"},
+	{Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, Args: []string{"agent", "stdio"}, ConfigDir: ".grok", SignIn: []string{"auth.json"}},
+	{Key: "kiro", Name: "Kiro", Bin: "kiro-cli", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kiro", Hidden: []string{".local/share/kiro-cli", "Library/Application Support/kiro-cli"}},
+	{Key: "devin", Name: "Devin", Bin: "devin", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".local/share/devin", SignIn: []string{"credentials.toml"}, Hidden: []string{".config/devin"}},
 	// Qoder's docs launch it as `qoder --acp`; the design table said qodercli.
 	{Key: "qoder", Name: "Qoder", Bin: "qoder", Protocol: ProtocolACP, Args: []string{"--acp"}, ConfigDir: ".qoder"},
-	{Key: "hermes", Name: "Hermes", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes"},
+	{Key: "hermes", Name: "Hermes", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{"auth.json"}},
 	{Key: "copilot", Name: "GitHub Copilot", Bin: "copilot", Protocol: ProtocolACP, Args: []string{"--acp", "--stdio"}, ConfigDir: ".copilot"},
 	{
 		Key: "antigravity", Name: "Antigravity", Bin: "agy", Protocol: ProtocolACP, Args: []string{"acp"},

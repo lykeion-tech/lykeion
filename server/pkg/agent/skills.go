@@ -25,6 +25,9 @@ var skillFolders = map[string]string{
 // refused: whoever writes skills there would follow it out of the folder.
 func SkillsDir(harness, dir string) (string, error) {
 	rel, ok := skillFolders[harness]
+	if p, acp := ProviderByKey(harness); !ok && acp && p.Protocol == ProtocolACP && p.SkillsDir != "" {
+		rel, ok = p.SkillsDir, true
+	}
 	if !ok {
 		return "", fmt.Errorf("no skills folder is known for harness %q", harness)
 	}
@@ -55,6 +58,9 @@ func PinnedName(name string) string { return "lyk-" + name }
 func placeSkills(o *ExecOptions, harness string) error {
 	if o.SkillsFrom == "" {
 		return nil
+	}
+	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP && p.SkillsDir == "" {
+		return nil // its skills reach it through the door
 	}
 	es, err := os.ReadDir(o.SkillsFrom)
 	if err != nil {

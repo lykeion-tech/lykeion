@@ -33,6 +33,9 @@ type RunFolderPath struct {
 // read these but never write them, and may not read the hidden ones.
 var RunFolderConfig = []RunFolderPath{
 	{Name: ".claude", Folder: true}, {Name: ".codex", Folder: true}, {Name: ".agents", Folder: true},
+	// ACP providers' project config folders, which can declare MCP servers,
+	// hooks or instructions.
+	{Name: ".kimi-code", Folder: true}, {Name: ".kiro", Folder: true}, {Name: ".qwen", Folder: true}, {Name: ".opencode", Folder: true}, {Name: ".github", Folder: true},
 	{Name: ".cli-home", Folder: true, Hidden: true}, {Name: ".home", Folder: true, Hidden: true},
 	{Name: ".claude.json"}, {Name: ".mcp.json"}, {Name: ".lyk-mcp.json", Hidden: true}, {Name: ".lyk-config.json", Hidden: true}, {Name: ".lyk-output-schema.json"}, {Name: ".lyk-codex-models.json"},
 	{Name: "AGENTS.md"}, {Name: "AGENTS.override.md"}, {Name: "CLAUDE.md"}, {Name: "CLAUDE.local.md"}, {Name: "SKILL.md"},
@@ -120,14 +123,11 @@ func prepareScratch(o *ExecOptions, harness string) (home string, cleanup scratc
 	if err = placeSkills(o, harness); err != nil {
 		return "", cleanup, err
 	}
-	config := runConfigHome(harness, o.ConfigHome)
-	if config == "" && IsACP(harness) {
-		// An ACP provider without a known account home gets a private one
-		// in the scratch.
-		config = home
-	}
-	o.CLIPaths, err = SandboxPaths(harness, config, dir, o.Resume, runtime.GOOS)
-	if err != nil {
+	if prov, ok := ProviderByKey(harness); ok && prov.Protocol == ProtocolACP {
+		if err = prepareACPHome(o, prov, dir); err != nil {
+			return "", cleanup, err
+		}
+	} else if o.CLIPaths, err = SandboxPaths(harness, runConfigHome(harness, o.ConfigHome), dir, o.Resume, runtime.GOOS); err != nil {
 		return "", cleanup, err
 	}
 	if runtime.GOOS == "linux" {
@@ -137,6 +137,25 @@ func prepareScratch(o *ExecOptions, harness string) (home string, cleanup scratc
 	}
 	success = true
 	return home, cleanup, nil
+}
+
+// prepareACPHome gives an ACP run its private home: a guest's own, which
+// PrepareGuestHome filled, or the scratch's .cli-home with the owner's
+// sign-in files staged afresh. The CLI never runs out of the owner's real
+// config folder, so it loads none of their MCP servers or instructions.
+func prepareACPHome(o *ExecOptions, p Provider, dir string) error {
+	owner, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if o.CLIPaths, err = SandboxPaths(p.Key, owner, dir, o.Resume, runtime.GOOS); err != nil {
+		return err
+	}
+	if o.ConfigHome != "" {
+		o.CLIPaths.ConfigHome, o.CLIPaths.Write = o.ConfigHome, []string{o.ConfigHome}
+		return nil
+	}
+	return stageSignIn(p, filepath.Join(owner, p.ConfigDir), o.CLIPaths.ConfigHome, false)
 }
 
 func privateDir(p string) error {
@@ -168,7 +187,10 @@ func privateFile(p string, b []byte) error {
 func filteredEnvKey(k string) bool {
 	u := strings.ToUpper(k)
 	switch u {
-	case "LYK_TOKEN", "LYK_CONFIG", "LYK_SERVER", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_APP_TOOLS_PIPE_PATH", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "CODEX_CONFIG", "CODEX_CONFIG_TOML", "CODEX_MANAGED_CONFIG_PATH", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CACHE_HOME", "XDG_STATE_HOME", "BASH_ENV", "ENV", "ZDOTDIR":
+	case "LYK_TOKEN", "LYK_CONFIG", "LYK_SERVER", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_APP_TOOLS_PIPE_PATH", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "CODEX_CONFIG", "CODEX_CONFIG_TOML", "CODEX_MANAGED_CONFIG_PATH", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CACHE_HOME", "XDG_STATE_HOME", "BASH_ENV", "ENV", "ZDOTDIR",
+		// ACP providers' own home switches, which would lead a run back to
+		// the person's real config folder.
+		"KIMI_CODE_HOME", "COPILOT_HOME", "GROK_HOME", "QODER_CONFIG_DIR", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT", "HERMES_HOME":
 		return true
 	}
 	return strings.HasPrefix(u, "CLAUDECODE_") || strings.HasPrefix(u, "LYKEION_")

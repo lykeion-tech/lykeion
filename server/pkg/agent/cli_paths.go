@@ -168,13 +168,34 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			}
 		}
 	default:
-		// An ACP provider gets no grants into an account home yet.
-		if !IsACP(harness) {
+		// An ACP provider runs on a private home in the run folder, which
+		// holds only its staged sign-in: home is the owner's own, and all
+		// of the provider's config folder there, with its MCP servers,
+		// instructions and history, stays unreadable, as do the registry's
+		// personal paths beside it.
+		prov, ok := ProviderByKey(harness)
+		if !ok || prov.Protocol != ProtocolACP {
 			return p, fmt.Errorf("unsupported CLI %q", harness)
+		}
+		p.ConfigHome = filepath.Join(runDir, ".cli-home")
+		p.Write = []string{p.ConfigHome}
+		entries, err := os.ReadDir(filepath.Join(home, prov.ConfigDir))
+		if err != nil && !os.IsNotExist(err) {
+			return p, err
+		}
+		for _, e := range entries {
+			if err := p.hide(filepath.Join(home, prov.ConfigDir, e.Name())); err != nil {
+				return p, err
+			}
+		}
+		for _, rel := range prov.Hidden {
+			if err := p.hide(filepath.Join(home, rel)); err != nil {
+				return p, err
+			}
 		}
 	}
 	for _, dir := range p.Write {
-		if err := PrepareCLIStateDir(home, dir); err != nil {
+		if err := PrepareCLIStateDir(p.ConfigHome, dir); err != nil {
 			return p, err
 		}
 	}
