@@ -37,11 +37,7 @@ for (const { renderer, previous } of [
     expect(bounds.x + bounds.width / 2).toBeCloseTo(viewport.width / 2, 0);
     expect(bounds.y + bounds.height / 2).toBeCloseTo(viewport.height / 2, 0);
 
-    const titles = [
-      'Agents answer your follow-ups',
-      'Create an agent without a stage',
-      'Choose Aristotle’s harness and model',
-    ];
+    const titles = ['Run on more agents'];
     for (const [index, title] of titles.entries()) {
       await expect(dialog.getByRole('heading', { name: title })).toBeVisible();
       if (index < titles.length - 1) await dialog.getByRole('button', { name: 'Next' }).click();
