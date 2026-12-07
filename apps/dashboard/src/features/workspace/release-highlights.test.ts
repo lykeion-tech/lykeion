@@ -17,21 +17,32 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it('shows once, until the version is marked seen', () => {
-  expect(releaseHighlights?.length).toBeGreaterThan(0);
+// A bugfix release may ship without cards; then nothing shows.
+const hasCards = Boolean(releaseHighlights?.length);
+
+it.runIf(!hasCards)('shows nothing for a release without cards', () => {
+  expect(shouldShowRelease('a')).toBe(false);
+  stored.set('lykeion.releaseHighlights:a', '0.0.1');
+  expect(shouldShowRelease('a')).toBe(false);
+});
+
+it.runIf(hasCards)('shows once, until the version is marked seen', () => {
   expect(shouldShowRelease('a')).toBe(true);
   markReleaseSeen('a');
   expect(shouldShowRelease('a')).toBe(false);
   expect(shouldShowRelease('b')).toBe(true);
 });
 
-it('shows again only for a newer version', () => {
+it.runIf(hasCards)('shows again only for a newer version', () => {
   stored.set('lykeion.releaseHighlights:a', '0.0.1');
   expect(shouldShowRelease('a')).toBe(true);
   stored.set('lykeion.releaseHighlights:a', version);
   expect(shouldShowRelease('a')).toBe(false);
   stored.set('lykeion.releaseHighlights:a', '99.0.0');
   expect(shouldShowRelease('a')).toBe(false);
+});
+
+it('compares versions numerically', () => {
   expect(isNewerRelease('0.1.10', '0.1.9')).toBe(true);
 });
 

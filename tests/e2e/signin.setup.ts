@@ -1,5 +1,6 @@
 import { expect, test as setup } from '@playwright/test';
 import { EMAIL, labCode, withBuiltInTeams } from './lab';
+import { releaseCards } from './release-cards';
 
 // The lab allows five codes per address an hour; specs share this primary session.
 setup('sign in by email code', async ({ page }) => {
@@ -39,7 +40,9 @@ setup('sign in by email code', async ({ page }) => {
   const workspacePage = await page.context().newPage();
   await workspacePage.goto('/#/studies');
   const highlights = workspacePage.getByRole('dialog', { name: 'What’s new in Lykeion' });
-  await expect(highlights).toBeVisible();
-  await highlights.getByRole('button', { name: 'Close release highlights' }).click();
+  if (releaseCards) {
+    await expect(highlights).toBeVisible();
+    await highlights.getByRole('button', { name: 'Close release highlights' }).click();
+  }
   await page.context().storageState({ path: 'test-results/ui-lab/session.json' });
 });

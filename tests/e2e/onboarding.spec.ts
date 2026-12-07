@@ -1,11 +1,13 @@
 import { selectPicker } from './select-picker';
 import { expect, test, type Page } from '@playwright/test';
 import { labSignIn } from './lab';
+import { releaseCards } from './release-cards';
 test.use({ storageState: { cookies: [], origins: [] } });
 const steps = ['Welcome', 'Research Profile', 'Laboratory', 'Customize', 'Machines'];
 const shots = 'test-results/ui2-task16';
 async function closeReleaseHighlights(page: Page) {
-  await page.getByRole('button', { name: 'Close release highlights', exact: true }).click();
+  if (releaseCards)
+    await page.getByRole('button', { name: 'Close release highlights', exact: true }).click();
 }
 // Finishing onboarding marks the current release as seen.
 async function expectNoReleaseHighlights(page: Page) {
