@@ -11,6 +11,17 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  // Next release: bump package.json to 0.2.3 when it ships.
+  '0.2.3': [
+    {
+      title: 'Run on more agents',
+      description:
+        'Besides Claude Code and Codex, a machine can now run OpenCode, Kimi Code, Grok Build, Kiro, Devin, Qoder, Hermes, GitHub Copilot, Antigravity and Qwen Code. Install and sign in to one, and it appears as a runtime in Settings. Some keep their sign-in in a keychain, so those run only on your own machine.',
+      icon: 'plug',
+      color: 'blue',
+      details: ['Install the CLI', 'More agents', 'Pick its runtime'],
+    },
+  ],
   '0.2.2': [
     {
       title: 'Agents answer your follow-ups',

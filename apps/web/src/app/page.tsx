@@ -8,6 +8,7 @@ import DashboardPreview from './dashboard-preview';
 import SiteFooter from './site-footer';
 import GetStarted from './get-started';
 import { cliIconPaths } from '../../../../packages/cli-icons';
+import { providers } from '../../../../packages/providers';
 
 const cases = [
   ['Follow a study on the board', 'See a research question on the board and follow its progress through the stages of a study.', '/docs/studies/', 'Read about studies'],
@@ -95,7 +96,7 @@ export default function Home() {
   }, []);
   return <><header className="site-header"><div className="nav-inner"><a className="brand" href="#top" aria-label="Lykeion home"><img src="/lykeion.svg" alt=""/></a><div className="nav-actions"><a className="github" href="https://github.com/lykeion-tech/lykeion" aria-label="Lykeion on GitHub"><img src="/github.svg" alt="" width="17" height="17"/> <span>GitHub</span></a><a className="nav-login" href={cta}>Log in</a><a className="pill primary" href={cta}>Get started</a></div></div></header>
     <main id="top"><section className="hero"><div className="wrap"><h1>Research, better together.</h1><p>A workspace where agents carry out scientific work, evidence stays connected, and your lab can focus on <HeroPhrase/></p></div></section>
-    <div className="works-with" aria-label="Works with Claude Code and Codex"><span>Works with</span><span className="works-with-provider"><svg viewBox="0 0 24 24" width="18" height="18" fill="#D97757" aria-hidden="true"><path d={cliIconPaths.claude}/></svg>Claude Code</span><span className="works-with-provider"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d={cliIconPaths.codex}/></svg>Codex</span></div>
+    <div className="works-with" aria-label={`Works with ${providers.map(p => p.name).join(', ')}`}><span>Works with</span>{providers.map(p => <span className="works-with-provider" key={p.key}><svg viewBox="0 0 24 24" width="18" height="18" fill={p.key === 'claude' ? '#D97757' : 'currentColor'} aria-hidden="true"><path d={cliIconPaths[p.key as keyof typeof cliIconPaths]}/></svg>{p.name}</span>)}</div>
     <div className="product-landscape"><section className="product-intro wrap"><h2>Lykeion</h2><p className="hero-origin"><strong>Designed</strong> and <strong>Engineered</strong> in 🇩🇰 by 🇮🇹 scholars</p><div className="download-buttons"><a className="pill primary" href="/download/">Download app</a><a className="pill demo-button" href="/contact-sales/">Book a demo</a></div><ul className="product-features"><li><Bot size={18} strokeWidth={1.7} aria-hidden="true"/><div><strong>Agents and Teams</strong><p>Work with one agent or choose a Team with roles for each stage.</p></div></li><li><Monitor size={18} strokeWidth={1.7} aria-hidden="true"/><div><strong>Your machine</strong><p>Run supported agent CLIs in the operating system’s sandbox.</p></div></li><li><FileText size={18} aria-hidden="true"/><div><strong>Evidence with provenance</strong><p>Recorded sources and outputs connect work to evidence.</p></div></li></ul></section>
     <div className="dashboard-landscape"><DashboardPreview/></div></div>
     <section className="intro wrap" id="use-cases"><h2>Your questions. Your evidence.<br/>Your whole lab, working together.</h2><p>Set the direction for a study, then follow the evidence as<br/>agents carry out the work.</p></section>
