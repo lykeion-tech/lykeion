@@ -87,6 +87,9 @@ func acpFixture(scenario string) {
 			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "replayed"}})
 			reply(m.ID, nil)
 		case "session/set_model", "session/set_config_option":
+			if scenario == "hang-model" {
+				continue
+			}
 			reply(m.ID, map[string]any{})
 		case "session/prompt":
 			prompts++
@@ -112,6 +115,26 @@ func acpFixture(scenario string) {
 			case "tool-other":
 				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t9", "title": "mystery", "kind": "other", "status": "pending"})
 				ask("other", "mystery", map[string]string{"optionId": "ao", "kind": "allow_once", "name": "Yes"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+			case "chunks":
+				chunk := func(kind, text string) {
+					update(map[string]any{"sessionUpdate": kind, "content": map[string]string{"type": "text", "text": text}})
+				}
+				chunk("agent_message_chunk", "hel")
+				chunk("agent_message_chunk", "lo")
+				chunk("agent_thought_chunk", "a")
+				chunk("agent_thought_chunk", "b")
+				chunk("agent_message_chunk", "x")
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read a", "kind": "read"})
+				chunk("agent_message_chunk", "y")
+			case "pending-refused", "pending-runs":
+				// A fetch announced pending, refused by its permission
+				// request; it then fails unrun, or starts anyway.
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "p1", "title": "GET x", "kind": "fetch", "status": "pending"})
+				ask("fetch", "GET x", map[string]string{"optionId": "ao", "kind": "allow_once", "name": "Yes"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+				if scenario == "pending-runs" {
+					update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "p1", "status": "in_progress"})
+				}
+				update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "p1", "status": "failed"})
 			case "ok":
 				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "hello"}})
 				update(map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]string{"type": "text", "text": "hmm"}})

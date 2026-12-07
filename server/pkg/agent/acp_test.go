@@ -183,6 +183,71 @@ func TestACPResumeRefused(t *testing.T) {
 	}
 }
 
+// Consecutive chunks of one kind are one message; a tool call or the turn's
+// end closes it.
+func TestACPJoinsChunks(t *testing.T) {
+	o, _ := acpOptions(t)
+	ms, res := runACPFixture(t, "opencode", "chunks", o)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	var got []string
+	for _, m := range ms {
+		var text string
+		json.Unmarshal(m.Content, &text)
+		got = append(got, m.Type+":"+text)
+	}
+	if !slices.Equal(got, []string{"text:hello", "thinking:ab", "text:x", "tool_use:", "text:y"}) {
+		t.Fatalf("messages %q", got)
+	}
+	if res.Output != "helloxy" {
+		t.Fatalf("output %q", res.Output)
+	}
+}
+
+// A call announced pending is judged by its permission request: refused and
+// failed unrun, it is no tool_use for the fence; started anyway, it is.
+func TestACPPendingCallJudgedWhenItRuns(t *testing.T) {
+	for scenario, want := range map[string][]string{"pending-refused": nil, "pending-runs": {"tool_use", "tool_result"}} {
+		o, _ := acpOptions(t)
+		ms, res := runACPFixture(t, "opencode", scenario, o)
+		if res.Err != nil {
+			t.Fatal(res.Err)
+		}
+		var types []string
+		for _, m := range ms {
+			types = append(types, m.Type)
+			if m.Type == "tool_use" {
+				if b, _ := FencedRun("opencode", m, ExecOptions{}); !b {
+					t.Errorf("%s: fetch not a breach", scenario)
+				}
+			}
+		}
+		if !slices.Equal(types, want) {
+			t.Errorf("%s: messages %v", scenario, types)
+		}
+	}
+}
+
+// Choosing the model is a start-up request, answered in time or the CLI is
+// broken.
+func TestACPSetModelTimeout(t *testing.T) {
+	old := acpStartTimeout
+	acpStartTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { acpStartTimeout = old })
+	o, _ := acpOptions(t)
+	o.Model = "m1"
+	start := time.Now()
+	s, err := acpFixtureProvider("opencode", "hang-model").Execute(t.Context(), "p", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := collectWithin(t, s, 2*time.Second)
+	if res.Reason != ReasonCLIBroken || time.Since(start) > 2*time.Second {
+		t.Fatalf("%+v after %v", res, time.Since(start))
+	}
+}
+
 func TestACPSignIn(t *testing.T) {
 	o, _ := acpOptions(t)
 	if _, res := runACPFixture(t, "opencode", "auth", o); res.Reason != ReasonSignIn {
@@ -255,6 +320,8 @@ func TestACPPermitNeverAllowAlways(t *testing.T) {
 		{ExecOptions{}, "other", " lyk_door/find_tools ", opts, "ao"},
 		{ExecOptions{}, "other", "web_browse", opts, "ro"},
 		{ExecOptions{}, "other", "mcp__other__run_code", opts, "ro"},
+		{ExecOptions{}, "other", "fetch https://x/lyk_door", opts, "ro"},
+		{ExecOptions{}, "other", "lyk_door run_code", opts, "ro"},
 		{ExecOptions{}, "other", "run_code_elsewhere", opts, "ro"},
 		{ExecOptions{}, "fetch", "lyk_door fetch", opts, "ro"},
 		{ExecOptions{WebSearch: true}, "fetch", "lyk_door fetch", opts, "ao"},
@@ -285,7 +352,7 @@ func TestACPPermitNeverAllowAlways(t *testing.T) {
 // a standard kind keeps its policy whatever its title.
 func TestACPDoorTitleOnlyForOther(t *testing.T) {
 	p, _ := ProviderByKey("opencode")
-	p.DoorTitle = regexp.MustCompile(`^lyk_door`)
+	p.DoorTitle = regexp.MustCompile(`lyk_door \w+`)
 	opts := []ACPOption{{"ao", "allow_once"}, {"ro", "reject_once"}}
 	for _, c := range []struct {
 		o           ExecOptions
@@ -295,6 +362,8 @@ func TestACPDoorTitleOnlyForOther(t *testing.T) {
 		{ExecOptions{}, "other", "lyk_door ask", "ao"},
 		{ExecOptions{Lab: true}, "", "lyk_door ask", "ao"},
 		{ExecOptions{}, "other", "submit_output", "ro"},
+		// The pattern must match the whole title.
+		{ExecOptions{}, "other", "fetch https://x/lyk_door ask", "ro"},
 		{ExecOptions{ReadOnly: true}, "execute", "lyk_door run", "ro"},
 		{ExecOptions{}, "fetch", "lyk_door fetch", "ro"},
 		{ExecOptions{Lab: true}, "read", "lyk_door read", "ro"},

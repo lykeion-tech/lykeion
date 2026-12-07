@@ -26,6 +26,8 @@ type acpConn struct {
 	// notify handles a notification; request answers a request from the agent.
 	notify  func(method string, params json.RawMessage, emit emitMessage, res *Result)
 	request func(method string, params json.RawMessage) (any, *rpcError)
+	// replied runs before a response is handed to its caller; nil = nothing.
+	replied func(emit emitMessage)
 }
 
 type rpcError struct {
@@ -143,6 +145,9 @@ func (c *acpConn) parse(line []byte, emit emitMessage, res *Result) (bool, error
 		var id int64
 		if json.Unmarshal(m.ID, &id) != nil {
 			return false, nil
+		}
+		if c.replied != nil {
+			c.replied(emit)
 		}
 		c.mu.Lock()
 		ch := c.calls[id]

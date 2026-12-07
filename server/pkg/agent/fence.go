@@ -176,17 +176,16 @@ var doorTools = []string{"ask_member", "call_tool", "fetch_text", "find_tools", 
 // acpDoorCall reports whether an ACP tool call is identifiably a door call.
 // Only a call of kind other (or none) is judged by its title; a standard
 // kind keeps its own policy whatever its title says. A provider's DoorTitle
-// decides when it has one; otherwise the title must name lyk_door, or be a
-// door tool's name after one lyk_door prefix.
+// decides when it has one, matching the whole title; otherwise the title must
+// be a door tool's name, bare or after exactly one lyk_door prefix. A title
+// that merely mentions lyk_door is not a door call.
 func acpDoorCall(p Provider, kind, title string) bool {
 	if kind != "other" && kind != "" {
 		return false
 	}
 	if p.DoorTitle != nil {
-		return p.DoorTitle.MatchString(title)
-	}
-	if strings.Contains(title, doorServer) {
-		return true
+		loc := p.DoorTitle.FindStringIndex(title)
+		return loc != nil && loc[0] == 0 && loc[1] == len(title)
 	}
 	name := strings.TrimSpace(title)
 	for _, prefix := range []string{"mcp__lyk_door__", "lyk_door/", "lyk_door.", "lyk_door:"} {

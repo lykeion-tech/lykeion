@@ -73,6 +73,26 @@ func daemonACPFixture(scenario, logPath string) {
 	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(nil, 1<<20)
+	update := func(u map[string]any) {
+		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "s-1", "update": u}})
+	}
+	// ask requests permission for a fetch and logs the option chosen.
+	ask := func() {
+		send(map[string]any{"id": 100, "method": "session/request_permission", "params": map[string]any{"sessionId": "s-1",
+			"toolCall": map[string]string{"toolCallId": "t1"}, "options": []map[string]string{{"optionId": "ao", "kind": "allow_once", "name": "Yes"}, {"optionId": "ro", "kind": "reject_once", "name": "No"}}}})
+		for in.Scan() {
+			var r struct {
+				ID     int `json:"id"`
+				Result struct {
+					Outcome struct{ OptionID string } `json:"outcome"`
+				} `json:"result"`
+			}
+			if json.Unmarshal(in.Bytes(), &r) == nil && r.ID == 100 {
+				record("permission " + r.Result.Outcome.OptionID)
+				return
+			}
+		}
+	}
 	for in.Scan() {
 		var m struct {
 			ID     json.RawMessage `json:"id"`
@@ -121,10 +141,25 @@ func daemonACPFixture(scenario, logPath string) {
 						record(fmt.Sprintf("submit failed %v %v", res, err))
 					}
 				})
-			case "lab-edit":
-				callDoor(func(*mcp.ClientSession) {})
-				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "s-1", "update": map[string]any{
-					"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit notes.md", "kind": "edit", "status": "pending"}}})
+			case "lab-edit", "lab-fetch-refused":
+				// A call announced pending and refused by its permission
+				// request: lab-edit starts it anyway; lab-fetch-refused lets
+				// it fail unrun and hands in.
+				callDoor(func(s *mcp.ClientSession) {
+					if scenario == "lab-fetch-refused" {
+						s.CallTool(context.Background(), &mcp.CallToolParams{Name: "submit_output", Arguments: map[string]any{"done": true}})
+					}
+				})
+				kind, title := "edit", "Edit notes.md"
+				if scenario == "lab-fetch-refused" {
+					kind, title = "fetch", "GET https://example.org"
+				}
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": title, "kind": kind, "status": "pending"})
+				ask()
+				if scenario == "lab-edit" {
+					update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "in_progress"})
+				}
+				update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed"})
 			}
 			reply(m.ID, map[string]string{"stopReason": "end_turn"})
 		default:
@@ -287,16 +322,37 @@ func TestACPStageRunHandsInThroughDoor(t *testing.T) {
 }
 
 // A lab question's ACP provider sees only the lab's call_tool and its
-// hand-in, and any tool of its own is a breach.
+// hand-in. A tool of its own is refused when it asks, and a breach if it
+// starts anyway.
 func TestACPLabRunOnlyCallTool(t *testing.T) {
 	g := newACPRig(t, "lab-edit")
 	report := g.run(t, "aristotle", "", doneSchema)
 	log := fixtureLog(t, g.log)
-	if !strings.Contains(log, "tools call_tool,submit_output\n") {
+	if !strings.Contains(log, "tools call_tool,submit_output\n") || !strings.Contains(log, "permission ro\n") {
 		t.Fatalf("agent saw:\n%s", log)
 	}
 	if report.Kind != "fail" || report.FailureReason != agent.ReasonFenceBreach {
 		t.Fatalf("run %s %s %s", report.Kind, report.FailureReason, report.Error)
+	}
+}
+
+// A call announced pending that the run may not make is refused through
+// its permission request; refused and never started, it doesn't end the
+// run, which hands in.
+func TestACPRefusedPendingCallHandsIn(t *testing.T) {
+	g := newACPRig(t, "lab-fetch-refused")
+	report := g.run(t, "aristotle", "", doneSchema)
+	log := fixtureLog(t, g.log)
+	if !strings.Contains(log, "permission ro\n") {
+		t.Fatalf("agent saw:\n%s", log)
+	}
+	if report.Kind != "complete" {
+		t.Fatalf("run %s %s %s\nagent saw:\n%s", report.Kind, report.FailureReason, report.Error, log)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.handIns) != 1 || !strings.Contains(g.handIns[0], `"hand_in":{"done":true}`) {
+		t.Fatalf("hand-ins %q", g.handIns)
 	}
 }
 

@@ -117,13 +117,24 @@ func (s acpNewSession) models() []Model {
 	return models
 }
 
+// acpTool is one tool call as its updates have described it so far.
+type acpTool struct {
+	kind, title, status string
+	judged              [2]string // kind and title its last tool_use carried
+	emitted, rejected   bool      // a tool_use was emitted; its permission was refused
+}
+
 // acpRun is one launched agent: the connection, and the state its output
 // and its driver share.
 type acpRun struct {
 	a     ACP
 	o     ExecOptions
 	c     *acpConn
-	tools map[string][2]string // toolCallId → kind, title; output goroutine only
+	// Output goroutine only: the calls by toolCallId, and the message or
+	// thought chunks not yet emitted.
+	tools     map[string]acpTool
+	chunk     strings.Builder
+	chunkType string // "text" or "thinking"
 
 	mu                                     sync.Mutex
 	replay                                 bool // a session/load is replaying history
@@ -191,10 +202,11 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	defer stdin.Close()
 	cmd.Stdin = stdin
-	r := &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string][2]string{}}
-	r.c.notify, r.c.request = r.update, r.permit
+	r := &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}}
+	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.flushChunks
 	outcome := make(chan Result, 1)
-	finish := func(res *Result, _ emitMessage) {
+	finish := func(res *Result, emit emitMessage) {
+		r.flushChunks(emit)
 		if c := acpRunCache(o.CacheDir, a.Provider.Key, o.Dir); c != "" {
 			os.RemoveAll(c)
 		}
@@ -389,7 +401,7 @@ func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
 		if opt := s.modelOption(); opt != nil {
 			method, params = "session/set_config_option", map[string]any{"sessionId": r.sessionID, "configId": opt.ID, "value": o.Model}
 		}
-		if err := r.c.call(ctx, method, params, nil); err != nil {
+		if err := r.startCall(ctx, method, params, nil); err != nil {
 			return r.failed(ctx, err)
 		}
 	}
@@ -578,33 +590,47 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 		return
 	}
 	switch u.SessionUpdate {
-	case "agent_message_chunk":
-		if u.Content.Type == "text" {
+	case "agent_message_chunk", "agent_thought_chunk":
+		if u.Content.Type != "text" {
+			break
+		}
+		kind := "text"
+		if u.SessionUpdate == "agent_thought_chunk" {
+			kind = "thinking"
+		} else {
 			r.mu.Lock()
 			r.text.WriteString(u.Content.Text)
 			r.mu.Unlock()
-			emit(Message{Type: "text", Content: raw(u.Content.Text)})
 		}
-	case "agent_thought_chunk":
-		if u.Content.Type == "text" {
-			emit(Message{Type: "thinking", Content: raw(u.Content.Text)})
+		// Consecutive chunks make one message.
+		if kind != r.chunkType {
+			r.flushChunks(emit)
+			r.chunkType = kind
 		}
+		r.chunk.WriteString(u.Content.Text)
 	case "tool_call", "tool_call_update":
-		t, seen := r.tools[u.ToolCallID]
-		next := t
+		r.flushChunks(emit)
+		t := r.tools[u.ToolCallID]
 		if u.Kind != "" {
-			next[0] = u.Kind
+			t.kind = u.Kind
 		}
 		if u.Title != "" {
-			next[1] = u.Title
+			t.title = u.Title
 		}
-		r.tools[u.ToolCallID] = next
-		// A call is judged when it starts, and again whenever an update
-		// changes what it is.
-		if !seen || next != t {
-			emit(r.toolUse(u.ToolCallID, next[0], next[1]))
+		if u.Status != "" {
+			t.status = u.Status
 		}
-		if u.Status == "completed" || u.Status == "failed" {
+		// A pending call waits for its permission request, which refuses
+		// what the run may not do. It is judged once it runs (or arrives
+		// with no status), and again whenever an update changes what it is.
+		// A refused call that only fails never ran.
+		running := t.status != "pending" && !(t.rejected && !t.emitted && t.status == "failed")
+		if running && (!t.emitted || t.judged != [2]string{t.kind, t.title}) {
+			t.emitted, t.judged = true, [2]string{t.kind, t.title}
+			emit(r.toolUse(u.ToolCallID, t.kind, t.title))
+		}
+		r.tools[u.ToolCallID] = t
+		if running && (u.Status == "completed" || u.Status == "failed") {
 			emit(Message{Type: "tool_result", Content: append(json.RawMessage(nil), params...)})
 		}
 	case "usage_update":
@@ -615,6 +641,15 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 			r.mu.Unlock()
 		}
 	}
+}
+
+// flushChunks emits the buffered chunks as one message.
+func (r *acpRun) flushChunks(emit emitMessage) {
+	if r.chunk.Len() == 0 {
+		return
+	}
+	emit(Message{Type: r.chunkType, Content: raw(r.chunk.String())})
+	r.chunk.Reset()
 }
 
 func (r *acpRun) toolUse(id, kind, title string) Message {
@@ -649,19 +684,24 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 		return nil, &rpcError{Code: -32602, Message: "invalid params"}
 	}
 	kind, title := p.ToolCall.Kind, p.ToolCall.Title
-	if known, ok := r.tools[p.ToolCall.ToolCallID]; ok {
-		if kind == "" {
-			kind = known[0]
-		}
-		if title == "" {
-			title = known[1]
-		}
+	known := r.tools[p.ToolCall.ToolCallID]
+	if kind == "" {
+		kind = known.kind
+	}
+	if title == "" {
+		title = known.title
 	}
 	options := make([]ACPOption, 0, len(p.Options))
 	for _, opt := range p.Options {
 		options = append(options, ACPOption{ID: opt.OptionID, Kind: opt.Kind})
 	}
-	if id := ACPPermit(r.o, r.a.Provider, kind, title, options); id != "" {
+	id := ACPPermit(r.o, r.a.Provider, kind, title, options)
+	allowed := slices.ContainsFunc(options, func(o ACPOption) bool { return o.ID == id && o.Kind == "allow_once" })
+	if p.ToolCall.ToolCallID != "" {
+		known.kind, known.title, known.rejected = kind, title, !allowed
+		r.tools[p.ToolCall.ToolCallID] = known
+	}
+	if id != "" {
 		return map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": id}}, nil
 	}
 	return map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}, nil
