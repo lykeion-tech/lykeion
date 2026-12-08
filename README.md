@@ -183,7 +183,7 @@ Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have a
 | Hermes Agent   | `hermes`   | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 | Qwen Code      | `qwen`     | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 
-Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files.
+Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files; Hermes Agent is the exception, and lends only the configured provider's API key and model settings. Hermes loads your own Hermes setup, but runs can't call its MCP servers or personal tools.
 
 Windows can't run agents yet, because the daemon has no Windows sandbox. Installing and checking a runtime: [Connect a machine](https://app.lykeion.tech/docs/connect-machine/) · [Troubleshooting](https://app.lykeion.tech/docs/troubleshooting/)
 
