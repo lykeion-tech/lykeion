@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 // A Hermes run starts on the owner's installed dependency environment
@@ -67,10 +68,15 @@ func HermesInstall(owner string) (checkout, generation string, err error) {
 	if err != nil {
 		return "", "", errHermesIncomplete{}
 	}
-	// Exactly one generation folder of this install: that is what a
-	// guest's sandbox may read.
+	// Exactly one environment of this install, what a guest's sandbox may
+	// read: upstream records it as environments/<generation>/venv.
 	envs, err := filepath.EvalSymlinks(filepath.Join(state, "environments"))
-	if err != nil || filepath.Dir(generation) != envs {
+	if err != nil {
+		return "", "", errHermesIncomplete{}
+	}
+	rel, err := filepath.Rel(envs, generation)
+	parts := strings.Split(rel, string(filepath.Separator))
+	if err != nil || rel == "." || !filepath.IsLocal(rel) || len(parts) > 2 || len(parts) == 2 && parts[1] != "venv" {
 		return "", "", errHermesIncomplete{}
 	}
 	if fi, err := os.Stat(filepath.Join(generation, "pyvenv.cfg")); err != nil || !fi.Mode().IsRegular() {

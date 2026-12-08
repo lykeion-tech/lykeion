@@ -555,7 +555,7 @@ func fakeHermesInstall(t *testing.T, home string) (string, string) {
 	must(t, err)
 	sum := sha256.Sum256([]byte(checkout))
 	state := filepath.Join(root, "installs", hex.EncodeToString(sum[:])[:16])
-	gen := filepath.Join(state, "environments", "g1")
+	gen := filepath.Join(state, "environments", "g1", "venv")
 	must(t, os.MkdirAll(filepath.Join(gen, "bin"), 0o700))
 	must(t, os.MkdirAll(filepath.Join(state, "environments", "g0"), 0o700))
 	gen, err = filepath.EvalSymlinks(gen)
@@ -591,7 +591,7 @@ func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
 	for _, dir := range []string{filepath.Join(tools, "python", "bin"), filepath.Join(root, "skills"), filepath.Join(root, "memories")} {
 		must(t, os.MkdirAll(dir, 0o700))
 	}
-	state := filepath.Dir(filepath.Dir(gen))
+	state := filepath.Dir(filepath.Dir(filepath.Dir(gen)))
 	secrets := []string{filepath.Join(root, ".env"), filepath.Join(root, "auth.json"), filepath.Join(root, "config.yaml"), filepath.Join(checkout, ".env")}
 	for _, f := range append(slices.Clone(secrets), filepath.Join(tools, "python", "bin", "python3"), filepath.Join(state, "environments", "g0", "pyvenv.cfg")) {
 		must(t, os.WriteFile(f, []byte("owner"), 0o600))

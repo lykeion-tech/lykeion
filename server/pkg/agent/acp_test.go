@@ -159,10 +159,15 @@ func TestACPNormalizesUpdates(t *testing.T) {
 			FS       map[string]bool
 			Terminal bool
 		}
+		ClientInfo struct{ Name, Version string }
 	}
 	json.Unmarshal(acpFind(acpRecords(t, out), "initialize")[0].Params, &init)
 	if init.ClientCapabilities.FS["readTextFile"] || init.ClientCapabilities.FS["writeTextFile"] || init.ClientCapabilities.Terminal {
 		t.Fatalf("client capabilities %+v", init)
+	}
+	// ACP's Implementation requires both; Hermes refuses initialize without a version.
+	if init.ClientInfo.Name != "lykeion" || init.ClientInfo.Version == "" {
+		t.Fatalf("client info %+v", init.ClientInfo)
 	}
 }
 

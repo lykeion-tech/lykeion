@@ -232,7 +232,7 @@ func TestHermesInstall(t *testing.T) {
 	if c, g, err := HermesInstall(owner); err != nil || c != checkout || g != gen {
 		t.Fatalf("got %q %q %v, want %q %q", c, g, err, checkout, gen)
 	}
-	state := filepath.Dir(filepath.Dir(gen))
+	state := filepath.Dir(filepath.Dir(filepath.Dir(gen)))
 	facts := filepath.Join(state, "facts.json")
 	incomplete := func(name string) {
 		t.Helper()

@@ -349,7 +349,7 @@ func (r *acpRun) initialize(ctx context.Context) (acpInit, error) {
 	err := r.startCall(ctx, "initialize", map[string]any{
 		"protocolVersion":    1,
 		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
-		"clientInfo":         map[string]string{"name": "lykeion"},
+		"clientInfo":         map[string]string{"name": "lykeion", "version": "1"},
 	}, &init)
 	return init, err
 }

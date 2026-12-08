@@ -649,7 +649,7 @@ func fakeHermesInstall(t *testing.T, owner, python string) (string, string) {
 	checkout, _ = filepath.EvalSymlinks(checkout)
 	sum := sha256.Sum256([]byte(checkout))
 	state := filepath.Join(root, "installs", hex.EncodeToString(sum[:])[:16])
-	gen := filepath.Join(state, "environments", "g1")
+	gen := filepath.Join(state, "environments", "g1", "venv")
 	if err := os.MkdirAll(filepath.Join(gen, "bin"), 0o700); err != nil {
 		t.Fatal(err)
 	}

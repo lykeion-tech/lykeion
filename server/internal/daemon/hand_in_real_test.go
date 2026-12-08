@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -45,6 +46,15 @@ func TestRealResumeKeepsSchema(t *testing.T) {
 			opts := agent.ExecOptions{Dir: run, CacheDir: d.runCacheDir(""), Env: []string{"PATH=" + path}, OutputSchema: resumeSchema,
 				OnMessage: func(agent.Message) error { return nil }}
 			opts.Sandbox = d.cliSandbox(run, nil, false)
+			if agent.IsACP(harness) {
+				// A stdio-only ACP CLI reaches the door through lyk's relay,
+				// which the test binary isn't.
+				lyk := filepath.Join(t.TempDir(), "lyk")
+				if out, err := exec.Command("go", "build", "-o", lyk, "lykeion/server/cmd/lyk").CombinedOutput(); err != nil {
+					t.Fatalf("build lyk: %v\n%s", err, out)
+				}
+				opts.RelayBin = lyk
+			}
 			door := &Door{Server: l.URL, Sources: d.sourcesURL(), RunToken: "ltk_run", CallToken: "ltk_call", Harness: harness,
 				PrivatePaths: private, PrivateRoots: []string{home}, Child: func() agent.ExecOptions { return opts }}
 			must(t, door.Start())
