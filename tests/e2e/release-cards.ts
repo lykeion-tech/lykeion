@@ -6,5 +6,8 @@ export const { version } = JSON.parse(
 
 // "What's new" card titles per release; a bugfix release missing here ships
 // without cards, so the dialog never opens.
-const cards: Record<string, string[]> = { '0.2.3': ['Run on more agents'] };
+const cards: Record<string, string[]> = {
+  '0.2.3': ['Run on more agents'],
+  '0.2.5': ['Run on Hermes Agent'],
+};
 export const releaseCards = cards[version];

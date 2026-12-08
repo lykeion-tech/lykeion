@@ -11,6 +11,16 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.5': [
+    {
+      title: 'Run on Hermes Agent',
+      description:
+        'A machine with Hermes Agent installed and set up can now run studies on it. A run uses your Hermes model, provider, skills and persona; its memory, messaging, scheduling and delegation tools stay out of the study. Shared machines can offer Hermes too.',
+      icon: 'plug',
+      color: 'violet',
+      details: ['Install Hermes', 'Your model and skills', 'Pick its runtime'],
+    },
+  ],
   '0.2.3': [
     {
       title: 'Run on more agents',
