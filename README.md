@@ -180,6 +180,7 @@ Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have a
 | Devin          | `devin`    | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 | GitHub Copilot | `copilot`  | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 | Antigravity    | `agy`      | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| Hermes Agent   | `hermes`   | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 | Qwen Code      | `qwen`     | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 
 Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files.
