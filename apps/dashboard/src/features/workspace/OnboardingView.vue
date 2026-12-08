@@ -145,6 +145,12 @@ const prefixError = computed(() =>
 const canCreate = computed(
   () => name.value.trim() && /^[a-z0-9][a-z0-9-]{1,38}$/.test(slug.value) && !prefixError.value,
 );
+// Each click remounts the icon so it turns once, even before the fetch returns.
+const refreshTurns = ref(0);
+function refreshRuntimes() {
+  refreshTurns.value++;
+  void runtimes.refetch();
+}
 const onlineRuntimes = computed(() =>
   (runtimes.data.value ?? []).filter((r) => r.status === 'online'),
 );
@@ -497,15 +503,14 @@ async function logOut() {
           <div class="runtime-box">
             <b>{{ runtimes.data.value?.length ?? 0 }} agent runtimes</b>
             <span v-if="runtimes.data.value?.length">· {{ onlineRuntimes.length }} online</span
-            ><button class="text-button push-right" @click="runtimes.refetch()">
-              <Icon name="refresh" :size="13" />Refresh
+            ><button class="text-button push-right" @click="refreshRuntimes">
+              <span :key="refreshTurns" class="refresh-icon" :class="{ turning: refreshTurns > 0 }"
+                ><Icon name="refresh" :size="13" /></span
+              >Refresh
             </button>
           </div>
           <div v-for="r in runtimes.data.value ?? []" :key="r.id" class="runtime-row">
-            <span
-              ><CliIcon :cli="r.harness"
-            /></span
-            >
+            <span><CliIcon :cli="r.harness" /></span>
             <div>
               {{ backendLabel(r.harness)
               }}<small
@@ -891,6 +896,26 @@ async function logOut() {
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 24px;
   align-items: start;
+}
+.capability-columns :deep(.capability-rows) {
+  max-height: min(440px, 52vh);
+  overflow-y: auto;
+}
+.refresh-icon {
+  display: inline-flex;
+}
+.refresh-icon.turning {
+  animation: refresh-turn 0.6s ease-in-out;
+}
+@keyframes refresh-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refresh-icon.turning {
+    animation: none;
+  }
 }
 .capability-columns h3 {
   margin-bottom: 6px;
