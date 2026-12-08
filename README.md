@@ -124,9 +124,9 @@ _Your machines, your data, your rules._
 
 The one prerequisite: the computer that runs agents needs at least one [supported agent CLI](#agent-clis-and-the-sandbox) installed and signed in. Lykeion drives them; it doesn't ship them.
 
-### Operate your lab from Claude Code or Codex
+### Operate your lab from your agent CLI
 
-Use the [Lykeion CLI skill](https://github.com/lykeion-tech/lykeion-cli) to inspect studies, check pending Decisions, and operate your lab from Claude Code or Codex through your signed-in `lyk` CLI. The skill repository has installation instructions for both clients.
+Use the [Lykeion CLI skill](https://github.com/lykeion-tech/lykeion-cli) to inspect studies, check pending Decisions, and operate your lab from your agent CLI through your signed-in `lyk` CLI. It works in Claude Code, Codex and the other agent CLIs that load Agent Skills, such as OpenCode, Kimi Code, Kiro, GitHub Copilot and Hermes Agent. The skill repository has installation instructions for each.
 
 ### Your first study in five minutes
 
