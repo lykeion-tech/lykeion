@@ -48,8 +48,12 @@ func TestRealResumeKeepsSchema(t *testing.T) {
 			opts.Sandbox = d.cliSandbox(run, nil, false)
 			if agent.IsACP(harness) {
 				// A stdio-only ACP CLI reaches the door through lyk's relay,
-				// which the test binary isn't.
-				lyk := filepath.Join(t.TempDir(), "lyk")
+				// which the test binary isn't. Not under /tmp, which Linux's
+				// sandbox replaces with an empty one.
+				relay, err := os.MkdirTemp(base, ".lyk-relay-")
+				must(t, err)
+				t.Cleanup(func() { os.RemoveAll(relay) })
+				lyk := filepath.Join(relay, "lyk")
 				if out, err := exec.Command("go", "build", "-o", lyk, "lykeion/server/cmd/lyk").CombinedOutput(); err != nil {
 					t.Fatalf("build lyk: %v\n%s", err, out)
 				}

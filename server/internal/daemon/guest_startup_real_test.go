@@ -305,3 +305,72 @@ func TestGuestPathHelperCommandEvidence(t *testing.T) {
 		}
 	}
 }
+
+// A guest's Hermes run starts on the lent model settings and key, and a
+// resumed run finds the guest's own session again.
+func TestRealGuestHermesRunResumes(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("shared CLI execution requires Linux")
+	}
+	if os.Getenv("LYK_REAL_CLI") != "1" {
+		t.Skip("set LYK_REAL_CLI=1 to run signed-in CLIs")
+	}
+	bin, err := exec.LookPath("hermes")
+	if err != nil {
+		t.Skip("Hermes not installed")
+	}
+	base, err := os.UserHomeDir()
+	must(t, err)
+	// Not under /tmp, which Linux's sandbox replaces with an empty one.
+	root, err := os.MkdirTemp(base, ".lyk-guest-hermes-")
+	must(t, err)
+	t.Cleanup(func() { os.RemoveAll(root) })
+	d := &daemon{cfg: Config{Home: filepath.Join(root, "home"), StateDir: filepath.Join(root, "state")}}
+	must(t, os.MkdirAll(d.cfg.Home, 0o700))
+	must(t, os.MkdirAll(d.cfg.StateDir, 0o700))
+	guest := uuid.NewString()
+	run := filepath.Join(d.cfg.Home, "run")
+	must(t, os.Mkdir(run, 0o700))
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
+	defer cancel()
+	backend, err := agent.New("hermes", bin)
+	must(t, err)
+	var transcript strings.Builder
+	turn := func(prompt, resume string) agent.Result {
+		t.Helper()
+		config := guestACPHome(d.cfg.StateDir, guest, filepath.Base(run), "hermes")
+		os.RemoveAll(filepath.Dir(config))
+		defer os.RemoveAll(filepath.Dir(config))
+		must(t, agent.PrepareGuestHome("hermes", agent.AccountHome("hermes"), config))
+		auth, err := agent.GuestAuthEnv(ctx, "hermes")
+		must(t, err)
+		opts := agent.ExecOptions{Guest: true, Dir: run, ConfigHome: config, CacheDir: d.runCacheDir(guest), HermesSessions: d.hermesSessions(guest),
+			Env: auth, Resume: resume, Sandbox: d.cliSandbox(run, nil, false, guest),
+			OnMessage: func(m agent.Message) error {
+				if m.Type == "text" {
+					transcript.Write(m.Content)
+				}
+				return nil
+			}}
+		transcript.Reset()
+		session, err := backend.Execute(ctx, prompt, opts)
+		must(t, err)
+		res := <-session.Done
+		if res.Err != nil {
+			t.Fatalf("guest turn (resume %q): %v", resume, res.Err)
+		}
+		return res
+	}
+	marker := "guest-memory-" + uuid.NewString()
+	first := turn("Remember this marker: "+marker+". Use no tools. Reply only with ok.", "")
+	if first.SessionID == "" {
+		t.Fatal("the first guest turn named no session")
+	}
+	turn("What marker did I ask you to remember? Use no tools. Reply only with that marker.", first.SessionID)
+	if !strings.Contains(transcript.String(), marker) {
+		t.Fatalf("resumed guest turn lost the marker: %q", transcript.String())
+	}
+	if _, err := os.Stat(d.hermesSessions("")); err == nil {
+		t.Fatal("a guest's session was kept among the owner's")
+	}
+}

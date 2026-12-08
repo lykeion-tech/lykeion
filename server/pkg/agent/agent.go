@@ -194,7 +194,9 @@ var errMissingTerminal = errors.New("agent exited without a terminal result")
 // run drains stdout while exec concurrently feeds stdin. Waiting independently
 // of message delivery lets cancellation and credential cleanup survive a slow
 // consumer. Cancellation overflow is retained on disk, never silently dropped.
-func run(ctx context.Context, cmd *exec.Cmd, cleanup scratchCleanup, parse parser, finish func(*Result, emitMessage), sink func(Message) error) (*Session, error) {
+// ready, if given, runs after the agent's process is recorded and before it
+// is let start; an error stops it unstarted.
+func run(ctx context.Context, cmd *exec.Cmd, cleanup scratchCleanup, parse parser, finish func(*Result, emitMessage), sink func(Message) error, ready ...func() error) (*Session, error) {
 	original := cmd
 	var gateRead, gateWrite *os.File
 	var nonce string
@@ -236,7 +238,15 @@ func run(ctx context.Context, cmd *exec.Cmd, cleanup scratchCleanup, parse parse
 		cleanup(true)
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	for _, f := range ready {
+		if err == nil {
+			err = f()
+		}
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
 		gateWrite.Close()
 		cmd.Cancel()
 		<-waited

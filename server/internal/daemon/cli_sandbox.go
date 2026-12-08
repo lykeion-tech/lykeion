@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -608,7 +609,7 @@ func guestACPHome(stateDir, guest, run, harness string) string {
 // only: the checkout, the tool store whose Python the install's interpreter
 // links to, and the one dependency environment the run starts on
 // (agent.HermesInstall). The checkout's own .env, which Hermes loads, stays
-// hidden. The rest of ~/.hermes, the owner's sign-in, setup and other
+// hidden when there is one. The rest of ~/.hermes, the owner's sign-in, setup and other
 // install state, is never granted: a guest's home has no ambient read, so
 // lifting the folder's hide exposes only these.
 func guestHermesInstall(hidden, read []string, home string) ([]string, []string, error) {
@@ -618,7 +619,12 @@ func guestHermesInstall(hidden, read []string, home string) ([]string, []string,
 	}
 	root := filepath.Join(home, ".hermes")
 	hidden = slices.DeleteFunc(hidden, func(path string) bool { return path == root })
-	hidden = append(hidden, filepath.Join(checkout, ".env"))
+	// Hidden only when present: an absent one would show as an unreadable
+	// placeholder, which Hermes fails to load.
+	env := filepath.Join(checkout, ".env")
+	if _, err := os.Lstat(env); !errors.Is(err, fs.ErrNotExist) {
+		hidden = append(hidden, env)
+	}
 	read = append(read, checkout, generation)
 	if tools := filepath.Join(root, "tools"); isDir(tools) {
 		read = append(read, tools)
