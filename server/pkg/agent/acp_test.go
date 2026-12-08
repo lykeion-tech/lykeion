@@ -18,11 +18,13 @@ import (
 )
 
 type acpRecord struct {
-	Argv   []string        `json:"argv"`
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params"`
-	Result json.RawMessage `json:"result"`
+	Argv             []string        `json:"argv"`
+	HermesHome       string          `json:"hermes_home"`
+	HermesRuntimeDir string          `json:"hermes_runtime_dir"`
+	ID               json.RawMessage `json:"id"`
+	Method           string          `json:"method"`
+	Params           json.RawMessage `json:"params"`
+	Result           json.RawMessage `json:"result"`
 }
 
 func acpFixtureProvider(key, scenario string) ACP {

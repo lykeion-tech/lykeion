@@ -80,3 +80,19 @@ func stopProcessTree(dir string) error {
 	_, err = signalOwned(owner)
 	return err
 }
+
+// configureGroup starts cmd in its own process group, which Cancel ends
+// whole. A child forked as the signal is sent can miss it on macOS, so the
+// kill repeats for a moment (as sandbox.KillGroup does).
+func configureGroup(cmd *exec.Cmd) error {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		for i, again := 0, err; again == nil && i < 9; i++ {
+			time.Sleep(5 * time.Millisecond)
+			again = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return err
+	}
+	return nil
+}

@@ -5,16 +5,44 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"time"
 )
 
 // A fake ACP agent: the test binary re-executed with --acp-fixture <scenario>.
 // It appends its argv and every line it receives to $ACP_FIXTURE_OUT.
+// Invoked as `gateway …` with $ACP_FIXTURE_GATEWAY set, it is a fake Hermes
+// gateway instead.
 func init() {
+	if mode := os.Getenv("ACP_FIXTURE_GATEWAY"); mode != "" && len(os.Args) > 1 && os.Args[1] == "gateway" {
+		gatewayFixture(mode)
+	}
 	if len(os.Args) < 3 || os.Args[1] != "--acp-fixture" {
 		return
 	}
 	acpFixture(os.Args[2])
+	os.Exit(0)
+}
+
+// gatewayFixture records its argv and pid to $ACP_FIXTURE_OUT.gateway, then
+// marks itself ready the way mode says ("sock" or "pointer") and stays up
+// until killed. "never" exits at once with only a complaint on stderr.
+func gatewayFixture(mode string) {
+	b, _ := json.Marshal(map[string]any{"argv": os.Args, "pid": os.Getpid()})
+	os.WriteFile(os.Getenv("ACP_FIXTURE_OUT")+".gateway", b, 0o600)
+	home := os.Getenv("HERMES_HOME")
+	os.MkdirAll(home, 0o700)
+	switch mode {
+	case "sock":
+		os.WriteFile(filepath.Join(home, "gateway.sock"), nil, 0o600)
+	case "pointer":
+		os.WriteFile(filepath.Join(home, "gateway.sock.path"), []byte("/tmp/hermes-gw.sock"), 0o600)
+	default:
+		os.Stderr.WriteString("gateway: no socket for you\n")
+		os.Exit(1)
+	}
+	time.Sleep(time.Hour)
 	os.Exit(0)
 }
 
@@ -27,7 +55,7 @@ type fixtureMsg struct {
 func acpFixture(scenario string) {
 	out, _ := os.OpenFile(os.Getenv("ACP_FIXTURE_OUT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	record := func(b []byte) { out.Write(append(append([]byte(nil), b...), '\n')) }
-	record(raw(map[string]any{"argv": os.Args}))
+	record(raw(map[string]any{"argv": os.Args, "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR")}))
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
 	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }

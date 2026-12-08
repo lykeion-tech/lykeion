@@ -1153,8 +1153,10 @@ func TestReadOnlyHarnessesMatchTheAdapters(t *testing.T) {
 			t.Fatalf("unknown read-only harness %s", h)
 		}
 	}
+	// Hermes first starts its gateway, which must come up.
+	bin := script(t, `[ "$1" = gateway ] && : > "$HERMES_HOME/gateway.sock" && exec sleep 60; exit 0`)
 	for h := range Harnesses {
-		b, _ := New(h, script(t, "exit 0"))
+		b, _ := New(h, bin)
 		s, err := b.Execute(context.Background(), "p", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), ReadOnly: true, CacheDir: t.TempDir()})
 		if s != nil {
 			collect(t, s)

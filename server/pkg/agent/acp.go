@@ -181,11 +181,19 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		cleanup(true)
 		return nil, err
 	}
-	if !o.Guest {
+	var extra []string
+	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
-		var extra []string
-		if err == nil {
+		if err == nil && !o.Guest {
 			extra, err = acpEnv(a.Provider, owner, o.CacheDir, o.Dir)
+		} else if err == nil {
+			// A guest's Hermes lives in the guest's home (childEnv's HOME),
+			// with the owner's tools.
+			guest := o.ConfigHome
+			if guest == "" {
+				guest = filepath.Join(o.Dir, ".cli-home")
+			}
+			extra = []string{"HERMES_HOME=" + filepath.Join(guest, ".hermes"), "HERMES_RUNTIME_DIR=" + filepath.Join(owner, ".hermes", "tools")}
 		}
 		if err != nil {
 			kill()
@@ -194,8 +202,24 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		}
 		cmd.Env = append(cmd.Env, extra...)
 	}
+	stopGateway := func() {}
+	if a.Provider.Key == "hermes" {
+		home := ""
+		for _, e := range extra {
+			if v, ok := strings.CutPrefix(e, "HERMES_HOME="); ok {
+				home = v
+			}
+		}
+		stopGateway, err = startHermesGateway(ctx, a, o, extra, home)
+		if err != nil {
+			kill()
+			cleanup(true)
+			return nil, err
+		}
+	}
 	stdin, input, err := os.Pipe()
 	if err != nil {
+		stopGateway()
 		kill()
 		cleanup(true)
 		return nil, err
@@ -207,6 +231,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {
 		r.flushChunks(emit)
+		stopGateway()
 		removeRunCache(o.CacheDir, a.Provider.Key, o.Dir)
 		r.c.close()
 		out := <-outcome
@@ -229,6 +254,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	session, err := run(runCtx, cmd, cleanup, r.c.parse, finish, o.OnMessage)
 	if err != nil {
 		input.Close()
+		stopGateway()
 		kill()
 		return nil, err
 	}

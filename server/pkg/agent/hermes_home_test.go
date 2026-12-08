@@ -1,11 +1,16 @@
+//go:build unix
+
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // Only setup reaches a run's home: the person's gateway lock, socket and
@@ -198,5 +203,121 @@ func TestSandboxPathsHermesActiveProfile(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type hermesGatewayRecord struct {
+	Argv []string `json:"argv"`
+	PID  int      `json:"pid"`
+}
+
+// hermesRun runs the fake Hermes with its gateway in mode, for an owner
+// whose real gateway is up: the run must still start its own.
+func hermesRun(t *testing.T, mode string, edit func(*ExecOptions)) (ExecOptions, string, Result) {
+	t.Helper()
+	owner := t.TempDir()
+	writeFiles(t, owner, ".hermes/config.yaml", ".hermes/gateway.sock")
+	t.Setenv("HOME", owner)
+	o, out := acpOptions(t)
+	o.CacheDir = t.TempDir()
+	o.Env = append(o.Env, "ACP_FIXTURE_GATEWAY="+mode)
+	if edit != nil {
+		edit(&o)
+	}
+	s, err := acpFixtureProvider("hermes", "hermes-gateway").Execute(t.Context(), "do the thing", o)
+	if err != nil {
+		return o, out, Result{Err: err}
+	}
+	_, res := collectWithin(t, s, 10*time.Second)
+	return o, out, res
+}
+
+func hermesGateway(t *testing.T, out string) hermesGatewayRecord {
+	t.Helper()
+	b, err := os.ReadFile(out + ".gateway")
+	if err != nil {
+		t.Fatalf("no gateway started: %v", err)
+	}
+	var g hermesGatewayRecord
+	if err := json.Unmarshal(b, &g); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func processGone(pid int) bool {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if syscall.Kill(pid, 0) == syscall.ESRCH {
+			return true
+		}
+	}
+	return false
+}
+
+func TestHermesLaunchStartsOwnGateway(t *testing.T) {
+	o, out, res := hermesRun(t, "sock", nil)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	g := hermesGateway(t, out)
+	if want := []string{"gateway", "run", "--quiet", "--idle-exit", "--sessions-only"}; !slices.Equal(g.Argv[1:], want) {
+		t.Fatalf("gateway argv %q, want %q", g.Argv[1:], want)
+	}
+	dir, err := filepath.EvalSymlinks(o.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := acpRecords(t, out)
+	if len(rs) == 0 || rs[0].HermesHome != filepath.Join(acpRunCache(o.CacheDir, "hermes", dir), "home") {
+		t.Fatalf("acp HERMES_HOME %+v, want the run's own home", rs[:min(len(rs), 1)])
+	}
+	if !processGone(g.PID) {
+		t.Fatal("the gateway outlived the session")
+	}
+}
+
+// A socket path too long for the platform: Hermes puts the socket in a temp
+// folder and leaves a pointer to it in the home.
+func TestHermesGatewaySocketPointer(t *testing.T) {
+	_, out, res := hermesRun(t, "pointer", nil)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if !processGone(hermesGateway(t, out).PID) {
+		t.Fatal("the gateway outlived the session")
+	}
+}
+
+func TestHermesGatewayNeverReady(t *testing.T) {
+	_, out, res := hermesRun(t, "never", nil)
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "no socket for you") {
+		t.Fatalf("got %v, want the gateway's complaint", res.Err)
+	}
+	hermesGateway(t, out)
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("acp started: %v", err)
+	}
+}
+
+// A guest run's Hermes lives in the guest's home, with the owner's tools.
+func TestHermesGuestGatewayHome(t *testing.T) {
+	var guest string
+	_, out, res := hermesRun(t, "sock", func(o *ExecOptions) {
+		guest = t.TempDir()
+		o.Guest, o.ConfigHome = true, guest
+	})
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	owner, _ := os.UserHomeDir()
+	rs := acpRecords(t, out)
+	if len(rs) == 0 || rs[0].HermesHome != filepath.Join(guest, ".hermes") || rs[0].HermesRuntimeDir != filepath.Join(owner, ".hermes", "tools") {
+		t.Fatalf("acp env %+v", rs[:min(len(rs), 1)])
+	}
+	if _, err := os.Stat(filepath.Join(guest, ".hermes", "gateway.sock")); err != nil {
+		t.Fatalf("the gateway didn't start in the guest's home: %v", err)
+	}
+	if !processGone(hermesGateway(t, out).PID) {
+		t.Fatal("the gateway outlived the session")
 	}
 }
