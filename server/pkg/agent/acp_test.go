@@ -22,6 +22,7 @@ type acpRecord struct {
 	HermesHome       string          `json:"hermes_home"`
 	HermesRuntimeDir string          `json:"hermes_runtime_dir"`
 	HermesConfig     string          `json:"hermes_config"`
+	HermesInstallDir string          `json:"hermes_install_state"`
 	ID               json.RawMessage `json:"id"`
 	Method           string          `json:"method"`
 	Params           json.RawMessage `json:"params"`

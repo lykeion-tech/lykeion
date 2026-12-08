@@ -184,6 +184,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		return nil, err
 	}
 	var extra []string
+	bin := a.bin()
 	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
 		if err == nil && !o.Guest {
@@ -206,21 +207,34 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 			} else if root, err = hermesProfileRoot(owner); err != nil {
 				return fail(err)
 			}
+			checkout, generation, err := HermesInstall(owner)
+			if err != nil {
+				return fail(err)
+			}
+			var entry []string
+			bin, entry = hermesEntry(checkout, generation)
+			args = append(slices.Clone(entry), args...)
 			home, err := prepareHermesHome(root)
 			if err != nil {
 				return fail(err)
 			}
 			release = func() { removeHermesHome(home) }
 			o.CLIPaths.HermesHome = home
-			extra = append(extra, "HERMES_HOME="+home)
-			stop, err := startHermesGateway(ctx, a, o, extra, home)
+			// Stands in for the install's state folder, which the run may
+			// neither read nor lock (hermes_install.go).
+			state := filepath.Join(home, "install-state")
+			if err := os.Mkdir(state, 0o700); err != nil {
+				return fail(err)
+			}
+			extra = append(extra, "HERMES_HOME="+home, "HERMES_INSTALL_STATE_DIR="+state)
+			stop, err := startHermesGateway(ctx, o, extra, home, bin, entry)
 			if err != nil {
 				return fail(err)
 			}
 			release = func() { stop(); removeHermesHome(home) }
 		}
 	}
-	cmd, err := command(runCtx, a.bin(), "", o, args...)
+	cmd, err := command(runCtx, bin, "", o, args...)
 	if err != nil {
 		return fail(err)
 	}

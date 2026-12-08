@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -22,9 +23,9 @@ var hermesGatewayWait = 60 * time.Second
 // The gateway is ready once home holds its socket; home is short enough
 // that Hermes never moves it to a temp folder (hermes_home.go). stop ends
 // its whole process group and waits for it.
-func startHermesGateway(ctx context.Context, a ACP, o ExecOptions, env []string, home string) (stop func(), err error) {
+func startHermesGateway(ctx context.Context, o ExecOptions, env []string, home, bin string, entry []string) (stop func(), err error) {
 	gctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	cmd, err := command(gctx, a.bin(), "", o, "gateway", "run", "--quiet", "--idle-exit", "--sessions-only")
+	cmd, err := command(gctx, bin, "", o, append(slices.Clone(entry), "gateway", "run", "--quiet", "--idle-exit", "--sessions-only")...)
 	if err == nil {
 		err = configureGroup(cmd)
 	}

@@ -1,6 +1,9 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -590,11 +593,19 @@ func TestStageHermesGuestRefusesOAuth(t *testing.T) {
 			t.Fatalf("%s: wrote the guest home: %v", provider, err)
 		}
 	}
-	// A provider whose key is not in .env has nothing to lend either.
+	// A provider whose key is not in .env has nothing to lend either: a
+	// subscription token and a base URL are not keys.
 	owner := filepath.Join(t.TempDir(), ".hermes")
 	writeHermesOwner(t, owner, "model:\n  provider: anthropic\n")
-	if err := stageHermesGuest(owner, filepath.Join(t.TempDir(), "guest")); err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
+	if err := os.WriteFile(filepath.Join(owner, ".env"), []byte("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\nANTHROPIC_BASE_URL=https://example.test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(t.TempDir(), "guest")
+	if err := stageHermesGuest(owner, home); err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
 		t.Fatalf("anthropic without a key: %v", err)
+	}
+	if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("anthropic without a key wrote the guest home: %v", err)
 	}
 }
 
@@ -623,4 +634,35 @@ func TestPrepareGuestHomeHermesCopiesNoSkills(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(guest, ".hermes", "config.yaml")); err != nil || !strings.Contains(string(b), "default: work-model") {
 		t.Fatalf("lent config %q %v", b, err)
 	}
+}
+
+// fakeHermesInstall lays out an installed Hermes under owner as upstream's
+// installer does, with python as the committed generation's interpreter.
+// It returns the checkout and the generation, both resolved.
+func fakeHermesInstall(t *testing.T, owner, python string) (string, string) {
+	t.Helper()
+	root := filepath.Join(owner, ".hermes")
+	checkout := filepath.Join(root, "hermes-agent")
+	if err := os.MkdirAll(checkout, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	checkout, _ = filepath.EvalSymlinks(checkout)
+	sum := sha256.Sum256([]byte(checkout))
+	state := filepath.Join(root, "installs", hex.EncodeToString(sum[:])[:16])
+	gen := filepath.Join(state, "environments", "g1")
+	if err := os.MkdirAll(filepath.Join(gen, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gen, _ = filepath.EvalSymlinks(gen)
+	if err := os.WriteFile(filepath.Join(gen, "pyvenv.cfg"), []byte("home = /x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(python, filepath.Join(gen, "bin", "python")); err != nil {
+		t.Fatal(err)
+	}
+	facts, _ := json.Marshal(map[string]any{"packages": map[string]any{"venv": map[string]any{"environment": gen}}})
+	if err := os.WriteFile(filepath.Join(state, "facts.json"), facts, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return checkout, gen
 }

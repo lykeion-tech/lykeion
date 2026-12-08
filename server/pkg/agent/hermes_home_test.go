@@ -4,7 +4,9 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -227,6 +229,57 @@ type hermesGatewayRecord struct {
 	Argv []string `json:"argv"`
 	PID  int      `json:"pid"`
 	Home string   `json:"home"`
+
+	InstallState string `json:"install_state"`
+}
+
+func TestHermesInstall(t *testing.T) {
+	owner := t.TempDir()
+	checkout, gen := fakeHermesInstall(t, owner, "/usr/bin/true")
+	if c, g, err := HermesInstall(owner); err != nil || c != checkout || g != gen {
+		t.Fatalf("got %q %q %v, want %q %q", c, g, err, checkout, gen)
+	}
+	state := filepath.Dir(filepath.Dir(gen))
+	facts := filepath.Join(state, "facts.json")
+	incomplete := func(name string) {
+		t.Helper()
+		_, _, err := HermesInstall(owner)
+		if err == nil || err.Error() != "Hermes isn't installed completely; run hermes once" || !errors.Is(err, exec.ErrNotFound) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	write := func(v string) {
+		if err := os.WriteFile(facts, []byte(v), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := filepath.Join(t.TempDir(), "env")
+	if err := os.MkdirAll(filepath.Join(other, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]string{
+		"malformed":        "{",
+		"no environment":   `{"packages": {}}`,
+		"relative":         `{"packages": {"venv": {"environment": "environments/g1"}}}`,
+		"outside install":  `{"packages": {"venv": {"environment": "` + other + `"}}}`,
+		"missing":          `{"packages": {"venv": {"environment": "` + filepath.Join(state, "environments", "gone") + `"}}}`,
+		"not a generation": `{"packages": {"venv": {"environment": "` + filepath.Join(state, "environments") + `"}}}`,
+	} {
+		write(v)
+		incomplete(name)
+	}
+	if err := os.Remove(facts); err != nil {
+		t.Fatal(err)
+	}
+	incomplete("no facts.json")
+	// facts.json of another checkout's key: this one has no record.
+	if err := os.Rename(state, filepath.Join(filepath.Dir(state), "0123456789abcdef")); err != nil {
+		t.Fatal(err)
+	}
+	incomplete("key mismatch")
+	if _, _, err := HermesInstall(t.TempDir()); !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("no checkout: %v", err)
+	}
 }
 
 // hermesRun runs the fake Hermes with its gateway in mode, for an owner
@@ -235,6 +288,7 @@ func hermesRun(t *testing.T, mode string, edit func(*ExecOptions)) (ExecOptions,
 	t.Helper()
 	owner := t.TempDir()
 	writeFiles(t, owner, ".hermes/config.yaml", ".hermes/gateway.sock")
+	fakeHermesInstall(t, owner, os.Args[0])
 	t.Setenv("HOME", owner)
 	o, out := acpOptions(t)
 	o.CacheDir = t.TempDir()
@@ -284,14 +338,28 @@ func TestHermesLaunchStartsOwnGateway(t *testing.T) {
 		t.Fatal(res.Err)
 	}
 	g := hermesGateway(t, out)
-	if want := []string{"gateway", "run", "--quiet", "--idle-exit", "--sessions-only"}; !slices.Equal(g.Argv[1:], want) {
-		t.Fatalf("gateway argv %q, want %q", g.Argv[1:], want)
+	owner, _ := os.UserHomeDir()
+	checkout, gen, err := HermesInstall(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	python, entry := hermesEntry(checkout, gen)
+	if want := append(append([]string{python}, entry...), "gateway", "run", "--quiet", "--idle-exit", "--sessions-only"); !slices.Equal(g.Argv, want) {
+		t.Fatalf("gateway argv %q, want %q", g.Argv, want)
+	}
+	if !strings.Contains(entry[2], "sys.path.insert(0, \""+checkout+"\")") || !strings.Contains(entry[2], "runpy.run_module('hermes_cli.main'") {
+		t.Fatalf("entry %q", entry[2])
 	}
 	rs := acpRecords(t, out)
+	if len(rs) == 0 || !slices.Equal(rs[0].Argv, append(append([]string{python}, entry...), "--acp-fixture", "hermes-gateway")) {
+		t.Fatalf("acp argv %+v", rs[:min(len(rs), 1)])
+	}
+	if want := filepath.Join(g.Home, "install-state"); g.InstallState != want || rs[0].HermesInstallDir != want {
+		t.Fatalf("install state: gateway %q, acp %q, want %q", g.InstallState, rs[0].HermesInstallDir, want)
+	}
 	if len(rs) == 0 || rs[0].HermesHome != g.Home || filepath.Dir(g.Home) != hermesTmp() || !strings.HasPrefix(filepath.Base(g.Home), "lyk-hermes-") {
 		t.Fatalf("acp HERMES_HOME %+v, gateway's %q, want the run's own home", rs[:min(len(rs), 1)], g.Home)
 	}
-	owner, _ := os.UserHomeDir()
 	if rs[0].HermesConfig != filepath.Join(owner, ".hermes", "config.yaml") {
 		t.Fatalf("config.yaml links to %q", rs[0].HermesConfig)
 	}

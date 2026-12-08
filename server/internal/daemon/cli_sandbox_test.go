@@ -938,6 +938,7 @@ func TestCLIPolicyGrantsHermesHome(t *testing.T) {
 		return dir
 	}
 	good := hermesDir("lyk-hermes-", 0o700)
+	fakeHermesInstall(t, home)
 	guest := uuid.NewString()
 	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "hermes")
 	must(t, os.MkdirAll(config, 0o700))

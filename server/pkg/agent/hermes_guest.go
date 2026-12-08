@@ -19,7 +19,8 @@ var errHermesNotLendable = errors.New("CLI sign-in cannot be lent on a shared ma
 // plugins, plugins/model-providers/<name>/__init__.py env_vars. Providers
 // signed in by OAuth or a cloud SDK (nous, openai-codex, xai-oauth,
 // qwen-oauth, minimax-oauth, bedrock, vertex), "custom" and "auto" have no
-// key to lend and are absent.
+// key to lend and are absent; so is Anthropic's CLAUDE_CODE_OAUTH_TOKEN, a
+// subscription sign-in rather than an API key.
 var hermesProviderKeys = map[string][]string{
 	"openai-api":            {"OPENAI_API_KEY", "OPENAI_BASE_URL"},
 	"lmstudio":              {"LM_API_KEY", "LM_BASE_URL"},
@@ -31,7 +32,7 @@ var hermesProviderKeys = map[string][]string{
 	"gmi":                   {"GMI_API_KEY", "GMI_BASE_URL"},
 	"actual":                {"ACTUAL_API_KEY", "ACTUAL_BASE_URL"},
 	"minimax":               {"MINIMAX_API_KEY", "MINIMAX_BASE_URL"},
-	"anthropic":             {"ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"},
+	"anthropic":             {"ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "ANTHROPIC_BASE_URL"},
 	"alibaba":               {"DASHSCOPE_API_KEY", "DASHSCOPE_BASE_URL"},
 	"alibaba-coding-plan":   {"ALIBABA_CODING_PLAN_API_KEY", "DASHSCOPE_API_KEY", "ALIBABA_CODING_PLAN_BASE_URL"},
 	"minimax-cn":            {"MINIMAX_CN_API_KEY", "MINIMAX_CN_BASE_URL"},
