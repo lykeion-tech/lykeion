@@ -619,6 +619,14 @@ func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
 	if !slices.Contains(p.Hidden, filepath.Join(checkout, ".env")) {
 		t.Fatalf("checkout .env not hidden: %v", p.Hidden)
 	}
+	// An absent checkout .env isn't hidden: its unreadable placeholder
+	// would stop Hermes, which loads the file whenever it is listed.
+	must(t, os.Remove(filepath.Join(checkout, ".env")))
+	p, err = d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest)
+	if err != nil || slices.Contains(p.Hidden, filepath.Join(checkout, ".env")) {
+		t.Fatalf("absent checkout .env: hidden %v err %v", p.Hidden, err)
+	}
+	must(t, os.WriteFile(filepath.Join(checkout, ".env"), []byte("owner"), 0o600))
 	// Another provider's guest run still has all of ~/.hermes hidden.
 	devin := guestACPHome(d.cfg.StateDir, guest, "run-1", "devin")
 	must(t, os.MkdirAll(devin, 0o700))

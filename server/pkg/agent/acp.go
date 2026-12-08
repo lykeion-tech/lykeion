@@ -185,6 +185,8 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	var extra []string
 	var r *acpRun
+	// ready runs once the agent's process is recorded, before it starts.
+	ready := func() error { return nil }
 	bin := a.bin()
 	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
@@ -231,21 +233,26 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 				return fail(err)
 			}
 			extra = append(extra, "HERMES_HOME="+home, "HERMES_INSTALL_STATE_DIR="+state)
-			stop, err := startHermesGateway(ctx, o, extra, home, bin, entry)
-			if err != nil {
-				return fail(err)
-			}
-			release = func() {
-				stop()
-				if r != nil {
+			gatewayEnv, gatewayBin := slices.Clone(extra), bin
+			// The gateway starts once the supervisor has published the run's
+			// .agent-process, before acp is let run: bubblewrap binds that
+			// file read-only and refuses to start while it is absent.
+			ready = func() error {
+				stop, err := startHermesGateway(ctx, o, gatewayEnv, home, gatewayBin, entry)
+				if err != nil {
+					return err
+				}
+				release = func() {
+					stop()
 					r.mu.Lock()
 					id := r.sessionID
 					r.mu.Unlock()
 					// A store that fails to save only makes a later resume
 					// refused, and the daemon then starts a fresh session.
 					_ = saveHermesSession(home, o.HermesSessions, id)
+					removeHermesHome(home)
 				}
-				removeHermesHome(home)
+				return nil
 			}
 		}
 	}
@@ -285,7 +292,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		}
 		res.Err, res.Reason = out.Err, out.Reason
 	}
-	session, err := run(runCtx, cmd, cleanup, r.c.parse, finish, o.OnMessage)
+	session, err := run(runCtx, cmd, cleanup, r.c.parse, finish, o.OnMessage, ready)
 	if err != nil {
 		input.Close()
 		release()
