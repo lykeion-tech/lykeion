@@ -1,6 +1,9 @@
 package agent
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 type Protocol string
 
@@ -78,7 +81,7 @@ var Providers = []Provider{
 	{
 		Key: "hermes", Name: "Hermes Agent", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{".env", "auth.json"},
 		// Hermes titles an MCP call "mcp__<server>__<tool>", plus ": <preview>" when it has arguments.
-		DoorTitle: regexp.MustCompile(`mcp__lyk_door__\w+(?:: (?s:.*))?`),
+		DoorTitle: hermesDoorTitle(),
 		Hidden:    []string{".hermes/state.db", ".hermes/state.db-wal", ".hermes/state.db-shm", ".hermes/sessions", ".hermes/logs"},
 	},
 	{
@@ -117,4 +120,14 @@ func init() {
 		Harnesses[p.Key] = p.Bin
 		ReadOnlyHarnesses[p.Key] = true
 	}
+}
+
+// hermesDoorTitle matches a door tool's Hermes title, "mcp__lyk_door__<tool>"
+// with an optional ": <preview>".
+func hermesDoorTitle() *regexp.Regexp {
+	names := make([]string, len(doorTools))
+	for i, n := range doorTools {
+		names[i] = regexp.QuoteMeta(n)
+	}
+	return regexp.MustCompile(`mcp__lyk_door__(?:` + strings.Join(names, "|") + `)(?:: (?s:.*))?`)
 }

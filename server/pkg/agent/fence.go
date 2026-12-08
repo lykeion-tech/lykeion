@@ -142,7 +142,11 @@ func acpAllowed(o ExecOptions, p Provider, kind, title string) bool {
 		return false
 	}
 	if p.Key == "hermes" {
-		switch hermesToolName(title) {
+		name := hermesToolName(title)
+		if strings.HasPrefix(name, "mcp_") {
+			return false // a personal MCP tool, whatever kind it reports
+		}
+		switch name {
 		case "delegate_task", "memory", "clarify", "cronjob", "send_message":
 			return false
 		case "todo", "session_search":
