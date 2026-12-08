@@ -82,20 +82,6 @@ const machine = computed(() =>
     ? (registeredLocal.value ?? localProfile.value)
     : registeredDaemons.value.find((d) => d.id === props.machineId),
 );
-const signInProblems = computed(() => {
-  const local = registeredLocal.value;
-  if (!local || machine.value !== local || nativeSnapshot.value?.status !== 'running') return [];
-  return local.runtimes
-    .filter(
-      (r) =>
-        r.owner_id === me.data.value?.id &&
-        r.workspace_id === workspaceId.value &&
-        r.status === 'online' &&
-        r.last_seen_at === local.lastSeen &&
-        r.unhealthy_reason === 'sign_in',
-    )
-    .map((r) => r.harness);
-});
 watch(
   [registeredLocal, localRoute],
   ([local, selected]) => {
@@ -333,13 +319,6 @@ async function remove(d: Daemon) {
                 </button>
                 <button
                   class="button"
-                  disabled
-                  title="Read logs on the computer"
-                >
-                  <Icon name="file" :size="14" />View logs
-                </button>
-                <button
-                  class="button"
                   :disabled="!daemonSettings?.canControl"
                   :title="
                     daemonSettings?.canControl
@@ -398,7 +377,7 @@ async function remove(d: Daemon) {
           <div class="runtime-heading">
             <div>
               <h2>Runtimes</h2>
-              <p>Claude Code and Codex are supported. Agent CLIs appear automatically when the daemon detects them.</p>
+              <p>Agent CLIs appear automatically when the daemon detects them.</p>
             </div>
           </div>
           <div class="runtime-table-scroll">
@@ -459,22 +438,12 @@ async function remove(d: Daemon) {
           <p v-if="!machine.online && !machine.localProfile" class="remote-limit">
             Check the daemon on this computer.
           </p>
-          <p
-            v-else-if="daemonSettings?.hasDiagnostics && machine.runtimes.some((r) => r.unhealthy_reason)"
-            class="remote-limit"
-          >
-            Check daemon diagnostics below.
-            <button class="text-button" @click="daemonSettings?.$el.scrollIntoView()">
-              View diagnostics
-            </button>
-          </p>
           <DaemonSettings
             ref="daemonSettings"
             :machine-id="machine.id"
             :is-owner="isOwner"
             :account-id="me.data.value?.id"
             :local-profile="machine.localProfile"
-            :sign-in-problems="signInProblems"
           />
         </div>
       </template>
@@ -498,7 +467,7 @@ async function remove(d: Daemon) {
         aria-labelledby="local-setup-heading"
       >
         <h3 id="local-setup-heading">Set up this computer</h3>
-        <LocalSetupCheck :account-id="me.data.value.id" />
+        <LocalSetupCheck />
       </section>
       <ul v-if="daemons.length" class="machine-rows">
         <li

@@ -573,7 +573,7 @@ onUnmounted(() => {
         <ArrowUp :size="17" />
       </button>
     </form>
-    <div v-if="menu" class="menu" :class="{ 'context-menu': menu === 'context', 'chat-menu': menu === 'chats', 'empty-model-menu': menu === 'model' && !clis.length }" ref="menuBox" tabindex="-1" :style="menuStyle">
+    <div v-if="menu" class="menu" :class="{ 'context-menu': menu === 'context', 'chat-menu': menu === 'chats', 'model-menu': menu === 'model', 'empty-model-menu': menu === 'model' && !clis.length }" ref="menuBox" tabindex="-1" :style="menuStyle">
       <template v-if="menu === 'options'">
         <button
           @click="
@@ -919,6 +919,13 @@ header {
   right: auto;
   left: 10px;
 }
+.menu.model-menu {
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.menu.model-menu::-webkit-scrollbar {
+  display: none;
+}
 .menu.empty-model-menu {
   width: max-content;
   max-width: min(270px, calc(100% - 20px));
@@ -971,6 +978,7 @@ header {
   font-weight: 500;
 }
 .menu .model-row {
+  min-width: 0;
   gap: 9px;
   padding: 6px 8px;
   border-radius: 8px;

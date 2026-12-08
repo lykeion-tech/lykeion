@@ -9,7 +9,6 @@ const props = defineProps<{
   isOwner: boolean;
   accountId?: string;
   localProfile?: boolean;
-  signInProblems?: string[];
 }>();
 const bridge = typeof window !== 'undefined' ? window.lykeionDesktop?.daemon : undefined;
 const snapshot = ref<DaemonSnapshot | null>(null);
@@ -178,7 +177,6 @@ const diagnostics = computed(() => {
   ];
 });
 defineExpose({
-  hasDiagnostics: matches,
   managed,
   canControl,
   stopped,
@@ -208,21 +206,7 @@ defineExpose({
       class="tool-setup"
       aria-labelledby="daemon-settings-heading"
     >
-      <LocalSetupCheck :account-id="accountId" :sign-in-problems="signInProblems" hide-intro />
-      <template v-if="snapshot?.cliAvailable && snapshot.status !== 'unknown'">
-        <p v-if="localProfile && snapshot?.status === 'stopped'" class="tool-guidance">
-          After setup, select Start above to detect your tools.
-        </p>
-        <p v-else class="tool-guidance">
-          After setup, wait for active runs to finish, then select Restart above to detect your tools.
-          Restarting interrupts active runs.
-        </p>
-        <p class="tool-recovery">
-          If a tool is still missing, wait for active runs to finish before quitting. Quitting can
-          stop the daemon if auto-stop is enabled. Then quit the desktop app and launch its executable
-          from a terminal where the tool works, and restart the daemon to detect it.
-        </p>
-      </template>
+      <LocalSetupCheck hide-intro />
     </section>
     <div class="daemon-preferences">
       <div
@@ -292,18 +276,8 @@ defineExpose({
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.tool-setup :deep(details) {
-  margin: 16px 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.tool-setup :deep(summary) {
-  cursor: pointer;
+.tool-setup :deep(.sign-in-title) {
   font-weight: 600;
-}
-.tool-setup :deep(details p) {
-  margin: 12px 0 0;
 }
 .tool-setup :deep(code) {
   padding: 2px 5px;
@@ -311,18 +285,7 @@ defineExpose({
   background: var(--surface);
   overflow-wrap: anywhere;
 }
-.tool-setup :deep([role='status']:not(:empty)) {
-  margin-top: 14px;
-}
-.tool-guidance,
-.tool-recovery {
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-.tool-setup .tool-guidance {
-  margin-top: 18px;
-}
-.tool-setup .tool-recovery {
+.tool-setup :deep(.sign-in-check > p:last-child) {
   margin-bottom: 0;
 }
 .daemon-settings {

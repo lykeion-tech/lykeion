@@ -181,58 +181,14 @@ async function mount(
   };
 }
 describe('Daemon settings mounted section', () => {
-  it('shows the last reported sign-in problem only for a current local owner and provider', async () => {
-    const t = await mount({ machine: true });
-    const key = keys.runtimes('lab');
-    const base = {
-      ...t.queryClient!.getQueryData<Record<string, unknown>[]>(key)![0],
-      workspace_id: 'lab',
-      daemon_id: 'managed-id',
-      owner_id: 'owner',
-      last_seen_at: '2026-10-26T10:00:00Z',
-      status: 'online',
-      unhealthy_reason: 'sign_in',
-    };
-    const publish = (claude: string | null, codex: string | null) => {
-      const extra = [
-        { owner_id: 'other' },
-        { workspace_id: 'other' },
-        { daemon_id: 'other' },
-        { status: 'offline' },
-        { last_seen_at: '2026-10-25T10:00:00Z' },
-      ];
-      t.queryClient!.setQueryData(key, [
-        { ...base, harness: 'claude', unhealthy_reason: claude },
-        { ...base, id: 'codex', harness: 'codex', unhealthy_reason: codex },
-        ...extra.map((change, i) => ({ ...base, harness: 'codex', id: 'extra-' + i, ...change })),
-      ]);
-    };
-    const claudeProblem = 'This daemon reported a sign-in problem for Claude Code.';
-    const codexProblem = 'This daemon reported a sign-in problem for Codex.';
-    publish('sign_in', null);
-    await vi.waitFor(() => expect(t.text()).toContain(claudeProblem));
-    expect(t.text()).not.toContain(codexProblem);
-    publish(null, 'sign_in');
-    await vi.waitFor(() => expect(t.text()).toContain(codexProblem));
-    expect(t.text()).not.toContain(claudeProblem);
-    publish(null, 'transient');
-    await vi.waitFor(() => expect(t.text()).not.toContain(codexProblem));
-    expect(t.text()).not.toMatch(/signed in|authenticated provider/i);
-    publish('sign_in', null);
-    await vi.waitFor(() => expect(t.text()).toContain(claudeProblem));
-    t.listener(snapshot({ authenticatedUserID: 'other' }));
-    await vi.waitFor(() => expect(t.text()).not.toContain(claudeProblem));
-    expect(t.bridge.refreshPrerequisites).not.toHaveBeenCalled();
-  });
-  it('can check setup before any managed machine exists without starting a daemon', async () => {
+  it('shows only provider sign-in commands, with no setup check', async () => {
     const t = await mount({
       machine: true,
       empty: true,
       collection: true,
       snapshot: snapshot({ authenticatedUserID: null, cliAvailable: false, daemonID: null }),
     });
-    const button = all(t.root).find((n) => n.tag === 'button' && textOf(n).includes('Check setup'));
-    expect(button).toBeDefined();
+    expect(t.text()).toContain('Check provider sign-in in your terminal');
     for (const command of [
       'claude auth status',
       'claude auth login',
@@ -241,105 +197,19 @@ describe('Daemon settings mounted section', () => {
     ]) {
       expect(all(t.root).some((n) => n.tag === 'code' && textOf(n) === command)).toBe(true);
     }
-    (button!.props.onClick as () => void)();
-    await vi.waitFor(() => expect(t.text()).toContain('Sign-in not checked'));
-    expect(t.text()).toContain('Executable found');
-    expect(t.text()).toContain('Not found');
-    expect(t.text()).toContain('Sandbox check failed');
+    expect(all(t.root).some((n) => n.tag === 'details' || n.tag === 'summary')).toBe(false);
+    expect(all(t.root).some((n) => n.tag === 'button' && textOf(n).includes('Check setup'))).toBe(
+      false,
+    );
+    expect(t.bridge.refreshPrerequisites).not.toHaveBeenCalled();
     expect(t.bridge.start).not.toHaveBeenCalled();
-    expect(t.bridge.restart).not.toHaveBeenCalled();
   });
-  it('explains account lookup failure without blaming bubblewrap', async () => {
-    const t = await mount({
-      machine: true,
-      empty: true,
-      collection: true,
-      platform: 'linux',
-      snapshot: snapshot({ authenticatedUserID: null, daemonID: null }),
-    });
-    vi.mocked(t.bridge.refreshPrerequisites).mockResolvedValueOnce({
-      cliAvailable: true,
-      sandbox: false,
-      claude: true,
-      codex: false,
-      sandboxIssue: 'account_lookup',
-    });
-    const button = all(t.root).find(
-      (n) => n.tag === 'button' && textOf(n).includes('Check setup'),
-    )!;
-    (button.props.onClick as () => void)();
-    await vi.waitFor(() =>
-      expect(t.text()).toContain('Lykeion could not verify your Linux account'),
-    );
-    expect(t.text()).not.toContain('bubblewrap');
-  });
-  it('explains an unavailable selected home without exposing a path', async () => {
-    const t = await mount({
-      machine: true,
-      empty: true,
-      collection: true,
-      platform: 'linux',
-      snapshot: snapshot({ authenticatedUserID: null, daemonID: null }),
-    });
-    vi.mocked(t.bridge.refreshPrerequisites).mockResolvedValueOnce({
-      cliAvailable: true,
-      sandbox: false,
-      claude: true,
-      codex: false,
-      sandboxIssue: 'selected_home',
-    });
-    const button = all(t.root).find(
-      (n) => n.tag === 'button' && textOf(n).includes('Check setup'),
-    )!;
-    (button.props.onClick as () => void)();
-    await vi.waitFor(() => expect(t.text()).toContain('selected home folder is unavailable'));
-    expect(t.text()).not.toContain('bubblewrap');
-  });
-  it('announces interrupted checks, permits a retry, and discards results on account change', async () => {
-    const t = await mount({
-      machine: true,
-      empty: true,
-      collection: true,
-      snapshot: snapshot({ authenticatedUserID: null, daemonID: null }),
-    });
-    const button = all(t.root).find(
-      (n) => n.tag === 'button' && textOf(n).includes('Check setup'),
-    )!;
-    const click = () => (button.props.onClick as () => void)();
-    vi.mocked(t.bridge.refreshPrerequisites).mockRejectedValueOnce(new Error('offline'));
-    click();
-    await vi.waitFor(() => expect(t.text()).toContain('Setup check did not finish'));
-    vi.mocked(t.bridge.refreshPrerequisites).mockResolvedValueOnce({ cliAvailable: false });
-    click();
-    await vi.waitFor(() => expect(t.text()).toContain('runtime is missing'));
-    let complete!: () => void;
-    vi.mocked(t.bridge.refreshPrerequisites).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          complete = () =>
-            resolve({ cliAvailable: true, sandbox: true, claude: true, codex: true });
-        }),
-    );
-    click();
-    await nextTick();
-    expect(button.props.disabled).toBe(true);
-    expect(
-      all(t.root).some(
-        (n) => n.props.role === 'status' && textOf(n).includes('Checking this computer'),
-      ),
-    ).toBe(true);
-    t.queryClient!.setQueryData(keys.me, { id: 'another-account' });
-    await nextTick();
-    complete();
-    await nextTick();
-    expect(t.text()).not.toContain('Sandbox ready');
-    expect(t.text()).not.toContain('Sign-in not checked');
-  });
-  it('guides the local owner to install and sign in to supported tools before restarting detection', async () => {
+  it('guides the local owner to install and sign in to supported tools', async () => {
     const t = await mount();
     await vi.waitFor(() => expect(t.text()).toContain('Set up an agent tool'));
     expect(t.text()).toContain('Install and sign in');
-    expect(t.text()).toContain('wait for active runs to finish');
+    expect(t.text()).not.toContain('wait for active runs to finish');
+    expect(t.text()).not.toContain('launch its executable');
     const links = all(t.root).filter((n) => n.tag === 'a');
     expect(links.find((n) => textOf(n).includes('Claude Code'))?.props.href).toBe(
       'https://code.claude.com/docs/en/setup',
@@ -348,15 +218,6 @@ describe('Daemon settings mounted section', () => {
       'https://developers.openai.com/codex/cli/',
     );
     expect(t.bridge.restart).not.toHaveBeenCalled();
-  });
-  it('warns that quitting can stop runs before suggesting it as path recovery', async () => {
-    const t = await mount();
-    await vi.waitFor(() => expect(t.text()).toContain('quit the desktop app'));
-    const guidance = t.text();
-    expect(guidance).toContain('Quitting can stop the daemon');
-    expect(guidance.indexOf('wait for active runs to finish before quitting')).toBeLessThan(
-      guidance.indexOf('quit the desktop app'),
-    );
   });
   it('does not offer local installation instructions for another machine or account', async () => {
     const t = await mount({ own: false });
@@ -382,9 +243,7 @@ describe('Daemon settings mounted section', () => {
     async (extra) => {
       const t = await mount({ snapshot: snapshot(extra) });
       await vi.waitFor(() => expect(t.text()).toContain(extra.error));
-      expect(all(t.root).some((n) => n.tag === 'button' && textOf(n).includes('Check setup'))).toBe(
-        true,
-      );
+      expect(t.text()).toContain('Check provider sign-in in your terminal');
       expect(t.text()).not.toContain('select Restart above');
       expect(t.text()).not.toContain('select Start above');
     },
@@ -707,7 +566,7 @@ describe('Daemon settings mounted section', () => {
         all(t.root).find((n) => n.tag === 'button' && textOf(n).trim() === text)!;
       expect(find('Restart').props.disabled).toBe(false);
       expect(find('Stop').props.disabled).toBe(status === 'stopped');
-      expect(find('View logs').props.disabled).toBeDefined();
+      expect(find('View logs')).toBeUndefined();
       expect(t.text()).not.toContain('Remote controls and custom runtimes are unavailable.');
       await (find('Restart').props.onClick as () => Promise<void>)();
       await nextTick();
