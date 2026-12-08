@@ -62,14 +62,31 @@ func hermesProfileRoot(owner string) (string, error) {
 	return dir, nil
 }
 
-// prepareHermesHome makes home afresh (0700) and links each hermesLinked
-// entry root has into it. An entry that is a link leading out of root is
-// refused: the run would load whatever it points at.
-func prepareHermesHome(root, home string) error {
-	if err := os.RemoveAll(home); err != nil {
+// prepareHermesHome makes home (a path inside cache) afresh, 0700, and
+// links each hermesLinked entry root has into it. The daemon does this
+// outside the sandbox in a cache every run can write, so it works through
+// cache as a root: a link a run planted there can't lead it out. An entry of
+// root that leads to root itself or out of it is refused: the run would load
+// whatever it points at.
+func prepareHermesHome(root, cache, home string) error {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		realRoot = ""
+	} else if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(home, 0700); err != nil {
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		return err
+	}
+	c, err := os.OpenRoot(cache)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.RemoveAll(home); err != nil {
+		return err
+	}
+	if err := c.MkdirAll(home, 0700); err != nil {
 		return err
 	}
 	for _, name := range hermesLinked {
@@ -82,19 +99,15 @@ func prepareHermesHome(root, home string) error {
 			return err
 		}
 		if fi.Mode()&fs.ModeSymlink != 0 {
-			realRoot, err := filepath.EvalSymlinks(root)
-			if err != nil {
-				return err
-			}
 			real, err := filepath.EvalSymlinks(src)
 			if err != nil {
 				return fmt.Errorf("Hermes %s: %w", name, err)
 			}
-			if rel, err := filepath.Rel(realRoot, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			if rel, err := filepath.Rel(realRoot, real); err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				return fmt.Errorf("Hermes %s links outside %s", name, root)
 			}
 		}
-		if err := os.Symlink(src, filepath.Join(home, name)); err != nil {
+		if err := c.Symlink(src, filepath.Join(home, name)); err != nil {
 			return err
 		}
 	}

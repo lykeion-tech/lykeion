@@ -203,8 +203,27 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 				return p, err
 			}
 		}
+		// Hermes signs in from its active profile, which may be a folder
+		// under its config folder; that profile's state is hidden too.
+		signIn, hidden := p.ConfigHome, prov.Hidden
+		if prov.Key == "hermes" {
+			root, err := hermesProfileRoot(home)
+			if err != nil {
+				return p, err
+			}
+			signIn = root
+			if root != p.ConfigHome {
+				hidden = slices.Clone(hidden)
+				for _, rel := range prov.Hidden {
+					if after, ok := strings.CutPrefix(rel, prov.ConfigDir+"/"); ok {
+						rel, _ := filepath.Rel(home, filepath.Join(root, after))
+						hidden = append(hidden, rel)
+					}
+				}
+			}
+		}
 		for _, name := range prov.SignIn {
-			file := filepath.Join(p.ConfigHome, name)
+			file := filepath.Join(signIn, name)
 			if slices.ContainsFunc(p.Write, func(dir string) bool { return strings.HasPrefix(file, dir+string(filepath.Separator)) }) {
 				continue
 			}
@@ -219,7 +238,7 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 				return p, err
 			}
 		}
-		for _, rel := range prov.Hidden {
+		for _, rel := range hidden {
 			if err := p.hide(filepath.Join(home, rel)); err != nil {
 				return p, err
 			}
@@ -230,6 +249,12 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			for _, name := range q.SignIn {
 				if q.Key != prov.Key {
 					others = append(others, filepath.Join(q.ConfigDir, name))
+					// Hermes's active profile signs in too; one that can't be
+					// resolved holds no sign-in Hermes would use.
+					if root, err := hermesProfileRoot(home); q.Key == "hermes" && err == nil {
+						rel, _ := filepath.Rel(home, filepath.Join(root, name))
+						others = append(others, rel)
+					}
 				}
 			}
 		}

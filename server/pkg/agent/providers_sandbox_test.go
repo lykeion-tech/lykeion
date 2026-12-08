@@ -236,7 +236,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := ProviderByKey("opencode")
-	env, err := acpEnv(p, home, "/cache/run")
+	env, err := acpEnv(p, home, "/cache", "/runs/a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local/share"),
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local/state"),
-		"XDG_CACHE_HOME=/cache/run",
+		"XDG_CACHE_HOME=" + acpRunCache("/cache", "opencode", "/runs/a"),
 	} {
 		if !slices.Contains(env, want) {
 			t.Errorf("missing %s in %v", want, env)
@@ -255,10 +255,10 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "opencode.jsonc"), []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acpEnv(p, home, "/cache/run"); err == nil {
+	if _, err := acpEnv(p, home, "/cache", "/runs/a"); err == nil {
 		t.Fatal("opencode.jsonc accepted")
 	}
-	env, err = acpEnv(testKimi(), home, "")
+	env, err = acpEnv(testKimi(), home, "", "/runs/a")
 	if err != nil || slices.ContainsFunc(env, func(e string) bool {
 		return strings.HasPrefix(e, "OPENCODE_") || strings.HasPrefix(e, "XDG_CACHE_HOME=")
 	}) {

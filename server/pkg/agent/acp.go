@@ -185,7 +185,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		owner, err := os.UserHomeDir()
 		var extra []string
 		if err == nil {
-			extra, err = acpEnv(a.Provider, owner, acpRunCache(o.CacheDir, a.Provider.Key, o.Dir))
+			extra, err = acpEnv(a.Provider, owner, o.CacheDir, o.Dir)
 		}
 		if err != nil {
 			kill()
@@ -207,9 +207,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {
 		r.flushChunks(emit)
-		if c := acpRunCache(o.CacheDir, a.Provider.Key, o.Dir); c != "" {
-			os.RemoveAll(c)
-		}
+		removeRunCache(o.CacheDir, a.Provider.Key, o.Dir)
 		r.c.close()
 		out := <-outcome
 		res.SessionID, res.Model, res.Output, res.ResumeRefused, res.Pending = out.SessionID, out.Model, out.Output, out.ResumeRefused, out.Pending
@@ -716,7 +714,8 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
 //     each MCP server the person declared there is turned off.
 //   - Hermes runs in its own home under the run cache (hermes_home.go).
-func acpEnv(p Provider, home, cache string) ([]string, error) {
+func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
+	cache := acpRunCache(cacheDir, p.Key, runDir)
 	env := []string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state")}
 	if cache != "" {
 		env = append(env, "XDG_CACHE_HOME="+cache)
@@ -729,7 +728,7 @@ func acpEnv(p Provider, home, cache string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := prepareHermesHome(root, filepath.Join(cache, "home")); err != nil {
+		if err := prepareHermesHome(root, cacheDir, filepath.Join(acpRunCacheRel(p.Key, runDir), "home")); err != nil {
 			return nil, err
 		}
 		return append(env, "HERMES_HOME="+filepath.Join(cache, "home"), "HERMES_RUNTIME_DIR="+filepath.Join(home, ".hermes", "tools")), nil
@@ -826,6 +825,25 @@ func acpRunCache(cache, key, dir string) string {
 	if cache == "" {
 		return ""
 	}
+	return filepath.Join(cache, acpRunCacheRel(key, dir))
+}
+
+func acpRunCacheRel(key, dir string) string {
 	sum := sha256.Sum256([]byte(dir))
-	return filepath.Join(cache, "xdg", key, hex.EncodeToString(sum[:8]))
+	return filepath.Join("xdg", key, hex.EncodeToString(sum[:8]))
+}
+
+// removeRunCache removes a run's cache through the cache folder as a root:
+// every run can write that folder, so a link one planted there (xdg ->
+// ~/Documents) must not lead the daemon's removal out of it.
+func removeRunCache(cache, key, dir string) {
+	if cache == "" {
+		return
+	}
+	r, err := os.OpenRoot(cache)
+	if err != nil {
+		return
+	}
+	defer r.Close()
+	r.RemoveAll(acpRunCacheRel(key, dir))
 }
