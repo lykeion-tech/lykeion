@@ -8,11 +8,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
-// A Hermes run gets its own HERMES_HOME (<run cache>/home) that links to
-// the setup of the person's active Hermes profile and nothing else. The
+// A Hermes run gets its own HERMES_HOME (/tmp/lyk-hermes-*) that links to
+// the setup of the person's active Hermes profile and nothing else. It is
+// short so the gateway's socket binds in it directly: a home past Hermes's
+// 100-byte socket path limit (gateway/control_socket.py _MAX_UNIX_PATH), as
+// any under the daemon's own folders is on macOS, would move the socket to a
+// temp folder each sandboxed command has its own of. The
 // run's own gateway then starts there with a fresh lock, socket and session
 // store: a linked gateway.lock would make Hermes attach to the person's
 // real gateway (hermes_cli/gateway_runtime.py), and a linked cron/ would
@@ -62,33 +67,33 @@ func hermesProfileRoot(owner string) (string, error) {
 	return dir, nil
 }
 
-// prepareHermesHome makes home (a path inside cache) afresh, 0700, and
-// links each hermesLinked entry root has into it. The daemon does this
-// outside the sandbox in a cache every run can write, so it works through
-// cache as a root: a link a run planted there can't lead it out. An entry of
-// root that leads to root itself or out of it is refused: the run would load
-// whatever it points at.
-func prepareHermesHome(root, cache, home string) error {
+// hermesTmp holds the runs' Hermes homes: the platform's /tmp, resolved.
+func hermesTmp() string {
+	if runtime.GOOS == "darwin" {
+		return "/private/tmp"
+	}
+	return "/tmp"
+}
+
+// prepareHermesHome makes a fresh home, 0700, and links each hermesLinked
+// entry root has into it. An entry of root that leads to root itself or out
+// of it is refused: the run would load whatever it points at.
+func prepareHermesHome(root string) (home string, err error) {
 	realRoot, err := filepath.EvalSymlinks(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		realRoot = ""
 	} else if err != nil {
-		return err
+		return "", err
 	}
-	if err := os.MkdirAll(cache, 0700); err != nil {
-		return err
-	}
-	c, err := os.OpenRoot(cache)
+	dir, err := os.MkdirTemp(hermesTmp(), "lyk-hermes-")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer c.Close()
-	if err := c.RemoveAll(home); err != nil {
-		return err
-	}
-	if err := c.MkdirAll(home, 0700); err != nil {
-		return err
-	}
+	defer func() {
+		if err != nil {
+			removeHermesHome(dir)
+		}
+	}()
 	for _, name := range hermesLinked {
 		src := filepath.Join(root, name)
 		fi, err := os.Lstat(src)
@@ -96,20 +101,32 @@ func prepareHermesHome(root, cache, home string) error {
 			continue
 		}
 		if err != nil {
-			return err
+			return "", err
 		}
 		if fi.Mode()&fs.ModeSymlink != 0 {
 			real, err := filepath.EvalSymlinks(src)
 			if err != nil {
-				return fmt.Errorf("Hermes %s: %w", name, err)
+				return "", fmt.Errorf("Hermes %s: %w", name, err)
 			}
 			if rel, err := filepath.Rel(realRoot, real); err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				return fmt.Errorf("Hermes %s links outside %s", name, root)
+				return "", fmt.Errorf("Hermes %s links outside %s", name, root)
 			}
 		}
-		if err := c.Symlink(src, filepath.Join(home, name)); err != nil {
-			return err
+		if err := os.Symlink(src, filepath.Join(dir, name)); err != nil {
+			return "", err
 		}
 	}
-	return nil
+	return dir, nil
+}
+
+// removeHermesHome removes a run's home through its parent as a root: the
+// run can write the home, so a link it planted there must not lead the
+// daemon's removal out of it.
+func removeHermesHome(home string) {
+	r, err := os.OpenRoot(filepath.Dir(home))
+	if err != nil {
+		return
+	}
+	defer r.Close()
+	r.RemoveAll(filepath.Base(home))
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,9 +19,9 @@ var hermesGatewayWait = 60 * time.Second
 // would on macOS ask launchd (`launchctl bootstrap`), which runs it outside
 // the sandbox. acp's own start attaches to a ready sessions-only owner
 // unchanged (upstream hermes_cli/gateway_runtime.py _upgrade_sessions_only).
-// The gateway is ready once home holds its socket, or the pointer Hermes
-// leaves there when the socket path is too long and the socket lives in a
-// temp folder. stop ends its whole process group and waits for it.
+// The gateway is ready once home holds its socket; home is short enough
+// that Hermes never moves it to a temp folder (hermes_home.go). stop ends
+// its whole process group and waits for it.
 func startHermesGateway(ctx context.Context, a ACP, o ExecOptions, env []string, home string) (stop func(), err error) {
 	gctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	cmd, err := command(gctx, a.bin(), "", o, "gateway", "run", "--quiet", "--idle-exit", "--sessions-only")
@@ -56,10 +57,8 @@ func startHermesGateway(ctx context.Context, a ACP, o ExecOptions, env []string,
 	defer tick.Stop()
 	timeout := time.After(hermesGatewayWait)
 	for {
-		for _, name := range []string{"gateway.sock", "gateway.sock.path"} {
-			if _, err := os.Lstat(filepath.Join(home, name)); err == nil {
-				return stop, nil
-			}
+		if fi, err := os.Lstat(filepath.Join(home, "gateway.sock")); err == nil && fi.Mode()&fs.ModeSocket != 0 {
+			return stop, nil
 		}
 		select {
 		case <-exited:

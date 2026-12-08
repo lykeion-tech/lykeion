@@ -79,6 +79,12 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		}
 		p.Read = append(p.Read, cli.MCPConfig)
 	}
+	if cli.HermesHome != "" {
+		if err := checkHermesHome(cli.HermesHome); err != nil {
+			return p, err
+		}
+		p.Write = append(p.Write, cli.HermesHome)
+	}
 	if err = os.MkdirAll(cache, 0700); err != nil {
 		return p, err
 	}
@@ -165,6 +171,20 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		}
 	}
 	return p, nil
+}
+
+// checkHermesHome accepts only a Hermes run home as the agent package makes
+// it: a real, private lyk-hermes-* folder directly in the platform's /tmp.
+func checkHermesHome(dir string) error {
+	tmp := "/tmp"
+	if runtime.GOOS == "darwin" {
+		tmp = "/private/tmp"
+	}
+	fi, err := os.Lstat(dir)
+	if filepath.Dir(dir) != tmp || !strings.HasPrefix(filepath.Base(dir), "lyk-hermes-") || err != nil || !fi.IsDir() || fi.Mode().Perm() != 0700 {
+		return errors.New("invalid Hermes run home")
+	}
+	return nil
 }
 
 func (d *daemon) runCacheDir(guest string) string {

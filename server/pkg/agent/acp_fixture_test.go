@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,25 +26,34 @@ func init() {
 	os.Exit(0)
 }
 
-// gatewayFixture records its argv and pid to $ACP_FIXTURE_OUT.gateway, then
-// marks itself ready the way mode says ("sock" or "pointer") and stays up
-// until killed. "never" exits at once with only a complaint on stderr.
+// gatewayFixture records its argv, pid and HERMES_HOME to
+// $ACP_FIXTURE_OUT.gateway, then makes gateway.sock the way mode says
+// ("sock" a listening unix socket, "file" a plain file) and stays up until
+// killed. "never" exits at once with only a complaint on stderr.
 func gatewayFixture(mode string) {
-	b, _ := json.Marshal(map[string]any{"argv": os.Args, "pid": os.Getpid()})
-	os.WriteFile(os.Getenv("ACP_FIXTURE_OUT")+".gateway", b, 0o600)
 	home := os.Getenv("HERMES_HOME")
-	os.MkdirAll(home, 0o700)
+	b, _ := json.Marshal(map[string]any{"argv": os.Args, "pid": os.Getpid(), "home": home})
+	os.WriteFile(os.Getenv("ACP_FIXTURE_OUT")+".gateway", b, 0o600)
+	sock := filepath.Join(home, "gateway.sock")
 	switch mode {
 	case "sock":
-		os.WriteFile(filepath.Join(home, "gateway.sock"), nil, 0o600)
-	case "pointer":
-		os.WriteFile(filepath.Join(home, "gateway.sock.path"), []byte("/tmp/hermes-gw.sock"), 0o600)
+		if _, err := net.Listen("unix", sock); err != nil {
+			os.Stderr.WriteString(err.Error())
+			os.Exit(1)
+		}
+	case "file":
+		os.WriteFile(sock, nil, 0o600)
 	default:
 		os.Stderr.WriteString("gateway: no socket for you\n")
 		os.Exit(1)
 	}
 	time.Sleep(time.Hour)
 	os.Exit(0)
+}
+
+func hermesConfig() string {
+	link, _ := os.Readlink(filepath.Join(os.Getenv("HERMES_HOME"), "config.yaml"))
+	return link
 }
 
 type fixtureMsg struct {
@@ -55,7 +65,7 @@ type fixtureMsg struct {
 func acpFixture(scenario string) {
 	out, _ := os.OpenFile(os.Getenv("ACP_FIXTURE_OUT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	record := func(b []byte) { out.Write(append(append([]byte(nil), b...), '\n')) }
-	record(raw(map[string]any{"argv": os.Args, "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR")}))
+	record(raw(map[string]any{"argv": os.Args, "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig()}))
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
 	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }

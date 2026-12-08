@@ -20,8 +20,11 @@ type CLIPaths struct {
 	ConfigHome string
 	// MCPConfig is the private, read-only Claude configuration file.
 	MCPConfig string
-	Write     []string
-	WriteData []string
+	// HermesHome is a Hermes run's own home (/tmp/lyk-hermes-*), writable,
+	// where its gateway's socket lives.
+	HermesHome string
+	Write      []string
+	WriteData  []string
 	// WriteFiles permits creation and replacement of these exact filenames.
 	WriteFiles []string
 	// LockDirs are exact lock folders the CLI creates and removes.

@@ -1154,7 +1154,7 @@ func TestReadOnlyHarnessesMatchTheAdapters(t *testing.T) {
 		}
 	}
 	// Hermes first starts its gateway, which must come up.
-	bin := script(t, `[ "$1" = gateway ] && : > "$HERMES_HOME/gateway.sock" && exec sleep 60; exit 0`)
+	bin := script(t, `[ "$1" = gateway ] && ACP_FIXTURE_GATEWAY=sock ACP_FIXTURE_OUT='`+filepath.Join(t.TempDir(), "out")+`' exec '`+os.Args[0]+`' "$@"; exit 0`)
 	for h := range Harnesses {
 		b, _ := New(h, bin)
 		s, err := b.Execute(context.Background(), "p", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), ReadOnly: true, CacheDir: t.TempDir()})

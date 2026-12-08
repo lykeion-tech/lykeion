@@ -175,8 +175,10 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	// The run's context outlives ctx so a cancel can reach the agent first.
 	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
-	cmd, err := command(runCtx, a.bin(), "", o, args...)
-	if err != nil {
+	// release ends what runs beside the agent: Hermes's gateway and home.
+	release := func() {}
+	fail := func(err error) (*Session, error) {
+		release()
 		kill()
 		cleanup(true)
 		return nil, err
@@ -186,43 +188,46 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		owner, err := os.UserHomeDir()
 		if err == nil && !o.Guest {
 			extra, err = acpEnv(a.Provider, owner, o.CacheDir, o.Dir)
-		} else if err == nil {
-			// A guest's Hermes lives in the guest's home (childEnv's HOME),
-			// with the owner's tools.
-			guest := o.ConfigHome
-			if guest == "" {
-				guest = filepath.Join(o.Dir, ".cli-home")
-			}
-			extra = []string{"HERMES_HOME=" + filepath.Join(guest, ".hermes"), "HERMES_RUNTIME_DIR=" + filepath.Join(owner, ".hermes", "tools")}
 		}
 		if err != nil {
-			kill()
-			cleanup(true)
-			return nil, err
+			return fail(err)
 		}
-		cmd.Env = append(cmd.Env, extra...)
-	}
-	stopGateway := func() {}
-	if a.Provider.Key == "hermes" {
-		home := ""
-		for _, e := range extra {
-			if v, ok := strings.CutPrefix(e, "HERMES_HOME="); ok {
-				home = v
+		if a.Provider.Key == "hermes" {
+			root := ""
+			if o.Guest {
+				// A guest's Hermes setup is in the guest's home (childEnv's
+				// HOME); the tools stay the owner's.
+				guest := o.ConfigHome
+				if guest == "" {
+					guest = filepath.Join(o.Dir, ".cli-home")
+				}
+				root = filepath.Join(guest, ".hermes")
+				extra = append(extra, "HERMES_RUNTIME_DIR="+filepath.Join(owner, ".hermes", "tools"))
+			} else if root, err = hermesProfileRoot(owner); err != nil {
+				return fail(err)
 			}
-		}
-		stopGateway, err = startHermesGateway(ctx, a, o, extra, home)
-		if err != nil {
-			kill()
-			cleanup(true)
-			return nil, err
+			home, err := prepareHermesHome(root)
+			if err != nil {
+				return fail(err)
+			}
+			release = func() { removeHermesHome(home) }
+			o.CLIPaths.HermesHome = home
+			extra = append(extra, "HERMES_HOME="+home)
+			stop, err := startHermesGateway(ctx, a, o, extra, home)
+			if err != nil {
+				return fail(err)
+			}
+			release = func() { stop(); removeHermesHome(home) }
 		}
 	}
+	cmd, err := command(runCtx, a.bin(), "", o, args...)
+	if err != nil {
+		return fail(err)
+	}
+	cmd.Env = append(cmd.Env, extra...)
 	stdin, input, err := os.Pipe()
 	if err != nil {
-		stopGateway()
-		kill()
-		cleanup(true)
-		return nil, err
+		return fail(err)
 	}
 	defer stdin.Close()
 	cmd.Stdin = stdin
@@ -231,7 +236,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {
 		r.flushChunks(emit)
-		stopGateway()
+		release()
 		removeRunCache(o.CacheDir, a.Provider.Key, o.Dir)
 		r.c.close()
 		out := <-outcome
@@ -254,7 +259,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	session, err := run(runCtx, cmd, cleanup, r.c.parse, finish, o.OnMessage)
 	if err != nil {
 		input.Close()
-		stopGateway()
+		release()
 		kill()
 		return nil, err
 	}
@@ -739,7 +744,8 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //     the person's own CLI would later load code from.
 //   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
 //     each MCP server the person declared there is turned off.
-//   - Hermes runs in its own home under the run cache (hermes_home.go).
+//   - Hermes loads its tools from the owner's own folder; its home is the
+//     run's own (hermes_home.go).
 func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
 	cache := acpRunCache(cacheDir, p.Key, runDir)
 	env := []string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state")}
@@ -747,17 +753,7 @@ func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
 		env = append(env, "XDG_CACHE_HOME="+cache)
 	}
 	if p.Key == "hermes" {
-		if cache == "" {
-			return nil, errors.New("Hermes needs a run cache folder")
-		}
-		root, err := hermesProfileRoot(home)
-		if err != nil {
-			return nil, err
-		}
-		if err := prepareHermesHome(root, cacheDir, filepath.Join(acpRunCacheRel(p.Key, runDir), "home")); err != nil {
-			return nil, err
-		}
-		return append(env, "HERMES_HOME="+filepath.Join(cache, "home"), "HERMES_RUNTIME_DIR="+filepath.Join(home, ".hermes", "tools")), nil
+		return append(env, "HERMES_RUNTIME_DIR="+filepath.Join(home, ".hermes", "tools")), nil
 	}
 	if p.Key != "opencode" {
 		return env, nil

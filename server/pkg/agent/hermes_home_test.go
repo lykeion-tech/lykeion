@@ -16,12 +16,9 @@ import (
 // Only setup reaches a run's home: the person's gateway lock, socket and
 // session store never do, or the run's gateway would attach to theirs.
 func TestPrepareHermesHomeLinksOnlySetup(t *testing.T) {
-	root, cache := t.TempDir(), t.TempDir()
-	home := filepath.Join(cache, "home")
+	root := t.TempDir()
 	writeFiles(t, root, "config.yaml", ".env", "skills/s/SKILL.md", "gateway.lock", "gateway.sock", "state.db", "active_profile", "cron/jobs.json")
-	if err := prepareHermesHome(root, cache, "home"); err != nil {
-		t.Fatal(err)
-	}
+	home := hermesHome(t, root)
 	entries, err := os.ReadDir(home)
 	if err != nil {
 		t.Fatal(err)
@@ -39,14 +36,21 @@ func TestPrepareHermesHomeLinksOnlySetup(t *testing.T) {
 	if fi, err := os.Stat(home); err != nil || fi.Mode().Perm() != 0700 {
 		t.Fatalf("home mode %v, %v", fi, err)
 	}
-	// A rerun in the same cache starts fresh, whatever the last run left.
-	writeFiles(t, home, "gateway.lock")
-	if err := prepareHermesHome(root, cache, "home"); err != nil {
+	// Short enough for the gateway's socket to bind in it directly.
+	if n := len(filepath.Join(home, "gateway.sock")); filepath.Dir(home) != hermesTmp() || n > 100 {
+		t.Fatalf("home %s, socket path %d bytes", home, n)
+	}
+}
+
+// hermesHome is a prepared home, removed when the test ends.
+func hermesHome(t *testing.T, root string) string {
+	t.Helper()
+	home, err := prepareHermesHome(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(home, "gateway.lock")); !os.IsNotExist(err) {
-		t.Fatalf("stale gateway.lock kept: %v", err)
-	}
+	t.Cleanup(func() { removeHermesHome(home) })
+	return home
 }
 
 func TestPrepareHermesHomeRefusesLinkOutOfRoot(t *testing.T) {
@@ -57,13 +61,12 @@ func TestPrepareHermesHomeRefusesLinkOutOfRoot(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "config.yaml"), filepath.Join(root, "SOUL.md")); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareHermesHome(root, t.TempDir(), "home"); err != nil {
-		t.Fatalf("inside link refused: %v", err)
-	}
+	hermesHome(t, root)
+	before := hermesHomes(t)
 	if err := os.Symlink(filepath.Join(outside, "skills"), filepath.Join(root, "skills")); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareHermesHome(root, t.TempDir(), "home"); err == nil {
+	if _, err := prepareHermesHome(root); err == nil {
 		t.Fatal("link out of the Hermes home accepted")
 	}
 	// Nor one leading to the home itself.
@@ -73,23 +76,53 @@ func TestPrepareHermesHomeRefusesLinkOutOfRoot(t *testing.T) {
 	if err := os.Symlink(".", filepath.Join(root, "skills")); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareHermesHome(root, t.TempDir(), "home"); err == nil {
+	if _, err := prepareHermesHome(root); err == nil {
 		t.Fatal("link to the Hermes home itself accepted")
+	}
+	if after := hermesHomes(t); !slices.Equal(before, after) {
+		t.Fatalf("a refused home was left behind: %v", after)
 	}
 }
 
-// Every run can write the cache folder; the daemon prepares a run's Hermes
-// home and removes its run cache outside the sandbox, so a link a run
-// planted there must not lead either out of the cache.
-func TestHermesHomeStaysInCache(t *testing.T) {
-	root := t.TempDir()
-	writeFiles(t, root, "config.yaml")
+func hermesHomes(t *testing.T) []string {
+	t.Helper()
+	homes, err := filepath.Glob(filepath.Join(hermesTmp(), "lyk-hermes-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return homes
+}
+
+// The run can write its home; the daemon removes it outside the sandbox,
+// so a link the run planted there must not lead the removal out of it.
+func TestRemoveHermesHomeStaysInside(t *testing.T) {
+	outside := t.TempDir()
+	writeFiles(t, outside, "keep")
+	home, err := prepareHermesHome(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(home, "planted")); err != nil {
+		t.Fatal(err)
+	}
+	removeHermesHome(home)
+	if _, err := os.Lstat(home); !os.IsNotExist(err) {
+		t.Fatalf("home kept: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Fatalf("outside the home touched: %v", err)
+	}
+}
+
+// Every run can write the cache folder; the daemon removes a run's cache
+// outside the sandbox, so a link a run planted there must not lead the
+// removal out of it.
+func TestRemoveRunCacheStaysInCache(t *testing.T) {
 	rel := acpRunCacheRel("hermes", "/runs/a")
 	for _, planted := range []string{"xdg", "xdg/hermes"} {
 		t.Run(planted, func(t *testing.T) {
 			cache, outside := t.TempDir(), t.TempDir()
-			// What the planted link would make of the run's home.
-			there := filepath.Join(outside, strings.TrimPrefix(rel, planted+"/"), "home")
+			there := filepath.Join(outside, strings.TrimPrefix(rel, planted+"/"))
 			writeFiles(t, there, "keep")
 			if err := os.MkdirAll(filepath.Dir(filepath.Join(cache, planted)), 0700); err != nil {
 				t.Fatal(err)
@@ -97,15 +130,9 @@ func TestHermesHomeStaysInCache(t *testing.T) {
 			if err := os.Symlink(outside, filepath.Join(cache, planted)); err != nil {
 				t.Fatal(err)
 			}
-			if err := prepareHermesHome(root, cache, filepath.Join(rel, "home")); err == nil {
-				t.Fatal("planted link followed")
-			}
 			removeRunCache(cache, "hermes", "/runs/a")
 			if _, err := os.Stat(filepath.Join(there, "keep")); err != nil {
 				t.Fatalf("outside the cache touched: %v", err)
-			}
-			if _, err := os.Lstat(filepath.Join(there, "config.yaml")); !os.IsNotExist(err) {
-				t.Fatalf("linked outside the cache: %v", err)
 			}
 		})
 	}
@@ -144,24 +171,14 @@ func TestHermesProfileRootActiveProfile(t *testing.T) {
 }
 
 func TestACPEnvHermes(t *testing.T) {
-	owner, cache := t.TempDir(), t.TempDir()
-	writeFiles(t, owner, ".hermes/config.yaml")
+	owner := t.TempDir()
 	p, _ := ProviderByKey("hermes")
-	env, err := acpEnv(p, owner, cache, "/runs/a")
-	run := acpRunCache(cache, "hermes", "/runs/a")
+	env, err := acpEnv(p, owner, t.TempDir(), "/runs/a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"HERMES_HOME=" + filepath.Join(run, "home"), "HERMES_RUNTIME_DIR=" + filepath.Join(owner, ".hermes", "tools")} {
-		if !slices.Contains(env, want) {
-			t.Errorf("missing %s in %v", want, env)
-		}
-	}
-	if target, err := os.Readlink(filepath.Join(run, "home", "config.yaml")); err != nil || target != filepath.Join(owner, ".hermes", "config.yaml") {
-		t.Fatalf("config.yaml links to %q, %v", target, err)
-	}
-	if _, err := acpEnv(p, owner, "", "/runs/a"); err == nil || err.Error() != "Hermes needs a run cache folder" {
-		t.Fatalf("no cache: %v", err)
+	if want := "HERMES_RUNTIME_DIR=" + filepath.Join(owner, ".hermes", "tools"); !slices.Contains(env, want) {
+		t.Errorf("missing %s in %v", want, env)
 	}
 }
 
@@ -209,6 +226,7 @@ func TestSandboxPathsHermesActiveProfile(t *testing.T) {
 type hermesGatewayRecord struct {
 	Argv []string `json:"argv"`
 	PID  int      `json:"pid"`
+	Home string   `json:"home"`
 }
 
 // hermesRun runs the fake Hermes with its gateway in mode, for an owner
@@ -245,17 +263,23 @@ func hermesGateway(t *testing.T, out string) hermesGatewayRecord {
 	return g
 }
 
-func processGone(pid int) bool {
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if syscall.Kill(pid, 0) == syscall.ESRCH {
-			return true
-		}
+// hermesRunEnded checks the gateway and the run's home are gone.
+func hermesRunEnded(t *testing.T, g hermesGatewayRecord) {
+	t.Helper()
+	gone := false
+	for deadline := time.Now().Add(5 * time.Second); !gone && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		gone = syscall.Kill(g.PID, 0) == syscall.ESRCH
 	}
-	return false
+	if !gone {
+		t.Error("the gateway outlived the run")
+	}
+	if _, err := os.Lstat(g.Home); !os.IsNotExist(err) {
+		t.Errorf("the run's Hermes home %s outlived the run: %v", g.Home, err)
+	}
 }
 
 func TestHermesLaunchStartsOwnGateway(t *testing.T) {
-	o, out, res := hermesRun(t, "sock", nil)
+	_, out, res := hermesRun(t, "sock", nil)
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
@@ -263,29 +287,15 @@ func TestHermesLaunchStartsOwnGateway(t *testing.T) {
 	if want := []string{"gateway", "run", "--quiet", "--idle-exit", "--sessions-only"}; !slices.Equal(g.Argv[1:], want) {
 		t.Fatalf("gateway argv %q, want %q", g.Argv[1:], want)
 	}
-	dir, err := filepath.EvalSymlinks(o.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	rs := acpRecords(t, out)
-	if len(rs) == 0 || rs[0].HermesHome != filepath.Join(acpRunCache(o.CacheDir, "hermes", dir), "home") {
-		t.Fatalf("acp HERMES_HOME %+v, want the run's own home", rs[:min(len(rs), 1)])
+	if len(rs) == 0 || rs[0].HermesHome != g.Home || filepath.Dir(g.Home) != hermesTmp() || !strings.HasPrefix(filepath.Base(g.Home), "lyk-hermes-") {
+		t.Fatalf("acp HERMES_HOME %+v, gateway's %q, want the run's own home", rs[:min(len(rs), 1)], g.Home)
 	}
-	if !processGone(g.PID) {
-		t.Fatal("the gateway outlived the session")
+	owner, _ := os.UserHomeDir()
+	if rs[0].HermesConfig != filepath.Join(owner, ".hermes", "config.yaml") {
+		t.Fatalf("config.yaml links to %q", rs[0].HermesConfig)
 	}
-}
-
-// A socket path too long for the platform: Hermes puts the socket in a temp
-// folder and leaves a pointer to it in the home.
-func TestHermesGatewaySocketPointer(t *testing.T) {
-	_, out, res := hermesRun(t, "pointer", nil)
-	if res.Err != nil {
-		t.Fatal(res.Err)
-	}
-	if !processGone(hermesGateway(t, out).PID) {
-		t.Fatal("the gateway outlived the session")
-	}
+	hermesRunEnded(t, g)
 }
 
 func TestHermesGatewayNeverReady(t *testing.T) {
@@ -293,31 +303,42 @@ func TestHermesGatewayNeverReady(t *testing.T) {
 	if res.Err == nil || !strings.Contains(res.Err.Error(), "no socket for you") {
 		t.Fatalf("got %v, want the gateway's complaint", res.Err)
 	}
-	hermesGateway(t, out)
+	hermesRunEnded(t, hermesGateway(t, out))
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatalf("acp started: %v", err)
 	}
 }
 
-// A guest run's Hermes lives in the guest's home, with the owner's tools.
+// Only a socket is a ready gateway; a plain file of its name is not.
+func TestHermesGatewayNeedsASocket(t *testing.T) {
+	wait := hermesGatewayWait
+	hermesGatewayWait = 500 * time.Millisecond
+	t.Cleanup(func() { hermesGatewayWait = wait })
+	_, out, res := hermesRun(t, "file", nil)
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "not ready") {
+		t.Fatalf("got %v, want not ready", res.Err)
+	}
+	hermesRunEnded(t, hermesGateway(t, out))
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("acp started: %v", err)
+	}
+}
+
+// A guest run's Hermes setup is the guest's, with the owner's tools.
 func TestHermesGuestGatewayHome(t *testing.T) {
-	var guest string
+	guest := t.TempDir()
+	writeFiles(t, guest, ".hermes/config.yaml")
 	_, out, res := hermesRun(t, "sock", func(o *ExecOptions) {
-		guest = t.TempDir()
 		o.Guest, o.ConfigHome = true, guest
 	})
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
 	owner, _ := os.UserHomeDir()
+	g := hermesGateway(t, out)
 	rs := acpRecords(t, out)
-	if len(rs) == 0 || rs[0].HermesHome != filepath.Join(guest, ".hermes") || rs[0].HermesRuntimeDir != filepath.Join(owner, ".hermes", "tools") {
+	if len(rs) == 0 || rs[0].HermesHome != g.Home || rs[0].HermesConfig != filepath.Join(guest, ".hermes", "config.yaml") || rs[0].HermesRuntimeDir != filepath.Join(owner, ".hermes", "tools") {
 		t.Fatalf("acp env %+v", rs[:min(len(rs), 1)])
 	}
-	if _, err := os.Stat(filepath.Join(guest, ".hermes", "gateway.sock")); err != nil {
-		t.Fatalf("the gateway didn't start in the guest's home: %v", err)
-	}
-	if !processGone(hermesGateway(t, out).PID) {
-		t.Fatal("the gateway outlived the session")
-	}
+	hermesRunEnded(t, g)
 }
