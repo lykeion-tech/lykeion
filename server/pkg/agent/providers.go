@@ -77,7 +77,9 @@ var Providers = []Provider{
 	// own sandboxed gateway (hermes_home.go).
 	{
 		Key: "hermes", Name: "Hermes Agent", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{".env", "auth.json"},
-		Hidden: []string{".hermes/state.db", ".hermes/state.db-wal", ".hermes/state.db-shm", ".hermes/sessions", ".hermes/logs"},
+		// Hermes titles an MCP call "mcp__<server>__<tool>", plus ": <preview>" when it has arguments.
+		DoorTitle: regexp.MustCompile(`mcp__lyk_door__\w+(?:: (?s:.*))?`),
+		Hidden:    []string{".hermes/state.db", ".hermes/state.db-wal", ".hermes/state.db-shm", ".hermes/sessions", ".hermes/logs"},
 	},
 	{
 		Key: "copilot", Name: "GitHub Copilot", Bin: "copilot", Protocol: ProtocolACP, Args: []string{"--acp", "--stdio"}, ConfigDir: ".copilot",

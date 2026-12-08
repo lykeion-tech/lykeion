@@ -141,6 +141,14 @@ func acpAllowed(o ExecOptions, p Provider, kind, title string) bool {
 	if o.Lab || o.NoTools {
 		return false
 	}
+	if p.Key == "hermes" {
+		switch hermesToolName(title) {
+		case "delegate_task", "memory", "clarify", "cronjob", "send_message":
+			return false
+		case "todo", "session_search":
+			return kind == "other"
+		}
+	}
 	switch kind {
 	case "read", "search":
 		return true
@@ -150,6 +158,12 @@ func acpAllowed(o ExecOptions, p Provider, kind, title string) bool {
 		return o.nativeWebSearch()
 	}
 	return false
+}
+
+// hermesToolName is the tool name in a Hermes title, "<tool>" or "<tool>: <preview>".
+func hermesToolName(title string) string {
+	name, _, _ := strings.Cut(title, ": ")
+	return name
 }
 
 // ACPPermit decides one permission request: the chosen optionId, or "" to
