@@ -42,6 +42,7 @@ var notInRunFolder = map[string]string{
 	".kimi":                    "an ACP provider's config dir under $HOME", ".env": "Hermes sign-in file inside its config dir under $HOME", ".grok": "an ACP provider's config dir under $HOME", ".kiro": "an ACP provider's config dir under $HOME",
 	".qoder": "an ACP provider's config dir under $HOME", ".hermes": "an ACP provider's config dir under $HOME", ".copilot": "an ACP provider's config dir under $HOME",
 	".gemini": "Antigravity's config dir under $HOME", ".antigravity": "Antigravity's legacy MCP config dir under $HOME", ".qwen": "an ACP provider's config dir under $HOME",
+	"SOUL.md":  "Hermes's persona, read from HERMES_HOME only: a person's profile file, linked into the run's Hermes home in the run cache",
 	".lyk-env": "a rerun's rebuilt environment inside the rerun's own folder, which runs no agent CLI; protectedStep keeps replayed scripts out of it",
 }
 

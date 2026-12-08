@@ -1155,7 +1155,7 @@ func TestReadOnlyHarnessesMatchTheAdapters(t *testing.T) {
 	}
 	for h := range Harnesses {
 		b, _ := New(h, script(t, "exit 0"))
-		s, err := b.Execute(context.Background(), "p", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), ReadOnly: true})
+		s, err := b.Execute(context.Background(), "p", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), ReadOnly: true, CacheDir: t.TempDir()})
 		if s != nil {
 			collect(t, s)
 		}

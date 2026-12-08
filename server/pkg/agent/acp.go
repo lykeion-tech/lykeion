@@ -715,10 +715,24 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //     the person's own CLI would later load code from.
 //   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
 //     each MCP server the person declared there is turned off.
+//   - Hermes runs in its own home under the run cache (hermes_home.go).
 func acpEnv(p Provider, home, cache string) ([]string, error) {
 	env := []string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state")}
 	if cache != "" {
 		env = append(env, "XDG_CACHE_HOME="+cache)
+	}
+	if p.Key == "hermes" {
+		if cache == "" {
+			return nil, errors.New("Hermes needs a run cache folder")
+		}
+		root, err := hermesProfileRoot(home)
+		if err != nil {
+			return nil, err
+		}
+		if err := prepareHermesHome(root, filepath.Join(cache, "home")); err != nil {
+			return nil, err
+		}
+		return append(env, "HERMES_HOME="+filepath.Join(cache, "home"), "HERMES_RUNTIME_DIR="+filepath.Join(home, ".hermes", "tools")), nil
 	}
 	if p.Key != "opencode" {
 		return env, nil
