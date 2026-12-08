@@ -601,8 +601,9 @@ test('machine detail uses actual versions, canonical rename, keyboard links and 
     await expect(table.getByRole('row').filter({ hasText: 'Codex' })).toContainText('1.2.3');
     await expect(page.getByText('This device', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Managed by Desktop', { exact: true })).toHaveCount(0);
-    for (const name of ['View logs', 'Restart', 'Stop'])
+    for (const name of ['Restart', 'Stop'])
       await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'View logs', exact: true })).toHaveCount(0);
     await expect(page.getByText('Daemon instructions')).toHaveCount(0);
     await page.screenshot({ path: `${refinementArtifacts}/detail-light.png` });
     await page.evaluate(async () => {

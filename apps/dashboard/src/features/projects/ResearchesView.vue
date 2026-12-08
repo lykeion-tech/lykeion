@@ -878,6 +878,9 @@ async function save() {
   color: var(--text);
   font-size: 13px;
 }
+.project-lead-menu input:focus-visible {
+  outline: none;
+}
 .project-lead-options {
   max-height: 240px;
   overflow-y: auto;

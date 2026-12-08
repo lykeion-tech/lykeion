@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -198,9 +198,25 @@ function createWindow() {
   window.webContents.on('will-navigate', (event) => {
     event.preventDefault();
   });
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) =>
-    callback(false),
+  // Copy buttons need clipboard writes; every other permission stays denied.
+  window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
+    callback(permission === 'clipboard-sanitized-write'),
   );
+  owner.webContents.on('context-menu', (_event, params) => {
+    const { editFlags } = params;
+    const items: Electron.MenuItemConstructorOptions[] = params.isEditable
+      ? [
+          { role: 'cut', enabled: editFlags.canCut },
+          { role: 'copy', enabled: editFlags.canCopy },
+          { role: 'paste', enabled: editFlags.canPaste },
+          { type: 'separator' },
+          { role: 'selectAll', enabled: editFlags.canSelectAll },
+        ]
+      : params.selectionText.trim()
+        ? [{ role: 'copy' }]
+        : [];
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: owner });
+  });
   if (developmentUrl) void owner.loadURL(developmentUrl);
   else
     windowRecovery = loadDesktopWindow(

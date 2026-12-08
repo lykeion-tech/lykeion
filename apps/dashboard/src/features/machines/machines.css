@@ -26,11 +26,10 @@
 .settings-machines .tool-setup h3 {
   margin-bottom: 4px;
 }
-.settings-machines .tool-setup :deep(details) {
-  margin: 8px 0 12px;
+.settings-machines .tool-setup :deep(.sign-in-check) {
+  margin: 8px 0 0;
 }
-.settings-machines .tool-setup :deep(details p),
-.settings-machines .tool-setup :deep([role='status']:not(:empty)) {
+.settings-machines .tool-setup :deep(.sign-in-check p) {
   margin-top: 8px;
 }
 .settings-machines .machine-heading-row {

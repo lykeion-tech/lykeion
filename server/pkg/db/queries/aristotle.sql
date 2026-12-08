@@ -103,7 +103,7 @@ SELECT project_id FROM coresearch_conversation WHERE workspace_id=app_workspace(
 DELETE FROM coresearch_project WHERE workspace_id=app_workspace() AND created_by=app_user() AND id= @id;
 
 -- name: ListMobileAristotleConversations :many
-SELECT c.id, c.title, p.mode, c.snapshot_harness
+SELECT c.id, c.title, p.mode, c.snapshot_harness, c.research_id
 FROM coresearch_conversation c
 JOIN agent a ON a.workspace_id=c.workspace_id AND a.id=c.agent_id
 JOIN coresearch_project p ON p.workspace_id=c.workspace_id AND p.id=c.project_id
