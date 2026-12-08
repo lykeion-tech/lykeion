@@ -199,6 +199,20 @@ func (d *daemon) runCacheDir(guest string) string {
 	return d.cacheDir()
 }
 
+// hermesSessions keeps Hermes runs' own session stores between runs, in the
+// state folder no run can read; each guest has its own.
+// ponytail: stores are never pruned (one small state.db per session); prune
+// by age if machines with many Hermes runs fill up.
+func (d *daemon) hermesSessions(guest string) string {
+	if d.cfg.StateDir == "" {
+		return ""
+	}
+	if guest != "" {
+		return filepath.Join(d.cfg.StateDir, "hermes-sessions", "guests", guest)
+	}
+	return filepath.Join(d.cfg.StateDir, "hermes-sessions", "own")
+}
+
 func (d *daemon) preflightSandbox(runDir string, reservation *agent.ScratchReservation) agent.SandboxCommand {
 	if reservation == nil {
 		return func(context.Context, agent.CLIPaths, string, ...string) (*exec.Cmd, error) {

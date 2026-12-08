@@ -20,6 +20,7 @@ var notInRunFolder = map[string]string{
 	".init-":        "initializing build directory prefix inside the daemon-owned build cache",
 	".gc-":          "retired build directory prefix inside the daemon-owned build cache",
 	".lyk":          "app-owned shared data under personal home",
+	".save-":        "temporary Hermes session store copy inside the daemon's state folder",
 	".signin-":      "temporary sign-in copy inside the guest CLI config home",
 	".ssh":          "personal home credential store", ".aws": "personal home credential store", ".gnupg": "personal home credential store", ".netrc": "personal home credential file", ".docker": "personal home credential store", ".kube": "personal home credential store", ".npmrc": "personal home credential file", ".pypirc": "personal home credential file", ".git-credentials": "personal home credential file", ".caches": "shared cache beside run folders",
 

@@ -127,9 +127,9 @@ type acpTool struct {
 // acpRun is one launched agent: the connection, and the state its output
 // and its driver share.
 type acpRun struct {
-	a     ACP
-	o     ExecOptions
-	c     *acpConn
+	a ACP
+	o ExecOptions
+	c *acpConn
 	// Output goroutine only: the calls by toolCallId, and the message or
 	// thought chunks not yet emitted.
 	tools     map[string]acpTool
@@ -184,6 +184,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		return nil, err
 	}
 	var extra []string
+	var r *acpRun
 	bin := a.bin()
 	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
@@ -226,12 +227,26 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 			if err := os.Mkdir(state, 0o700); err != nil {
 				return fail(err)
 			}
+			if err := restoreHermesSession(o.HermesSessions, o.Resume, home); err != nil {
+				return fail(err)
+			}
 			extra = append(extra, "HERMES_HOME="+home, "HERMES_INSTALL_STATE_DIR="+state)
 			stop, err := startHermesGateway(ctx, o, extra, home, bin, entry)
 			if err != nil {
 				return fail(err)
 			}
-			release = func() { stop(); removeHermesHome(home) }
+			release = func() {
+				stop()
+				if r != nil {
+					r.mu.Lock()
+					id := r.sessionID
+					r.mu.Unlock()
+					// A store that fails to save only makes a later resume
+					// refused, and the daemon then starts a fresh session.
+					_ = saveHermesSession(home, o.HermesSessions, id)
+				}
+				removeHermesHome(home)
+			}
 		}
 	}
 	cmd, err := command(runCtx, bin, "", o, args...)
@@ -245,7 +260,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	defer stdin.Close()
 	cmd.Stdin = stdin
-	r := &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}}
+	r = &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}}
 	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.flushChunks
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {

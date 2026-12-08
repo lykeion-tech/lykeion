@@ -403,3 +403,39 @@ func TestHermesGuestGatewayHome(t *testing.T) {
 	}
 	hermesRunEnded(t, g)
 }
+
+// A run's own session store survives the run for a later resume, and a
+// link the run planted in its home carries nothing into the store.
+func TestHermesSessionSaveRestore(t *testing.T) {
+	home, store, secret := t.TempDir(), filepath.Join(t.TempDir(), "s"), filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(filepath.Join(home, "state.db"), []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveHermesSession(home, store, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	next := t.TempDir()
+	if err := restoreHermesSession(store, "s1", next); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(next, "state.db")); err != nil || string(b) != "db" {
+		t.Fatalf("restored %q, %v", b, err)
+	}
+	if err := restoreHermesSession(store, "never-saved", t.TempDir()); err != nil {
+		t.Fatalf("a session never saved: %v", err)
+	}
+
+	if err := os.WriteFile(secret, []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	planted := t.TempDir()
+	if err := os.Symlink(secret, filepath.Join(planted, "state.db")); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveHermesSession(planted, store, "s2"); err == nil {
+		t.Fatal("a planted link was saved")
+	}
+	if _, err := os.Stat(hermesSessionDir(store, "s2")); !os.IsNotExist(err) {
+		t.Fatalf("store for s2: %v", err)
+	}
+}
