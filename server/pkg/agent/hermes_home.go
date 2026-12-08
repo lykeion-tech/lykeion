@@ -68,7 +68,8 @@ func hermesProfileRoot(owner string) (string, error) {
 }
 
 // hermesTmp holds the runs' Hermes homes: the platform's /tmp, resolved.
-func hermesTmp() string {
+// A variable so a test can watch a private folder.
+var hermesTmp = func() string {
 	if runtime.GOOS == "darwin" {
 		return "/private/tmp"
 	}

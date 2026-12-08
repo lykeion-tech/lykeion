@@ -23,6 +23,8 @@ var hermesGatewayWait = 60 * time.Second
 // The gateway is ready once home holds its socket; home is short enough
 // that Hermes never moves it to a temp folder (hermes_home.go). stop ends
 // its whole process group and waits for it.
+// Known limit: stop is a process-group kill, not the supervised kill, so after
+// a daemon crash the gateway lingers sandboxed until its --idle-exit.
 func startHermesGateway(ctx context.Context, o ExecOptions, env []string, home, bin string, entry []string) (stop func(), err error) {
 	gctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	cmd, err := command(gctx, bin, "", o, append(slices.Clone(entry), "gateway", "run", "--quiet", "--idle-exit", "--sessions-only")...)

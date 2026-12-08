@@ -64,7 +64,9 @@ func TestPrepareHermesHomeRefusesLinkOutOfRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	hermesHome(t, root)
-	before := hermesHomes(t)
+	tmp := t.TempDir()
+	defer func(f func() string) { hermesTmp = f }(hermesTmp)
+	hermesTmp = func() string { return tmp }
 	if err := os.Symlink(filepath.Join(outside, "skills"), filepath.Join(root, "skills")); err != nil {
 		t.Fatal(err)
 	}
@@ -81,18 +83,9 @@ func TestPrepareHermesHomeRefusesLinkOutOfRoot(t *testing.T) {
 	if _, err := prepareHermesHome(root); err == nil {
 		t.Fatal("link to the Hermes home itself accepted")
 	}
-	if after := hermesHomes(t); !slices.Equal(before, after) {
-		t.Fatalf("a refused home was left behind: %v", after)
+	if left, _ := os.ReadDir(tmp); len(left) > 0 {
+		t.Fatalf("a refused home was left behind: %v", left)
 	}
-}
-
-func hermesHomes(t *testing.T) []string {
-	t.Helper()
-	homes, err := filepath.Glob(filepath.Join(hermesTmp(), "lyk-hermes-*"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return homes
 }
 
 // The run can write its home; the daemon removes it outside the sandbox,

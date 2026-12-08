@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // CLIPaths are the person's own CLI files a run may change.
@@ -247,6 +248,7 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			}
 		}
 		// A run reads no other CLI's sign-in. Absent files hold nothing.
+		hermesRoot := sync.OnceValues(func() (string, error) { return hermesProfileRoot(home) })
 		others := []string{".claude/.credentials.json", ".codex/auth.json"}
 		for _, q := range Providers {
 			for _, name := range q.SignIn {
@@ -254,9 +256,11 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 					others = append(others, filepath.Join(q.ConfigDir, name))
 					// Hermes's active profile signs in too; one that can't be
 					// resolved holds no sign-in Hermes would use.
-					if root, err := hermesProfileRoot(home); q.Key == "hermes" && err == nil {
-						rel, _ := filepath.Rel(home, filepath.Join(root, name))
-						others = append(others, rel)
+					if q.Key == "hermes" {
+						if root, err := hermesRoot(); err == nil {
+							rel, _ := filepath.Rel(home, filepath.Join(root, name))
+							others = append(others, rel)
+						}
 					}
 				}
 			}
