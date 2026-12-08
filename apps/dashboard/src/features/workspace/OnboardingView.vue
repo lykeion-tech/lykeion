@@ -896,10 +896,7 @@ async function logOut() {
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 24px;
   align-items: start;
-}
-.capability-columns :deep(.capability-rows) {
-  max-height: min(440px, 52vh);
-  overflow-y: auto;
+  margin-top: 32px;
 }
 .refresh-icon {
   display: inline-flex;
