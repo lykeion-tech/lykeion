@@ -518,7 +518,7 @@ func (q *Queries) ListCoresearchConversations(ctx context.Context) ([]ListCorese
 }
 
 const listMobileAristotleConversations = `-- name: ListMobileAristotleConversations :many
-SELECT c.id, c.title, p.mode, c.snapshot_harness
+SELECT c.id, c.title, p.mode, c.snapshot_harness, c.research_id
 FROM coresearch_conversation c
 JOIN agent a ON a.workspace_id=c.workspace_id AND a.id=c.agent_id
 JOIN coresearch_project p ON p.workspace_id=c.workspace_id AND p.id=c.project_id
@@ -528,10 +528,11 @@ ORDER BY c.updated_at DESC,c.id
 `
 
 type ListMobileAristotleConversationsRow struct {
-	ID              uuid.UUID `json:"id"`
-	Title           string    `json:"title"`
-	Mode            string    `json:"mode"`
-	SnapshotHarness *string   `json:"snapshot_harness"`
+	ID              uuid.UUID  `json:"id"`
+	Title           string     `json:"title"`
+	Mode            string     `json:"mode"`
+	SnapshotHarness *string    `json:"snapshot_harness"`
+	ResearchID      *uuid.UUID `json:"research_id"`
 }
 
 func (q *Queries) ListMobileAristotleConversations(ctx context.Context) ([]ListMobileAristotleConversationsRow, error) {
@@ -548,6 +549,7 @@ func (q *Queries) ListMobileAristotleConversations(ctx context.Context) ([]ListM
 			&i.Title,
 			&i.Mode,
 			&i.SnapshotHarness,
+			&i.ResearchID,
 		); err != nil {
 			return nil, err
 		}

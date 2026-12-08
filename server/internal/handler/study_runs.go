@@ -45,6 +45,8 @@ type mobileStudy struct {
 	Stage  string             `json:"stage"`
 	State  string             `json:"state"`
 	Latest *store.StudyRunRow `json:"latest_run"`
+	// The project the study belongs to, so the phone can group by project.
+	ResearchID *uuid.UUID `json:"research_id"`
 }
 
 func (h *H) mobileStudies(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +66,7 @@ func (h *H) mobileStudies(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, card := range cards {
 			studies = append(studies, mobileStudy{ID: card.ID, Number: card.Number, Title: card.Title,
-				Stage: card.BoardColumn, State: card.State, Latest: latest[card.ID]})
+				Stage: card.BoardColumn, State: card.State, Latest: latest[card.ID], ResearchID: card.ResearchID})
 		}
 		return nil
 	})

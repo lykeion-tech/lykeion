@@ -48,6 +48,12 @@ var mobileRoutes = func() chi.Router {
 	r.Get("/api/cards/{id}/comments", http.NotFound)
 	r.Put("/api/mobile/devices", http.NotFound)
 	r.Delete("/api/mobile/devices/{token}", http.NotFound)
+	// Projects from the phone: create one, file a study or an Aristotle chat
+	// into one, and delete a chat.
+	r.Post("/api/researches", http.NotFound)
+	r.Patch("/api/cards/{id}/properties", http.NotFound)
+	r.Patch("/api/coresearch/conversations/{conversation}", http.NotFound)
+	r.Delete("/api/coresearch/conversations/{conversation}", http.NotFound)
 	return r
 }()
 
