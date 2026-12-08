@@ -3,19 +3,63 @@ package agent
 import (
 	"bufio"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"time"
 )
 
 // A fake ACP agent: the test binary re-executed with --acp-fixture <scenario>.
 // It appends its argv and every line it receives to $ACP_FIXTURE_OUT.
+// Invoked as `gateway …` with $ACP_FIXTURE_GATEWAY set, it is a fake Hermes
+// gateway instead.
+// Started as a Hermes generation's Python (hermesEntry), it skips the
+// "-I -c <code>" before Hermes's arguments; the records keep the full argv.
 func init() {
-	if len(os.Args) < 3 || os.Args[1] != "--acp-fixture" {
+	args := os.Args
+	if len(args) > 3 && args[1] == "-I" && args[2] == "-c" {
+		args = append(args[:1:1], args[4:]...)
+	}
+	if mode := os.Getenv("ACP_FIXTURE_GATEWAY"); mode != "" && len(args) > 1 && args[1] == "gateway" {
+		gatewayFixture(mode)
+	}
+	if len(args) < 3 || args[1] != "--acp-fixture" {
 		return
 	}
-	acpFixture(os.Args[2])
+	acpFixture(args[2])
 	os.Exit(0)
+}
+
+// gatewayFixture records its argv, pid and HERMES_HOME to
+// $ACP_FIXTURE_OUT.gateway, then makes gateway.sock the way mode says
+// ("sock" a listening unix socket, "file" a plain file) and stays up until
+// killed. "never" exits at once with only a complaint on stderr.
+func gatewayFixture(mode string) {
+	home := os.Getenv("HERMES_HOME")
+	b, _ := json.Marshal(map[string]any{"argv": os.Args, "pid": os.Getpid(), "home": home, "install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")})
+	os.WriteFile(os.Getenv("ACP_FIXTURE_OUT")+".gateway", b, 0o600)
+	sock := filepath.Join(home, "gateway.sock")
+	switch mode {
+	case "sock":
+		if _, err := net.Listen("unix", sock); err != nil {
+			os.Stderr.WriteString(err.Error())
+			os.Exit(1)
+		}
+	case "file":
+		os.WriteFile(sock, nil, 0o600)
+	default:
+		os.Stderr.WriteString("gateway: no socket for you\n")
+		os.Exit(1)
+	}
+	time.Sleep(time.Hour)
+	os.Exit(0)
+}
+
+func hermesConfig() string {
+	link, _ := os.Readlink(filepath.Join(os.Getenv("HERMES_HOME"), "config.yaml"))
+	return link
 }
 
 type fixtureMsg struct {
@@ -27,7 +71,7 @@ type fixtureMsg struct {
 func acpFixture(scenario string) {
 	out, _ := os.OpenFile(os.Getenv("ACP_FIXTURE_OUT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	record := func(b []byte) { out.Write(append(append([]byte(nil), b...), '\n')) }
-	record(raw(map[string]any{"argv": os.Args}))
+	record(raw(map[string]any{"argv": os.Args, "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
 	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }

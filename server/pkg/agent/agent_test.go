@@ -1153,9 +1153,15 @@ func TestReadOnlyHarnessesMatchTheAdapters(t *testing.T) {
 			t.Fatalf("unknown read-only harness %s", h)
 		}
 	}
+	// Hermes first starts its gateway, which must come up. It runs on its
+	// install's Python, as "-I -c <entry> <args>".
+	bin := script(t, `[ "$1" = -I ] && shift 3; [ "$1" = gateway ] && ACP_FIXTURE_GATEWAY=sock ACP_FIXTURE_OUT='`+filepath.Join(t.TempDir(), "out")+`' exec '`+os.Args[0]+`' "$@"; exit 0`)
+	owner := t.TempDir()
+	fakeHermesInstall(t, owner, bin)
+	t.Setenv("HOME", owner)
 	for h := range Harnesses {
-		b, _ := New(h, script(t, "exit 0"))
-		s, err := b.Execute(context.Background(), "p", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), ReadOnly: true})
+		b, _ := New(h, bin)
+		s, err := b.Execute(context.Background(), "p", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), ReadOnly: true, CacheDir: t.TempDir()})
 		if s != nil {
 			collect(t, s)
 		}

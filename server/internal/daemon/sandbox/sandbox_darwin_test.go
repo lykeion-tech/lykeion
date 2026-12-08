@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -218,5 +219,26 @@ func TestWriteDataUnderWritableParentKeepsItsInode(t *testing.T) {
 	}
 	for _, script := range []string{"rm " + shq(f), "mv " + shq(f) + " " + shq(f+".old"), "printf replacement > " + shq(dir+"/tmp") + "; mv " + shq(dir+"/tmp") + " " + shq(f), "mv " + shq(dir) + " " + shq(dir+".old")} {
 		refused(t, p, script)
+	}
+}
+
+// Hermes asks launchd to start its gateway (`launchctl bootstrap`), which
+// would run it outside the sandbox. A job submitted from inside is refused.
+func TestSeatbeltRefusesLaunchdJobs(t *testing.T) {
+	p, _, _ := policyFixture(t)
+	label := "lyk.test." + strconv.Itoa(os.Getpid())
+	t.Cleanup(func() { _ = exec.Command("/bin/launchctl", "remove", label).Run() })
+	// Control: unsandboxed, the job is accepted.
+	if out, err := exec.Command("/bin/launchctl", "submit", "-l", label, "--", "/usr/bin/true").CombinedOutput(); err != nil {
+		t.Fatalf("control submit: %v %s", err, out)
+	}
+	if out, err := exec.Command("/bin/launchctl", "remove", label).CombinedOutput(); err != nil {
+		t.Fatalf("control remove: %v %s", err, out)
+	}
+	if out, err := sandboxed(t, p, "/bin/launchctl submit -l "+label+" -- /usr/bin/true"); err == nil {
+		t.Fatalf("launchctl submit succeeded in the sandbox: %q", out)
+	}
+	if exec.Command("/bin/launchctl", "list", label).Run() == nil {
+		t.Fatal("the job reached launchd")
 	}
 }

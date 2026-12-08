@@ -127,9 +127,9 @@ type acpTool struct {
 // acpRun is one launched agent: the connection, and the state its output
 // and its driver share.
 type acpRun struct {
-	a     ACP
-	o     ExecOptions
-	c     *acpConn
+	a ACP
+	o ExecOptions
+	c *acpConn
 	// Output goroutine only: the calls by toolCallId, and the message or
 	// thought chunks not yet emitted.
 	tools     map[string]acpTool
@@ -175,41 +175,98 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	// The run's context outlives ctx so a cancel can reach the agent first.
 	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
-	cmd, err := command(runCtx, a.bin(), "", o, args...)
-	if err != nil {
+	// release ends what runs beside the agent: Hermes's gateway and home.
+	release := func() {}
+	fail := func(err error) (*Session, error) {
+		release()
 		kill()
 		cleanup(true)
 		return nil, err
 	}
-	if !o.Guest {
+	var extra []string
+	var r *acpRun
+	bin := a.bin()
+	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
-		var extra []string
-		if err == nil {
-			extra, err = acpEnv(a.Provider, owner, acpRunCache(o.CacheDir, a.Provider.Key, o.Dir))
+		if err == nil && !o.Guest {
+			extra, err = acpEnv(a.Provider, owner, o.CacheDir, o.Dir)
 		}
 		if err != nil {
-			kill()
-			cleanup(true)
-			return nil, err
+			return fail(err)
 		}
-		cmd.Env = append(cmd.Env, extra...)
+		if a.Provider.Key == "hermes" {
+			root := ""
+			if o.Guest {
+				// A guest's Hermes setup is in the guest's home (childEnv's
+				// HOME); the tools stay the owner's.
+				guest := o.ConfigHome
+				if guest == "" {
+					guest = filepath.Join(o.Dir, ".cli-home")
+				}
+				root = filepath.Join(guest, ".hermes")
+				extra = append(extra, "HERMES_RUNTIME_DIR="+filepath.Join(owner, ".hermes", "tools"))
+			} else if root, err = hermesProfileRoot(owner); err != nil {
+				return fail(err)
+			}
+			checkout, generation, err := HermesInstall(owner)
+			if err != nil {
+				return fail(err)
+			}
+			var entry []string
+			bin, entry = hermesEntry(checkout, generation)
+			args = append(slices.Clone(entry), args...)
+			home, err := prepareHermesHome(root)
+			if err != nil {
+				return fail(err)
+			}
+			release = func() { removeHermesHome(home) }
+			o.CLIPaths.HermesHome = home
+			// Stands in for the install's state folder, which the run may
+			// neither read nor lock (hermes_install.go).
+			state := filepath.Join(home, "install-state")
+			if err := os.Mkdir(state, 0o700); err != nil {
+				return fail(err)
+			}
+			if err := restoreHermesSession(o.HermesSessions, o.Resume, home); err != nil {
+				return fail(err)
+			}
+			extra = append(extra, "HERMES_HOME="+home, "HERMES_INSTALL_STATE_DIR="+state)
+			stop, err := startHermesGateway(ctx, o, extra, home, bin, entry)
+			if err != nil {
+				return fail(err)
+			}
+			release = func() {
+				stop()
+				if r != nil {
+					r.mu.Lock()
+					id := r.sessionID
+					r.mu.Unlock()
+					// A store that fails to save only makes a later resume
+					// refused, and the daemon then starts a fresh session.
+					_ = saveHermesSession(home, o.HermesSessions, id)
+				}
+				removeHermesHome(home)
+			}
+		}
 	}
+	cmd, err := command(runCtx, bin, "", o, args...)
+	if err != nil {
+		return fail(err)
+	}
+	cmd.Env = append(cmd.Env, extra...)
 	stdin, input, err := os.Pipe()
 	if err != nil {
-		kill()
-		cleanup(true)
-		return nil, err
+		return fail(err)
 	}
 	defer stdin.Close()
 	cmd.Stdin = stdin
-	r := &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}}
+	r = &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}}
 	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.flushChunks
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {
 		r.flushChunks(emit)
-		if c := acpRunCache(o.CacheDir, a.Provider.Key, o.Dir); c != "" {
-			os.RemoveAll(c)
-		}
+		release()
+		removeRunCache(o.CacheDir, a.Provider.Key, o.Dir)
 		r.c.close()
 		out := <-outcome
 		res.SessionID, res.Model, res.Output, res.ResumeRefused, res.Pending = out.SessionID, out.Model, out.Output, out.ResumeRefused, out.Pending
@@ -231,6 +288,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	session, err := run(runCtx, cmd, cleanup, r.c.parse, finish, o.OnMessage)
 	if err != nil {
 		input.Close()
+		release()
 		kill()
 		return nil, err
 	}
@@ -306,7 +364,7 @@ func (r *acpRun) initialize(ctx context.Context) (acpInit, error) {
 	err := r.startCall(ctx, "initialize", map[string]any{
 		"protocolVersion":    1,
 		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
-		"clientInfo":         map[string]string{"name": "lykeion"},
+		"clientInfo":         map[string]string{"name": "lykeion", "version": "1"},
 	}, &init)
 	return init, err
 }
@@ -715,10 +773,16 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //     the person's own CLI would later load code from.
 //   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
 //     each MCP server the person declared there is turned off.
-func acpEnv(p Provider, home, cache string) ([]string, error) {
+//   - Hermes loads its tools from the owner's own folder; its home is the
+//     run's own (hermes_home.go).
+func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
+	cache := acpRunCache(cacheDir, p.Key, runDir)
 	env := []string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state")}
 	if cache != "" {
 		env = append(env, "XDG_CACHE_HOME="+cache)
+	}
+	if p.Key == "hermes" {
+		return append(env, "HERMES_RUNTIME_DIR="+filepath.Join(home, ".hermes", "tools")), nil
 	}
 	if p.Key != "opencode" {
 		return env, nil
@@ -812,6 +876,25 @@ func acpRunCache(cache, key, dir string) string {
 	if cache == "" {
 		return ""
 	}
+	return filepath.Join(cache, acpRunCacheRel(key, dir))
+}
+
+func acpRunCacheRel(key, dir string) string {
 	sum := sha256.Sum256([]byte(dir))
-	return filepath.Join(cache, "xdg", key, hex.EncodeToString(sum[:8]))
+	return filepath.Join("xdg", key, hex.EncodeToString(sum[:8]))
+}
+
+// removeRunCache removes a run's cache through the cache folder as a root:
+// every run can write that folder, so a link one planted there (xdg ->
+// ~/Documents) must not lead the daemon's removal out of it.
+func removeRunCache(cache, key, dir string) {
+	if cache == "" {
+		return
+	}
+	r, err := os.OpenRoot(cache)
+	if err != nil {
+		return
+	}
+	defer r.Close()
+	r.RemoveAll(acpRunCacheRel(key, dir))
 }

@@ -20,6 +20,7 @@ var notInRunFolder = map[string]string{
 	".init-":        "initializing build directory prefix inside the daemon-owned build cache",
 	".gc-":          "retired build directory prefix inside the daemon-owned build cache",
 	".lyk":          "app-owned shared data under personal home",
+	".save-":        "temporary Hermes session store copy inside the daemon's state folder",
 	".signin-":      "temporary sign-in copy inside the guest CLI config home",
 	".ssh":          "personal home credential store", ".aws": "personal home credential store", ".gnupg": "personal home credential store", ".netrc": "personal home credential file", ".docker": "personal home credential store", ".kube": "personal home credential store", ".npmrc": "personal home credential file", ".pypirc": "personal home credential file", ".git-credentials": "personal home credential file", ".caches": "shared cache beside run folders",
 
@@ -39,9 +40,10 @@ var notInRunFolder = map[string]string{
 	".lock":                    "suffix of Claude's legacy lock beside the account's Claude home, not the run folder",
 	".scratch-retired-":        "beside the run folders, not in one",
 	".ack-":                    "acknowledged Coresearch receipt directory inside protected StateDir/coresearch-receipts, never a run folder",
-	".kimi":                    "an ACP provider's config dir under $HOME", ".grok": "an ACP provider's config dir under $HOME", ".kiro": "an ACP provider's config dir under $HOME",
+	".kimi":                    "an ACP provider's config dir under $HOME", ".env": "Hermes sign-in file inside its config dir under $HOME", ".grok": "an ACP provider's config dir under $HOME", ".kiro": "an ACP provider's config dir under $HOME",
 	".qoder": "an ACP provider's config dir under $HOME", ".hermes": "an ACP provider's config dir under $HOME", ".copilot": "an ACP provider's config dir under $HOME",
 	".gemini": "Antigravity's config dir under $HOME", ".antigravity": "Antigravity's legacy MCP config dir under $HOME", ".qwen": "an ACP provider's config dir under $HOME",
+	"SOUL.md":  "Hermes's persona, read from HERMES_HOME only: a person's profile file, linked into the run's Hermes home in the run cache",
 	".lyk-env": "a rerun's rebuilt environment inside the rerun's own folder, which runs no agent CLI; protectedStep keeps replayed scripts out of it",
 }
 

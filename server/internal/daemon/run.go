@@ -349,7 +349,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		return nil
 	}
 	opts.Env = append(opts.Env, services.Env()...)
-	opts.CacheDir = d.runCacheDir(guest)
+	opts.CacheDir, opts.HermesSessions = d.runCacheDir(guest), d.hermesSessions(guest)
 	if acp {
 		// A CLI that takes only stdio MCP servers reaches the door through
 		// `lyk door-relay`.

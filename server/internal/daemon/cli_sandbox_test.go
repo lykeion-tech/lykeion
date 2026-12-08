@@ -917,3 +917,47 @@ func TestPreflightSandboxRejectsUnsafeRetention(t *testing.T) {
 		t.Fatalf("rejected preflight created guard: %v", err)
 	}
 }
+
+// A Hermes run's own home, owner's or guest's, is writable so its gateway's
+// socket can bind there; nothing else passes as one.
+func TestCLIPolicyGrantsHermesHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	d := &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
+	run := filepath.Join(d.cfg.Home, "run-1")
+	must(t, os.MkdirAll(run, 0o700))
+	tmp := "/tmp"
+	if runtime.GOOS == "darwin" {
+		tmp = "/private/tmp"
+	}
+	hermesDir := func(pattern string, mode os.FileMode) string {
+		dir, err := os.MkdirTemp(tmp, pattern)
+		must(t, err)
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		must(t, os.Chmod(dir, mode))
+		return dir
+	}
+	good := hermesDir("lyk-hermes-", 0o700)
+	fakeHermesInstall(t, home)
+	guest := uuid.NewString()
+	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "hermes")
+	must(t, os.MkdirAll(config, 0o700))
+	for _, guest := range []string{"", guest} {
+		cli := agent.CLIPaths{HermesHome: good}
+		if guest != "" {
+			cli.ConfigHome, cli.Write = config, []string{config}
+		}
+		p, err := d.cliPolicy(run, nil, false, cli, guest)
+		if err != nil || !slices.Contains(p.Write, good) {
+			t.Fatalf("guest %q: %v, write %v", guest, err, p.Write)
+		}
+	}
+	link := filepath.Join(tmp, "lyk-hermes-link-"+uuid.NewString()[:8])
+	must(t, os.Symlink(good, link))
+	t.Cleanup(func() { os.Remove(link) })
+	for _, bad := range []string{hermesDir("lyk-other-", 0o700), hermesDir("lyk-hermes-", 0o755), link, filepath.Join(t.TempDir(), "lyk-hermes-x"), filepath.Join(good, "lyk-hermes-x")} {
+		if _, err := d.cliPolicy(run, nil, false, agent.CLIPaths{HermesHome: bad}); err == nil {
+			t.Errorf("%s granted as a Hermes home", bad)
+		}
+	}
+}

@@ -58,7 +58,7 @@ Sign in and follow onboarding. Add your research profile after Welcome, then cho
 
 ## 2. Connect a machine
 
-Use the [download page](/download/) to install the desktop app, which includes the daemon. Sign in to your lab account and install and sign in to a supported agent CLI (Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity or Qwen Code) on that computer. For a remote computer, use the prebuilt CLI instructions on the same page, choose your workspace and start the daemon. Linux also needs bubblewrap. Open Settings → Connections → Machines to confirm the computer and intended runtime are online. See [connect a machine](/docs/connect-machine/) for the complete setup.
+Use the [download page](/download/) to install the desktop app, which includes the daemon. Sign in to your lab account and install and sign in to a supported agent CLI (Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent) on that computer. For a remote computer, use the prebuilt CLI instructions on the same page, choose your workspace and start the daemon. Linux also needs bubblewrap. Open Settings → Connections → Machines to confirm the computer and intended runtime are online. See [connect a machine](/docs/connect-machine/) for the complete setup.
 
 ## 3. Create the study
 
@@ -625,7 +625,9 @@ If no model is available, inspect [machine connection](/docs/connect-machine/) a
     section: 'Machine and execution',
     markdown: `# Connect a machine
 
-A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS or Linux execution machine and install and sign in to a supported agent CLI there: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity or Qwen Code. Native Windows agent execution is not supported: the daemon has no Windows sandbox. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
+A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS or Linux execution machine and install and sign in to a supported agent CLI there: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent. Native Windows agent execution is not supported: the daemon has no Windows sandbox. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
+
+Hermes Agent must be installed with its standard installer (the \`~/.hermes/hermes-agent\` checkout); other install methods show as missing. It loads your own Hermes setup (the active profile's config, skills and memory), but a study can't call its tools, MCP servers or memory, and besides its file, search and terminal tools only its todo list and session search are available; each run starts its own Hermes gateway, in studies-only mode with no messaging platforms or scheduled jobs.
 
 ## Connect with the desktop app
 
@@ -638,7 +640,7 @@ A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hos
 
 Use the macOS / Linux instructions on the [download page](/download/). Linux also needs bubblewrap; macOS uses its built-in sandbox. Install and sign in to a supported agent CLI on that machine first.
 
-On a shared Linux machine, only Claude Code, Codex and Devin are offered, because their sign-in can be lent to a run as plain files. OpenCode, Kimi Code, Kiro, GitHub Copilot, Antigravity and Qwen Code keep their sign-in in a keychain or database, so they run only on a machine you own.
+On a shared Linux machine, only Claude Code, Codex, Devin and Hermes Agent are offered. The first three have a sign-in that can be lent to a run as plain files; for Hermes Agent only your model provider's API key and its model and provider settings are lent, so providers signed in with OAuth, and the default \`provider: auto\`, can't be lent and the owner must set a specific provider. OpenCode, Kimi Code, Kiro, GitHub Copilot, Antigravity and Qwen Code keep their sign-in in a keychain or database, so they run only on a machine you own.
 
 Run the published installer, sign in to Lykeion, select your workspace and start the daemon:
 

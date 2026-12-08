@@ -8,6 +8,7 @@ export const providers: readonly Provider[] = [
   { key: 'kimi', name: 'Kimi Code' },
   { key: 'kiro', name: 'Kiro' },
   { key: 'devin', name: 'Devin' },
+  { key: 'hermes', name: 'Hermes Agent' },
   { key: 'copilot', name: 'GitHub Copilot' },
   { key: 'antigravity', name: 'Antigravity' },
   { key: 'qwen', name: 'Qwen Code' },

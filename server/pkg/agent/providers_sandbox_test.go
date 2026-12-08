@@ -1,12 +1,19 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // withProvider swaps p into the registry for one test.
@@ -236,7 +243,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := ProviderByKey("opencode")
-	env, err := acpEnv(p, home, "/cache/run")
+	env, err := acpEnv(p, home, "/cache", "/runs/a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +252,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local/share"),
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local/state"),
-		"XDG_CACHE_HOME=/cache/run",
+		"XDG_CACHE_HOME=" + acpRunCache("/cache", "opencode", "/runs/a"),
 	} {
 		if !slices.Contains(env, want) {
 			t.Errorf("missing %s in %v", want, env)
@@ -255,10 +262,10 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "opencode.jsonc"), []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acpEnv(p, home, "/cache/run"); err == nil {
+	if _, err := acpEnv(p, home, "/cache", "/runs/a"); err == nil {
 		t.Fatal("opencode.jsonc accepted")
 	}
-	env, err = acpEnv(testKimi(), home, "")
+	env, err = acpEnv(testKimi(), home, "", "/runs/a")
 	if err != nil || slices.ContainsFunc(env, func(e string) bool {
 		return strings.HasPrefix(e, "OPENCODE_") || strings.HasPrefix(e, "XDG_CACHE_HOME=")
 	}) {
@@ -405,7 +412,7 @@ func TestPrepareGuestHomeRejectsKeychainProvider(t *testing.T) {
 func TestGuestCapable(t *testing.T) {
 	withProvider(t, testKimi("credentials.json"))
 	withProvider(t, Provider{Key: "keyring", Protocol: ProtocolACP, ConfigDir: ".keyring"})
-	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "qwen": false, "antigravity": false, "copilot": false} {
+	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "hermes": true, "qwen": false, "antigravity": false, "copilot": false} {
 		if GuestCapable(key) != want {
 			t.Errorf("GuestCapable(%q) = %v", key, !want)
 		}
@@ -516,9 +523,146 @@ func TestRegistryPathsStayInHome(t *testing.T) {
 func TestPersonalACPHomeVariablesAreFiltered(t *testing.T) {
 	t.Setenv("KIMI_CODE_HOME", "/real/kimi")
 	t.Setenv("COPILOT_HOME", "/real/copilot")
+	t.Setenv("HERMES_TUI_GATEWAY_URL", "http://real")
+	t.Setenv("HERMES_RUNTIME_DIR", "/real/hermes")
 	for _, entry := range childEnv(ExecOptions{}, "") {
-		if entry == "KIMI_CODE_HOME=/real/kimi" || entry == "COPILOT_HOME=/real/copilot" {
+		if entry == "KIMI_CODE_HOME=/real/kimi" || entry == "COPILOT_HOME=/real/copilot" || entry == "HERMES_TUI_GATEWAY_URL=http://real" || entry == "HERMES_RUNTIME_DIR=/real/hermes" {
 			t.Fatalf("personal home kept: %s", entry)
 		}
 	}
+}
+
+const hermesOwnerConfig = "model:\n  provider: openrouter\n  default: x\n  base_url: https://openrouter.ai/api/v1\nmcp_servers:\n  gh:\n    command: gh-mcp\nplatform_toolsets:\n  telegram: [web]\n"
+
+func writeHermesOwner(t *testing.T, root, config string) {
+	t.Helper()
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	env := "# keys\nexport OPENROUTER_API_KEY=a\nGITHUB_TOKEN=b\n\nTELEGRAM_BOT_TOKEN=c\n"
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte(env), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStageHermesGuestTrims(t *testing.T) {
+	owner := filepath.Join(t.TempDir(), ".hermes")
+	writeHermesOwner(t, owner, hermesOwnerConfig)
+	home := filepath.Join(t.TempDir(), "guest")
+	if err := stageHermesGuest(owner, home); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, home); !slices.Equal(got, []string{filepath.Join(".hermes", ".env"), filepath.Join(".hermes", "config.yaml")}) {
+		t.Fatalf("guest files %v", got)
+	}
+	var config map[string]map[string]any
+	b, err := os.ReadFile(filepath.Join(home, ".hermes", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(b, &config); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]any{"model": {"provider": "openrouter", "default": "x", "base_url": "https://openrouter.ai/api/v1"}}
+	if !reflect.DeepEqual(config, want) {
+		t.Fatalf("guest config %v", config)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, ".hermes", ".env")); err != nil || string(b) != "OPENROUTER_API_KEY=a\n" {
+		t.Fatalf("guest .env %q %v", b, err)
+	}
+	for _, name := range []string{".env", "config.yaml"} {
+		if st, err := os.Stat(filepath.Join(home, ".hermes", name)); err != nil || st.Mode().Perm() != 0600 {
+			t.Fatalf("%s: %v %v", name, st, err)
+		}
+	}
+}
+
+func TestStageHermesGuestRefusesOAuth(t *testing.T) {
+	for _, provider := range []string{"nous", "openai-codex", "auto", "custom", "bedrock"} {
+		owner := filepath.Join(t.TempDir(), ".hermes")
+		writeHermesOwner(t, owner, "model:\n  provider: "+provider+"\n  default: x\n")
+		home := filepath.Join(t.TempDir(), "guest")
+		err := stageHermesGuest(owner, home)
+		if err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
+			t.Fatalf("%s: got %v", provider, err)
+		}
+		if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s: wrote the guest home: %v", provider, err)
+		}
+	}
+	// A provider whose key is not in .env has nothing to lend either: a
+	// subscription token and a base URL are not keys.
+	owner := filepath.Join(t.TempDir(), ".hermes")
+	writeHermesOwner(t, owner, "model:\n  provider: anthropic\n")
+	if err := os.WriteFile(filepath.Join(owner, ".env"), []byte("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\nANTHROPIC_BASE_URL=https://example.test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(t.TempDir(), "guest")
+	if err := stageHermesGuest(owner, home); err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
+		t.Fatalf("anthropic without a key: %v", err)
+	}
+	if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("anthropic without a key wrote the guest home: %v", err)
+	}
+}
+
+func TestPrepareGuestHomeHermesCopiesNoSkills(t *testing.T) {
+	owner := t.TempDir()
+	root := filepath.Join(owner, ".hermes")
+	writeHermesOwner(t, root, hermesOwnerConfig)
+	writeFiles(t, root, "auth.json", "SOUL.md", "skills/a/SKILL.md", "memories/MEMORY.md", "plugins/p/plugin.yaml")
+	guest := filepath.Join(t.TempDir(), "guest")
+	if err := PrepareGuestHome("hermes", root, guest); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, guest); !slices.Equal(got, []string{filepath.Join(".hermes", ".env"), filepath.Join(".hermes", "config.yaml")}) {
+		t.Fatalf("guest files %v", got)
+	}
+	// The active profile is what gets lent.
+	profile := filepath.Join(root, "profiles", "work")
+	writeHermesOwner(t, profile, strings.Replace(hermesOwnerConfig, "default: x", "default: work-model", 1))
+	if err := os.WriteFile(filepath.Join(root, "active_profile"), []byte("work\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	guest = filepath.Join(t.TempDir(), "guest")
+	if err := PrepareGuestHome("hermes", root, guest); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(guest, ".hermes", "config.yaml")); err != nil || !strings.Contains(string(b), "default: work-model") {
+		t.Fatalf("lent config %q %v", b, err)
+	}
+}
+
+// fakeHermesInstall lays out an installed Hermes under owner as upstream's
+// installer does, with python as the committed generation's interpreter.
+// It returns the checkout and the generation, both resolved.
+func fakeHermesInstall(t *testing.T, owner, python string) (string, string) {
+	t.Helper()
+	root := filepath.Join(owner, ".hermes")
+	checkout := filepath.Join(root, "hermes-agent")
+	if err := os.MkdirAll(checkout, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	checkout, _ = filepath.EvalSymlinks(checkout)
+	sum := sha256.Sum256([]byte(checkout))
+	state := filepath.Join(root, "installs", hex.EncodeToString(sum[:])[:16])
+	gen := filepath.Join(state, "environments", "g1", "venv")
+	if err := os.MkdirAll(filepath.Join(gen, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gen, _ = filepath.EvalSymlinks(gen)
+	if err := os.WriteFile(filepath.Join(gen, "pyvenv.cfg"), []byte("home = /x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(python, filepath.Join(gen, "bin", "python")); err != nil {
+		t.Fatal(err)
+	}
+	facts, _ := json.Marshal(map[string]any{"packages": map[string]any{"venv": map[string]any{"environment": gen}}})
+	if err := os.WriteFile(filepath.Join(state, "facts.json"), facts, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return checkout, gen
 }

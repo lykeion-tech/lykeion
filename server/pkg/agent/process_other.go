@@ -20,3 +20,6 @@ func interruptProcessTree(string) error {
 func stopProcessTree(string) error {
 	return errors.New("agent process-tree isolation requires Unix")
 }
+func configureGroup(*exec.Cmd) error {
+	return errors.New("agent process-tree isolation requires Unix")
+}

@@ -3,12 +3,16 @@ package daemon
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -537,5 +541,108 @@ func TestACPRunCannotReadOtherSignIns(t *testing.T) {
 				t.Errorf("managed=%q read %s: %q", managed, f, out)
 			}
 		}
+	}
+}
+
+// fakeHermesInstall lays out an installed Hermes under home as upstream's
+// installer does and returns its checkout and committed environment.
+func fakeHermesInstall(t *testing.T, home string) (string, string) {
+	t.Helper()
+	root := filepath.Join(home, ".hermes")
+	checkout := filepath.Join(root, "hermes-agent")
+	must(t, os.MkdirAll(filepath.Join(checkout, ".hermes", "bin"), 0o700))
+	checkout, err := filepath.EvalSymlinks(checkout)
+	must(t, err)
+	sum := sha256.Sum256([]byte(checkout))
+	state := filepath.Join(root, "installs", hex.EncodeToString(sum[:])[:16])
+	gen := filepath.Join(state, "environments", "g1", "venv")
+	must(t, os.MkdirAll(filepath.Join(gen, "bin"), 0o700))
+	must(t, os.MkdirAll(filepath.Join(state, "environments", "g0"), 0o700))
+	gen, err = filepath.EvalSymlinks(gen)
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(gen, "pyvenv.cfg"), []byte("home = /x\n"), 0o600))
+	must(t, os.Symlink("/usr/bin/true", filepath.Join(gen, "bin", "python")))
+	facts, _ := json.Marshal(map[string]any{"packages": map[string]any{"venv": map[string]any{"environment": gen}}})
+	must(t, os.WriteFile(filepath.Join(state, "facts.json"), facts, 0o600))
+	return checkout, gen
+}
+
+// A guest's Hermes reads the owner's install: its checkout (not the
+// checkout's .env), tool store and the committed environment, and nothing
+// else of ~/.hermes: not the sign-in, config, skills, memory or other
+// install state.
+func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	t.Setenv("HOME", home)
+	d := &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
+	guest := uuid.NewString()
+	run := filepath.Join(d.cfg.Home, "run-1")
+	must(t, os.MkdirAll(run, 0o700))
+	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "hermes")
+	must(t, os.MkdirAll(config, 0o700))
+	root := filepath.Join(home, ".hermes")
+	// No install: the run can't start, and nothing is granted.
+	if _, err := d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest); !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("no install: %v", err)
+	}
+	checkout, gen := fakeHermesInstall(t, home)
+	tools := filepath.Join(root, "tools")
+	for _, dir := range []string{filepath.Join(tools, "python", "bin"), filepath.Join(root, "skills"), filepath.Join(root, "memories")} {
+		must(t, os.MkdirAll(dir, 0o700))
+	}
+	state := filepath.Dir(filepath.Dir(filepath.Dir(gen)))
+	secrets := []string{filepath.Join(root, ".env"), filepath.Join(root, "auth.json"), filepath.Join(root, "config.yaml"), filepath.Join(checkout, ".env")}
+	for _, f := range append(slices.Clone(secrets), filepath.Join(tools, "python", "bin", "python3"), filepath.Join(state, "environments", "g0", "pyvenv.cfg")) {
+		must(t, os.WriteFile(f, []byte("owner"), 0o600))
+	}
+	secrets = append(secrets, filepath.Join(state, "facts.json"))
+	p, err := d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.HomeRead {
+		t.Fatal("a guest reads the owner's home")
+	}
+	var granted []string
+	for _, path := range slices.Concat(p.Read, p.Write) {
+		if path == root || strings.HasPrefix(path, root+string(filepath.Separator)) {
+			granted = append(granted, path)
+		}
+	}
+	slices.Sort(granted)
+	want := []string{checkout, gen, tools}
+	slices.Sort(want)
+	if !slices.Equal(granted, want) {
+		t.Fatalf("guest granted %v, want %v", granted, want)
+	}
+	if !slices.Contains(p.Hidden, filepath.Join(checkout, ".env")) {
+		t.Fatalf("checkout .env not hidden: %v", p.Hidden)
+	}
+	// Another provider's guest run still has all of ~/.hermes hidden.
+	devin := guestACPHome(d.cfg.StateDir, guest, "run-1", "devin")
+	must(t, os.MkdirAll(devin, 0o700))
+	p, err = d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: devin, Write: []string{devin}}, guest)
+	if err != nil || !slices.Contains(p.Hidden, root) || slices.Contains(p.Read, tools) {
+		t.Fatalf("devin guest: hidden %v read %v err %v", p.Hidden, p.Read, err)
+	}
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	p, err = d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest)
+	must(t, err)
+	script := "cat " + filepath.Join(tools, "python", "bin", "python3") + " >/dev/null || exit 11\nls " + checkout + " >/dev/null || exit 12\ncat " + filepath.Join(gen, "pyvenv.cfg") + " >/dev/null || exit 13\n"
+	for i, f := range append(secrets, filepath.Join(state, "environments", "g0", "pyvenv.cfg")) {
+		script += "if cat " + f + " 2>/dev/null; then exit " + strconv.Itoa(41+i) + "; fi\n"
+	}
+	script += "if ls " + filepath.Join(root, "skills") + " 2>/dev/null; then exit 30; fi\n"
+	for i, dir := range []string{tools, checkout, gen} {
+		script += "if echo x > " + filepath.Join(dir, "planted") + " 2>/dev/null; then exit " + strconv.Itoa(31+i) + "; fi\n"
+	}
+	cmd, err := p.Command(t.Context(), "/bin/sh", "-c", script)
+	must(t, err)
+	defer sandbox.CloseCommand(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("guest sandbox: %s %v", out, err)
 	}
 }

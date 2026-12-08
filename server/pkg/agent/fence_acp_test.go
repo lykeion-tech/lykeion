@@ -64,3 +64,47 @@ func TestACPFence(t *testing.T) {
 		t.Error("NoTools must refuse execute")
 	}
 }
+
+func TestHermesFence(t *testing.T) {
+	hermes, _ := ProviderByKey("hermes")
+	other, _ := ProviderByKey("opencode")
+	study, lab, noTools, ro := ExecOptions{}, ExecOptions{Lab: true}, ExecOptions{NoTools: true}, ExecOptions{ReadOnly: true}
+	rows := []struct {
+		o           ExecOptions
+		p           Provider
+		kind, title string
+		want        bool
+	}{
+		{study, hermes, "other", "todo: 3 items", true},
+		{study, hermes, "other", "session_search: foo", true},
+		{lab, hermes, "other", "todo: 3 items", false},
+		{lab, hermes, "other", "session_search: foo", false},
+		{noTools, hermes, "other", "todo: 3 items", false},
+		{noTools, hermes, "other", "session_search: foo", false},
+		{study, hermes, "execute", "delegate_task: research X", false},
+		{study, hermes, "other", "memory: add", false},
+		{study, hermes, "other", "clarify", false},
+		{study, hermes, "other", "cronjob: daily", false},
+		{study, hermes, "other", "send_message: hi", false},
+		{study, hermes, "other", "mcp_github_create_issue", false},
+		{study, hermes, "other", "mcp__github__create_issue: x", false},
+		{study, hermes, "execute", "mcp__github__create_issue: x", false},
+		{study, hermes, "read", "mcp__github__get: x", false},
+		{study, hermes, "other", "mcp__lyk_door__x__y", false},
+		{study, hermes, "other", "mcp__lyk_door__submit_output_x", false},
+		{study, hermes, "execute", "terminal: ls", true},
+		{ro, hermes, "execute", "terminal: ls", false},
+		{study, hermes, "read", "read_file: a.txt", true},
+		{study, hermes, "other", "mcp__lyk_door__submit_output", true},
+		{study, hermes, "other", "mcp__lyk_door__submit_output: {\"a\": 1}", true},
+		{lab, hermes, "other", "mcp__lyk_door__call_tool: x", true},
+		{study, hermes, "other", "mcp__other__submit_output", false},
+		{study, hermes, "other", "note mcp__lyk_door__submit_output", false},
+		{study, other, "other", "todo", false},
+	}
+	for _, r := range rows {
+		if got := acpAllowed(r.o, r.p, r.kind, r.title); got != r.want {
+			t.Errorf("%s %s/%q: got %v, want %v", r.p.Key, r.kind, r.title, got, r.want)
+		}
+	}
+}

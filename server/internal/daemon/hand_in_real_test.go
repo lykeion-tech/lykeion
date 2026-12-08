@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -42,14 +43,30 @@ func TestRealResumeKeepsSchema(t *testing.T) {
 			must(t, err)
 			private, err := d.privatePaths()
 			must(t, err)
-			opts := agent.ExecOptions{Dir: run, CacheDir: d.runCacheDir(""), Env: []string{"PATH=" + path}, OutputSchema: resumeSchema,
+			opts := agent.ExecOptions{Dir: run, CacheDir: d.runCacheDir(""), HermesSessions: d.hermesSessions(""), Env: []string{"PATH=" + path}, OutputSchema: resumeSchema,
 				OnMessage: func(agent.Message) error { return nil }}
 			opts.Sandbox = d.cliSandbox(run, nil, false)
+			if agent.IsACP(harness) {
+				// A stdio-only ACP CLI reaches the door through lyk's relay,
+				// which the test binary isn't.
+				lyk := filepath.Join(t.TempDir(), "lyk")
+				if out, err := exec.Command("go", "build", "-o", lyk, "lykeion/server/cmd/lyk").CombinedOutput(); err != nil {
+					t.Fatalf("build lyk: %v\n%s", err, out)
+				}
+				opts.RelayBin = lyk
+			}
 			door := &Door{Server: l.URL, Sources: d.sourcesURL(), RunToken: "ltk_run", CallToken: "ltk_call", Harness: harness,
 				PrivatePaths: private, PrivateRoots: []string{home}, Child: func() agent.ExecOptions { return opts }}
+			if agent.IsACP(harness) {
+				// As a daemon run does: an ACP CLI hands in through submit_output.
+				door.Submit = resumeSchema
+			}
 			must(t, door.Start())
 			defer door.Close()
 			opts.DoorURL, opts.DoorToken = door.URL, door.Token
+			if agent.IsACP(harness) {
+				opts.Submitted = door.Submitted
+			}
 			opts.Env = append(opts.Env, "LYK_DOOR="+door.URL, "LYK_DOOR_TOKEN="+door.Token)
 			backend, err := agent.New(harness, bin)
 			must(t, err)

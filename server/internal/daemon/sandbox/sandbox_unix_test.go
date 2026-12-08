@@ -227,3 +227,55 @@ time.sleep(60)
 	}
 	t.Logf("child outlived the kill: %v", err == nil)
 }
+
+// A Hermes run's gateway and its `hermes acp` are two sandboxed commands
+// sharing the run's home in the platform's /tmp: one binds the gateway's
+// socket there, the other connects to it.
+func TestSocketInSharedTmpFolderAcrossSandboxes(t *testing.T) {
+	requireSandbox(t)
+	py := "python3"
+	tmp := "/tmp"
+	if runtime.GOOS == "darwin" {
+		// The system python3 can be an xcrun launcher; use its actual interpreter.
+		out, err := exec.Command("/usr/bin/xcrun", "--find", "python3").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		py, tmp = strings.TrimSpace(string(out)), "/private/tmp"
+	}
+	shared, err := os.MkdirTemp(tmp, "lyk-hermes-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(shared) })
+	p, _, _ := policyFixture(t)
+	p.Write = append(p.Write, shared)
+	sock := filepath.Join(shared, "gateway.sock")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	server, err := p.Command(ctx, py, "-c", "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); c,_=s.accept(); c.sendall(b'gateway')", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Dir = p.Write[0]
+	var serverOut bytes.Buffer
+	server.Stdout, server.Stderr = &serverOut, &serverOut
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer server.Wait()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if fi, err := os.Lstat(sock); err == nil && fi.Mode()&os.ModeSocket != 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			server.Wait()
+			t.Fatalf("no socket bound in the sandbox: %s", serverOut.String())
+		}
+	}
+	out, err := sandboxed(t, p, shq(py)+" -c "+shq("import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); print(s.recv(16).decode())")+" "+shq(sock))
+	if err != nil || out != "gateway\n" {
+		t.Fatalf("connect from a second sandbox: %v %q", err, out)
+	}
+}

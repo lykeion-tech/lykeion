@@ -51,6 +51,9 @@ type ExecOptions struct {
 	Sandbox   SandboxCommand
 	CLIPaths  CLIPaths
 	CacheDir  string
+	// HermesSessions is a folder only the daemon reads, where a Hermes run's
+	// own session store is kept between runs so a later one can resume it.
+	HermesSessions string
 	// ConfigHome overrides the account config home for this run.
 	ConfigHome string
 	// SkillsFrom is a folder of skill folders Lykeion staged for this run.

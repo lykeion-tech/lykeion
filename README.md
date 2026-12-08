@@ -124,9 +124,9 @@ _Your machines, your data, your rules._
 
 The one prerequisite: the computer that runs agents needs at least one [supported agent CLI](#agent-clis-and-the-sandbox) installed and signed in. Lykeion drives them; it doesn't ship them.
 
-### Operate your lab from Claude Code or Codex
+### Operate your lab from your agent CLI
 
-Use the [Lykeion CLI skill](https://github.com/lykeion-tech/lykeion-cli) to inspect studies, check pending Decisions, and operate your lab from Claude Code or Codex through your signed-in `lyk` CLI. The skill repository has installation instructions for both clients.
+Use the [Lykeion CLI skill](https://github.com/lykeion-tech/lykeion-cli) to inspect studies, check pending Decisions, and operate your lab from your agent CLI through your signed-in `lyk` CLI. It works in Claude Code, Codex and the other agent CLIs that load Agent Skills, such as OpenCode, Kimi Code, Kiro, GitHub Copilot and Hermes Agent. The skill repository has installation instructions for each.
 
 ### Your first study in five minutes
 
@@ -180,9 +180,10 @@ Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have a
 | Devin          | `devin`    | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 | GitHub Copilot | `copilot`  | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 | Antigravity    | `agy`      | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| Hermes Agent   | `hermes`   | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 | Qwen Code      | `qwen`     | Agent Client Protocol   | Seatbelt      | bubblewrap    |
 
-Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files.
+Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files; Hermes Agent is the exception, and lends only the configured provider's API key and model settings. Hermes loads your own Hermes setup, but runs can't call its MCP servers or personal tools.
 
 Windows can't run agents yet, because the daemon has no Windows sandbox. Installing and checking a runtime: [Connect a machine](https://app.lykeion.tech/docs/connect-machine/) · [Troubleshooting](https://app.lykeion.tech/docs/troubleshooting/)
 

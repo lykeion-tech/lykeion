@@ -1,6 +1,9 @@
 package agent
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 type Protocol string
 
@@ -72,7 +75,15 @@ var Providers = []Provider{
 		Hidden: []string{".config/devin/mcp_config.json"},
 	},
 	// excluded: qoder — loads personal MCP servers from its settings; re-add once a sanitized-config route exists
-	// excluded: hermes — loads personal MCP servers from its settings; re-add once a sanitized-config route exists
+	// Hermes is the one provider whose personal setup loads (user decision
+	// 2026-12-08); its tools stay fenced. Each run gets a private home and its
+	// own sandboxed gateway (hermes_home.go).
+	{
+		Key: "hermes", Name: "Hermes Agent", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{".env", "auth.json"},
+		// Hermes titles an MCP call "mcp__<server>__<tool>", plus ": <preview>" when it has arguments.
+		DoorTitle: hermesDoorTitle(),
+		Hidden:    []string{".hermes/state.db", ".hermes/state.db-wal", ".hermes/state.db-shm", ".hermes/sessions", ".hermes/logs"},
+	},
 	{
 		Key: "copilot", Name: "GitHub Copilot", Bin: "copilot", Protocol: ProtocolACP, Args: []string{"--acp", "--stdio"}, ConfigDir: ".copilot",
 		State:  []string{".copilot/logs", ".copilot/session-state"},
@@ -109,4 +120,14 @@ func init() {
 		Harnesses[p.Key] = p.Bin
 		ReadOnlyHarnesses[p.Key] = true
 	}
+}
+
+// hermesDoorTitle matches a door tool's Hermes title, "mcp__lyk_door__<tool>"
+// with an optional ": <preview>".
+func hermesDoorTitle() *regexp.Regexp {
+	names := make([]string, len(doorTools))
+	for i, n := range doorTools {
+		names[i] = regexp.QuoteMeta(n)
+	}
+	return regexp.MustCompile(`mcp__lyk_door__(?:` + strings.Join(names, "|") + `)(?:: (?s:.*))?`)
 }

@@ -18,11 +18,15 @@ import (
 )
 
 type acpRecord struct {
-	Argv   []string        `json:"argv"`
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params"`
-	Result json.RawMessage `json:"result"`
+	Argv             []string        `json:"argv"`
+	HermesHome       string          `json:"hermes_home"`
+	HermesRuntimeDir string          `json:"hermes_runtime_dir"`
+	HermesConfig     string          `json:"hermes_config"`
+	HermesInstallDir string          `json:"hermes_install_state"`
+	ID               json.RawMessage `json:"id"`
+	Method           string          `json:"method"`
+	Params           json.RawMessage `json:"params"`
+	Result           json.RawMessage `json:"result"`
 }
 
 func acpFixtureProvider(key, scenario string) ACP {
@@ -155,10 +159,15 @@ func TestACPNormalizesUpdates(t *testing.T) {
 			FS       map[string]bool
 			Terminal bool
 		}
+		ClientInfo struct{ Name, Version string }
 	}
 	json.Unmarshal(acpFind(acpRecords(t, out), "initialize")[0].Params, &init)
 	if init.ClientCapabilities.FS["readTextFile"] || init.ClientCapabilities.FS["writeTextFile"] || init.ClientCapabilities.Terminal {
 		t.Fatalf("client capabilities %+v", init)
+	}
+	// ACP's Implementation requires both; Hermes refuses initialize without a version.
+	if init.ClientInfo.Name != "lykeion" || init.ClientInfo.Version == "" {
+		t.Fatalf("client info %+v", init.ClientInfo)
 	}
 }
 

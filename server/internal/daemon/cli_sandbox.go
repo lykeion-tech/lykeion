@@ -79,6 +79,12 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		}
 		p.Read = append(p.Read, cli.MCPConfig)
 	}
+	if cli.HermesHome != "" {
+		if err := checkHermesHome(cli.HermesHome); err != nil {
+			return p, err
+		}
+		p.Write = append(p.Write, cli.HermesHome)
+	}
 	if err = os.MkdirAll(cache, 0700); err != nil {
 		return p, err
 	}
@@ -119,6 +125,11 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		private = slices.DeleteFunc(private, func(path string) bool { return path == d.cfg.StateDir })
 		roots = append(roots, d.cfg.StateDir, d.cacheDir())
 		p.Hidden = hideCLIHomes(p.Hidden, home)
+		if filepath.Base(cli.ConfigHome) == "hermes" {
+			if p.Hidden, p.Read, err = guestHermesInstall(p.Hidden, p.Read, home); err != nil {
+				return p, err
+			}
+		}
 	}
 	p.Hidden = append(p.Hidden, private...)
 	p.Hidden = append(p.Hidden, cli.OtherSignIn...)
@@ -167,11 +178,39 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 	return p, nil
 }
 
+// checkHermesHome accepts only a Hermes run home as the agent package makes
+// it: a real, private lyk-hermes-* folder directly in the platform's /tmp.
+func checkHermesHome(dir string) error {
+	tmp := "/tmp"
+	if runtime.GOOS == "darwin" {
+		tmp = "/private/tmp"
+	}
+	fi, err := os.Lstat(dir)
+	if filepath.Dir(dir) != tmp || !strings.HasPrefix(filepath.Base(dir), "lyk-hermes-") || err != nil || !fi.IsDir() || fi.Mode().Perm() != 0700 {
+		return errors.New("invalid Hermes run home")
+	}
+	return nil
+}
+
 func (d *daemon) runCacheDir(guest string) string {
 	if guest != "" {
 		return filepath.Join(d.cacheDir(), "guests", guest)
 	}
 	return d.cacheDir()
+}
+
+// hermesSessions keeps Hermes runs' own session stores between runs, in the
+// state folder no run can read; each guest has its own.
+// ponytail: stores are never pruned (one small state.db per session); prune
+// by age if machines with many Hermes runs fill up.
+func (d *daemon) hermesSessions(guest string) string {
+	if d.cfg.StateDir == "" {
+		return ""
+	}
+	if guest != "" {
+		return filepath.Join(d.cfg.StateDir, "hermes-sessions", "guests", guest)
+	}
+	return filepath.Join(d.cfg.StateDir, "hermes-sessions", "own")
 }
 
 func (d *daemon) preflightSandbox(runDir string, reservation *agent.ScratchReservation) agent.SandboxCommand {
@@ -250,7 +289,11 @@ func (d *daemon) cliSandboxWithRetention(runDir string, study *envs.Study, readO
 				return nil, err
 			}
 			p.Read = append(p.Read, code...)
-			name = bin
+			// Hermes starts on a venv's interpreter, a link that must be
+			// started through its own name (granted with its venv).
+			if filepath.Base(cli.ConfigHome) != "hermes" {
+				name = bin
+			}
 			tempRoot = runDir
 		}
 		tmp, err := os.MkdirTemp(tempRoot, "lyk-cli-")
@@ -559,6 +602,28 @@ func protectCoresearchSkills(p *sandbox.Policy, run string, cli agent.CLIPaths, 
 // removed after it, so nothing one guest run leaves there reaches the next.
 func guestACPHome(stateDir, guest, run, harness string) string {
 	return filepath.Join(stateDir, "guests", guest, "runs", run, harness)
+}
+
+// guestHermesInstall lets a guest's Hermes run the owner's install, read
+// only: the checkout, the tool store whose Python the install's interpreter
+// links to, and the one dependency environment the run starts on
+// (agent.HermesInstall). The checkout's own .env, which Hermes loads, stays
+// hidden. The rest of ~/.hermes, the owner's sign-in, setup and other
+// install state, is never granted: a guest's home has no ambient read, so
+// lifting the folder's hide exposes only these.
+func guestHermesInstall(hidden, read []string, home string) ([]string, []string, error) {
+	checkout, generation, err := agent.HermesInstall(home)
+	if err != nil {
+		return hidden, read, err
+	}
+	root := filepath.Join(home, ".hermes")
+	hidden = slices.DeleteFunc(hidden, func(path string) bool { return path == root })
+	hidden = append(hidden, filepath.Join(checkout, ".env"))
+	read = append(read, checkout, generation)
+	if tools := filepath.Join(root, "tools"); isDir(tools) {
+		read = append(read, tools)
+	}
+	return hidden, read, nil
 }
 
 // hideCLIHomes adds the CLIs' homes, which hold the person's sign-ins and
