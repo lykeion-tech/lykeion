@@ -39,7 +39,7 @@ var notInRunFolder = map[string]string{
 	".lock":                    "suffix of Claude's legacy lock beside the account's Claude home, not the run folder",
 	".scratch-retired-":        "beside the run folders, not in one",
 	".ack-":                    "acknowledged Coresearch receipt directory inside protected StateDir/coresearch-receipts, never a run folder",
-	".kimi":                    "an ACP provider's config dir under $HOME", ".grok": "an ACP provider's config dir under $HOME", ".kiro": "an ACP provider's config dir under $HOME",
+	".kimi":                    "an ACP provider's config dir under $HOME", ".env": "Hermes sign-in file inside its config dir under $HOME", ".grok": "an ACP provider's config dir under $HOME", ".kiro": "an ACP provider's config dir under $HOME",
 	".qoder": "an ACP provider's config dir under $HOME", ".hermes": "an ACP provider's config dir under $HOME", ".copilot": "an ACP provider's config dir under $HOME",
 	".gemini": "Antigravity's config dir under $HOME", ".antigravity": "Antigravity's legacy MCP config dir under $HOME", ".qwen": "an ACP provider's config dir under $HOME",
 	".lyk-env": "a rerun's rebuilt environment inside the rerun's own folder, which runs no agent CLI; protectedStep keeps replayed scripts out of it",

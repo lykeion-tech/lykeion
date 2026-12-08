@@ -405,7 +405,7 @@ func TestPrepareGuestHomeRejectsKeychainProvider(t *testing.T) {
 func TestGuestCapable(t *testing.T) {
 	withProvider(t, testKimi("credentials.json"))
 	withProvider(t, Provider{Key: "keyring", Protocol: ProtocolACP, ConfigDir: ".keyring"})
-	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "qwen": false, "antigravity": false, "copilot": false} {
+	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "hermes": true, "qwen": false, "antigravity": false, "copilot": false} {
 		if GuestCapable(key) != want {
 			t.Errorf("GuestCapable(%q) = %v", key, !want)
 		}
@@ -516,8 +516,10 @@ func TestRegistryPathsStayInHome(t *testing.T) {
 func TestPersonalACPHomeVariablesAreFiltered(t *testing.T) {
 	t.Setenv("KIMI_CODE_HOME", "/real/kimi")
 	t.Setenv("COPILOT_HOME", "/real/copilot")
+	t.Setenv("HERMES_TUI_GATEWAY_URL", "http://real")
+	t.Setenv("HERMES_RUNTIME_DIR", "/real/hermes")
 	for _, entry := range childEnv(ExecOptions{}, "") {
-		if entry == "KIMI_CODE_HOME=/real/kimi" || entry == "COPILOT_HOME=/real/copilot" {
+		if entry == "KIMI_CODE_HOME=/real/kimi" || entry == "COPILOT_HOME=/real/copilot" || entry == "HERMES_TUI_GATEWAY_URL=http://real" || entry == "HERMES_RUNTIME_DIR=/real/hermes" {
 			t.Fatalf("personal home kept: %s", entry)
 		}
 	}

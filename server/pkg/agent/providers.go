@@ -72,7 +72,13 @@ var Providers = []Provider{
 		Hidden: []string{".config/devin/mcp_config.json"},
 	},
 	// excluded: qoder — loads personal MCP servers from its settings; re-add once a sanitized-config route exists
-	// excluded: hermes — loads personal MCP servers from its settings; re-add once a sanitized-config route exists
+	// Hermes is the one provider whose personal setup loads (user decision
+	// 2026-12-08); its tools stay fenced. Each run gets a private home and its
+	// own sandboxed gateway (hermes_home.go).
+	{
+		Key: "hermes", Name: "Hermes Agent", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{".env", "auth.json"},
+		Hidden: []string{".hermes/state.db", ".hermes/state.db-wal", ".hermes/state.db-shm", ".hermes/sessions", ".hermes/logs"},
+	},
 	{
 		Key: "copilot", Name: "GitHub Copilot", Bin: "copilot", Protocol: ProtocolACP, Args: []string{"--acp", "--stdio"}, ConfigDir: ".copilot",
 		State:  []string{".copilot/logs", ".copilot/session-state"},

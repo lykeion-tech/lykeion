@@ -91,3 +91,10 @@ func TestProviderKeysMatchTS(t *testing.T) {
 		t.Fatalf("TS keys %v, Go keys %v", got, want)
 	}
 }
+
+func TestHermesEntry(t *testing.T) {
+	p, ok := ProviderByKey("hermes")
+	if !ok || !slices.Equal(p.Args, []string{"acp"}) || p.ConfigDir != ".hermes" || !IsACP("hermes") {
+		t.Fatalf("hermes entry: %+v", p)
+	}
+}
