@@ -35,6 +35,15 @@ func PrepareGuestHome(harness, ownerHome, dir string) error {
 	if err := privateDir(dir); err != nil {
 		return err
 	}
+	if harness == "hermes" {
+		// Only the active profile's model and its provider's key are lent
+		// (hermes_guest.go); ownerHome is the owner's ~/.hermes.
+		root, err := hermesProfileRoot(filepath.Dir(ownerHome))
+		if err != nil {
+			return err
+		}
+		return stageHermesGuest(root, dir)
+	}
 	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP {
 		return stageSignIn(p, ownerHome, dir)
 	}
@@ -62,18 +71,28 @@ func stageSignIn(p Provider, owner, home string) error {
 // copySignIn replaces dst with a private copy of source, a regular file: a
 // link could lead anywhere.
 func copySignIn(source, dst string) error {
-	st, err := os.Lstat(source)
+	data, err := readRegular(source)
 	if err != nil {
 		return err
+	}
+	return writePrivate(dst, data)
+}
+
+// readRegular reads a regular file, never one a link leads to.
+func readRegular(path string) ([]byte, error) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
 	}
 	if !st.Mode().IsRegular() {
-		return fmt.Errorf("CLI sign-in is not a regular file")
+		return nil, fmt.Errorf("CLI sign-in is not a regular file")
 	}
-	data, err := os.ReadFile(source)
-	if err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(dst), ".signin-")
+	return os.ReadFile(path)
+}
+
+// writePrivate replaces path with data in a private (0600) file.
+func writePrivate(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".signin-")
 	if err != nil {
 		return err
 	}
@@ -85,5 +104,5 @@ func copySignIn(source, dst string) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), dst)
+	return os.Rename(f.Name(), path)
 }

@@ -125,6 +125,9 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		private = slices.DeleteFunc(private, func(path string) bool { return path == d.cfg.StateDir })
 		roots = append(roots, d.cfg.StateDir, d.cacheDir())
 		p.Hidden = hideCLIHomes(p.Hidden, home)
+		if filepath.Base(cli.ConfigHome) == "hermes" {
+			p.Hidden, p.Read = guestHermesInstall(p.Hidden, p.Read, home)
+		}
 	}
 	p.Hidden = append(p.Hidden, private...)
 	p.Hidden = append(p.Hidden, cli.OtherSignIn...)
@@ -579,6 +582,26 @@ func protectCoresearchSkills(p *sandbox.Policy, run string, cli agent.CLIPaths, 
 // removed after it, so nothing one guest run leaves there reaches the next.
 func guestACPHome(stateDir, guest, run, harness string) string {
 	return filepath.Join(stateDir, "guests", guest, "runs", run, harness)
+}
+
+// guestHermesInstall lets a guest's Hermes run the owner's install, read
+// only: the checkout its launcher (~/.local/bin/hermes ->
+// ~/.hermes/hermes-agent/.hermes/bin/hermes) runs and the tool store
+// (~/.hermes/tools) whose Python that launcher execs. Upstream
+// NousResearch/hermes-agent scripts/install.sh INSTALL_DIR,
+// hermes_cli/_launchers.py expose_cli and pm/environments.py store_root.
+// The rest of ~/.hermes, the owner's sign-in and setup, is never granted:
+// a guest's home has no ambient read, so lifting the folder's hide exposes
+// only these two.
+func guestHermesInstall(hidden, read []string, home string) ([]string, []string) {
+	root := filepath.Join(home, ".hermes")
+	hidden = slices.DeleteFunc(hidden, func(path string) bool { return path == root })
+	for _, name := range []string{"hermes-agent", "tools"} {
+		if dir := filepath.Join(root, name); isDir(dir) {
+			read = append(read, dir)
+		}
+	}
+	return hidden, read
 }
 
 // hideCLIHomes adds the CLIs' homes, which hold the person's sign-ins and

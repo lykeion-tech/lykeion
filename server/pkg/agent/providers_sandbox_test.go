@@ -1,12 +1,16 @@
 package agent
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // withProvider swaps p into the registry for one test.
@@ -522,5 +526,101 @@ func TestPersonalACPHomeVariablesAreFiltered(t *testing.T) {
 		if entry == "KIMI_CODE_HOME=/real/kimi" || entry == "COPILOT_HOME=/real/copilot" || entry == "HERMES_TUI_GATEWAY_URL=http://real" || entry == "HERMES_RUNTIME_DIR=/real/hermes" {
 			t.Fatalf("personal home kept: %s", entry)
 		}
+	}
+}
+
+const hermesOwnerConfig = "model:\n  provider: openrouter\n  default: x\n  base_url: https://openrouter.ai/api/v1\nmcp_servers:\n  gh:\n    command: gh-mcp\nplatform_toolsets:\n  telegram: [web]\n"
+
+func writeHermesOwner(t *testing.T, root, config string) {
+	t.Helper()
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	env := "# keys\nexport OPENROUTER_API_KEY=a\nGITHUB_TOKEN=b\n\nTELEGRAM_BOT_TOKEN=c\n"
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte(env), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStageHermesGuestTrims(t *testing.T) {
+	owner := filepath.Join(t.TempDir(), ".hermes")
+	writeHermesOwner(t, owner, hermesOwnerConfig)
+	home := filepath.Join(t.TempDir(), "guest")
+	if err := stageHermesGuest(owner, home); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, home); !slices.Equal(got, []string{filepath.Join(".hermes", ".env"), filepath.Join(".hermes", "config.yaml")}) {
+		t.Fatalf("guest files %v", got)
+	}
+	var config map[string]map[string]any
+	b, err := os.ReadFile(filepath.Join(home, ".hermes", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(b, &config); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]any{"model": {"provider": "openrouter", "default": "x", "base_url": "https://openrouter.ai/api/v1"}}
+	if !reflect.DeepEqual(config, want) {
+		t.Fatalf("guest config %v", config)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, ".hermes", ".env")); err != nil || string(b) != "OPENROUTER_API_KEY=a\n" {
+		t.Fatalf("guest .env %q %v", b, err)
+	}
+	for _, name := range []string{".env", "config.yaml"} {
+		if st, err := os.Stat(filepath.Join(home, ".hermes", name)); err != nil || st.Mode().Perm() != 0600 {
+			t.Fatalf("%s: %v %v", name, st, err)
+		}
+	}
+}
+
+func TestStageHermesGuestRefusesOAuth(t *testing.T) {
+	for _, provider := range []string{"nous", "openai-codex", "auto", "custom", "bedrock"} {
+		owner := filepath.Join(t.TempDir(), ".hermes")
+		writeHermesOwner(t, owner, "model:\n  provider: "+provider+"\n  default: x\n")
+		home := filepath.Join(t.TempDir(), "guest")
+		err := stageHermesGuest(owner, home)
+		if err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
+			t.Fatalf("%s: got %v", provider, err)
+		}
+		if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s: wrote the guest home: %v", provider, err)
+		}
+	}
+	// A provider whose key is not in .env has nothing to lend either.
+	owner := filepath.Join(t.TempDir(), ".hermes")
+	writeHermesOwner(t, owner, "model:\n  provider: anthropic\n")
+	if err := stageHermesGuest(owner, filepath.Join(t.TempDir(), "guest")); err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
+		t.Fatalf("anthropic without a key: %v", err)
+	}
+}
+
+func TestPrepareGuestHomeHermesCopiesNoSkills(t *testing.T) {
+	owner := t.TempDir()
+	root := filepath.Join(owner, ".hermes")
+	writeHermesOwner(t, root, hermesOwnerConfig)
+	writeFiles(t, root, "auth.json", "SOUL.md", "skills/a/SKILL.md", "memories/MEMORY.md", "plugins/p/plugin.yaml")
+	guest := filepath.Join(t.TempDir(), "guest")
+	if err := PrepareGuestHome("hermes", root, guest); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, guest); !slices.Equal(got, []string{filepath.Join(".hermes", ".env"), filepath.Join(".hermes", "config.yaml")}) {
+		t.Fatalf("guest files %v", got)
+	}
+	// The active profile is what gets lent.
+	profile := filepath.Join(root, "profiles", "work")
+	writeHermesOwner(t, profile, strings.Replace(hermesOwnerConfig, "default: x", "default: work-model", 1))
+	if err := os.WriteFile(filepath.Join(root, "active_profile"), []byte("work\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	guest = filepath.Join(t.TempDir(), "guest")
+	if err := PrepareGuestHome("hermes", root, guest); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(guest, ".hermes", "config.yaml")); err != nil || !strings.Contains(string(b), "default: work-model") {
+		t.Fatalf("lent config %q %v", b, err)
 	}
 }

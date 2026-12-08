@@ -539,3 +539,64 @@ func TestACPRunCannotReadOtherSignIns(t *testing.T) {
 		}
 	}
 }
+
+// A guest's Hermes reads the owner's install, its checkout and tool store,
+// and nothing else of ~/.hermes: not the sign-in, config, skills or memory.
+func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	d := &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
+	guest := uuid.NewString()
+	run := filepath.Join(d.cfg.Home, "run-1")
+	must(t, os.MkdirAll(run, 0o700))
+	root := filepath.Join(home, ".hermes")
+	install, tools := filepath.Join(root, "hermes-agent"), filepath.Join(root, "tools")
+	for _, dir := range []string{filepath.Join(install, ".hermes", "bin"), filepath.Join(tools, "python", "bin"), filepath.Join(root, "skills"), filepath.Join(root, "memories")} {
+		must(t, os.MkdirAll(dir, 0o700))
+	}
+	for _, f := range []string{filepath.Join(root, ".env"), filepath.Join(root, "auth.json"), filepath.Join(root, "config.yaml"), filepath.Join(tools, "python", "bin", "python3")} {
+		must(t, os.WriteFile(f, []byte("owner"), 0o600))
+	}
+	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "hermes")
+	must(t, os.MkdirAll(config, 0o700))
+	p, err := d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.HomeRead {
+		t.Fatal("a guest reads the owner's home")
+	}
+	for _, dir := range []string{install, tools} {
+		if !slices.Contains(p.Read, dir) {
+			t.Errorf("guest cannot read the owner's %s", dir)
+		}
+	}
+	for _, path := range slices.Concat(p.Read, p.Write) {
+		if strings.HasPrefix(path, root+string(filepath.Separator)) && path != install && path != tools || path == root {
+			t.Errorf("guest granted %s", path)
+		}
+	}
+	// Another provider's guest run still has all of ~/.hermes hidden.
+	devin := guestACPHome(d.cfg.StateDir, guest, "run-1", "devin")
+	must(t, os.MkdirAll(devin, 0o700))
+	p, err = d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: devin, Write: []string{devin}}, guest)
+	if err != nil || !slices.Contains(p.Hidden, root) || slices.Contains(p.Read, tools) {
+		t.Fatalf("devin guest: hidden %v read %v err %v", p.Hidden, p.Read, err)
+	}
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	p, err = d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest)
+	must(t, err)
+	script := "cat " + filepath.Join(tools, "python", "bin", "python3") + " >/dev/null || exit 11\nls " + install + " >/dev/null || exit 12\n"
+	for i, f := range []string{filepath.Join(root, ".env"), filepath.Join(root, "auth.json"), filepath.Join(root, "config.yaml")} {
+		script += "if cat " + f + " 2>/dev/null; then exit " + strconv.Itoa(41+i) + "; fi\n"
+	}
+	script += "if ls " + filepath.Join(root, "skills") + " 2>/dev/null; then exit 44; fi\nif echo x > " + filepath.Join(tools, "planted") + " 2>/dev/null; then exit 45; fi\n"
+	cmd, err := p.Command(t.Context(), "/bin/sh", "-c", script)
+	must(t, err)
+	defer sandbox.CloseCommand(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("guest sandbox: %s %v", out, err)
+	}
+}
