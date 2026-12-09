@@ -82,6 +82,20 @@
       "upstream_sha256": "9f4e0e79ff4d14b24b5123d3e290656eb74b21f387008b8716c4868f7f8f53ff",
       "replacement": "certified-sparse-regression/README.md",
       "reason": "The README names the verifier's pytest pin; prose is not raised, so this keeps it in step with tests/Dockerfile (pytest 9.0.3)."
+    },
+    {
+      "bundle": "stereo-dem-icesat2",
+      "path": "tests/test_outputs.py",
+      "upstream_sha256": "01cff3368e8ba84a8b42eccb38378721e15d696cfe3d4c135083ff688b71b523",
+      "replacement": "stereo-dem-icesat2/tests/test_outputs.py",
+      "reason": "Open the submitted rasters with the GTiff driver only, and skip the netCDF GDAL driver in the verifier image."
+    },
+    {
+      "bundle": "stereo-dem-icesat2",
+      "path": "tests/Dockerfile",
+      "upstream_sha256": "63e4c7d66711906fd91403aa862378d111acba25f8fe6ddab46cbdfc39762b8b",
+      "replacement": "stereo-dem-icesat2/tests/Dockerfile",
+      "reason": "Open the submitted rasters with the GTiff driver only, and skip the netCDF GDAL driver in the verifier image."
     }
   ],
   "exceptions": [

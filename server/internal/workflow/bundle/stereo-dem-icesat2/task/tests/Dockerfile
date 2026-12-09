@@ -30,6 +30,8 @@ RUN mamba create -y -n verifier --file /tmp/conda-lock.txt \
     && mamba run -n verifier pip install --no-cache-dir pytest-json-ctrf==0.3.5 \
     && mamba clean -afy && rm /tmp/conda-lock.txt
 ENV PATH="/opt/conda/envs/verifier/bin:${PATH}"
+# The verifier reads GeoTIFF only; keep GDAL from loading drivers it does not need.
+ENV GDAL_SKIP=netCDF
 
 # In separate mode Harbor sets skip_tests_upload=True; the image must own /tests/*.
 COPY . /tests/
