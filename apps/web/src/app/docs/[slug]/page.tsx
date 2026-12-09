@@ -5,6 +5,7 @@ import { ConceptsDiagram } from '../concepts-diagram';
 import { StudyWalkthrough } from '../study-walkthrough';
 import { ArticleActions } from '../article-actions';
 import { DocsShell, articleContent } from '../docs-shell';
+import { pageMetadata } from '../../../seo';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -17,7 +18,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const article = getArticle((await params).slug);
   if (!article) notFound();
-  return { title: `${article.title} · Lykeion`, description: article.description };
+  return pageMetadata({ title: `${article.title} · Lykeion`, description: article.description, path: `/docs/${article.slug}/`, type: 'article' });
 }
 
 export default async function ArticlePage({ params }: Props) {

@@ -1,0 +1,41 @@
+import { articles } from '../docs/content';
+import { comparisons } from '../compare/content';
+import { absoluteUrl, githubUrl } from '../../seo';
+
+export const dynamic = 'force-static';
+
+// llmstxt.org format. The docs and comparison lists are generated from the same content as the pages so they
+// cannot drift. Every docs article is also available as plain Markdown at /docs/<slug>/markdown/.
+export function GET() {
+  const docs = articles.map(a => `- [${a.title}](${absoluteUrl(`/docs/${a.slug}/markdown/`)}): ${a.description}`);
+  const compare = Object.entries(comparisons).map(([slug, c]) => `- [${c.name} vs. Lykeion](${absoluteUrl(`/compare/${slug}/`)}): ${c.intro}`);
+  const body = `# Lykeion
+
+> Lykeion is an open-source research lab where AI agents carry out scientific work and people steer it. Every question becomes a study, and every claim an agent keeps cites a recorded source.
+
+Researchers set the direction and keep the judgment. Agents carry studies forward inside a shared workspace, and evidence and outputs stay attached to the work. A study moves across four stages (Grounding, Hypotheses, Experimentation and Validation) and advances only when its gate passes: the server checks what it can verify mechanically, and Jev's review (under the owner's own key) or the owner's approval covers the rest. Lykeion is free software under the GNU AGPL v3 and has a web app and a desktop app for macOS and Linux.
+
+## Product
+
+- [Lykeion app and website](${absoluteUrl('/')}): the research lab
+- [Download](${absoluteUrl('/download/')}): desktop app for macOS and Linux
+- [About](${absoluteUrl('/about/')}): the thinking behind Lykeion and the name
+- [Contact and demo requests](${absoluteUrl('/contact-sales/')})
+
+## Source code
+
+- [GitHub repository](${githubUrl}): source code, issues and releases
+- [README](${githubUrl}#readme): overview, how a study works and how to run Lykeion locally
+- [Contributing guide](${githubUrl}/blob/main/CONTRIBUTING.md)
+- [Licence (AGPL-3.0)](${githubUrl}/blob/main/LICENSE)
+
+## Documentation
+
+${docs.join('\n')}
+
+## Comparisons
+
+${compare.join('\n')}
+`;
+  return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+}

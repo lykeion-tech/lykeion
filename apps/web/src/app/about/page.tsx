@@ -3,8 +3,9 @@ import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import SiteFooter from '../site-footer';
 import './about.css';
+import { pageMetadata } from '../../seo';
 
-export const metadata: Metadata = { title: 'About · Lykeion', description: 'The thinking and the person behind Lykeion.' };
+export const metadata: Metadata = pageMetadata({ title: 'About · Lykeion', description: 'The thinking and the person behind Lykeion.', path: '/about/' });
 
 export default function AboutPage() {
   return <>
