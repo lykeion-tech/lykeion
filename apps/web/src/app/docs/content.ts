@@ -33,6 +33,8 @@ After an update, Lykeion shows the new features when you return to your workspac
 
 Follow the [quickstart](/docs/quickstart/) for a short first study, or the [complete tutorial](/docs/complete-tutorial/) for a more deliberate walkthrough. [Core concepts](/docs/core-concepts/) explains the difference between a study, an agent and a run.
 
+Weighing Lykeion against another tool? [Compare AI research tools](/compare/) shows where it fits next to Claude Science, OpenScience, K-Dense BYOK, Elicit and Multica.
+
 ## Check the outcome
 
 Read the study's activity and generated files, then open Review to understand the evidence and checks available. An agent finishing its turn is a useful milestone; scientific conclusions still require inspection.
@@ -341,6 +343,8 @@ If creation is unavailable, check missing inputs, assignment, stage selection an
 
 Lykeion presents research in four stages: Grounding, Hypotheses, Experimentation and Validation. A study can cover a configured part of that sequence. Start by checking its scope and assignee; do not infer that every study will execute all four stages.
 
+For a literature review on its own, a dedicated review tool may suit you better: see [Elicit and Lykeion](/compare/elicit/), or [how to choose a research tool](/compare/).
+
 ## Follow a study through its scope
 
 1. Open the study and inspect its current stage and configured range.
@@ -417,7 +421,7 @@ Start from a study you can access in the selected workspace. The useful result i
 4. Open Notebook for recorded computation, including code, printed output and standard error where present.
 5. Open Review for the available checks and their explanations. Select a stage or check to inspect its details.
 
-Validation restores helper files and inputs saved under \`outputs/\` by the run that produced a cited script. Save those dependencies with the run, and cite the script that recomputes the measurement. Validation checks whether the replay regenerates recorded measurements.
+Validation restores helper files and inputs saved under \`outputs/\` by the run that produced a cited script. Save those dependencies with the run, and cite the script that recomputes the measurement. Validation checks whether the replay regenerates recorded measurements. To see how this differs from a local assistant that keeps its own provenance log, read [K-Dense BYOK vs. Lykeion](/compare/k-dense-byok/).
 
 For a failed Validation replay, open **Full log** on the rerun card in Activity to see the script's exit status and any recorded standard error.
 
@@ -626,6 +630,8 @@ If no model is available, inspect [machine connection](/docs/connect-machine/) a
     markdown: `# Connect a machine
 
 A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS or Linux execution machine and install and sign in to a supported agent CLI there: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent. Native Windows agent execution is not supported: the daemon has no Windows sandbox. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
+
+Driving agent CLIs you already use is what sets Lykeion apart from hosted workbenches. See how this compares with [Claude Science](/compare/claude-science/) and with [Multica](/compare/multica/), a team board for coding agents.
 
 Hermes Agent must be installed with its standard installer (the \`~/.hermes/hermes-agent\` checkout); other install methods show as missing. It loads your own Hermes setup (the active profile's config, skills and memory), but a study can't call its tools, MCP servers or memory, and besides its file, search and terminal tools only its todo list and session search are available; each run starts its own Hermes gateway, in studies-only mode with no messaging platforms or scheduled jobs.
 

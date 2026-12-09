@@ -1,5 +1,5 @@
 import { articles } from '../docs/content';
-import { comparisons } from '../compare/content';
+import { compareIndex, comparisons } from '../compare/content';
 import { absoluteUrl, githubUrl } from '../../seo';
 
 export const dynamic = 'force-static';
@@ -8,7 +8,10 @@ export const dynamic = 'force-static';
 // cannot drift. Every docs article is also available as plain Markdown at /docs/<slug>/markdown/.
 export function GET() {
   const docs = articles.map(a => `- [${a.title}](${absoluteUrl(`/docs/${a.slug}/markdown/`)}): ${a.description}`);
-  const compare = Object.entries(comparisons).map(([slug, c]) => `- [${c.name} vs. Lykeion](${absoluteUrl(`/compare/${slug}/`)}): ${c.intro}`);
+  const compare = [
+    `- [${compareIndex.title}](${absoluteUrl('/compare/')}): ${compareIndex.intro}`,
+    ...Object.entries(comparisons).map(([slug, c]) => `- [${c.name} vs. Lykeion](${absoluteUrl(`/compare/${slug}/`)}): ${c.intro} Updated ${c.modified}.`),
+  ];
   const body = `# Lykeion
 
 > Lykeion is an open-source research lab where AI agents carry out scientific work and people steer it. Every question becomes a study, and every claim an agent keeps cites a recorded source.
