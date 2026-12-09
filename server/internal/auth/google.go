@@ -89,7 +89,12 @@ func (g Google) Exchange(ctx context.Context, code string) (GoogleUser, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return GoogleUser{}, fmt.Errorf("Google token endpoint returned %s", resp.Status)
+		// Google's OAuth error code (invalid_grant, invalid_client, ...) names the cause.
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = decodeGoogleResponse(resp.Body, &e)
+		return GoogleUser{}, fmt.Errorf("Google token endpoint returned %s: %q", resp.Status, e.Error)
 	}
 	var token struct {
 		AccessToken string `json:"access_token"`

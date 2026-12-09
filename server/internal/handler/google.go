@@ -212,6 +212,7 @@ func (h *H) googleCallbackFlow(w http.ResponseWriter, r *http.Request, allowDesk
 	http.SetCookie(w, &http.Cookie{Name: oauthCookie, Path: "/auth/google", MaxAge: -1})
 	gu, err := h.Google.Exchange(r.Context(), code)
 	if err != nil {
+		signInEvent(r, "google", "refused", nil, err.Error())
 		writeErr(w, http.StatusUnauthorized, "google sign-in failed")
 		return
 	}
