@@ -171,6 +171,17 @@ func runWith(src, tag, dst string, out io.Writer, ov overrides) error {
 		return fmt.Errorf("nothing changed; fix these first:\n  %s", strings.Join(problems, "\n  "))
 	}
 
+	for _, w := range flows {
+		for _, p := range unembeddedRecipes(w.Files, func(rel string) ([]byte, error) {
+			return os.ReadFile(filepath.Join(tmp, w.Slug, "task", filepath.FromSlash(rel)))
+		}) {
+			problems = append(problems, w.Slug+": "+p)
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("nothing changed; fix these first:\n  %s", strings.Join(problems, "\n  "))
+	}
+
 	below, err := ov.belowFloor(tmp)
 	if err != nil {
 		return err
@@ -319,16 +330,10 @@ func stringList(v any) []string {
 }
 
 // embeddable reports whether a file name is one of the recipe and code files
-// the bundle keeps; data files are only listed.
+// the bundle keeps; data files are only listed. Recipe files are the same
+// set the pin floors apply to (isRecipe).
 func embeddable(rel string) bool {
-	name := path.Base(rel)
-	if strings.HasPrefix(name, "Dockerfile") {
-		return true
-	}
-	if ok, _ := path.Match("requirements*.txt", name); ok {
-		return true
-	}
-	return slices.Contains(codeExts, path.Ext(name))
+	return isRecipe(rel) || slices.Contains(codeExts, path.Ext(path.Base(rel)))
 }
 
 var codeExts = strings.Fields(".md .py .sh .R .r .toml .yml .yaml .lock .jl .c .cc .cpp .h .hpp .rs .go .lean .m .f90 .java .js .ts .cfg .ipynb")
@@ -339,7 +344,7 @@ func isReference(rel string) bool {
 	top, _, _ := strings.Cut(rel, "/")
 	if top == "environment" {
 		name := path.Base(rel)
-		for _, pat := range []string{"Dockerfile*", "requirements*", "*.lock", "docker-compose*", "compose*"} {
+		for _, pat := range []string{"Dockerfile*", "requirements*", "*requirements*.txt", "constraints*", "*constraints*.txt", "*.lock", "docker-compose*", "compose*"} {
 			if ok, _ := path.Match(pat, name); ok {
 				return true
 			}

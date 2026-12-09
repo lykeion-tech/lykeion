@@ -301,11 +301,71 @@ func TestIsRecipe(t *testing.T) {
 		"environment/Dockerfile": true, "tests/Dockerfile.gpu": true, "environment/requirements-dev.txt": true,
 		"environment/constraints.txt": true, "tests/requirements.lock": true, "solution/Cargo.lock": true,
 		"tests/test.sh": true, "solution/pyproject.toml": true,
+		"tests/pytest-json-ctrf.requirements.txt": true, "environment/getdist-requirements.txt": true, "tests/test-constraints.txt": true,
 		"README.md": false, "solution/run.py": false, "task.toml": false, "tests/test_outputs.py": false,
 	} {
 		if got := isRecipe(rel); got != want {
 			t.Errorf("isRecipe(%q) = %v", rel, got)
 		}
+	}
+}
+
+func TestSyncEmbedsAndRaisesEveryRecipeFile(t *testing.T) {
+	src := fixture(t, map[string]string{
+		"tests/Dockerfile":                        "COPY constraints.txt /tmp/constraints.txt\nCOPY pytest-json-ctrf.requirements.txt /opt/locks/\nRUN pip install pytest==8.4.1 --constraint /tmp/constraints.txt \\\n    && pip install --require-hashes -r /opt/locks/pytest-json-ctrf.requirements.txt\n",
+		"tests/constraints.txt":                   "pytest==8.4.1\n",
+		"tests/pytest-json-ctrf.requirements.txt": "pytest==8.4.1 \\\n    --hash=sha256:old\n",
+	})
+	dst := filepath.Join(t.TempDir(), "bundle")
+	if err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, testOverrides(nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]string{
+		"task/tests/constraints.txt":                   "pytest==9.0.3\n",
+		"task/tests/pytest-json-ctrf.requirements.txt": "pytest==9.0.3 \\\n    --hash=" + pytestWheel + " \\\n    --hash=" + pytestSdist + "\n",
+	} {
+		if got := bundleFile(t, dst, rel); got != want {
+			t.Errorf("%s = %q, want %q", rel, got, want)
+		}
+	}
+}
+
+func TestSyncFailsWhenADockerfileInstallsFromAListedFile(t *testing.T) {
+	src := fixture(t, map[string]string{
+		"tests/Dockerfile": "COPY deps.pins /tmp/deps.txt\nRUN pip install -r /tmp/deps.txt\n",
+		"tests/deps.pins":  "pytest==8.4.1\n",
+	})
+	dst := filepath.Join(t.TempDir(), "bundle")
+	err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, testOverrides(nil, nil))
+	if err == nil || !strings.Contains(err.Error(), "tests/Dockerfile installs from tests/deps.pins, which is not embedded") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(dst); err == nil {
+		t.Fatal("bundle written")
+	}
+}
+
+func TestUnembeddedRecipes(t *testing.T) {
+	files := []file{
+		{Path: "environment/Dockerfile", Embedded: true},
+		{Path: "environment/extra-requirements.txt", Embedded: false},
+		{Path: "environment/pins.cfg.in", Embedded: false},
+		{Path: "environment/data.bin", Embedded: false},
+		{Path: "tests/test.sh", Embedded: true},
+		{Path: "tests/locked.pins", Embedded: false},
+	}
+	bodies := map[string]string{
+		"environment/Dockerfile": "COPY pins.cfg.in data.bin /opt/\nRUN python -c 'import x' && pip install \\\n  -c /opt/pins.cfg.in numpy\nRUN sha256sum -c /opt/data.bin\n",
+		"tests/test.sh":          "uv pip install --requirement=locked.pins\n",
+	}
+	got := unembeddedRecipes(files, func(rel string) ([]byte, error) { return []byte(bodies[rel]), nil })
+	want := []string{
+		"environment/Dockerfile installs from environment/pins.cfg.in, which is not embedded",
+		"environment/extra-requirements.txt is a recipe file but is not embedded",
+		"tests/test.sh installs from tests/locked.pins, which is not embedded",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -490,6 +550,27 @@ func TestEveryOverrideIsAppliedToTheCommittedBundle(t *testing.T) {
 				t.Errorf("%s/%s/%s is not the override in overrides/files/%s", f.Bundle, root, f.Path, f.Replacement)
 			}
 		}
+	}
+}
+
+func TestTheCommittedBundleEmbedsEveryRecipeFile(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(committedBundle, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var idx struct{ Workflows []workflow }
+	if err := json.Unmarshal(b, &idx); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range idx.Workflows {
+		for _, p := range unembeddedRecipes(w.Files, func(rel string) ([]byte, error) {
+			return os.ReadFile(filepath.Join(committedBundle, w.Slug, "task", filepath.FromSlash(rel)))
+		}) {
+			t.Errorf("%s: %s", w.Slug, p)
+		}
+	}
+	if len(idx.Workflows) < 50 {
+		t.Fatalf("only %d workflows in index.json", len(idx.Workflows))
 	}
 }
 

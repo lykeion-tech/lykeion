@@ -3216,7 +3216,7 @@
         {
           "path": "environment/getdist-requirements.txt",
           "size": 94,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/input_checksums.sha256",
@@ -10560,7 +10560,7 @@
         {
           "path": "environment/constraints.txt",
           "size": 455,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/data/target_pattern.npy",
@@ -10630,7 +10630,7 @@
         {
           "path": "tests/constraints.txt",
           "size": 247,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/data/hidden_process_parameters.npz",
@@ -11498,8 +11498,8 @@
         },
         {
           "path": "tests/pytest-json-ctrf.requirements.txt",
-          "size": 670,
-          "embedded": false
+          "size": 755,
+          "embedded": true
         },
         {
           "path": "tests/scoring_policy.py",

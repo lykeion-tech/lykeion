@@ -149,15 +149,17 @@ func (ov overrides) apply(slug, rel string, body []byte) ([]byte, error) {
 	return ov.raisePins(slug, rel, body)
 }
 
+// recipePatterns name the files that install software. One list serves both
+// the copy (every recipe file is embedded, so nothing a Dockerfile installs
+// from is only listed) and the raise (pins are raised only in these files).
+var recipePatterns = []string{"Dockerfile*", "requirements*", "*requirements*.txt", "constraints*", "*constraints*.txt", "*.lock", "*.sh", "pyproject.toml"}
+
 // isRecipe reports whether a file is one that installs software, which is
 // where pins are raised. Code and prose that merely mention a version are left
 // as upstream wrote them; the floor check still looks at code.
 func isRecipe(rel string) bool {
 	name := path.Base(rel)
-	if name == "pyproject.toml" {
-		return true
-	}
-	for _, pat := range []string{"Dockerfile*", "requirements*", "constraints*", "*.lock", "*.sh"} {
+	for _, pat := range recipePatterns {
 		if ok, _ := path.Match(pat, name); ok {
 			return true
 		}
@@ -567,4 +569,83 @@ func readIfText(p string) ([]byte, error) {
 		return nil, err
 	}
 	return b, nil
+}
+
+var (
+	copyRE    = regexp.MustCompile(`(?i)^COPY\s+(.*)$`)
+	installRE = regexp.MustCompile(`(?:^|\s)(?:-r|-c|--requirements?|--constraints?)(?:=|\s+)([^\s"'\\;&|]+)`)
+)
+
+// unembeddedRecipes lists the recipe files of one bundle that are only listed:
+// any file the recipe patterns name, and any file a Dockerfile or shell
+// script installs from with -r/-c (followed through COPY). Each of those has
+// to be embedded, or its pins escape both the raise and the floor check.
+// read returns an embedded file's body by its path relative to task/.
+func unembeddedRecipes(files []file, read func(rel string) ([]byte, error)) []string {
+	listed := map[string]file{}
+	for _, f := range files {
+		listed[f.Path] = f
+	}
+	var out []string
+	for _, f := range files {
+		if isRecipe(f.Path) && !f.Embedded {
+			out = append(out, f.Path+" is a recipe file but is not embedded")
+		}
+	}
+	for _, f := range files {
+		base := path.Base(f.Path)
+		if !f.Embedded || !(strings.HasPrefix(base, "Dockerfile") || strings.HasSuffix(base, ".sh")) {
+			continue
+		}
+		body, err := read(f.Path)
+		if err != nil {
+			out = append(out, fmt.Sprintf("%s: %v", f.Path, err))
+			continue
+		}
+		dir := path.Dir(f.Path)
+		text := strings.ReplaceAll(string(body), "\\\n", " ")
+		copied := map[string]string{} // destination in the image -> source in the build context
+		for _, line := range strings.Split(text, "\n") {
+			m := copyRE.FindStringSubmatch(strings.TrimSpace(line))
+			if m == nil {
+				continue
+			}
+			var args []string
+			for _, a := range strings.Fields(m[1]) {
+				if !strings.HasPrefix(a, "--") {
+					args = append(args, a)
+				}
+			}
+			if len(args) < 2 {
+				continue
+			}
+			dst := args[len(args)-1]
+			for _, src := range args[:len(args)-1] {
+				if strings.HasSuffix(dst, "/") || len(args) > 2 {
+					copied[path.Join(dst, path.Base(src))] = src
+				} else {
+					copied[dst] = src
+				}
+			}
+		}
+		for _, line := range strings.Split(text, "\n") {
+			if !strings.Contains(line, "pip") && !strings.Contains(line, "uv ") {
+				continue
+			}
+			for _, m := range installRE.FindAllStringSubmatch(line, -1) {
+				ref := m[1]
+				if src, ok := copied[ref]; ok {
+					ref = src
+				}
+				for _, cand := range []string{path.Join(dir, ref), path.Join(dir, path.Base(ref))} {
+					if lf, ok := listed[cand]; ok && !lf.Embedded {
+						out = append(out, fmt.Sprintf("%s installs from %s, which is not embedded", f.Path, cand))
+						break
+					}
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
