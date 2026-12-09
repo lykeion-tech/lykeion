@@ -1,0 +1,116 @@
+{
+  "pins": [
+    {
+      "package": "pytest",
+      "version": "9.0.3",
+      "hashes": [
+        "sha256:2c5efc453d45394fdd706ade797c0a81091eccd1d6e4bccfcd476e2b8e0ab5d9",
+        "sha256:b86ada508af81d19edeb213c681b1d48246c1a91d304c6c81a427674c17eb91c"
+      ],
+      "reason": "pytest 8.4.1 (upstream test images) is flagged by OSV; 9.0.3 is the first fixed release. Collection results were compared for all 45 bundles that pin it."
+    },
+    {
+      "package": "pillow",
+      "version": "13.0.0",
+      "reason": "Every Pillow release below 13.0.0 carries open GHSA/OSV advisories fixed in 13.0.0 (needs Python 3.11 or newer)."
+    },
+    {
+      "package": "pip",
+      "version": "26.2",
+      "reason": "Upstream pins pip 24.0 (rv-astrometry-fitting), 24.2 (betalactam-multimodal-transfer); both are below the fixed release."
+    },
+    {
+      "package": "setuptools",
+      "version": "84.1.0",
+      "reason": "Raised in #83; upstream pins an older setuptools."
+    },
+    {
+      "package": "pypdf",
+      "version": "6.21.4",
+      "reason": "Raised in #83; upstream pins an older pypdf."
+    },
+    {
+      "package": "datasets",
+      "version": "5.0.1",
+      "reason": "Raised in #83; upstream pins an older datasets."
+    },
+    {
+      "package": "torch",
+      "version": "2.13.0",
+      "reason": "Upstream pins torch 2.3.1 / 2.4.1 / 2.5.1+cpu, which have open advisories. The +cpu local version suffix is kept."
+    },
+    {
+      "package": "torchvision",
+      "version": "0.28.0",
+      "reason": "The torchvision that matches torch 2.13.0 (cell-lineage-reconstruction pinned 0.19.1)."
+    },
+    {
+      "package": "transformers",
+      "version": "5.10.4",
+      "reason": "Raised in #83; upstream pins 4.45.2 in betalactam-multimodal-transfer."
+    },
+    {
+      "package": "huggingface-hub",
+      "version": "1.33.0",
+      "bundles": [
+        "animal-reid",
+        "betalactam-multimodal-transfer"
+      ],
+      "reason": "transformers 5.x needs huggingface-hub 1.x; the same version #83 used for animal-reid."
+    },
+    {
+      "package": "tokenizers",
+      "version": "0.22.2",
+      "bundles": [
+        "betalactam-multimodal-transfer"
+      ],
+      "reason": "transformers 5.10.4 needs tokenizers 0.22 to 0.23; 0.20.0 does not resolve."
+    },
+    {
+      "package": "accelerate",
+      "version": "1.16.0",
+      "bundles": [
+        "betalactam-multimodal-transfer"
+      ],
+      "reason": "transformers 5.x torch extra needs accelerate 1.1 or newer; 0.34.2 does not resolve."
+    },
+    {
+      "package": "sentencepiece",
+      "version": "0.2.1",
+      "bundles": [
+        "betalactam-multimodal-transfer"
+      ],
+      "reason": "sentencepiece 0.2.0 has an open OSV advisory (PYSEC-2026-1909) fixed in 0.2.1; it is a companion of the transformers bump in this bundle."
+    },
+    {
+      "package": "serde_json",
+      "version": "1.0.157",
+      "checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+      "reason": "Raised in #83 (Cargo.lock crate pin)."
+    }
+  ],
+  "files": [
+    {
+      "bundle": "animal-reid",
+      "path": "solution/helpers.py",
+      "upstream_sha256": "8949ee66094ebf6cd83d2bd36b92a27e68dcb0f11b6755dbe8f107b8228c55c4",
+      "replacement": "animal-reid/solution/helpers.py",
+      "reason": "#83: MiewID's remote modeling code predates transformers 5 (no post_init), so AutoModel.from_pretrained fails. Build the pinned class from its config and load the safetensors weights strictly."
+    },
+    {
+      "bundle": "tamp-skill-planning",
+      "path": "environment/sim/Dockerfile",
+      "upstream_sha256": "257ef97c84a0a017f160b77435a4b7c983ea20d67a9f6669154b78fbaba1553f",
+      "replacement": "tamp-skill-planning/environment/sim/Dockerfile",
+      "reason": "Pillow 13 needs Python 3.11, so the sim and verifier images move from python:3.10-slim to 3.11-slim. matplotlib 3.5.3 has no cp311 wheel, so it moves to 3.7.5, which needs contourpy; the layer is installed with --no-deps, so contourpy==1.3.2 is added. Both images are kept in lockstep."
+    },
+    {
+      "bundle": "tamp-skill-planning",
+      "path": "tests/Dockerfile",
+      "upstream_sha256": "e93bd762be642e0aa0aa1a8956fbab8d66743209ac9cfc8fb67bdee14a390f25",
+      "replacement": "tamp-skill-planning/tests/Dockerfile",
+      "reason": "Pillow 13 needs Python 3.11, so the sim and verifier images move from python:3.10-slim to 3.11-slim. matplotlib 3.5.3 has no cp311 wheel, so it moves to 3.7.5, which needs contourpy; the layer is installed with --no-deps, so contourpy==1.3.2 is added. Both images are kept in lockstep."
+    }
+  ],
+  "exceptions": []
+}

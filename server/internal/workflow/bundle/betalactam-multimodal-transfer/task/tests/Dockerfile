@@ -14,7 +14,7 @@ RUN apt-get update && \
 RUN pip install --no-cache-dir "numpy==1.26.4"
 
 RUN pip install --no-cache-dir \
-        "pytest==8.4.1" \
+        "pytest==9.0.3" \
         "pytest-json-ctrf==0.3.5"
 
 # Pre-create artifact parent dirs

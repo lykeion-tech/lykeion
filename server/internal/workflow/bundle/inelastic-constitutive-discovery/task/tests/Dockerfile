@@ -9,7 +9,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 RUN pip3 install --break-system-packages --no-cache-dir \
-    pytest==8.4.1 \
+    pytest==9.0.3 \
     pytest-json-ctrf==0.3.5
 
 RUN mkdir -p /tests /app/results /logs/verifier

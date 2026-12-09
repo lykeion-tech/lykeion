@@ -14,8 +14,8 @@ RUN pip install --no-cache-dir \
         rdkit==2026.3.4 \
         numpy==2.2.6 \
         scipy==1.16.1 \
-        Pillow==12.3.0 \
-        pytest==8.4.1
+        Pillow==13.0.0 \
+        pytest==9.0.3
 
 WORKDIR /app
 

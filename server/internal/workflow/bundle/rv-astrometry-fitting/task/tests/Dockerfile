@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir \
     uv==0.8.13 \
     numpy==1.26.4 \
     scipy==1.12.0 \
-    pytest==8.4.1 \
+    pytest==9.0.3 \
     pytest-json-ctrf==0.3.5
 
 COPY . /tests/

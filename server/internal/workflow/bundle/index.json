@@ -2070,7 +2070,7 @@
         },
         {
           "path": "environment/Dockerfile",
-          "size": 3885,
+          "size": 3886,
           "embedded": true
         },
         {
@@ -2253,7 +2253,7 @@
         },
         {
           "path": "environment/Dockerfile",
-          "size": 1256,
+          "size": 1257,
           "embedded": true
         },
         {
@@ -6089,7 +6089,7 @@
         },
         {
           "path": "environment/Dockerfile",
-          "size": 328,
+          "size": 329,
           "embedded": true
         },
         {
@@ -6199,7 +6199,7 @@
         },
         {
           "path": "tests/Dockerfile",
-          "size": 466,
+          "size": 467,
           "embedded": true
         },
         {
@@ -10554,13 +10554,13 @@
         },
         {
           "path": "environment/Dockerfile",
-          "size": 940,
+          "size": 941,
           "embedded": true
         },
         {
           "path": "environment/constraints.txt",
-          "size": 455,
-          "embedded": false
+          "size": 456,
+          "embedded": true
         },
         {
           "path": "environment/data/target_pattern.npy",
@@ -10630,7 +10630,7 @@
         {
           "path": "tests/constraints.txt",
           "size": 247,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/data/hidden_process_parameters.npz",
@@ -11824,7 +11824,7 @@
         },
         {
           "path": "tests/requirements.lock",
-          "size": 1519,
+          "size": 1604,
           "embedded": true
         },
         {
@@ -12371,7 +12371,7 @@
         },
         {
           "path": "tests/requirements.lock",
-          "size": 695,
+          "size": 774,
           "embedded": true
         },
         {
@@ -17488,7 +17488,7 @@
         },
         {
           "path": "tests/requirements.lock",
-          "size": 1677,
+          "size": 1762,
           "embedded": true
         },
         {
@@ -20818,7 +20818,7 @@
         },
         {
           "path": "environment/sim/Dockerfile",
-          "size": 3368,
+          "size": 3385,
           "embedded": true
         },
         {
@@ -20853,7 +20853,7 @@
         },
         {
           "path": "tests/Dockerfile",
-          "size": 3587,
+          "size": 3604,
           "embedded": true
         },
         {

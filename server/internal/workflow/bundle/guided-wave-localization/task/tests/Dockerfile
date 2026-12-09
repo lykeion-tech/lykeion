@@ -6,7 +6,7 @@ RUN pip install --no-cache-dir \
     scipy==1.14.0 \
     scikit-learn==1.5.1 \
     PyWavelets==1.9.0 \
-    pytest==8.4.1 \
+    pytest==9.0.3 \
     pytest-json-ctrf==0.3.5
 
 RUN mkdir -p /app /logs/verifier

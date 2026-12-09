@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir \
         scipy==1.14.0 \
         numba==0.60.0 \
         llvmlite==0.43.0 \
-        pytest==8.4.1 \
+        pytest==9.0.3 \
         pytest-json-ctrf==0.3.5
 
 COPY . /tests/

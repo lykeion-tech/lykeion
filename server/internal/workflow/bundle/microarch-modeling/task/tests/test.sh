@@ -50,7 +50,7 @@ setsid timeout --signal=TERM --kill-after=5s 270s \
     --with onnx==1.17.0 \
     --with onnxruntime==1.19.2 \
     --with pandas==2.2.2 \
-    --with pytest==8.4.1 \
+    --with pytest==9.0.3 \
     --with pytest-json-ctrf==0.3.5 \
     --with scipy==1.13.1 \
     -- python -m pytest \

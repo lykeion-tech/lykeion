@@ -1,6 +1,10 @@
 // Command sync-tbscience copies the released Terminal-Bench-Science tasks
 // from a local checkout into the server's workflow bundle. It only reads
 // the checkout: nothing in it is executed.
+//
+// The copy is not verbatim: overrides/ holds the local layer applied after it
+// (version floors for vulnerable pins, and a few replaced files), so a sync
+// keeps the security bumps made here. See overrides.go.
 package main
 
 import (
@@ -96,6 +100,14 @@ func main() {
 }
 
 func run(src, tag, dst string, out io.Writer) error {
+	ov, err := loadOverrides()
+	if err != nil {
+		return err
+	}
+	return runWith(src, tag, dst, out, ov)
+}
+
+func runWith(src, tag, dst string, out io.Writer, ov overrides) error {
 	if src == "" || tag == "" {
 		return errors.New("usage: sync-tbscience -src CHECKOUT [-tag TAG] [-dst BUNDLE]")
 	}
@@ -140,7 +152,7 @@ func run(src, tag, dst string, out io.Writer) error {
 		if !released[tt.Task.Name] {
 			return nil
 		}
-		w, err := bundleTask(filepath.Dir(p), tmp, tt)
+		w, err := bundleTask(filepath.Dir(p), tmp, tt, ov)
 		if err != nil {
 			problems = append(problems, tt.Task.Name+": "+err.Error())
 			return nil
@@ -157,6 +169,14 @@ func run(src, tag, dst string, out io.Writer) error {
 	if len(problems) > 0 {
 		slices.Sort(problems)
 		return fmt.Errorf("nothing changed; fix these first:\n  %s", strings.Join(problems, "\n  "))
+	}
+
+	below, err := ov.belowFloor(tmp)
+	if err != nil {
+		return err
+	}
+	if len(below) > 0 {
+		return fmt.Errorf("nothing changed; these pins are below their floor in overrides/pins.json:\n  %s", strings.Join(below, "\n  "))
 	}
 
 	slices.SortFunc(flows, func(a, b workflow) int { return strings.Compare(a.Slug, b.Slug) })
@@ -178,7 +198,7 @@ func run(src, tag, dst string, out io.Writer) error {
 }
 
 // bundleTask writes one task folder's task/ and skill/ trees under tmp.
-func bundleTask(dir, tmp string, tt taskFile) (workflow, error) {
+func bundleTask(dir, tmp string, tt taskFile, ov overrides) (workflow, error) {
 	slug := strings.TrimPrefix(tt.Task.Name, prefix)
 	m := tt.Metadata
 	if !slugRE.MatchString(slug) {
@@ -223,6 +243,11 @@ func bundleTask(dir, tmp string, tt taskFile) (workflow, error) {
 				return err
 			}
 			if f.Embedded = utf8.Valid(body) && !bytes.Contains(body, []byte{0}); f.Embedded {
+				upstream := len(body)
+				if body, err = ov.apply(slug, rel, body); err != nil {
+					return err
+				}
+				f.Size += int64(len(body) - upstream)
 				if rel == "task.toml" {
 					if body, err = withoutContacts(body); err != nil {
 						return err
@@ -294,14 +319,18 @@ func stringList(v any) []string {
 }
 
 // embeddable reports whether a file name is one of the recipe and code files
-// the bundle keeps; data files are only listed.
+// the bundle keeps; data files are only listed. Constraints files are kept
+// beside the requirements files, because a Dockerfile that installs with
+// --constraint is only right if both name the same versions.
 func embeddable(rel string) bool {
 	name := path.Base(rel)
 	if strings.HasPrefix(name, "Dockerfile") {
 		return true
 	}
-	if ok, _ := path.Match("requirements*.txt", name); ok {
-		return true
+	for _, pat := range []string{"requirements*.txt", "constraints*.txt"} {
+		if ok, _ := path.Match(pat, name); ok {
+			return true
+		}
 	}
 	return slices.Contains(codeExts, path.Ext(name))
 }
@@ -314,7 +343,7 @@ func isReference(rel string) bool {
 	top, _, _ := strings.Cut(rel, "/")
 	if top == "environment" {
 		name := path.Base(rel)
-		for _, pat := range []string{"Dockerfile*", "requirements*", "*.lock", "docker-compose*", "compose*"} {
+		for _, pat := range []string{"Dockerfile*", "requirements*", "constraints*", "*.lock", "docker-compose*", "compose*"} {
 			if ok, _ := path.Match(pat, name); ok {
 				return true
 			}

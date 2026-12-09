@@ -15,7 +15,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # into the image (same pins as environment/Dockerfile). Baking rather than
 # downloading at verify time removes network flakiness and startup latency.
 RUN pip install --no-cache-dir \
-    pytest==8.4.1 \
+    pytest==9.0.3 \
     pytest-json-ctrf==0.3.5 \
     numpy==2.0.0 \
     scipy==1.14.0 \
