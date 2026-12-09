@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { pageMetadata } from '../../seo';
 
-export const metadata: Metadata = { title: 'Terms of Service · Lykeion' };
+export const metadata: Metadata = pageMetadata({ title: 'Terms of Service · Lykeion', description: 'The terms of service for using Lykeion.', path: '/terms/' });
 
 export default function TermsPage() {
   return (

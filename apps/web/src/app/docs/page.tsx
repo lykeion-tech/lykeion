@@ -2,8 +2,9 @@ import type { Metadata } from 'next';
 import { articles } from './content';
 import { DocsShell } from './docs-shell';
 import { ArrowUpRight } from 'lucide-react';
+import { pageMetadata } from '../../seo';
 
-export const metadata: Metadata = { title: 'Documentation · Lykeion' };
+export const metadata: Metadata = pageMetadata({ title: 'Documentation · Lykeion', description: 'Guides for your Lykeion research workspace: studies, agents, Teams, evidence and connecting a machine.', path: '/docs/' });
 
 export default function DocsPage() {
   return <DocsShell articles={articles}>

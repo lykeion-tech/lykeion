@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { pageMetadata } from '../../seo';
 
-export const metadata: Metadata = { title: 'Privacy Policy · Lykeion' };
+export const metadata: Metadata = pageMetadata({ title: 'Privacy Policy · Lykeion', description: 'The Lykeion Privacy Policy.', path: '/privacy/' });
 
 export default function PrivacyPage() {
   return (

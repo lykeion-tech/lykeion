@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { comparisons } from '../content';
 import CompareShell from '../compare-shell';
 import '../comparison.css';
+import { pageMetadata } from '../../../seo';
 
 type Slug = keyof typeof comparisons;
 type Props = { params: Promise<{ slug: string }> };
@@ -11,7 +12,7 @@ export function generateStaticParams() { return Object.keys(comparisons).map(slu
 export async function generateMetadata({ params }: Props) {
   const { slug } = await params;
   const item = comparisons[slug as Slug];
-  return item ? { title: `${item.name} vs. Lykeion`, description: item.intro } : {};
+  return item ? pageMetadata({ title: `${item.name} vs. Lykeion`, description: item.intro, path: `/compare/${slug}/`, type: 'article' }) : {};
 }
 export default async function ComparisonPage({ params }: Props) {
   const { slug } = await params;

@@ -7,6 +7,7 @@ import { typedWord } from '../typing';
 import DashboardPreview from './dashboard-preview';
 import SiteFooter from './site-footer';
 import GetStarted from './get-started';
+import JsonLd from './json-ld';
 import { cliIconPaths } from '../../../../packages/cli-icons';
 import { providers } from '../../../../packages/providers';
 
@@ -97,7 +98,7 @@ export default function Home() {
     }
     void session(); return () => { live = false; };
   }, []);
-  return <><header className="site-header"><div className="nav-inner"><a className="brand" href="#top" aria-label="Lykeion home"><img src="/lykeion.svg" alt=""/></a><div className="nav-actions"><a className="github" href="https://github.com/lykeion-tech/lykeion" aria-label="Lykeion on GitHub"><img src="/github.svg" alt="" width="17" height="17"/> <span>GitHub</span></a><a className="nav-login" href={cta}>Log in</a><a className="pill primary" href={cta}>Get started</a></div></div></header>
+  return <><JsonLd/><header className="site-header"><div className="nav-inner"><a className="brand" href="#top" aria-label="Lykeion home"><img src="/lykeion.svg" alt=""/></a><div className="nav-actions"><a className="github" href="https://github.com/lykeion-tech/lykeion" aria-label="Lykeion on GitHub"><img src="/github.svg" alt="" width="17" height="17"/> <span>GitHub</span></a><a className="nav-login" href={cta}>Log in</a><a className="pill primary" href={cta}>Get started</a></div></div></header>
     <main id="top"><section className="hero"><div className="wrap"><h1>Research, better together.</h1><p>A workspace where agents carry out scientific work, evidence stays connected, and your lab can focus on <HeroPhrase/></p></div></section>
     <div className="works-with" aria-label={`Works with ${providers.map(p => p.name).join(', ')}`}><span>Works with</span><div className="works-with-track"><div className="works-with-marquee">{[0, 1].map(copy => <div className="works-with-set" key={copy} aria-hidden={copy === 1 || undefined}>{providers.map(p => <span className="works-with-provider" key={p.key}>{colorIcons.has(p.key) ? <img src={`/cli-icons/${p.key}.svg`} width="18" height="18" alt=""/> : <svg viewBox="0 0 24 24" width="18" height="18" fill={p.key === 'claude' ? '#D97757' : 'currentColor'} aria-hidden="true"><path d={cliIconPaths[p.key as keyof typeof cliIconPaths]}/></svg>}{p.name}</span>)}</div>)}</div></div></div>
     <div className="product-landscape"><section className="product-intro wrap"><h2>Lykeion</h2><p className="hero-origin"><strong>Designed</strong> and <strong>Engineered</strong> in 🇩🇰 by 🇮🇹 scholars</p><div className="download-buttons"><a className="pill primary" href="/download/">Download app</a><a className="pill demo-button" href="/contact-sales/">Book a demo</a></div></section>
