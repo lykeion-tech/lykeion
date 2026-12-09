@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, X, ListTodo, Bot, Brain, Link2, Maximize2 } from 'lucide-react';
 import { loadSession } from '../bridge';
 import { typedWord } from '../typing';
+import { registerWebMcpTools } from '../webmcp';
 import DashboardPreview from './dashboard-preview';
 import SiteFooter from './site-footer';
 import GetStarted from './get-started';
@@ -88,6 +89,7 @@ export default function Home() {
     const timer = window.setTimeout(() => setActive(i => (i + 1) % cases.length), 10000);
     return () => window.clearTimeout(timer);
   }, [active, canAnimate, casesVisible, rotationKey]);
+  useEffect(() => registerWebMcpTools(), []);
   const [cta, setCta] = useState('/app/#/signin');
   useEffect(() => {
     let live = true;
