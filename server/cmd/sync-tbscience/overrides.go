@@ -152,7 +152,18 @@ func (ov overrides) apply(slug, rel string, body []byte) ([]byte, error) {
 // recipePatterns name the files that install software. One list serves both
 // the copy (every recipe file is embedded, so nothing a Dockerfile installs
 // from is only listed) and the raise (pins are raised only in these files).
-var recipePatterns = []string{"Dockerfile*", "requirements*", "*requirements*.txt", "constraints*", "*constraints*.txt", "*.lock", "*.sh", "pyproject.toml"}
+var recipePatterns = []string{
+	"Dockerfile*", "*.sh",
+	// pip and uv
+	"requirements*", "*requirements*.txt", "constraints*", "*constraints*.txt", "pyproject.toml", "setup.py", "setup.cfg",
+	// lock files of every kind: requirements.lock, poetry.lock, uv.lock, Cargo.lock, conda-linux-64.lock, renv.lock ...
+	"*.lock", "*lock*.txt",
+	// conda, mamba, micromamba
+	"environment*.yml", "environment*.yaml", "*conda*.yml", "*conda*.yaml",
+	// pipenv, poetry, pixi, npm, Cargo, Go, Lean (lake), R
+	"Pipfile*", "pixi.toml", "package.json", "package-lock.json", "Cargo.toml", "go.mod", "go.sum",
+	"lake-manifest.json", "lean-toolchain", "DESCRIPTION",
+}
 
 // isRecipe reports whether a file is one that installs software, which is
 // where pins are raised. Code and prose that merely mention a version are left
@@ -370,6 +381,8 @@ type finding struct {
 var (
 	// condaRE matches a conda explicit lock URL: .../pillow-12.1.1-py311_0.conda
 	condaRE = regexp.MustCompile(`/([^/\s#]+)-([^-/\s#]+)-[^-/\s#]+\.(?:conda|tar\.bz2)\b`)
+	// condaYAMLRE matches a conda environment file pin: "  - pillow=12.1.1".
+	condaYAMLRE = regexp.MustCompile(`(?m)^\s*-\s*([A-Za-z0-9_.-]+)\s*=\s*(` + versionRE + `)`)
 	// fromRE matches a Dockerfile base image that fixes the Python version.
 	fromRE = regexp.MustCompile(`(?im)^\s*FROM\s+(?:--platform=\S+\s+)?(python|ubuntu):([0-9]+\.[0-9]+)`)
 	// clauseRE matches one version clause of a range spec.
@@ -476,6 +489,13 @@ func (ov overrides) scanText(slug, rel, text, dockerfiles string) []finding {
 				add(pn, "%s==%s needs Python %s or newer, but the image is Python %s", pn.Package, m[3], pn.RequiresPython, image)
 			}
 		}
+		if ext := path.Ext(rel); ext == ".yml" || ext == ".yaml" {
+			for _, m := range condaYAMLRE.FindAllStringSubmatch(text, -1) {
+				if normName(m[1]) == normName(pn.Package) && compareVersions(m[2], pn.Version) < 0 {
+					add(pn, "%s=%s (conda environment) is below %s", pn.Package, m[2], pn.Version)
+				}
+			}
+		}
 		for _, m := range condaRE.FindAllStringSubmatch(text, -1) {
 			if normName(m[1]) == normName(pn.Package) && compareVersions(m[2], pn.Version) < 0 {
 				add(pn, "%s-%s (conda lock) is below %s", pn.Package, m[2], pn.Version)
@@ -572,8 +592,16 @@ func readIfText(p string) ([]byte, error) {
 }
 
 var (
-	copyRE    = regexp.MustCompile(`(?i)^COPY\s+(.*)$`)
-	installRE = regexp.MustCompile(`(?:^|\s)(?:-r|-c|--requirements?|--constraints?)(?:=|\s+)([^\s"'\\;&|]+)`)
+	copyRE = regexp.MustCompile(`(?i)^(?:COPY|ADD)\s+(.*)$`)
+	// pipRefRE is a file pip or uv installs from: -r/-c and their long forms,
+	// and uv's --with-requirements.
+	pipRefRE = regexp.MustCompile(`(?:^|\s)(?:-r|-c|--requirements?|--constraints?|--with-requirements)(?:=|\s+)([^\s"'\\;&|]+)`)
+	// condaRefRE is a file conda, mamba or micromamba installs from:
+	// create/install --file, and env create/update -f.
+	condaRefRE = regexp.MustCompile(`(?:^|\s)(?:-f|--file)(?:=|\s+)([^\s"'\\;&|]+)`)
+	condaCmdRE = regexp.MustCompile(`(?:^|[\s/])(?:conda|mamba|micromamba)\s`)
+	pipCmdRE   = regexp.MustCompile(`(?:^|[\s/])(?:pip3?|uv)\s`)
+	segmentRE  = regexp.MustCompile(`&&|\|\||;|\|`)
 )
 
 // unembeddedRecipes lists the recipe files of one bundle that are only listed:
@@ -629,18 +657,24 @@ func unembeddedRecipes(files []file, read func(rel string) ([]byte, error)) []st
 			}
 		}
 		for _, line := range strings.Split(text, "\n") {
-			if !strings.Contains(line, "pip") && !strings.Contains(line, "uv ") {
-				continue
-			}
-			for _, m := range installRE.FindAllStringSubmatch(line, -1) {
-				ref := m[1]
-				if src, ok := copied[ref]; ok {
-					ref = src
+			for _, seg := range segmentRE.Split(line, -1) {
+				var refs [][]string
+				switch {
+				case condaCmdRE.MatchString(seg):
+					refs = condaRefRE.FindAllStringSubmatch(seg, -1)
+				case pipCmdRE.MatchString(seg):
+					refs = pipRefRE.FindAllStringSubmatch(seg, -1)
 				}
-				for _, cand := range []string{path.Join(dir, ref), path.Join(dir, path.Base(ref))} {
-					if lf, ok := listed[cand]; ok && !lf.Embedded {
-						out = append(out, fmt.Sprintf("%s installs from %s, which is not embedded", f.Path, cand))
-						break
+				for _, m := range refs {
+					ref := m[1]
+					if src, ok := copied[ref]; ok {
+						ref = src
+					}
+					for _, cand := range []string{path.Join(dir, ref), path.Join(dir, path.Base(ref))} {
+						if lf, ok := listed[cand]; ok && !lf.Embedded {
+							out = append(out, fmt.Sprintf("%s installs from %s, which is not embedded", f.Path, cand))
+							break
+						}
 					}
 				}
 			}

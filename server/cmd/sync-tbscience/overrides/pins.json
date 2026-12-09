@@ -153,6 +153,24 @@
       "package": "setuptools",
       "path": "*/pymeep-linux-64.lock",
       "reason": "Conda explicit lock (pymeep-linux-64.lock, three copies) pins setuptools 84.0.0 and can't be raised by a text rewrite. It needs a lock regeneration; tracked in #86."
+    },
+    {
+      "bundle": "stereo-dem-icesat2",
+      "package": "pip",
+      "path": "*/conda-lock.txt",
+      "reason": "Conda explicit lock: stereo-dem-icesat2's environment/conda-lock.txt and tests/conda-lock.txt pins pip 25.0.1 and can't be raised by a text rewrite (mamba create --file). It needs a lock regeneration; tracked in #86."
+    },
+    {
+      "bundle": "stereo-dem-icesat2",
+      "package": "setuptools",
+      "path": "*/conda-lock.txt",
+      "reason": "Conda explicit lock: stereo-dem-icesat2's environment/conda-lock.txt and tests/conda-lock.txt pins setuptools 75.8.2 and can't be raised by a text rewrite (mamba create --file). It needs a lock regeneration; tracked in #86."
+    },
+    {
+      "bundle": "stereo-dem-icesat2",
+      "package": "pytest",
+      "path": "tests/conda-lock.txt",
+      "reason": "Conda explicit lock: stereo-dem-icesat2's tests/conda-lock.txt pins pytest 8.4.1 and can't be raised by a text rewrite (mamba create --file). It needs a lock regeneration; tracked in #86."
     }
   ]
 }

@@ -344,7 +344,7 @@ func isReference(rel string) bool {
 	top, _, _ := strings.Cut(rel, "/")
 	if top == "environment" {
 		name := path.Base(rel)
-		for _, pat := range []string{"Dockerfile*", "requirements*", "*requirements*.txt", "constraints*", "*constraints*.txt", "*.lock", "docker-compose*", "compose*"} {
+		for _, pat := range []string{"Dockerfile*", "requirements*", "*requirements*.txt", "constraints*", "*constraints*.txt", "*.lock", "*lock*.txt", "docker-compose*", "compose*"} {
 			if ok, _ := path.Match(pat, name); ok {
 				return true
 			}

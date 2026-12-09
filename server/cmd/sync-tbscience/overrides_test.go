@@ -302,6 +302,10 @@ func TestIsRecipe(t *testing.T) {
 		"environment/constraints.txt": true, "tests/requirements.lock": true, "solution/Cargo.lock": true,
 		"tests/test.sh": true, "solution/pyproject.toml": true,
 		"tests/pytest-json-ctrf.requirements.txt": true, "environment/getdist-requirements.txt": true, "tests/test-constraints.txt": true,
+		"tests/conda-lock.txt": true, "environment/environment.yml": true, "environment/conda-env.yaml": true, "Pipfile": true, "Pipfile.lock": true,
+		"poetry.lock": true, "uv.lock": true, "environment/project/lake-manifest.json": true, "environment/project/lean-toolchain": true,
+		"environment/data/HBVhelper/DESCRIPTION": true, "solution/runner/Cargo.toml": true, "environment/setup.py": true,
+		"environment/data/spec.json": false, "environment/data/unlocked.csv": false,
 		"README.md": false, "solution/run.py": false, "task.toml": false, "tests/test_outputs.py": false,
 	} {
 		if got := isRecipe(rel); got != want {
@@ -345,6 +349,40 @@ func TestSyncFailsWhenADockerfileInstallsFromAListedFile(t *testing.T) {
 	}
 }
 
+func TestSyncEmbedsACondaLockAndFloorChecksIt(t *testing.T) {
+	lock := "@EXPLICIT\nhttps://conda.anaconda.org/conda-forge/noarch/pytest-8.4.1-pyhd8ed1ab_0.conda\n"
+	src := fixture(t, map[string]string{
+		"tests/Dockerfile":     "FROM condaforge/miniforge3:24.11.3-2\nCOPY conda-lock.txt /tmp/conda-lock.txt\nRUN mamba create -y -n verifier --file /tmp/conda-lock.txt && mamba clean -afy\n",
+		"tests/conda-lock.txt": lock,
+	})
+	dst := filepath.Join(t.TempDir(), "bundle")
+	err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, testOverrides(nil, nil))
+	if err == nil || !strings.Contains(err.Error(), "tests/conda-lock.txt: pytest-8.4.1 (conda lock) is below 9.0.3") {
+		t.Fatalf("err = %v", err)
+	}
+	ov := testOverrides(nil, nil)
+	ov.Exceptions = []exception{{Bundle: "protein-fold", Package: "pytest", Path: "tests/conda-lock.txt", Reason: "t"}}
+	if err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, ov); err != nil {
+		t.Fatal(err)
+	}
+	if got := bundleFile(t, dst, "task/tests/conda-lock.txt"); got != lock {
+		t.Errorf("conda-lock.txt = %q", got)
+	}
+}
+
+func TestBelowFloorReadsCondaEnvironmentFiles(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "e/task/environment/environment.yml", "dependencies:\n  - python=3.11\n  - pillow=12.1.1\n  - pytest==9.0.3\n  - pip:\n    - torch==2.5.1\n")
+	got, err := testOverrides(nil, nil).belowFloor(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "e/task/environment/environment.yml: pillow=12.1.1 (conda environment) is below 13.0.0\ne/task/environment/environment.yml: torch==2.5.1 is below 2.13.0"
+	if strings.Join(got, "\n") != want {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), want)
+	}
+}
+
 func TestUnembeddedRecipes(t *testing.T) {
 	files := []file{
 		{Path: "environment/Dockerfile", Embedded: true},
@@ -353,16 +391,25 @@ func TestUnembeddedRecipes(t *testing.T) {
 		{Path: "environment/data.bin", Embedded: false},
 		{Path: "tests/test.sh", Embedded: true},
 		{Path: "tests/locked.pins", Embedded: false},
+		{Path: "tests/Dockerfile", Embedded: true},
+		{Path: "tests/verifier.pkgs", Embedded: false},
+		{Path: "tests/env.spec", Embedded: false},
+		{Path: "tests/uvpins", Embedded: false},
+		{Path: "tests/scratch.tmp", Embedded: false},
 	}
 	bodies := map[string]string{
 		"environment/Dockerfile": "COPY pins.cfg.in data.bin /opt/\nRUN python -c 'import x' && pip install \\\n  -c /opt/pins.cfg.in numpy\nRUN sha256sum -c /opt/data.bin\n",
-		"tests/test.sh":          "uv pip install --requirement=locked.pins\n",
+		"tests/test.sh":          "uv pip install --requirement=locked.pins\nuv run --with-requirements uvpins pytest\n",
+		"tests/Dockerfile":       "ADD verifier.pkgs /tmp/v.txt\nCOPY env.spec /opt/\nRUN micromamba create -y -n v -f /tmp/v.txt && rm -f /opt/scratch.tmp \\\n && mamba env update -n v --file=/opt/env.spec\n",
 	}
 	got := unembeddedRecipes(files, func(rel string) ([]byte, error) { return []byte(bodies[rel]), nil })
 	want := []string{
 		"environment/Dockerfile installs from environment/pins.cfg.in, which is not embedded",
 		"environment/extra-requirements.txt is a recipe file but is not embedded",
+		"tests/Dockerfile installs from tests/env.spec, which is not embedded",
+		"tests/Dockerfile installs from tests/verifier.pkgs, which is not embedded",
 		"tests/test.sh installs from tests/locked.pins, which is not embedded",
+		"tests/test.sh installs from tests/uvpins, which is not embedded",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
