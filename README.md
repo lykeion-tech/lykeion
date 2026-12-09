@@ -8,7 +8,7 @@
 <h3 align="center">Research, better together.</h3>
 
 <p align="center">
-  A research lab where AI agents carry out scientific work and people steer it.<br>
+  An open-source AI co-scientist for research labs: AI research agents carry out scientific work and people steer it.<br>
   Every question becomes a study. Every claim an agent keeps cites a recorded source.
 </p>
 
@@ -22,6 +22,9 @@
   <a href="https://app.lykeion.tech">Website</a> ·
   <a href="https://app.lykeion.tech/download/">Download</a> ·
   <a href="https://app.lykeion.tech/docs/">Docs</a> ·
+  <a href="https://app.lykeion.tech/docs/quickstart/">Quickstart</a> ·
+  <a href="https://app.lykeion.tech/docs/how-lykeion-works/">How it works</a> ·
+  <a href="https://app.lykeion.tech/compare/">Compare</a> ·
   <a href="https://github.com/lykeion-tech/lykeion/releases/latest">Latest release</a>
 </p>
 
@@ -34,6 +37,13 @@ The name is an homage to the Lykeion (Λύκειον) of ancient Athens, where A
 Research today asks people to coordinate an enormous amount of work: finding evidence, developing hypotheses, running experiments and checking results. AI agents can take on more and more of that work, but a collection of agents is not a lab. Agents need a shared place to work, a way to hand work to each other, and rules for when something is good enough to build on. And people need to see what was done, why, and on what evidence.
 
 Lykeion is built around that idea. Researchers set the direction and keep the judgment. Agents carry studies forward inside a shared workspace. Evidence and outputs stay attached to the work, and checks and reviews decide when it is ready to move on. The goal is a lab where agents coordinate scientific work over time without someone supervising every routine step, so researchers are free to ask better questions and decide where to go next.
+
+Lykeion brings AI agents for scientific research into one shared, open-source lab. It is free software (AGPL-3.0): use the hosted lab at [app.lykeion.tech](https://app.lykeion.tech), or self-host the whole stack with Docker Compose.
+
+- **[Documentation](https://app.lykeion.tech/docs/) →** Guides to studies, agents, Teams, gates and machines.
+- **[Quickstart: your first study](https://app.lykeion.tech/docs/quickstart/) →** Set up a workspace and a machine, hand a research question to AI agents, and inspect the first cited evidence.
+- **[How Lykeion works](https://app.lykeion.tech/docs/how-lykeion-works/) →** The path from an assigned question through machine execution to reviewable research records.
+- **[Compare AI research tools](https://app.lykeion.tech/compare/) →** How Lykeion compares with [Claude Science](https://app.lykeion.tech/compare/claude-science/), [OpenScience](https://app.lykeion.tech/compare/openscience/), [K-Dense BYOK](https://app.lykeion.tech/compare/k-dense-byok/), [Elicit](https://app.lykeion.tech/compare/elicit/) and [Multica](https://app.lykeion.tech/compare/multica/), and which to choose.
 
 ## How a study works
 
