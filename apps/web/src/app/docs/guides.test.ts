@@ -68,7 +68,7 @@ describe('hosted setup and actual study controls', () => {
       expect(text, slug).toContain('desktop app');
       expect(text, slug).toContain('prebuilt CLI');
       expect(text.indexOf('desktop app'), slug).toBeLessThan(
-        text.indexOf('Go 1.26') < 0 ? text.length : text.indexOf('Go 1.26'),
+        text.indexOf('Go 1.27.4') < 0 ? text.length : text.indexOf('Go 1.27.4'),
       );
       expect(text, slug).not.toContain('Machine setup currently requires Go');
     }
