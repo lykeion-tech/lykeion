@@ -182,5 +182,8 @@
         ]
       }
     }
-  ]
+  ],
+  "_meta": {
+    "tech.lykeion/ai-catalog": "https://app.lykeion.tech/.well-known/ai-catalog.json"
+  }
 }

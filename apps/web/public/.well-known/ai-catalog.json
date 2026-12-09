@@ -1,0 +1,15 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:lykeion.tech:mcp:sources",
+      "type": "application/mcp-server-card+json",
+      "url": "https://app.lykeion.tech/.well-known/mcp/server-card.json"
+    },
+    {
+      "identifier": "urn:air:lykeion.tech:mcp:lab",
+      "type": "application/mcp-server-card+json",
+      "url": "https://app.lykeion.tech/.well-known/mcp/lab/server-card.json"
+    }
+  ]
+}
