@@ -100,7 +100,7 @@ func TestGoogleBrowserSignIn(t *testing.T) {
 	s := googleServer(t, true, "google-subject-1")
 	state, c := start(t, s, "")
 	resp := callback(t, s, state, "good", c)
-	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/" {
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/app/" {
 		t.Fatalf("%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	var session string

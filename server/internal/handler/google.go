@@ -254,8 +254,8 @@ func (h *H) googleCallbackFlow(w http.ResponseWriter, r *http.Request, allowDesk
 	http.Redirect(w, r, h.dashboardURL(), http.StatusFound)
 }
 
-// dashboardURL is where a browser sign-in lands: the dashboard, which may sit
-// beside a landing page rather than at the site's root.
+// dashboardURL is where a browser sign-in lands. PUBLIC_URL is the site root
+// (the landing page); the dashboard is served under /app/.
 func (h *H) dashboardURL() string {
-	return h.PublicURL + "/"
+	return h.PublicURL + "/app/"
 }
