@@ -61,7 +61,7 @@
     "@types/node": "^24.0.0",
     "@types/three": "0.186.0",
     "@vitejs/plugin-vue": "^6.0.4",
-    "electron": "44.9.1",
+    "electron": "44.10.0",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
