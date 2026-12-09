@@ -88,71 +88,71 @@
     {
       "bundle": "betalactam-multimodal-transfer",
       "package": "torch",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.4.1 -> 2.13.0 goes with transformers 5 and its companion pins; installs, the ChemBERTa checkpoint load and a forward pass worked, the oracle and verifier didn't finish."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.4.1 -> 2.13.0 goes with transformers 5 and its companion pins; installs, the ChemBERTa checkpoint load and a forward pass worked, the oracle and verifier didn't finish."
     },
     {
       "bundle": "betalactam-multimodal-transfer",
       "package": "transformers",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. transformers 4.45.2 -> 5.10.4 needs tokenizers 0.22.2, huggingface-hub 1.33.0, accelerate 1.16.0 and sentencepiece 0.2.1 (PYSEC-2026-1909) to move with it."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. transformers 4.45.2 -> 5.10.4 needs tokenizers 0.22.2, huggingface-hub 1.33.0, accelerate 1.16.0 and sentencepiece 0.2.1 (PYSEC-2026-1909) to move with it."
     },
     {
       "bundle": "betalactam-multimodal-transfer",
       "package": "pip",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. pip 24.2 -> 26.2 travels with the rest of this bundle's recipe."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. pip 24.2 -> 26.2 travels with the rest of this bundle's recipe."
     },
     {
       "bundle": "inverse-lithography",
       "package": "torch",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.3.1 -> 2.13.0. The Dockerfile and environment/constraints.txt stay on 2.3.1 together."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.3.1 -> 2.13.0. The Dockerfile and environment/constraints.txt stay on 2.3.1 together."
     },
     {
       "bundle": "inverse-lithography",
       "package": "pillow",
       "path": "environment/constraints.txt",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). environment/constraints.txt pins Pillow 12.3.0 next to torch 2.3.1; Pillow 13 with torch 2.3.1 has not been run through the oracle and verifier, so it moves with the deferred torch bump."
+      "reason": "Deferred to #86. environment/constraints.txt pins Pillow 12.3.0 next to torch 2.3.1; Pillow 13 with torch 2.3.1 has not been run through the oracle and verifier, so it moves with the deferred torch bump."
     },
     {
       "bundle": "cell-lineage-reconstruction",
       "package": "torch",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.4.1 -> 2.13.0 with cellpose 3.1.0 and trackastra 0.3.0. The image is Ubuntu 22.04 (Python 3.10), so its unpinned Pillow also stays below 13."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.4.1 -> 2.13.0 with cellpose 3.1.0 and trackastra 0.3.0. The image is Ubuntu 22.04 (Python 3.10), so its unpinned Pillow also stays below 13."
     },
     {
       "bundle": "cell-lineage-reconstruction",
       "package": "torchvision",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torchvision 0.19.1 -> 0.28.0 goes with the torch bump."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torchvision 0.19.1 -> 0.28.0 goes with the torch bump."
     },
     {
       "bundle": "hysteretic-aquifer-control",
       "package": "torch",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.5.1+cpu -> 2.13.0+cpu; the oracle run was still in progress when it was stopped."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.5.1+cpu -> 2.13.0+cpu; the oracle run was still in progress when it was stopped."
     },
     {
       "bundle": "rv-astrometry-fitting",
       "package": "pip",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. pip 24.0 -> 26.2; the install and imports worked but the oracle and verifier were not run."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. pip 24.0 -> 26.2; the install and imports worked but the oracle and verifier were not run."
     },
     {
       "bundle": "tamp-skill-planning",
       "package": "pillow",
-      "reason": "Deferred from #84 (split requested in the PR review; the follow-up issue is Repo Guard's to file). The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. Pillow 13 needs Python 3.11, so the sim and verifier images would move from python:3.10-slim to 3.11-slim and matplotlib from 3.5.3 to 3.7.5 (plus contourpy). The oracle finished but the verifier's simulation replay (test_success_threshold) did not. A Pillow floor on a Python 3.10 image would fail the floor check, so this stays an exception until the image moves."
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. Pillow 13 needs Python 3.11, so the sim and verifier images would move from python:3.10-slim to 3.11-slim and matplotlib from 3.5.3 to 3.7.5 (plus contourpy). The oracle finished but the verifier's simulation replay (test_success_threshold) did not. A Pillow floor on a Python 3.10 image would fail the floor check, so this stays an exception until the image moves."
     },
     {
       "bundle": "cmb-cross-inference",
       "package": "pillow",
       "path": "environment/conda-linux-64.lock",
-      "reason": "Conda explicit lock: environment/conda-linux-64.lock pins pillow 12.1.1 and can't be raised by a text rewrite. It needs a lock regeneration (upstream or here). The Pillow pins in this bundle's Dockerfiles are raised as usual."
+      "reason": "Conda explicit lock: environment/conda-linux-64.lock pins pillow 12.1.1 and can't be raised by a text rewrite. It needs a lock regeneration; tracked in #86. The Pillow pins in this bundle's Dockerfiles are raised as usual."
     },
     {
       "bundle": "leaky-bloch-meep",
       "package": "pillow",
       "path": "*/pymeep-linux-64.lock",
-      "reason": "Conda explicit lock (pymeep-linux-64.lock, three copies) pins pillow 12.3.0 and can't be raised by a text rewrite. It needs a lock regeneration."
+      "reason": "Conda explicit lock (pymeep-linux-64.lock, three copies) pins pillow 12.3.0 and can't be raised by a text rewrite. It needs a lock regeneration; tracked in #86."
     },
     {
       "bundle": "leaky-bloch-meep",
       "package": "setuptools",
       "path": "*/pymeep-linux-64.lock",
-      "reason": "Conda explicit lock (pymeep-linux-64.lock, three copies) pins setuptools 84.0.0 and can't be raised by a text rewrite. It needs a lock regeneration."
+      "reason": "Conda explicit lock (pymeep-linux-64.lock, three copies) pins setuptools 84.0.0 and can't be raised by a text rewrite. It needs a lock regeneration; tracked in #86."
     }
   ]
 }
