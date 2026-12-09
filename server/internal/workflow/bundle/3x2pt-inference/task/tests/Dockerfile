@@ -2,7 +2,7 @@
 FROM python:3.13-slim-bookworm
 
 RUN pip install --no-cache-dir \
-    pytest==8.4.1 \
+    pytest==9.0.3 \
     pytest-json-ctrf==0.3.5 \
     numpy==2.4.6 \
     scipy==1.16.0 \

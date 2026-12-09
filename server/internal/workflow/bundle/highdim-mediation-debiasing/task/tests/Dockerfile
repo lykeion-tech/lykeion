@@ -38,7 +38,7 @@ ENV PATH="/opt/verifier-venv/bin:${PATH}"
 RUN pip install --no-cache-dir \
     numpy==1.26.4 \
     pandas==2.2.2 \
-    pytest==8.4.1 \
+    pytest==9.0.3 \
     pytest-json-ctrf==0.3.5
 
 RUN useradd --create-home --uid 50001 --shell /usr/sbin/nologin submission \

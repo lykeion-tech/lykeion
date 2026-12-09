@@ -3216,7 +3216,7 @@
         {
           "path": "environment/getdist-requirements.txt",
           "size": 94,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/input_checksums.sha256",
@@ -4586,7 +4586,7 @@
         {
           "path": "environment/data/lake-manifest.json",
           "size": 3158,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/data/lakefile.lean",
@@ -4596,7 +4596,7 @@
         {
           "path": "environment/data/lean-toolchain",
           "size": 29,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "instruction.md",
@@ -4721,7 +4721,7 @@
         {
           "path": "tests/seed/lake-manifest.json",
           "size": 3158,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/seed/lakefile.lean",
@@ -4731,7 +4731,7 @@
         {
           "path": "tests/seed/lean-toolchain",
           "size": 29,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/test.sh",
@@ -5035,7 +5035,7 @@
         {
           "path": "environment/project/lake-manifest.json",
           "size": 3151,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/project/lakefile.toml",
@@ -5045,7 +5045,7 @@
         {
           "path": "environment/project/lean-toolchain",
           "size": 25,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "instruction.md",
@@ -5095,7 +5095,7 @@
         {
           "path": "tests/project/lake-manifest.json",
           "size": 3151,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/project/lakefile.toml",
@@ -5105,7 +5105,7 @@
         {
           "path": "tests/project/lean-toolchain",
           "size": 25,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/test.sh",
@@ -5687,7 +5687,7 @@
         {
           "path": "environment/data/HBVhelper/DESCRIPTION",
           "size": 333,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/data/HBVhelper/NAMESPACE",
@@ -5762,7 +5762,7 @@
         {
           "path": "tests/HBVhelper/DESCRIPTION",
           "size": 333,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/HBVhelper/NAMESPACE",
@@ -10560,7 +10560,7 @@
         {
           "path": "environment/constraints.txt",
           "size": 455,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/data/target_pattern.npy",
@@ -10630,7 +10630,7 @@
         {
           "path": "tests/constraints.txt",
           "size": 247,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/data/hidden_process_parameters.npz",
@@ -11498,8 +11498,8 @@
         },
         {
           "path": "tests/pytest-json-ctrf.requirements.txt",
-          "size": 670,
-          "embedded": false
+          "size": 755,
+          "embedded": true
         },
         {
           "path": "tests/scoring_policy.py",
@@ -11824,7 +11824,7 @@
         },
         {
           "path": "tests/requirements.lock",
-          "size": 1519,
+          "size": 1604,
           "embedded": true
         },
         {
@@ -12371,7 +12371,7 @@
         },
         {
           "path": "tests/requirements.lock",
-          "size": 695,
+          "size": 774,
           "embedded": true
         },
         {
@@ -15019,7 +15019,7 @@
         {
           "path": "environment/lake-manifest.json",
           "size": 3118,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/lakefile.toml",
@@ -15029,7 +15029,7 @@
         {
           "path": "environment/lean-toolchain",
           "size": 25,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "instruction.md",
@@ -15384,7 +15384,7 @@
         {
           "path": "tests/golden_env/lake-manifest.json",
           "size": 3118,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/golden_env/lakefile.toml",
@@ -15394,7 +15394,7 @@
         {
           "path": "tests/golden_env/lean-toolchain",
           "size": 25,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/test.sh",
@@ -16308,7 +16308,7 @@
         {
           "path": "environment/GameProof/lake-manifest.json",
           "size": 3143,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/GameProof/lakefile.toml",
@@ -16318,7 +16318,7 @@
         {
           "path": "environment/GameProof/lean-toolchain",
           "size": 25,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "instruction.md",
@@ -16403,7 +16403,7 @@
         {
           "path": "tests/verifier-project/lake-manifest.json",
           "size": 3143,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/verifier-project/lakefile.toml",
@@ -16413,7 +16413,7 @@
         {
           "path": "tests/verifier-project/lean-toolchain",
           "size": 25,
-          "embedded": false
+          "embedded": true
         }
       ]
     },
@@ -17488,7 +17488,7 @@
         },
         {
           "path": "tests/requirements.lock",
-          "size": 1677,
+          "size": 1762,
           "embedded": true
         },
         {
@@ -18256,7 +18256,7 @@
         {
           "path": "environment/conda-lock.txt",
           "size": 23088,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "environment/data.sha256",
@@ -18306,7 +18306,7 @@
         {
           "path": "tests/conda-lock.txt",
           "size": 20133,
-          "embedded": false
+          "embedded": true
         },
         {
           "path": "tests/glacier_outlines.geojson",

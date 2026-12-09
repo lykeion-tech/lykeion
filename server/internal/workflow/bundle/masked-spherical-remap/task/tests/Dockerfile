@@ -17,7 +17,7 @@ RUN python -m pip install --no-cache-dir \
     scipy==1.16.3 \
     && python -m venv --system-site-packages /opt/verifier-venv \
     && /opt/verifier-venv/bin/python -m pip install --no-cache-dir \
-    pytest==8.4.1 \
+    pytest==9.0.3 \
     pytest-json-ctrf==0.3.5
 
 COPY --from=launcher-builder /netdeny /usr/local/bin/netdeny

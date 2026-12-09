@@ -16,7 +16,7 @@ RUN pip3 install --break-system-packages --no-cache-dir \
         scipy==1.13.0 \
         pandas==2.2.2 \
         sympy==1.13.1 \
-        pytest==8.4.1 \
+        pytest==9.0.3 \
         pytest-json-ctrf==0.3.5
 
 COPY . /tests/

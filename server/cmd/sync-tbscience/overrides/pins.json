@@ -1,0 +1,176 @@
+{
+  "pins": [
+    {
+      "package": "pytest",
+      "version": "9.0.3",
+      "hashes": [
+        "sha256:2c5efc453d45394fdd706ade797c0a81091eccd1d6e4bccfcd476e2b8e0ab5d9",
+        "sha256:b86ada508af81d19edeb213c681b1d48246c1a91d304c6c81a427674c17eb91c"
+      ],
+      "reason": "pytest 8.4.1 (upstream test images) is flagged by OSV; 9.0.3 is the first fixed release. Collection results were compared for all 45 bundles that pin it.",
+      "requires_python": "3.10"
+    },
+    {
+      "package": "pillow",
+      "version": "13.0.0",
+      "reason": "Every Pillow release below 13.0.0 carries open GHSA/OSV advisories fixed in 13.0.0. Pillow 13 needs Python 3.11 or newer.",
+      "requires_python": "3.11"
+    },
+    {
+      "package": "pip",
+      "version": "26.2",
+      "reason": "Upstream pins pip 24.0 (rv-astrometry-fitting) and 24.2 (betalactam-multimodal-transfer); both are exceptions for now."
+    },
+    {
+      "package": "setuptools",
+      "version": "84.1.0",
+      "reason": "Raised in #83; upstream pins an older setuptools."
+    },
+    {
+      "package": "pypdf",
+      "version": "6.21.4",
+      "reason": "Raised in #83; upstream pins an older pypdf."
+    },
+    {
+      "package": "datasets",
+      "version": "5.0.1",
+      "reason": "Raised in #83; upstream pins an older datasets."
+    },
+    {
+      "package": "torch",
+      "version": "2.13.0",
+      "reason": "Upstream pins torch 2.3.1 / 2.4.1 / 2.5.1+cpu, which have open advisories. The +cpu local suffix is kept. Bundles whose oracle and verifier haven't run on 2.13 are listed in exceptions.",
+      "requires_python": "3.10"
+    },
+    {
+      "package": "torchvision",
+      "version": "0.28.0",
+      "reason": "The torchvision that matches torch 2.13.0."
+    },
+    {
+      "package": "transformers",
+      "version": "5.10.4",
+      "reason": "Raised in #83 for animal-reid; upstream pins 4.45.2 in betalactam-multimodal-transfer, which is an exception for now.",
+      "requires_python": "3.10"
+    },
+    {
+      "package": "huggingface-hub",
+      "version": "1.33.0",
+      "bundles": [
+        "animal-reid"
+      ],
+      "reason": "transformers 5.x needs huggingface-hub 1.x; the version #83 used for animal-reid."
+    },
+    {
+      "package": "serde_json",
+      "version": "1.0.157",
+      "checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+      "reason": "Raised in #83 (Cargo.lock crate pin)."
+    }
+  ],
+  "files": [
+    {
+      "bundle": "animal-reid",
+      "path": "solution/helpers.py",
+      "upstream_sha256": "8949ee66094ebf6cd83d2bd36b92a27e68dcb0f11b6755dbe8f107b8228c55c4",
+      "replacement": "animal-reid/solution/helpers.py",
+      "reason": "#83: MiewID's remote modeling code predates transformers 5 (no post_init), so AutoModel.from_pretrained fails. Build the pinned class from its config and load the safetensors weights strictly."
+    },
+    {
+      "bundle": "certified-sparse-regression",
+      "path": "README.md",
+      "upstream_sha256": "9f4e0e79ff4d14b24b5123d3e290656eb74b21f387008b8716c4868f7f8f53ff",
+      "replacement": "certified-sparse-regression/README.md",
+      "reason": "The README names the verifier's pytest pin; prose is not raised, so this keeps it in step with tests/Dockerfile (pytest 9.0.3)."
+    }
+  ],
+  "exceptions": [
+    {
+      "bundle": "betalactam-multimodal-transfer",
+      "package": "torch",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.4.1 -> 2.13.0 goes with transformers 5 and its companion pins; installs, the ChemBERTa checkpoint load and a forward pass worked, the oracle and verifier didn't finish."
+    },
+    {
+      "bundle": "betalactam-multimodal-transfer",
+      "package": "transformers",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. transformers 4.45.2 -> 5.10.4 needs tokenizers 0.22.2, huggingface-hub 1.33.0, accelerate 1.16.0 and sentencepiece 0.2.1 (PYSEC-2026-1909) to move with it."
+    },
+    {
+      "bundle": "betalactam-multimodal-transfer",
+      "package": "pip",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. pip 24.2 -> 26.2 travels with the rest of this bundle's recipe."
+    },
+    {
+      "bundle": "inverse-lithography",
+      "package": "torch",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.3.1 -> 2.13.0. The Dockerfile and environment/constraints.txt stay on 2.3.1 together."
+    },
+    {
+      "bundle": "inverse-lithography",
+      "package": "pillow",
+      "path": "environment/constraints.txt",
+      "reason": "Deferred to #86. environment/constraints.txt pins Pillow 12.3.0 next to torch 2.3.1; Pillow 13 with torch 2.3.1 has not been run through the oracle and verifier, so it moves with the deferred torch bump."
+    },
+    {
+      "bundle": "cell-lineage-reconstruction",
+      "package": "torch",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.4.1 -> 2.13.0 with cellpose 3.1.0 and trackastra 0.3.0. The image is Ubuntu 22.04 (Python 3.10), so its unpinned Pillow also stays below 13."
+    },
+    {
+      "bundle": "cell-lineage-reconstruction",
+      "package": "torchvision",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torchvision 0.19.1 -> 0.28.0 goes with the torch bump."
+    },
+    {
+      "bundle": "hysteretic-aquifer-control",
+      "package": "torch",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. torch 2.5.1+cpu -> 2.13.0+cpu; the oracle run was still in progress when it was stopped."
+    },
+    {
+      "bundle": "rv-astrometry-fitting",
+      "package": "pip",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. pip 24.0 -> 26.2; the install and imports worked but the oracle and verifier were not run."
+    },
+    {
+      "bundle": "tamp-skill-planning",
+      "package": "pillow",
+      "reason": "Deferred to #86. The oracle and verifier have not run to completion on the bumped version (no Docker on the box where the bump was prepared), so the bundle stays on its upstream pin. Pillow 13 needs Python 3.11, so the sim and verifier images would move from python:3.10-slim to 3.11-slim and matplotlib from 3.5.3 to 3.7.5 (plus contourpy). The oracle finished but the verifier's simulation replay (test_success_threshold) did not. A Pillow floor on a Python 3.10 image would fail the floor check, so this stays an exception until the image moves."
+    },
+    {
+      "bundle": "cmb-cross-inference",
+      "package": "pillow",
+      "path": "environment/conda-linux-64.lock",
+      "reason": "Conda explicit lock: environment/conda-linux-64.lock pins pillow 12.1.1 and can't be raised by a text rewrite. It needs a lock regeneration; tracked in #86. The Pillow pins in this bundle's Dockerfiles are raised as usual."
+    },
+    {
+      "bundle": "leaky-bloch-meep",
+      "package": "pillow",
+      "path": "*/pymeep-linux-64.lock",
+      "reason": "Conda explicit lock (pymeep-linux-64.lock, three copies) pins pillow 12.3.0 and can't be raised by a text rewrite. It needs a lock regeneration; tracked in #86."
+    },
+    {
+      "bundle": "leaky-bloch-meep",
+      "package": "setuptools",
+      "path": "*/pymeep-linux-64.lock",
+      "reason": "Conda explicit lock (pymeep-linux-64.lock, three copies) pins setuptools 84.0.0 and can't be raised by a text rewrite. It needs a lock regeneration; tracked in #86."
+    },
+    {
+      "bundle": "stereo-dem-icesat2",
+      "package": "pip",
+      "path": "*/conda-lock.txt",
+      "reason": "Conda explicit lock: stereo-dem-icesat2's environment/conda-lock.txt and tests/conda-lock.txt pins pip 25.0.1 and can't be raised by a text rewrite (mamba create --file). It needs a lock regeneration; tracked in #86."
+    },
+    {
+      "bundle": "stereo-dem-icesat2",
+      "package": "setuptools",
+      "path": "*/conda-lock.txt",
+      "reason": "Conda explicit lock: stereo-dem-icesat2's environment/conda-lock.txt and tests/conda-lock.txt pins setuptools 75.8.2 and can't be raised by a text rewrite (mamba create --file). It needs a lock regeneration; tracked in #86."
+    },
+    {
+      "bundle": "stereo-dem-icesat2",
+      "package": "pytest",
+      "path": "tests/conda-lock.txt",
+      "reason": "Conda explicit lock: stereo-dem-icesat2's tests/conda-lock.txt pins pytest 8.4.1 and can't be raised by a text rewrite (mamba create --file). It needs a lock regeneration; tracked in #86."
+    }
+  ]
+}

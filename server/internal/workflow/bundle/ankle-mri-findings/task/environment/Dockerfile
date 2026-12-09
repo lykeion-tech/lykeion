@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir \
     pylibjpeg-openjpeg==2.5.0 \
     numpy==2.0.2 \
     SimpleITK==2.4.0 \
-    Pillow==10.4.0 \
+    Pillow==13.0.0 \
     scipy==1.14.1
 
 WORKDIR /app

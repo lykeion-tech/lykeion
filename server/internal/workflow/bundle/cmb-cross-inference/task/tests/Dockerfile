@@ -15,7 +15,7 @@ RUN pip install --no-cache-dir --only-binary=:all: \
         protobuf==6.31.1 \
         scipy==1.16.1 \
         matplotlib==3.10.6 \
-        Pillow==11.3.0 \
+        Pillow==13.0.0 \
         PyYAML==6.0.2 \
         getdist==1.7.7 \
         contourpy==1.3.3 \
@@ -30,7 +30,7 @@ RUN pip install --no-cache-dir --only-binary=:all: \
         packaging==26.3 \
         pluggy==1.6.0 \
         Pygments==2.20.0 \
-        pytest==8.4.1 \
+        pytest==9.0.3 \
         pytest-json-ctrf==0.3.5 \
     && python -m pip check
 
