@@ -14,7 +14,7 @@ export function generateStaticParams() { return Object.keys(comparisons).map(slu
 export async function generateMetadata({ params }: Props) {
   const { slug } = await params;
   const item = comparisons[slug as ComparisonSlug];
-  return item ? pageMetadata({ title: item.title, description: item.intro, path: comparePath(slug as ComparisonSlug), type: 'article' }) : {};
+  return item ? pageMetadata({ title: item.seoTitle, description: item.seoDescription, path: comparePath(slug as ComparisonSlug), type: 'article' }) : {};
 }
 export default async function ComparisonPage({ params }: Props) {
   const { slug: raw } = await params;

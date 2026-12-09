@@ -8,7 +8,7 @@ import { JsonLdScript } from '../json-ld';
 import './comparison.css';
 import { pageMetadata } from '../../seo';
 
-export const metadata = pageMetadata({ title: compareIndex.title, description: compareIndex.intro, path: '/compare/' });
+export const metadata = pageMetadata({ title: compareIndex.seoTitle, description: compareIndex.seoDescription, path: '/compare/' });
 
 const slugs = Object.keys(comparisons) as ComparisonSlug[];
 
