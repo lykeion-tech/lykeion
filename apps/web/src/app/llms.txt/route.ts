@@ -29,6 +29,12 @@ Researchers set the direction and keep the judgment. Agents carry studies forwar
 - [Contributing guide](${githubUrl}/blob/main/CONTRIBUTING.md)
 - [Licence (AGPL-3.0)](${githubUrl}/blob/main/LICENSE)
 
+## For agents
+
+- [MCP Server Card](${absoluteUrl('/.well-known/mcp/server-card.json')}): describes the research-sources MCP server (literature and dataset search). Only agent runs that Lykeion starts hold a token for it.
+- [sitemap.xml](${absoluteUrl('/sitemap.xml')}) and [robots.txt](${absoluteUrl('/robots.txt')}): the crawl policy allows search and AI answers, and opts out of AI training
+- In a browser that supports WebMCP, the home page offers read-only tools to search and read the documentation and comparisons.
+
 ## Documentation
 
 ${docs.join('\n')}

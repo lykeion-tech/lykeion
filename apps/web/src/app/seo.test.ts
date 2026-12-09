@@ -1,20 +1,47 @@
 import { expect, it } from 'vitest';
-import robots from './robots';
+import { GET as robots } from './robots.txt/route';
+import { robotsTxt, contentSignal } from '../robots';
 import sitemap from './sitemap';
 import { GET as llms } from './llms.txt/route';
 import { pageMetadata } from '../seo';
 import { articles } from './docs/content';
 
+// Reads robots.txt the way a crawler does: blank-line separated groups of "Field: value" lines.
+function parseRobots(text: string) {
+  const groups = text.trim().split(/\n\s*\n/).map(block => block.split('\n').map(line => {
+    const at = line.indexOf(':');
+    return [line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim()] as const;
+  }));
+  return groups.map(lines => ({
+    agents: lines.filter(([key]) => key === 'user-agent').map(([, value]) => value),
+    allow: lines.filter(([key]) => key === 'allow').map(([, value]) => value),
+    disallow: lines.filter(([key]) => key === 'disallow').map(([, value]) => value),
+    signals: lines.filter(([key]) => key === 'content-signal').map(([, value]) => value),
+    sitemaps: lines.filter(([key]) => key === 'sitemap').map(([, value]) => value),
+  }));
+}
+
 it('keeps private routes out of every robots group, including the AI crawlers', () => {
-  const { rules, sitemap: map } = robots();
-  const groups = Array.isArray(rules) ? rules : [rules];
-  const agents = groups.map(group => group.userAgent);
+  const groups = parseRobots(robotsTxt()).filter(group => group.agents.length);
+  const agents = groups.flatMap(group => group.agents);
   for (const bot of ['*', 'GPTBot', 'ClaudeBot', 'PerplexityBot', 'Google-Extended']) expect(agents).toContain(bot);
   for (const group of groups) {
-    expect(group.allow).toBe('/');
-    expect(group.disallow).toEqual(expect.arrayContaining(['/app/', '/api/', '/auth/']));
+    expect(group.allow).toEqual(['/']);
+    expect(group.disallow).toEqual(expect.arrayContaining(['/app/', '/api/', '/auth/', '/mcp/']));
   }
-  expect(map).toBe('https://app.lykeion.tech/sitemap.xml');
+});
+
+it('declares a Content-Signal for every group and the sitemap', () => {
+  const groups = parseRobots(robotsTxt());
+  expect(contentSignal).toBe('search=yes, ai-input=yes, ai-train=no');
+  for (const group of groups.filter(group => group.agents.length)) expect(group.signals).toEqual([contentSignal]);
+  expect(groups.flatMap(group => group.sitemaps)).toEqual(['https://app.lykeion.tech/sitemap.xml']);
+});
+
+it('serves robots.txt as plain text', async () => {
+  const response = robots();
+  expect(response.headers.get('Content-Type')).toMatch(/^text\/plain/);
+  expect(await response.text()).toBe(robotsTxt());
 });
 
 it('lists the public routes and every docs article in the sitemap, and nothing private', () => {
