@@ -8,6 +8,8 @@ import sitemap from './sitemap';
 import { GET as llms } from './llms.txt/route';
 import { compareIndex, comparisons, type ComparisonSlug } from './compare/content';
 import { comparisonGraph, compareIndexGraph } from './compare/structured-data';
+import { generateMetadata } from './compare/[slug]/page';
+import { metadata as compareIndexMetadata } from './compare/page';
 import { jsonLdText } from './json-ld';
 import { articles } from './docs/content';
 
@@ -87,6 +89,65 @@ describe.each(slugs)('the %s comparison page', slug => {
     const faq = data['@graph'].find((n: { '@type': string }) => n['@type'] === 'FAQPage');
     expect(faq.mainEntity.map((q: { name: string }) => q.name)).toEqual(item.faq.map(([question]) => question));
     expect(faq.mainEntity.every((q: { acceptedAnswer: { text: string } }) => q.acceptedAnswer.text.length > 20)).toBe(true);
+  });
+});
+
+type Crumb = { '@type': string; position: number; name: string; item: string };
+type Breadcrumbs = { '@type': string; name: string; itemListElement: Crumb[] };
+const breadcrumbList = (data: { '@graph': { '@type': string | string[] }[] }) =>
+  data['@graph'].find(node => node['@type'] === 'BreadcrumbList') as unknown as Breadcrumbs;
+
+// Google's rich results need a name and an absolute item URL on every ListItem; the list's own name is what
+// URL Inspection shows instead of "Unnamed item".
+function expectNamedBreadcrumbs(list: Breadcrumbs, trail: [string, string][]) {
+  expect(list.name).toBe(trail.map(([name]) => name).join(' > '));
+  expect(list.itemListElement).toHaveLength(trail.length);
+  list.itemListElement.forEach((crumb, i) => {
+    expect(crumb['@type']).toBe('ListItem');
+    expect(crumb.position).toBe(i + 1);
+    expect(crumb.name.trim()).not.toBe('');
+    expect(new URL(crumb.item).protocol).toBe('https:');
+    expect([crumb.name, crumb.item]).toEqual([trail[i][0], `https://app.lykeion.tech${trail[i][1]}`]);
+  });
+}
+
+describe('compare breadcrumbs', () => {
+  it('names every item on the index page', () => {
+    const [data] = jsonLd(renderToStaticMarkup(<CompareIndex />));
+    expectNamedBreadcrumbs(breadcrumbList(data), [['Lykeion', '/'], ['Compare', '/compare/']]);
+  });
+
+  it.each(slugs)('names every item on the %s page', async slug => {
+    const [data] = jsonLd(await page(slug));
+    expectNamedBreadcrumbs(breadcrumbList(data), [['Lykeion', '/'], ['Compare', '/compare/'], [`${comparisons[slug].name} vs. Lykeion`, `/compare/${slug}/`]]);
+  });
+});
+
+describe('compare SEO title and description', () => {
+  const entries = [
+    ['index', compareIndex] as const,
+    ...slugs.map(slug => [slug, comparisons[slug]] as const),
+  ];
+
+  it.each(entries)('%s fits in a search result (title <= 60, description <= 155 characters)', (_, entry) => {
+    expect([...entry.seoTitle].length).toBeLessThanOrEqual(60);
+    expect([...entry.seoDescription].length).toBeLessThanOrEqual(155);
+    expect(entry.seoTitle.trim()).not.toBe('');
+    expect(entry.seoDescription.trim()).not.toBe('');
+  });
+
+  it('uses the SEO fields, not the H1, for <title>, description, Open Graph and Twitter', async () => {
+    const check = (meta: { title?: unknown; description?: unknown; openGraph?: unknown; twitter?: unknown }, entry: { seoTitle: string; seoDescription: string }) => {
+      expect(meta.title).toBe(entry.seoTitle);
+      expect(meta.description).toBe(entry.seoDescription);
+      expect(meta.openGraph).toMatchObject({ title: entry.seoTitle, description: entry.seoDescription });
+      expect(meta.twitter).toMatchObject({ title: entry.seoTitle, description: entry.seoDescription });
+    };
+    check(compareIndexMetadata, compareIndex);
+    for (const slug of slugs) {
+      check(await generateMetadata({ params: Promise.resolve({ slug }) }), comparisons[slug]);
+      expect(await page(slug)).toContain(`<h1>${renderToStaticMarkup(<>{comparisons[slug].title}</>)}</h1>`);
+    }
   });
 });
 

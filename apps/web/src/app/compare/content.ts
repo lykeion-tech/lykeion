@@ -8,10 +8,14 @@ export type Comparison = {
   name: string;
   maker: string;
   icon: string;
-  /** H1 and <title>. */
+  /** The on-page H1 and the Article headline. */
   title: string;
-  /** Meta description, also the llms.txt and WebMCP summary. */
+  /** Summary for the index list, llms.txt, WebMCP and the Article description. */
   intro: string;
+  /** The <title>, og:title and twitter:title. Kept to 60 characters so search results show it whole. */
+  seoTitle: string;
+  /** The meta, og: and twitter: description. Kept to 155 characters so search results show it whole. */
+  seoDescription: string;
   /** The first paragraph: a direct answer that names both products and who each is for. */
   lede: string;
   overviewTitle: string;
@@ -43,6 +47,8 @@ export const comparisons = {
     source: 'https://claude.com/science', sourceLabel: 'Claude: Claude Science (beta)',
     title: 'Claude Science vs. Lykeion: an open-source, self-hostable alternative',
     intro: 'Claude Science is Anthropic’s AI workbench, in beta on paid Claude plans. Lykeion is an open-source (AGPL-3.0), self-hostable alternative built around shared studies.',
+    seoTitle: 'Open-source Claude Science alternative you can self-host',
+    seoDescription: 'Want an AI science workbench you run yourself? Lykeion is open source (AGPL-3.0) and self-hosted, with Claude Code and other agents carrying gated studies.',
     lede: 'Claude Science is Anthropic’s AI workbench for scientists, available in beta on paid Claude plans (Pro, Max, Ultra, Team and Enterprise). Lykeion is the open-source (AGPL-3.0), self-hostable alternative: a shared research workspace where studies move through Grounding, Hypotheses, Experimentation and Validation, run by the agent CLIs you already use, such as Claude Code and Codex. Choose Claude Science for an integrated, Anthropic-hosted analysis workbench; choose Lykeion when your lab wants to run the software itself and steer agents through gated studies.',
     overviewTitle: 'A hosted workbench and an open-source lab.', tableTitle: 'How the tools compare.',
     summary: 'Claude Science runs in Claude. A coordinating agent works with specialist agents, analysis skills and scientific databases, and a reviewer agent checks citations and calculations. Lykeion organizes research around a shared workspace and a study board, where agents work across stages and people steer the work. Lykeion does not ship a model: its daemon drives agent CLIs, Claude Code included, inside the operating system’s sandbox.',
@@ -81,6 +87,8 @@ export const comparisons = {
     source: 'https://github.com/synthetic-sciences/OpenScience', sourceLabel: 'OpenScience (synthetic-sciences/OpenScience): repository and README',
     title: 'OpenScience vs. Lykeion: two open-source research workspaces',
     intro: 'OpenScience (openscience.sh) is an Apache 2.0 AI research workbench that runs on your machine. Lykeion is an AGPL-3.0, self-hostable lab where agents share studies.',
+    seoTitle: 'OpenScience vs Lykeion: open-source AI research agents',
+    seoDescription: 'Both are open source. Pick OpenScience for an agent bench on your own machine, or Lykeion for a shared, self-hosted lab where agents carry gated studies.',
     lede: 'Both are open source. OpenScience, made by Synthetic Sciences at openscience.sh, is released under the Apache License 2.0; Lykeion is released under the GNU AGPL v3 (AGPL-3.0). OpenScience is an agent workbench that runs on your machine against a project folder, with a wide choice of models. Lykeion is a shared, self-hostable workspace where a lab coordinates several agents through studies with review gates.',
     overviewTitle: 'Which OpenScience this page means.', tableTitle: 'Workspaces side by side.',
     summary: 'This page compares the OpenScience workbench from Synthetic Sciences, published at openscience.sh with its source at github.com/synthetic-sciences/OpenScience. Other projects use similar names; they are not covered here. OpenScience describes itself as a research agent with a workbench around it: it plans, gathers evidence, runs code and experiments, and hands back results you can check. Lykeion brings agents and researchers together in a workspace where studies move through research stages.',
@@ -116,6 +124,8 @@ export const comparisons = {
     source: 'https://github.com/K-Dense-AI/k-dense-byok', sourceLabel: 'K-Dense BYOK: repository and README',
     title: 'K-Dense BYOK vs. Lykeion: a local co-scientist and a shared lab',
     intro: 'K-Dense BYOK is an MIT-licensed AI co-scientist that runs on your own computer. Lykeion is an AGPL-3.0, self-hostable lab where agents and people share studies.',
+    seoTitle: 'K-Dense BYOK vs Lykeion: local co-scientist or shared lab',
+    seoDescription: 'K-Dense BYOK is a private AI co-scientist for one researcher. Lykeion is an open-source, self-hostable lab where your team steers agents through studies.',
     lede: 'Both are open source. K-Dense BYOK, from K-Dense, is an MIT-licensed desktop research assistant called Kady that runs on your own computer with the model you choose, and keeps a provenance record the agent cannot write to. Lykeion, under the AGPL-3.0, is a shared, self-hostable workspace that runs the agent CLIs you already use and moves studies through review gates. Choose BYOK for a private, single-researcher bench; choose Lykeion for a lab that shares studies.',
     overviewTitle: 'A local co-scientist and a connected lab.', tableTitle: 'Comparing hosting, teamwork and review.',
     summary: 'K-Dense BYOK runs its Kady research assistant locally and supports provider keys, AI subscriptions and local models. Projects, conversations and results live in ordinary folders on your machine. Lykeion connects agent CLIs on machines to a shared workspace and organizes research as studies.',
@@ -154,6 +164,8 @@ export const comparisons = {
     source: 'https://elicit.com/pricing', sourceLabel: 'Elicit: pricing and plans',
     title: 'Elicit and Lykeion: literature review and agent-led studies',
     intro: 'Elicit is a hosted tool for paper search and systematic reviews. Lykeion is an open-source (AGPL-3.0), self-hostable workspace where agents carry a whole study.',
+    seoTitle: 'Elicit and Lykeion: from literature review to full study',
+    seoDescription: 'Finished your review in Elicit? Lykeion’s open-source AI research agents carry the study that follows, from hypotheses to experiments and validation.',
     lede: 'Elicit and Lykeion do different jobs, so most labs would use them together rather than pick one. Elicit is a hosted research assistant for searching papers, writing reports and running systematic reviews with screening and data extraction. Lykeion is an open-source (AGPL-3.0), self-hostable workspace where agents carry a study from grounding through hypotheses and experiments to validation. Use Elicit for the review; use Lykeion for the study that follows.',
     overviewTitle: 'From published evidence to a study.', tableTitle: 'Evidence workflows side by side.',
     summary: 'Elicit offers paper search, research reports, a research agent and a dedicated systematic review workflow. Lykeion organizes agent work across a study board, with shared projects for experiments and writing.',
@@ -187,6 +199,8 @@ export const comparisons = {
     source: 'https://github.com/multica-ai/multica', sourceLabel: 'Multica: repository and README',
     title: 'Multica vs. Lykeion: a coding-agent workspace and a research lab',
     intro: 'Multica is a team workspace for coding agents. Lykeion is an open-source (AGPL-3.0), self-hostable workspace where agents carry scientific studies.',
+    seoTitle: 'Multica vs Lykeion: agent teamwork for science, not code',
+    seoDescription: 'Like Multica’s shared agent board but doing research? Lykeion brings it to science: open source, self-hosted, with citation checks and review gates.',
     lede: 'Multica and Lykeion share an idea: a team board where the agent CLIs you already use pick up work on your own machines. Multica is built for engineering teams running coding agents on issues, pull requests and scheduled checks. Lykeion, open source (AGPL-3.0) and self-hostable, applies the idea to science: agents carry studies through Grounding, Hypotheses, Experimentation and Validation, with citation checks and review gates. If you are shipping software, look at Multica; if you are running research, look at Lykeion.',
     overviewTitle: 'The same shape, a different job.', tableTitle: 'Workspaces side by side.',
     summary: 'Multica connects coding agents such as Claude Code, Codex and Antigravity to a shared board. Issues move through statuses, and moving an issue hands it to that step’s agent or teammate. Lykeion connects supported agent CLIs to a shared research workspace, where studies move through scientific stages and a stage advances only when its gate passes.',
@@ -226,6 +240,8 @@ export type ComparisonSlug = keyof typeof comparisons;
 export const compareIndex = {
   title: 'Compare AI research tools: how to choose',
   intro: 'How the open-source (AGPL-3.0), self-hostable Lykeion compares with Claude Science, OpenScience, K-Dense BYOK, Elicit and Multica, and which to choose.',
+  seoTitle: 'Compare AI research agent tools: which one to choose',
+  seoDescription: 'Lykeion, the open-source AI co-scientist, vs Claude Science, OpenScience, K-Dense BYOK, Elicit and Multica: what each does best and which fits your lab.',
   published: modified,
   modified,
   choose: [

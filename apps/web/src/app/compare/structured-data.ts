@@ -6,9 +6,14 @@ const indexPath = '/compare/';
 
 export const comparePath = (slug: ComparisonSlug) => `/compare/${slug}/`;
 
+// Each ListItem carries its own name and absolute item URL. Google labels the list itself by the BreadcrumbList's
+// `name`, and URL Inspection shows "Unnamed item" without one, so the list is named after its trail too.
 function breadcrumbs(trail: [string, string][]) {
+  const [, current] = trail[trail.length - 1];
   return {
     '@type': 'BreadcrumbList',
+    '@id': `${absoluteUrl(current)}#breadcrumb`,
+    name: trail.map(([name]) => name).join(' > '),
     itemListElement: trail.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: absoluteUrl(path) })),
   };
 }
