@@ -1,0 +1,148 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  "name": "tech.lykeion/lab",
+  "title": "Lykeion lab memory",
+  "version": "1",
+  "description": "Search and read a Lykeion workspace's lab records and lessons, for Aristotle agent runs.",
+  "websiteUrl": "https://app.lykeion.tech/",
+  "repository": {
+    "url": "https://github.com/lykeion-tech/lykeion",
+    "source": "github",
+    "subfolder": "server/internal/labmemory"
+  },
+  "icons": [
+    {
+      "src": "https://app.lykeion.tech/lykeion.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://app.lykeion.tech/mcp/lab",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "A run token that starts with ltk_ and carries the aristotle:ask scope. Lykeion issues one to each Aristotle agent run it starts and revokes it when the run settles. There is no sign-up, OAuth or API key for outside clients, so this endpoint is not open to third-party use.",
+          "isRequired": true,
+          "isSecret": true,
+          "value": "Bearer {run_token}",
+          "variables": {
+            "run_token": {
+              "description": "The ltk_ run token of a Lykeion Aristotle agent run.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
+      ],
+      "supportedProtocolVersions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26",
+        "2024-11-05"
+      ]
+    }
+  ],
+  "_meta": {
+    "tech.lykeion/ai-catalog": "https://app.lykeion.tech/.well-known/ai-catalog.json"
+  },
+  "serverInfo": {
+    "name": "lyk_lab",
+    "title": "Lykeion lab memory",
+    "version": "1"
+  },
+  "protocolVersion": "2025-06-18",
+  "documentationUrl": "https://app.lykeion.tech/docs/",
+  "transport": {
+    "type": "streamable-http",
+    "endpoint": "https://app.lykeion.tech/mcp/lab"
+  },
+  "capabilities": {
+    "tools": {
+      "listChanged": true
+    },
+    "logging": {}
+  },
+  "authentication": {
+    "required": true,
+    "schemes": [
+      "bearer"
+    ],
+    "description": "A run token that starts with ltk_ and carries the aristotle:ask scope. Lykeion issues one to each Aristotle agent run it starts and revokes it when the run settles. There is no sign-up, OAuth or API key for outside clients, so this endpoint is not open to third-party use."
+  },
+  "tools": [
+    {
+      "name": "search",
+      "description": "Find lab records and lessons by meaning. Open results with read to see the evidence.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "links",
+      "description": "Follow a lab record's links by page. Start from workspace:context with directory studies, proposals (saved to To-do, not started) or lessons when search is unavailable. Pass next_after as after until it is absent, even when a page has no visible hits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string",
+            "description": "For workspace:context, studies (default), proposals or lessons."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Page size, 1 to 20; defaults to 20."
+          },
+          "after": {
+            "type": "string",
+            "description": "Pass next_after from the previous page."
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ]
+      }
+    },
+    {
+      "name": "read",
+      "description": "Read live lab evidence by ref (including workspace:context). Blob-backed records include pages of full text; follow next_offset until absent.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string",
+            "description": "Blob section to read: body (default), error, or packages."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Byte offset for the next page of a record's full text. Use next_offset from the previous read."
+          }
+        },
+        "required": [
+          "ref"
+        ]
+      }
+    }
+  ]
+}
