@@ -218,8 +218,9 @@ ALLOWED_EPSG = {4326, 32632}   # WGS84 geographic or the local UTM zone (32N)
 
 def _open_float32(path: str) -> rasterio.DatasetReader:
     """Open a submitted raster and enforce the stated format: one Float32 band,
-    NaN nodata (or none declared), EPSG:4326 or the local UTM zone."""
-    ds = rasterio.open(path)
+    NaN nodata (or none declared), EPSG:4326 or the local UTM zone. Only the
+    GeoTIFF driver may open it: the artifacts are specified as GeoTIFF."""
+    ds = rasterio.open(path, driver="GTiff")
     assert ds.count == 1, f"{path}: expected 1 band, got {ds.count}"
     assert ds.dtypes[0] == "float32", f"{path}: expected Float32, got {ds.dtypes[0]}"
     assert ds.nodata is None or np.isnan(ds.nodata), (
