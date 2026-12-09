@@ -26,7 +26,6 @@ export default async function ComparisonPage({ params }: Props) {
     <div className="comparison-kicker">COMPARISON <span>|</span> UPDATED <time dateTime={item.modified}>{displayDate(item.modified).toUpperCase()}</time></div>
     <h1>{item.title}</h1>
     <p className="comparison-intro">{item.lede}</p>
-    <p className="comparison-dates">First published <time dateTime={item.published}>{displayDate(item.published)}</time>. Last updated <time dateTime={item.modified}>{displayDate(item.modified)}</time>.</p>
     <div className={`comparison-art comparison-art-${slug}`} aria-label={`${item.name} and Lykeion`}><div className="comparison-mark"><img src={item.icon} alt=""/><span>{item.name}</span></div><span className="comparison-versus">vs.</span><div className="comparison-mark"><img src="/lykeion.svg" alt=""/><span>Lykeion</span></div></div>
     <section><h2>{item.overviewTitle}</h2><p>{item.summary}</p></section>
     <section><h2>{item.tableTitle}</h2><div className="comparison-table-wrap"><table><caption>{item.name}{item.maker === item.name ? '' : ` (${item.maker})`} and Lykeion. Checked {displayDate(item.sources[0].checked)}; sources are listed below.</caption><thead><tr><th scope="col"> </th><th scope="col">{item.name}</th><th scope="col">Lykeion</th></tr></thead><tbody>{item.rows.map(row => <tr key={row[0]}><th scope="row">{row[0]}</th><td>{row[1]}</td><td>{row[2]}</td></tr>)}</tbody></table></div></section>
