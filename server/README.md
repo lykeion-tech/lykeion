@@ -1,6 +1,6 @@
 # Lykeion control server
 
-Requires Go 1.26, PostgreSQL 17, and Redis 7. Run commands from `server/`.
+Requires Go 1.27.4, PostgreSQL 17, and Redis 7. Run commands from `server/`.
 SQL queries are generated with the pinned sqlc Go tool: `GOMAXPROCS=2 go tool sqlc generate`.
 Commit generated files under `pkg/db/generated` with query/schema changes.
 

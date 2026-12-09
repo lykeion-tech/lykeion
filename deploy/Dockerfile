@@ -1,6 +1,6 @@
 # Build context: the repository root.
 
-FROM golang:1.26-alpine AS go
+FROM golang:1.27.4-alpine AS go
 WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download

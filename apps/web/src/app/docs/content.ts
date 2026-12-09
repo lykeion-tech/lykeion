@@ -659,7 +659,7 @@ Once \`lyk whoami\` shows your Lykeion account, install the [Lykeion CLI skill](
 
 ## Alternative: build from source
 
-The dashboard's Add a machine dialog also offers a source-build path. This alternative requires Go 1.26 and a Lykeion source checkout. Run its displayed build command from the checkout's server directory, then follow its login and daemon instructions. The dialog also displays Windows build commands, but building or starting a daemon does not supply the missing Windows sandbox. Use a macOS or Linux execution machine for agent runs.
+The dashboard's Add a machine dialog also offers a source-build path. This alternative requires Go 1.27.4 and a Lykeion source checkout. Run its displayed build command from the checkout's server directory, then follow its login and daemon instructions. The dialog also displays Windows build commands, but building or starting a daemon does not supply the missing Windows sandbox. Use a macOS or Linux execution machine for agent runs.
 
 ## Confirm execution is ready
 

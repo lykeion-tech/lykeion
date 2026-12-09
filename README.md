@@ -252,7 +252,7 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
 
 ## Requirements
 
-- Go 1.26
+- Go 1.27.4
 - Node.js with npm
 - PostgreSQL 17 and Redis 8
 - For agent runs: a [supported agent CLI](#agent-clis-and-the-sandbox) signed in on your machine
