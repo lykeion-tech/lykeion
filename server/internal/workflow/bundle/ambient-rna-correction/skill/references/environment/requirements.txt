@@ -17,8 +17,8 @@ numpy==1.26.4
 packaging==26.2
 pandas==2.2.2
 patsy==1.0.2
-pillow==12.3.0
-pip==24.0
+pillow==13.0.0
+pip==26.2
 pynndescent==0.6.0
 pyparsing==3.3.2
 python-dateutil==2.9.0.post0
@@ -28,7 +28,7 @@ scikit-learn==1.5.1
 scipy==1.13.1
 seaborn==0.13.2
 session_info==1.0.1
-setuptools==79.0.1
+setuptools==84.1.0
 six==1.17.0
 statsmodels==0.14.6
 stdlib-list==0.12.0
