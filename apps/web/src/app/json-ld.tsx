@@ -51,8 +51,15 @@ const graph = {
   ],
 };
 
+// "<" is escaped so no string in the data can close the script element.
+export function jsonLdText(data: object) {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
+}
+
+export function JsonLdScript({ data }: { data: object }) {
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText(data) }} />;
+}
+
 export default function JsonLd() {
-  // "<" is escaped so no string in the graph can close the script element.
-  const json = JSON.stringify(graph).replace(/</g, '\\u003c');
-  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />;
+  return <JsonLdScript data={graph} />;
 }
