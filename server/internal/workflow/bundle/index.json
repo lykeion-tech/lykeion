@@ -2070,7 +2070,7 @@
         },
         {
           "path": "environment/Dockerfile",
-          "size": 3886,
+          "size": 3885,
           "embedded": true
         },
         {
@@ -2253,7 +2253,7 @@
         },
         {
           "path": "environment/Dockerfile",
-          "size": 1257,
+          "size": 1256,
           "embedded": true
         },
         {
@@ -6089,7 +6089,7 @@
         },
         {
           "path": "environment/Dockerfile",
-          "size": 329,
+          "size": 328,
           "embedded": true
         },
         {
@@ -6199,7 +6199,7 @@
         },
         {
           "path": "tests/Dockerfile",
-          "size": 467,
+          "size": 466,
           "embedded": true
         },
         {
@@ -10554,13 +10554,13 @@
         },
         {
           "path": "environment/Dockerfile",
-          "size": 941,
+          "size": 940,
           "embedded": true
         },
         {
           "path": "environment/constraints.txt",
-          "size": 456,
-          "embedded": true
+          "size": 455,
+          "embedded": false
         },
         {
           "path": "environment/data/target_pattern.npy",
@@ -10630,7 +10630,7 @@
         {
           "path": "tests/constraints.txt",
           "size": 247,
-          "embedded": true
+          "embedded": false
         },
         {
           "path": "tests/data/hidden_process_parameters.npz",
@@ -20818,7 +20818,7 @@
         },
         {
           "path": "environment/sim/Dockerfile",
-          "size": 3385,
+          "size": 3368,
           "embedded": true
         },
         {
@@ -20853,7 +20853,7 @@
         },
         {
           "path": "tests/Dockerfile",
-          "size": 3604,
+          "size": 3587,
           "embedded": true
         },
         {

@@ -319,18 +319,14 @@ func stringList(v any) []string {
 }
 
 // embeddable reports whether a file name is one of the recipe and code files
-// the bundle keeps; data files are only listed. Constraints files are kept
-// beside the requirements files, because a Dockerfile that installs with
-// --constraint is only right if both name the same versions.
+// the bundle keeps; data files are only listed.
 func embeddable(rel string) bool {
 	name := path.Base(rel)
 	if strings.HasPrefix(name, "Dockerfile") {
 		return true
 	}
-	for _, pat := range []string{"requirements*.txt", "constraints*.txt"} {
-		if ok, _ := path.Match(pat, name); ok {
-			return true
-		}
+	if ok, _ := path.Match("requirements*.txt", name); ok {
+		return true
 	}
 	return slices.Contains(codeExts, path.Ext(name))
 }
@@ -343,7 +339,7 @@ func isReference(rel string) bool {
 	top, _, _ := strings.Cut(rel, "/")
 	if top == "environment" {
 		name := path.Base(rel)
-		for _, pat := range []string{"Dockerfile*", "requirements*", "constraints*", "*.lock", "docker-compose*", "compose*"} {
+		for _, pat := range []string{"Dockerfile*", "requirements*", "*.lock", "docker-compose*", "compose*"} {
 			if ok, _ := path.Match(pat, name); ok {
 				return true
 			}

@@ -30,9 +30,9 @@ RUN for i in 1 2 3; do \
 
 # PyTorch (CPU wheel) — pinned. pip itself is pinned too, so the resolver that
 # installs the pinned wheels is the same one the task was calibrated on.
-RUN python -m pip install "pip==26.2" && \
+RUN python -m pip install "pip==24.2" && \
     python -m pip install \
-        "torch==2.13.0" \
+        "torch==2.4.1" \
         --index-url https://download.pytorch.org/whl/cpu
 
 # Core scientific stack + chemistry + transformers
@@ -44,11 +44,11 @@ RUN python -m pip install \
         "matplotlib==3.9.2" \
         "seaborn==0.13.2" \
         "rdkit==2024.3.5" \
-        "transformers==5.10.4" \
-        "tokenizers==0.22.2" \
-        "sentencepiece==0.2.1" \
-        "huggingface-hub==1.33.0" \
-        "accelerate==1.16.0" \
+        "transformers==4.45.2" \
+        "tokenizers==0.20.0" \
+        "sentencepiece==0.2.0" \
+        "huggingface-hub==0.25.0" \
+        "accelerate==0.34.2" \
         "safetensors==0.4.5"
 
 # Pre-download chemBERTa weights so the agent has them offline. Both locks the

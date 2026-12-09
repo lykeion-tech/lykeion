@@ -14,7 +14,7 @@ RUN python3 -m pip install --no-cache-dir \
         matplotlib==3.8.4 \
     && python3 -m pip install --no-cache-dir \
         --constraint /tmp/constraints.txt \
-        torch==2.13.0 \
+        torch==2.3.1 \
         --index-url https://download.pytorch.org/whl/cpu
 
 ENV MPLBACKEND=Agg

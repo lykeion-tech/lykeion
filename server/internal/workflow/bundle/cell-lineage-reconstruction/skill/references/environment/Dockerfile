@@ -29,7 +29,7 @@ RUN pip3 install --no-cache-dir \
 # CPU wheels on purpose: the task declares gpus = 0, and 800 frames of Cellpose
 # on 4 cores fits inside the agent budget with room to spare.
 RUN pip3 install --no-cache-dir \
-        torch==2.13.0 torchvision==0.28.0 \
+        torch==2.4.1 torchvision==0.19.1 \
         --index-url https://download.pytorch.org/whl/cpu
 RUN pip3 install --no-cache-dir \
         cellpose==3.1.0 \

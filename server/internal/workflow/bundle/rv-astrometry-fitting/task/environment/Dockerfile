@@ -24,7 +24,7 @@ RUN npm install -g --omit=dev \
 # Install the numerical stack in an isolated environment. Use absolute paths
 # here so package installation does not depend on shell startup behavior.
 RUN python3 -m venv /opt/rvast && \
-    /opt/rvast/bin/python -m pip install --no-cache-dir --upgrade pip==26.2 && \
+    /opt/rvast/bin/python -m pip install --no-cache-dir --upgrade pip==24.0 && \
     /opt/rvast/bin/python -m pip install --no-cache-dir \
         numpy==1.26.4 \
         scipy==1.12.0 \

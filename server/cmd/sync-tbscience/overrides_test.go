@@ -26,7 +26,7 @@ func testOverrides(files []fileOverride, repl map[string]string) overrides {
 	return overrides{
 		Pins: []pin{
 			{Package: "pytest", Version: "9.0.3", Hashes: []string{pytestWheel, pytestSdist}, Reason: "t"},
-			{Package: "pillow", Version: "13.0.0", Reason: "t"},
+			{Package: "pillow", Version: "13.0.0", RequiresPython: "3.11", Reason: "t"},
 			{Package: "torch", Version: "2.13.0", Reason: "t"},
 			{Package: "torchvision", Version: "0.28.0", Bundles: []string{"protein-fold"}, Reason: "t"},
 			{Package: "huggingface-hub", Version: "1.33.0", Bundles: []string{"another-bundle"}, Reason: "t"},
@@ -63,7 +63,6 @@ func TestSyncKeepsThePinsRaised(t *testing.T) {
 	src := fixture(t, map[string]string{
 		"environment/Dockerfile":        "FROM python:3.11\nRUN pip install pytest==8.4.1 \\\n    Pillow == 10.3.0 \"torch==2.5.1+cpu\" torchvision==0.19.1 huggingface-hub==0.25.0 pytest-json-ctrf==0.3.5\n",
 		"environment/requirements.txt":  "pillow[extra]==12.3.0\ntorch==2.14.0\nnumpy==1.26.4\n",
-		"environment/constraints.txt":   "Pillow==11.3.0\n",
 		"tests/Dockerfile":              "RUN pip install pytest==8.4.1\n",
 		"tests/test.sh":                 "uv run --with pytest==8.4.1 pytest\n",
 		"environment/requirements.lock": "numpy==1.26.4 \\\n    --hash=sha256:aaa\npytest==8.4.1 \\\n    --hash=sha256:bbb\npluggy==1.6.0 \\\n    --hash=sha256:ccc\n",
@@ -81,7 +80,6 @@ func TestSyncKeepsThePinsRaised(t *testing.T) {
 			"pytest-json-ctrf==0.3.5", // a longer name must not match the pytest pin
 		},
 		"task/environment/requirements.txt": {"pillow[extra]==13.0.0", "torch==2.14.0", "numpy==1.26.4"}, // a newer upstream pin stays
-		"task/environment/constraints.txt":  {"Pillow==13.0.0"},
 		"task/tests/Dockerfile":             {"pytest==9.0.3"},
 		"task/tests/test.sh":                {"--with pytest==9.0.3"},
 		"task/solution/q/Cargo.lock":        {`version = "1.0.157"`, `checksum = "` + strings.Repeat("c", 64) + `"`, `version = "1.0.200"`, `checksum = "aaaaaaaa"`},
@@ -106,7 +104,7 @@ func TestSyncKeepsThePinsRaised(t *testing.T) {
 	if want := "pytest==9.0.3 --hash=" + pytestWheel + " --hash=" + pytestSdist + "\n"; inline != want {
 		t.Errorf("inline hash line = %q, want %q", inline, want)
 	}
-	for _, rel := range []string{"environment/Dockerfile", "environment/requirements.txt", "environment/constraints.txt", "environment/requirements.lock", "solution/q/Cargo.lock"} {
+	for _, rel := range []string{"environment/Dockerfile", "environment/requirements.txt", "environment/requirements.lock", "solution/q/Cargo.lock"} {
 		if a, b := bundleFile(t, dst, "task/"+rel), bundleFile(t, dst, "skill/references/"+rel); a != b {
 			t.Errorf("task and skill copies of %s differ:\n%s\n---\n%s", rel, a, b)
 		}
@@ -172,15 +170,20 @@ func sha(s string) string {
 
 func TestSyncReplacesAFileAndStopsWhenUpstreamMovesOn(t *testing.T) {
 	src := fixture(t, map[string]string{"solution/helpers.py": "import old\n", "environment/Dockerfile": "RUN pip install pillow==10.0.0\n"})
-	ov := testOverrides([]fileOverride{{Bundle: "protein-fold", Path: "solution/helpers.py", UpstreamSHA256: sha("import old\n"), Replacement: "protein-fold/helpers.py", Reason: "t"}},
-		map[string]string{"protein-fold/helpers.py": "import new  # pillow==10.0.0\n"})
+	ov := testOverrides([]fileOverride{
+		{Bundle: "protein-fold", Path: "solution/helpers.py", UpstreamSHA256: sha("import old\n"), Replacement: "protein-fold/helpers.py", Reason: "t"},
+		{Bundle: "protein-fold", Path: "environment/Dockerfile", UpstreamSHA256: sha("RUN pip install pillow==10.0.0\n"), Replacement: "protein-fold/Dockerfile", Reason: "t"},
+	}, map[string]string{"protein-fold/helpers.py": "import new\n", "protein-fold/Dockerfile": "FROM python:3.11\nRUN pip install pillow==10.0.0 # new\n"})
 	dst := filepath.Join(t.TempDir(), "bundle")
 	if err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, ov); err != nil {
 		t.Fatal(err)
 	}
 	for _, root := range []string{"task", "skill/references"} {
-		if got := bundleFile(t, dst, root+"/solution/helpers.py"); got != "import new  # pillow==13.0.0\n" {
+		if got := bundleFile(t, dst, root+"/solution/helpers.py"); root == "task" && got != "import new\n" {
 			t.Errorf("%s helpers.py = %q", root, got)
+		}
+		if got := bundleFile(t, dst, root+"/environment/Dockerfile"); got != "FROM python:3.11\nRUN pip install pillow==13.0.0 # new\n" {
+			t.Errorf("%s Dockerfile = %q: the replacement must still go through the floors", root, got)
 		}
 	}
 
@@ -226,11 +229,171 @@ func TestCompareVersions(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
 		want int
-	}{{"8.4.1", "9.0.3", -1}, {"2.5.1+cpu", "2.13.0", -1}, {"2.13.0+cpu", "2.13.0", 0}, {"26.2", "26.2.0", 0}, {"1.0.157", "1.0.149", 1}, {"0.9.9", "0.10.0", -1}, {"2.10.0", "2.9.9", 1}} {
+	}{{"8.4.1", "9.0.3", -1}, {"2.5.1+cpu", "2.13.0", -1}, {"2.13.0+cpu", "2.13.0", 0}, {"26.2", "26.2.0", 0}, {"1.0.157", "1.0.149", 1}, {"0.9.9", "0.10.0", -1}, {"2.10.0", "2.9.9", 1},
+		{"13.0.0rc1", "13.0.0", -1}, {"13.0.0rc1", "12.9.9", 1}, {"13.0.0a1", "13.0.0b1", -1}, {"13.0.0b2", "13.0.0rc1", -1}, {"13.0.0rc1", "13.0.0rc2", -1},
+		{"13.0.0.dev3", "13.0.0a1", -1}, {"13.0.0.post1", "13.0.0", 1}, {"13.0.0-rc.1", "13.0.0", -1}, {"13.0.0", "13.0.0", 0}} {
 		got := compareVersions(c.a, c.b)
 		if (got < 0) != (c.want < 0) || (got > 0) != (c.want > 0) {
 			t.Errorf("compareVersions(%q, %q) = %d, want sign %d", c.a, c.b, got, c.want)
 		}
+	}
+}
+
+func TestSyncHonoursExceptions(t *testing.T) {
+	src := fixture(t, map[string]string{
+		"environment/Dockerfile":       "RUN pip install pillow==10.3.0 torch==2.5.1 pytest==8.4.1\n",
+		"environment/requirements.txt": "torch==2.5.1\n",
+		"tests/requirements.txt":       "torch==2.5.1\n",
+		"solution/q/Cargo.lock":        cargoLock,
+	})
+	ov := testOverrides(nil, nil)
+	ov.Exceptions = []exception{
+		{Bundle: "protein-fold", Package: "Pillow", Reason: "t"},
+		{Bundle: "protein-fold", Package: "serde-json", Reason: "t"},
+		{Bundle: "protein-fold", Package: "torch", Path: "tests/*", Reason: "t"},
+	}
+	dst := filepath.Join(t.TempDir(), "bundle")
+	if err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, ov); err != nil {
+		t.Fatalf("an excepted pin must not fail the sync: %v", err)
+	}
+	if got := bundleFile(t, dst, "task/environment/Dockerfile"); got != "RUN pip install pillow==10.3.0 torch==2.13.0 pytest==9.0.3\n" {
+		t.Errorf("Dockerfile = %q: the pillow exception was not honoured, or torch/pytest were not raised", got)
+	}
+	if got := bundleFile(t, dst, "task/environment/requirements.txt"); got != "torch==2.13.0\n" {
+		t.Errorf("a path-scoped exception leaked into another file: %q", got)
+	}
+	if got := bundleFile(t, dst, "task/tests/requirements.txt"); got != "torch==2.5.1\n" {
+		t.Errorf("the path-scoped exception was not honoured: %q", got)
+	}
+	if got := bundleFile(t, dst, "task/solution/q/Cargo.lock"); !strings.Contains(got, `version = "1.0.149"`) || strings.Contains(got, "1.0.157") {
+		t.Errorf("the crate exception was not honoured:\n%s", got)
+	}
+}
+
+func TestSyncRaisesRecipeFilesOnly(t *testing.T) {
+	src := fixture(t, map[string]string{
+		"environment/Dockerfile": "RUN pip install pillow==13.0.0\n",
+		"solution/note.md":       "The tests install pytest==8.4.1.\n",
+	})
+	dst := filepath.Join(t.TempDir(), "bundle")
+	if err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, testOverrides(nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := bundleFile(t, dst, "task/solution/note.md"); got != "The tests install pytest==8.4.1.\n" {
+		t.Errorf("prose was rewritten: %q", got)
+	}
+
+	// Code is not rewritten either, but a floor-breaking pin in it is not
+	// let through silently.
+	src = fixture(t, map[string]string{"solution/run.py": "subprocess.run(['pip', 'install', 'pillow==10.0.0'])\n"})
+	dst = filepath.Join(t.TempDir(), "bundle")
+	err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, testOverrides(nil, nil))
+	if err == nil || !strings.Contains(err.Error(), "solution/run.py: pillow==10.0.0 is below 13.0.0") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(dst); err == nil {
+		t.Fatal("bundle written")
+	}
+}
+
+func TestIsRecipe(t *testing.T) {
+	for rel, want := range map[string]bool{
+		"environment/Dockerfile": true, "tests/Dockerfile.gpu": true, "environment/requirements-dev.txt": true,
+		"environment/constraints.txt": true, "tests/requirements.lock": true, "solution/Cargo.lock": true,
+		"tests/test.sh": true, "solution/pyproject.toml": true,
+		"README.md": false, "solution/run.py": false, "task.toml": false, "tests/test_outputs.py": false,
+	} {
+		if got := isRecipe(rel); got != want {
+			t.Errorf("isRecipe(%q) = %v", rel, got)
+		}
+	}
+}
+
+func TestBelowFloorReadsCondaLocksAndRangeSpecs(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "c/task/environment/linux-64.lock", "@EXPLICIT\nhttps://conda.anaconda.org/conda-forge/linux-64/pillow-12.1.1-py311h1234_0.conda#abc\nhttps://conda.anaconda.org/conda-forge/linux-64/pillow-simd-9.0.0-py311_0.conda#abc\nhttps://conda.anaconda.org/conda-forge/noarch/pytest-9.0.3-pyhd8ed1ab_0.conda#abc\nhttps://repo.anaconda.com/pkgs/main/linux-64/torch-2.5.1-py311_0.tar.bz2\n")
+	put(t, root, "r/task/environment/requirements.txt", "pillow<13\npillow>=10,<=12.9\ntorch~=2.5.1\ntorch~=2.5\npytest>=8\npillow!=12.0\npytest<10\npillow<=13.0.0\n")
+	ov := testOverrides(nil, nil)
+	got, err := ov.belowFloor(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"c/task/environment/linux-64.lock: pillow-12.1.1 (conda lock) is below 13.0.0",
+		"c/task/environment/linux-64.lock: torch-2.5.1 (conda lock) is below 2.13.0",
+		"r/task/environment/requirements.txt: pillow<13 can't reach the floor 13.0.0",
+		"r/task/environment/requirements.txt: pillow<=12.9 can't reach the floor 13.0.0",
+		"r/task/environment/requirements.txt: torch~=2.5.1 can't reach the floor 2.13.0",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	ov.Exceptions = []exception{{Bundle: "c", Package: "pillow", Path: "environment/*.lock", Reason: "t"}}
+	got, _ = ov.belowFloor(root)
+	for _, g := range got {
+		if strings.Contains(g, "pillow-12.1.1") {
+			t.Errorf("excepted conda pin still reported: %s", g)
+		}
+	}
+}
+
+func TestFloorCheckFailsWhenTheImagePythonIsTooOld(t *testing.T) {
+	for _, c := range []struct {
+		name, dockerfile string
+		fails            bool
+	}{
+		{"python 3.10", "FROM python:3.10-slim\nRUN pip install pillow==10.0.0\n", true},
+		{"ubuntu 22.04", "FROM ubuntu:22.04\nRUN pip3 install pillow==10.0.0\n", true},
+		{"python 3.11", "FROM python:3.11-slim\nRUN pip install pillow==10.0.0\n", false},
+		{"ubuntu 24.04", "FROM ubuntu:24.04\nRUN pip3 install pillow==10.0.0\n", false},
+		{"unknown base", "FROM node:22\nRUN pip3 install pillow==10.0.0\n", false},
+		{"no pin to raise", "FROM python:3.9\nRUN pip install numpy\n", false},
+	} {
+		src := fixture(t, map[string]string{"environment/Dockerfile": c.dockerfile})
+		dst := filepath.Join(t.TempDir(), "bundle")
+		err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, testOverrides(nil, nil))
+		if c.fails != (err != nil) {
+			t.Errorf("%s: err = %v", c.name, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "needs Python 3.11 or newer") {
+			t.Errorf("%s: err = %v", c.name, err)
+		}
+	}
+
+	// A sibling requirements file is judged by the Dockerfile beside it, and
+	// an exception turns the check off for that package.
+	src := fixture(t, map[string]string{"environment/Dockerfile": "FROM python:3.10-slim\n", "environment/requirements.txt": "pillow==10.0.0\n"})
+	err := runWith(src, "v0.1.0", filepath.Join(t.TempDir(), "bundle"), &bytes.Buffer{}, testOverrides(nil, nil))
+	if err == nil || !strings.Contains(err.Error(), "requirements.txt: pillow==13.0.0 needs Python 3.11") {
+		t.Fatalf("err = %v", err)
+	}
+	ov := testOverrides(nil, nil)
+	ov.Exceptions = []exception{{Bundle: "protein-fold", Package: "pillow", Reason: "t"}}
+	dst := filepath.Join(t.TempDir(), "bundle")
+	if err := runWith(src, "v0.1.0", dst, &bytes.Buffer{}, ov); err != nil {
+		t.Fatal(err)
+	}
+	if got := bundleFile(t, dst, "task/environment/requirements.txt"); got != "pillow==10.0.0\n" {
+		t.Errorf("requirements.txt = %q", got)
+	}
+}
+
+func TestStaleExceptionsAreReported(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "a/task/environment/Dockerfile", "RUN pip install pillow==12.0.0 torch==2.14.0\n")
+	ov := testOverrides(nil, nil)
+	ov.Exceptions = []exception{
+		{Bundle: "a", Package: "pillow", Reason: "still below"},
+		{Bundle: "a", Package: "torch", Reason: "torch is fine here"},
+		{Bundle: "gone", Package: "pillow", Reason: "no such bundle"},
+		{Bundle: "a", Package: "pillow", Path: "tests/*", Reason: "wrong path"},
+	}
+	stale, err := ov.staleExceptions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stale) != 3 || stale[0].Package != "torch" || stale[1].Bundle != "gone" || stale[2].Path != "tests/*" {
+		t.Fatalf("stale = %+v", stale)
 	}
 }
 
@@ -240,7 +403,11 @@ func TestCompareVersions(t *testing.T) {
 
 const committedBundle = "../../internal/workflow/bundle"
 
-func TestTheCommittedBundleIsAtOrAboveEveryPinFloor(t *testing.T) {
+// The floor check reads pinned versions: "name==ver", conda explicit lock
+// URLs, range specs that can't reach a floor, and Cargo.lock crates. It does
+// not see packages that are only pulled in by another package and never
+// pinned, so a clean result is not a statement about those.
+func TestTheCommittedBundleHasNoPinBelowAFloorWithoutAnException(t *testing.T) {
 	ov, err := loadOverrides()
 	if err != nil {
 		t.Fatal(err)
@@ -251,6 +418,43 @@ func TestTheCommittedBundleIsAtOrAboveEveryPinFloor(t *testing.T) {
 	}
 	if len(below) > 0 {
 		t.Fatalf("pins below their floor in overrides/pins.json (raise them, or list an exception with a reason):\n  %s", strings.Join(below, "\n  "))
+	}
+}
+
+func TestEveryExceptionStillHoldsSomethingBelowItsFloor(t *testing.T) {
+	ov, err := loadOverrides()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := ov.staleExceptions(committedBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range stale {
+		t.Errorf("stale exception %+v: nothing in the bundle is below the floor any more, so remove it", e)
+	}
+	for _, e := range ov.Exceptions {
+		if e.Reason == "" {
+			t.Errorf("exception %+v has no reason", e)
+		}
+	}
+}
+
+func TestOverrideFilesAreCommittedAtTheFloor(t *testing.T) {
+	ov, err := loadOverrides()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range ov.Files {
+		b, err := fs.ReadFile(ov.fsys, "files/"+f.Replacement)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fd := range ov.scanText(f.Bundle, f.Bundle+"/task/"+f.Path, string(b), string(b)) {
+			if !ov.excepted(fd.Bundle, fd.Package, f.Path) {
+				t.Errorf("overrides/files/%s is committed below a floor: %s", f.Replacement, fd.Msg)
+			}
+		}
 	}
 }
 
@@ -276,18 +480,15 @@ func TestEveryOverrideIsAppliedToTheCommittedBundle(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The replacement itself goes through the pin floors.
-			wantPinned, err := ov.raisePins(f.Bundle, f.Path, want)
-			if err != nil {
-				t.Fatal(err)
+			wantPinned := want
+			if isRecipe(f.Path) {
+				if wantPinned, err = ov.raisePins(f.Bundle, f.Path, want); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if !bytes.Equal(got, wantPinned) {
 				t.Errorf("%s/%s/%s is not the override in overrides/files/%s", f.Bundle, root, f.Path, f.Replacement)
 			}
-		}
-	}
-	for _, e := range ov.Exceptions {
-		if e.Reason == "" {
-			t.Errorf("exception %+v has no reason", e)
 		}
 	}
 }
