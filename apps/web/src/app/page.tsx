@@ -11,8 +11,7 @@ import SiteHeader from './site-header';
 import DownloadMenu from './download-menu';
 import GetStarted from './get-started';
 import JsonLd from './json-ld';
-import Link from 'next/link';
-import { comparisons } from './compare/content';
+import Pricing from './pricing';
 import { cliIconPaths } from '../../../../packages/cli-icons';
 import { providers } from '../../../../packages/providers';
 
@@ -115,7 +114,7 @@ export default function Home() {
     <section className="split wrap"><div><h2>Agents that work<br/>where you do.</h2><p>Your machine runs the agent CLIs you already use. Lykeion keeps their work connected to the study.</p><a className="pill primary" href={cta}>Open your lab</a><div className="agent-motion" aria-hidden="true"><div className="agent-motion-top"><span>LYKEION</span><span className="agent-motion-status"><i/> WORKING</span></div><div className="agent-motion-body"><div className="agent-motion-orbit"><div className="agent-motion-core"><Bot size={30} strokeWidth={1.4}/></div><span className="agent-motion-dot dot-one"/><span className="agent-motion-dot dot-two"/><span className="agent-motion-dot dot-three"/><span className="agent-motion-dot dot-four"/></div><div className="agent-motion-steps"><span>GROUNDING</span><span>HYPOTHESES</span><span>EXPERIMENTATION</span><span>VALIDATION</span></div></div><div className="agent-motion-bottom"><span>RESEARCH IN PROGRESS</span><span>✳</span></div></div></div><div className="split-art">
       <blockquote className="aristotle-quote"><p>“He who sees things grow from the beginning will have the best view of them.”</p><footer>Aristotle</footer></blockquote>
     </div></section>
-    <section className="home-compare wrap" id="comparisons"><div className="center-title"><h2>How Lykeion compares.</h2></div><ul className="home-compare-grid">{Object.entries(comparisons).map(([slug, item]) => <li key={slug}><Link href={`/compare/${slug}/`}><strong>{item.name} vs. Lykeion</strong><span>{item.intro}</span></Link></li>)}</ul><p className="home-compare-more"><Link className="pill demo-button" href="/compare/">How to choose a research tool <ArrowUpRight size={15}/></Link></p></section>
+    <Pricing cta={cta}/>
     <GetStarted cta={cta}/>
 </main>
     <SiteFooter/></>;

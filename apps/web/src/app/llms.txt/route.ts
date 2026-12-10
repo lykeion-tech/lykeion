@@ -16,11 +16,12 @@ export function GET() {
 
 > Lykeion is an open-source research lab where AI agents carry out scientific work and people steer it. Every question becomes a study, and every claim an agent keeps cites a recorded source.
 
-Researchers set the direction and keep the judgment. Agents carry studies forward inside a shared workspace, and evidence and outputs stay attached to the work. A study moves across four stages (Grounding, Hypotheses, Experimentation and Validation) and advances only when its gate passes: the server checks what it can verify mechanically, and Jev's review (under the owner's own key) or the owner's approval covers the rest. Lykeion is free software under the GNU AGPL v3 and has a web app and a desktop app for macOS and Linux.
+Researchers set the direction and keep the judgment. Agents carry studies forward inside a shared workspace, and evidence and outputs stay attached to the work. A study moves across four stages (Grounding, Hypotheses, Experimentation and Validation) and advances only when its gate passes: the server checks what it can verify mechanically, and Jev's review (under the owner's own key) or the owner's approval covers the rest. Lykeion is open-source software under the GNU AGPL v3 and has a web app and a desktop app for macOS and Linux.
 
 ## Product
 
 - [Lykeion app and website](${absoluteUrl('/')}): the research lab
+- [Pricing](${absoluteUrl('/#pricing')}): hosted plans are Researcher ($0, one person), Group ($39 a month, up to 5 people), Lab ($79 a month, up to 10 people) and Enterprise (custom)
 - [Download](${absoluteUrl('/download/')}): desktop app for macOS and Linux
 - [About](${absoluteUrl('/about/')}): the thinking behind Lykeion and the name
 - [Contact and demo requests](${absoluteUrl('/contact-sales/')})

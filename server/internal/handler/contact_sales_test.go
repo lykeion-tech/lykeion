@@ -31,6 +31,19 @@ func TestContactSales(t *testing.T) {
 			t.Errorf("email %q: %d", email, code)
 		}
 	}
+	for _, c := range []struct {
+		plan, email string
+		code        int
+	}{{"group", "ada@gmail.com", 204}, {"lab", "ada@gmail.com", 204}, {"group", "not-an-address", 400}, {"enterprise", "ada@university.edu", 400}, {"", "ada@gmail.com", 400}} {
+		input["plan"], input["email"] = c.plan, c.email
+		if code := post(); code != c.code {
+			t.Errorf("plan %q, email %q: %d", c.plan, c.email, code)
+		}
+	}
+	if body := s.Mail.last["noreply@lykeion.tech"]; !strings.Contains(body, "Lab plan request") {
+		t.Errorf("contact mail does not name the plan: %q", body)
+	}
+	delete(input, "plan")
 	input["email"] = "ada@university.edu"
 	input["first_name"] = "  "
 	if code := post(); code != 400 {
