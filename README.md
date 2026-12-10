@@ -43,7 +43,7 @@ Lykeion brings AI agents for scientific research into one shared, open-source la
 - **[Documentation](https://app.lykeion.tech/docs/) →** Guides to studies, agents, Teams, gates and machines.
 - **[Quickstart: your first study](https://app.lykeion.tech/docs/quickstart/) →** Set up a workspace and a machine, hand a research question to AI agents, and inspect the first cited evidence.
 - **[How Lykeion works](https://app.lykeion.tech/docs/how-lykeion-works/) →** The path from an assigned question through machine execution to reviewable research records.
-- **[Compare AI research tools](https://app.lykeion.tech/compare/) →** How Lykeion compares with [Claude Science](https://app.lykeion.tech/compare/claude-science/), [OpenScience](https://app.lykeion.tech/compare/openscience/), [K-Dense BYOK](https://app.lykeion.tech/compare/k-dense-byok/), [Elicit](https://app.lykeion.tech/compare/elicit/) and [Multica](https://app.lykeion.tech/compare/multica/), and which to choose.
+- **[Compare AI research tools](https://app.lykeion.tech/compare/) →** How Lykeion compares with [Claude Science](https://app.lykeion.tech/compare/claude-science/), [Google Co-Scientist](https://app.lykeion.tech/compare/google-co-scientist/), [OpenScience](https://app.lykeion.tech/compare/openscience/), [K-Dense BYOK](https://app.lykeion.tech/compare/k-dense-byok/), [Elicit](https://app.lykeion.tech/compare/elicit/) and [Multica](https://app.lykeion.tech/compare/multica/), and which to choose.
 
 ## How a study works
 

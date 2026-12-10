@@ -43,7 +43,7 @@ describe('reviewed learning behavior', () => {
     const html = renderToStaticMarkup(<StudyWalkthrough />);
     for (const text of [
       'Without recorded runs',
-      'quoted passages',
+      'checks quotations against their sources',
       'With recorded runs',
       'back to Experimentation once',
       'waits for its owner',

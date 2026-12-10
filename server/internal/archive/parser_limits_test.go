@@ -322,6 +322,40 @@ func TestZIPPreflightBoundsForgedMetadata(t *testing.T) {
 	}
 }
 
+// Info-ZIP and Go 1.27 write a ZIP64 record for a large entry even when the end
+// record's own fields fit, so nothing in the end record points to it.
+func TestZIPAcceptsUnsignalledZIP64Record(t *testing.T) {
+	small := directoryZIP(t, 100)
+	data := zip64Fixture(small)
+	copy(data[len(data)-22:], small[len(small)-22:])
+	if _, err := List(save(t, data), Zip); err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(data[len(data)-10:], 50)
+	if err := preflightZIP(bytes.NewReader(data), int64(len(data))); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("underdeclared directory accepted: %v", err)
+	}
+}
+
+// A directory size of 0xffff doesn't select ZIP64 in the standard reader. If the
+// preflight thought it did, a small ZIP64 directory could hide an oversized one.
+func TestZIPPreflightReadsTheSameDirectoryAsTheReader(t *testing.T) {
+	small := directoryZIP(t, 100)
+	big := directoryZIP(t, maxZIPDirectoryBytes+1)
+	e := len(big) - 22
+	directory := small[len(small)-22-100 : len(small)-22]
+	end := bytes.Clone(small[len(small)-22:])
+	binary.LittleEndian.PutUint32(end[16:], uint32(e))
+	data := append(append(bytes.Clone(big[:e]), directory...), end...)
+	data = zip64Fixture(data)
+	end = data[len(data)-22:]
+	copy(end, big[e:])
+	binary.LittleEndian.PutUint32(end[12:], 0xffff)
+	if err := preflightZIP(bytes.NewReader(data), int64(len(data))); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("hidden oversized directory accepted: %v", err)
+	}
+}
+
 func TestZIPDuplicatesBelowMetadataCapKeepLastOccurrence(t *testing.T) {
 	var b bytes.Buffer
 	w := zip.NewWriter(&b)

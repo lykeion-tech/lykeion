@@ -40,8 +40,8 @@ func preflightZIP(r io.ReaderAt, size int64) error {
 	records := uint64(binary.LittleEndian.Uint16(e[10:]))
 	length := uint64(binary.LittleEndian.Uint32(e[12:]))
 	offset := uint64(binary.LittleEndian.Uint32(e[16:]))
-	// Match the reader's ZIP64 selection, including its legacy size sentinel.
-	if records == 0xffff || length == 0xffff || offset == 0xffffffff {
+	// Match the reader's ZIP64 selection, which must stay in step with archive/zip.
+	if records == 0xffff || length == 0xffffffff || offset == 0xffffffff {
 		var locator [20]byte
 		if endAt >= 20 {
 			if _, err := r.ReadAt(locator[:], endAt-20); err != nil {
@@ -84,6 +84,14 @@ func preflightZIP(r io.ReaderAt, size int64) error {
 		if binary.LittleEndian.Uint32(sig[:]) == 0x02014b50 {
 			if err := checkZIPDirectory(r, int64(offset), size, length, records); err != nil {
 				return err
+			}
+			// A ZIP64 record the end record doesn't point to sits between the
+			// directory and the end, so no directory begins at start.
+			if _, err := r.ReadAt(sig[:], start); err != nil {
+				return err
+			}
+			if binary.LittleEndian.Uint32(sig[:]) != 0x02014b50 {
+				return nil
 			}
 		}
 	}

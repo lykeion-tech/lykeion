@@ -33,7 +33,7 @@ After an update, Lykeion shows the new features when you return to your workspac
 
 Follow the [quickstart](/docs/quickstart/) for a short first study, or the [complete tutorial](/docs/complete-tutorial/) for a more deliberate walkthrough. [Core concepts](/docs/core-concepts/) explains the difference between a study, an agent and a run.
 
-Weighing Lykeion against another tool? [Compare AI research tools](/compare/) shows where it fits next to Claude Science, OpenScience, K-Dense BYOK, Elicit and Multica.
+Weighing Lykeion against another tool? [Compare AI research tools](/compare/) shows where it fits next to Claude Science, Google Co-Scientist, OpenScience, K-Dense BYOK, Elicit and Multica.
 
 ## Check the outcome
 

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import SiteFooter from '../site-footer';
+import SiteHeader from '../site-header';
 import './contact-sales.css';
 
 import { regions } from './regions';
@@ -36,7 +37,7 @@ export default function ContactSales() {
   }
 
   return <>
-    <header className="site-header"><div className="nav-inner"><Link className="brand" href="/" aria-label="Lykeion home"><img src="/lykeion.svg" alt="" /></Link><div className="nav-actions"><a className="github" href="https://github.com/lykeion-tech/lykeion"><img src="/github.svg" width="17" height="17" alt="" /><span>GitHub</span></a><a className="nav-login" href="/app/#/signin">Log in</a><a className="pill primary" href="/app/#/signin">Get started</a></div></div></header>
+    <SiteHeader/>
     <main className="contact-page">
       <div className="contact-heading"><p>CONTACT SALES</p><h1>Let’s understand your needs</h1></div>
       {status === 'sent' ? <section className="contact-form contact-success" role="status"><h2>Thank you for getting in touch.</h2><p>We’ve received your request and will be in touch.</p><Link href="/">Back to Lykeion →</Link></section> :
