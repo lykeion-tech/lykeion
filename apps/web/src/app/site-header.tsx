@@ -5,7 +5,7 @@ import { ArrowRight, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { comparisons } from './compare/content';
 
-// Guides, Plugins and Pricing are labels only until their pages exist.
+// Guides and Plugins are labels only until their pages exist.
 function CompareTab() {
   const [open, setOpen] = useState(false);
   const item = useRef<HTMLLIElement>(null);
@@ -70,7 +70,7 @@ export default function SiteHeader({ cta = '/app/#/signin' }: { cta?: string }) 
         <li className="site-nav-static">Guides</li>
         <CompareTab/>
         <li className="site-nav-static">Plugins</li>
-        <li className="site-nav-static">Pricing</li>
+        <li className="site-nav-link"><Link className="site-nav-trigger" href="/#pricing">Pricing</Link></li>
       </ul></nav>
       <div className="nav-actions"><a className="nav-github" href="https://github.com/lykeion-tech/lykeion" aria-label="Lykeion on GitHub"><img src="/github.svg" width="28" height="28" alt=""/></a><a className="nav-download" href="/download/">Download</a><a className="pill primary" href={cta}>Get started</a></div>
     </header>

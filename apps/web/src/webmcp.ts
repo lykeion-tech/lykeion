@@ -140,7 +140,7 @@ export const webMcpTools: WebMcpTool[] = [
     annotations: readOnly,
     async execute() {
       return result({
-        about: 'Lykeion is an open-source research lab where AI agents carry out scientific work and people steer it. It is free software under the GNU AGPL v3.',
+        about: 'Lykeion is an open-source research lab where AI agents carry out scientific work and people steer it. It is open-source software under the GNU AGPL v3.',
         links: {
           sign_in: absoluteUrl('/app/#/signin'),
           download_desktop_app: absoluteUrl('/download/'),
