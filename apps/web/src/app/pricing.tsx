@@ -22,7 +22,7 @@ export default function Pricing({ cta, startYearly = false }: { cta: string; sta
       <label><input type="radio" name="period" checked={!yearly} onChange={() => setYearly(false)}/>Monthly</label>
       <label><input type="radio" name="period" checked={yearly} onChange={() => setYearly(true)}/>Yearly <span>2 months free</span></label>
     </fieldset>
-    <ul className="pricing-grid">{plans.map(plan => <li key={plan.name} className={plan.name === 'Enterprise' ? 'pricing-highlight' : undefined}>
+    <ul className="pricing-grid">{plans.map(plan => <li key={plan.name} className={plan.name === 'Researcher' ? 'pricing-highlight' : undefined}>
       <h3>{plan.name}</h3>
       <p className="pricing-price"><strong>{plan.monthly && yearly ? `$${plan.monthly * 10}` : plan.price}</strong>{plan.monthly && <span>{yearly ? ' a year' : ' a month'}</span>}</p>
       <p className="pricing-yearly">{plan.monthly && (yearly ? `$${plan.monthly * 2} less than paying monthly` : `or $${plan.monthly * 10} a year`)}</p>
