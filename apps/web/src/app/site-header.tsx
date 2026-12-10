@@ -1,12 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight, BookOpen, ChevronDown, FlaskConical, ListChecks, Quote, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { comparisons } from './compare/content';
+import { guides, type Guide } from './guides/content';
 
-// Guides and Plugins are labels only until their pages exist.
-function CompareTab() {
+const guideIcons: Record<Guide['icon'], LucideIcon> = { BookOpen, FlaskConical, Quote, ListChecks, ShieldCheck, Server };
+
+type NavRow = { href: string; mark: React.ReactNode; name: string; small: string };
+
+// The Compare and Guides dropdowns share this: the open and close, hover delay, Escape and `inert` behaviour are
+// one piece of code. Plugins is a label only until its page exists.
+function NavDropdown({ id, label, rows, note, all }: { id: string; label: string; rows: NavRow[]; note: string; all: { href: string; text: string } }) {
   const [open, setOpen] = useState(false);
   const item = useRef<HTMLLIElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -46,13 +52,21 @@ function CompareTab() {
   };
 
   return <li className="site-nav-item" ref={item} data-open={open || undefined} onPointerEnter={hover(true)} onPointerLeave={hover(false)}>
-    <button className="site-nav-trigger" type="button" ref={trigger} aria-expanded={open} aria-controls="site-nav-compare" onClick={click}>Compare<ChevronDown size={12} aria-hidden="true"/></button>
-    <div className="site-nav-panel" id="site-nav-compare" inert={!open} onClick={event => { if ((event.target as Element).closest('a')) setOpen(false); }}>
-      <ul>{Object.entries(comparisons).map(([slug, comparison]) => <li key={slug}><Link className="site-nav-row" href={`/compare/${slug}/`}><span className="site-nav-mark"><img src={comparison.icon} width="20" height="20" alt=""/></span><span className="site-nav-copy"><strong>{comparison.name}</strong><small>vs. Lykeion</small></span></Link></li>)}</ul>
-      <div className="site-nav-footer"><span>How Lykeion differs from other research tools.</span><Link href="/compare/">All comparisons <ArrowRight size={14} aria-hidden="true"/></Link></div>
+    <button className="site-nav-trigger" type="button" ref={trigger} aria-expanded={open} aria-controls={`site-nav-${id}`} onClick={click}>{label}<ChevronDown size={12} aria-hidden="true"/></button>
+    <div className="site-nav-panel" id={`site-nav-${id}`} inert={!open} onClick={event => { if ((event.target as Element).closest('a')) setOpen(false); }}>
+      <ul>{rows.map(row => <li key={row.href}><Link className="site-nav-row" href={row.href}><span className="site-nav-mark">{row.mark}</span><span className="site-nav-copy"><strong>{row.name}</strong><small>{row.small}</small></span></Link></li>)}</ul>
+      <div className="site-nav-footer"><span>{note}</span><Link href={all.href}>{all.text} <ArrowRight size={14} aria-hidden="true"/></Link></div>
     </div>
   </li>;
 }
+
+const guideRows: NavRow[] = Object.entries(guides).map(([slug, guide]) => {
+  const Icon = guideIcons[guide.icon];
+  return { href: `/guides/${slug}/`, mark: <Icon size={20} aria-hidden="true"/>, name: guide.name, small: guide.kind };
+});
+const compareRows: NavRow[] = Object.entries(comparisons).map(([slug, comparison]) => ({
+  href: `/compare/${slug}/`, mark: <img src={comparison.icon} width="20" height="20" alt=""/>, name: comparison.name, small: 'vs. Lykeion',
+}));
 
 export default function SiteHeader({ cta = '/app/#/signin' }: { cta?: string }) {
   const [stuck, setStuck] = useState(false);
@@ -67,8 +81,8 @@ export default function SiteHeader({ cta = '/app/#/signin' }: { cta?: string }) 
     <header className="site-header" data-stuck={stuck || undefined}>
       <Link className="brand" href="/" aria-label="Lykeion home"><img src="/lykeion.svg" alt=""/><span>Lykeion</span></Link>
       <nav className="site-nav" aria-label="Primary navigation"><ul className="site-nav-track">
-        <li className="site-nav-static">Guides</li>
-        <CompareTab/>
+        <NavDropdown id="guides" label="Guides" rows={guideRows} note="Plain answers on AI agents in science." all={{ href: '/guides/', text: 'All guides' }}/>
+        <NavDropdown id="compare" label="Compare" rows={compareRows} note="How Lykeion differs from other research tools." all={{ href: '/compare/', text: 'All comparisons' }}/>
         <li className="site-nav-static">Plugins</li>
         <li className="site-nav-link"><Link className="site-nav-trigger" href="/#pricing">Pricing</Link></li>
       </ul></nav>

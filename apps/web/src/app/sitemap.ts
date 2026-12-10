@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { articles } from './docs/content';
 import { compareIndex, comparisons } from './compare/content';
+import { guides, guidesIndex } from './guides/content';
 import { absoluteUrl } from '../seo';
 
 export const dynamic = 'force-static';
@@ -17,5 +18,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: absoluteUrl('/compare/'), lastModified: compareIndex.modified },
     ...Object.entries(comparisons).map(([slug, item]) => ({ url: absoluteUrl(`/compare/${slug}/`), lastModified: item.modified })),
   ];
-  return [...paths.map(path => ({ url: absoluteUrl(path) })), ...compare];
+  const guidePages = [
+    { url: absoluteUrl('/guides/'), lastModified: guidesIndex.modified },
+    ...Object.entries(guides).map(([slug, item]) => ({ url: absoluteUrl(`/guides/${slug}/`), lastModified: item.modified })),
+  ];
+  return [...paths.map(path => ({ url: absoluteUrl(path) })), ...compare, ...guidePages];
 }
