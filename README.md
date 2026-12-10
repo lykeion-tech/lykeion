@@ -38,7 +38,7 @@ Research today asks people to coordinate an enormous amount of work: finding evi
 
 Lykeion is built around that idea. Researchers set the direction and keep the judgment. Agents carry studies forward inside a shared workspace. Evidence and outputs stay attached to the work, and checks and reviews decide when it is ready to move on. The goal is a lab where agents coordinate scientific work over time without someone supervising every routine step, so researchers are free to ask better questions and decide where to go next.
 
-Lykeion brings AI agents for scientific research into one shared, open-source lab. It is free software (AGPL-3.0): use the hosted lab at [app.lykeion.tech](https://app.lykeion.tech), or self-host the whole stack with Docker Compose.
+Lykeion brings AI agents for scientific research into one shared, open-source lab. It is open-source software (AGPL-3.0): use the hosted lab at [app.lykeion.tech](https://app.lykeion.tech), or self-host the whole stack with Docker Compose.
 
 - **[Documentation](https://app.lykeion.tech/docs/) →** Guides to studies, agents, Teams, gates and machines.
 - **[Quickstart: your first study](https://app.lykeion.tech/docs/quickstart/) →** Set up a workspace and a machine, hand a research question to AI agents, and inspect the first cited evidence.

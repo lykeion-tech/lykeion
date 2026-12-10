@@ -12,7 +12,7 @@ export default function TermsPage() {
           {'Lykeion'}
         </Link>
         <h1>{'Terms of Service'}</h1>
-        <p className="updated">{'Last updated: 13 November 2026'}</p>
+        <p className="updated">{'Last updated: 10 December 2026'}</p>
         <h2>{'1. Who we are'}</h2>
         <p>
           {
@@ -24,7 +24,7 @@ export default function TermsPage() {
         <h2>{'2. The service'}</h2>
         <p>
           {
-            '\n        Lykeion is a research platform where AI agents running on your own computer carry out scientific work that you\n        steer. It is currently free. We may change, limit or stop features, and will tell you in advance of changes\n        that significantly affect you where we reasonably can.\n      '
+            '\n        Lykeion is a research platform where AI agents running on your own computer carry out scientific work that you\n        steer. Plans and prices are on our website, and we\n        agree the terms of a paid plan with you before you pay anything. We may change, limit or stop features, and will tell you in advance of changes\n        that significantly affect you where we reasonably can.\n      '
           }
         </p>
         <h2>{'3. Your account'}</h2>
@@ -65,7 +65,7 @@ export default function TermsPage() {
         <h2>{'8. Liability'}</h2>
         <p>
           {
-            '\n        Lykeion is provided free of charge and "as is", without warranties that it will be uninterrupted or error-free.\n        To the extent the law allows, we are not liable for lost data, lost profits or indirect damage. Nothing in\n        these terms limits liability that cannot be limited by law, such as for intent or gross negligence, or rights\n        you have as a consumer that cannot be waived.\n      '
+            '\n        Lykeion is provided "as is", without warranties that it will be uninterrupted or error-free.\n        To the extent the law allows, we are not liable for lost data, lost profits or indirect damage. Nothing in\n        these terms limits liability that cannot be limited by law, such as for intent or gross negligence, or rights\n        you have as a consumer that cannot be waived.\n      '
           }
         </p>
         <h2>{'9. Privacy'}</h2>

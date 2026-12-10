@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import ContactForm from './contact-form';
 import ContactSales from './page';
 
 describe('contact sales page', () => {
@@ -13,6 +14,15 @@ describe('contact sales page', () => {
     expect(html).toContain('name="processing_consent"');
     expect(html).toContain('href="/privacy/"');
     expect(html).toContain('type="submit"');
+  });
+
+  it('names the plan and accepts any email when opened from a pricing card', () => {
+    const html = renderToStaticMarkup(<ContactForm plan="group" />);
+    expect(html).toContain('Get the Group plan');
+    expect(html).toContain('Billed monthly.');
+    expect(renderToStaticMarkup(<ContactForm plan="group" period="year" />)).toContain('Billed yearly.');
+    expect(html).not.toContain('Personal email providers');
+    expect(renderToStaticMarkup(<ContactForm />)).toContain('Personal email providers');
   });
 
   it('lists real regions once each', () => {

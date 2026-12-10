@@ -42,7 +42,7 @@ const graph = {
       '@type': 'SoftwareSourceCode',
       '@id': `${githubUrl}#source`,
       name: `${siteName} (open source)`,
-      description: 'The source code of Lykeion, released as free software under the GNU Affero General Public License, version 3.',
+      description: 'The source code of Lykeion, released as open-source software under the GNU Affero General Public License, version 3.',
       codeRepository: githubUrl,
       license: 'https://www.gnu.org/licenses/agpl-3.0.html',
       targetProduct: { '@id': application },
