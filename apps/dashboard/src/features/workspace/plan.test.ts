@@ -388,7 +388,7 @@ it.each([
     const confirm = vi.fn((_text: string) => false);
     vi.stubGlobal('confirm', confirm);
     await click(root, 'Delete workspace');
-    expect(confirm.mock.calls[0]![0].includes('This also cancels the plan.')).toBe(cancels);
+    expect(confirm.mock.calls[0]![0].includes('This cancels the plan at once, and the time left is not refunded.')).toBe(cancels);
   },
 );
 

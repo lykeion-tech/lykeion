@@ -355,7 +355,7 @@ async function leaveOrDelete(kind: 'leave' | 'delete') {
     !confirm(
       kind === 'leave'
         ? `Leave ${label}? You lose access until someone invites you again.`
-        : `Delete ${label} and every study in it? This cannot be undone.${paying ? ' This also cancels the plan.' : ''}`,
+        : `Delete ${label} and every study in it? This cannot be undone.${paying ? ' This cancels the plan at once, and the time left is not refunded.' : ''}`,
     )
   )
     return;
