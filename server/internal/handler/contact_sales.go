@@ -87,12 +87,18 @@ func (h *H) contactSales(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Unknown billing period")
 		return
 	}
+	// Plan requests accept personal email. The business-email rule only guides sales
+	// enquiries; the rate limits below are what hold back junk.
 	in.Email = normEmail(in.Email)
 	if !contactField(in.FirstName, 120, true, false) || !contactField(in.LastName, 120, true, false) ||
 		!contactEmail(in.Email, in.Plan != "") || !contactField(in.Company, 120, true, false) ||
 		!contactField(in.CompanySize, 100, true, false) || !contactField(in.Country, 100, true, false) ||
 		!contactField(in.Purpose, 100, true, false) || !contactField(in.Goals, 4000, false, true) || !in.ProcessingConsent {
-		writeErr(w, 400, "Please complete the required fields with a business email and consent to processing")
+		kind := "a business"
+		if in.Plan != "" {
+			kind = "a valid"
+		}
+		writeErr(w, 400, "Please complete the required fields with "+kind+" email and consent to processing")
 		return
 	}
 	if h.limited(w, r, map[string]int{"contact:ip:" + h.clientIP(r): 10}) ||
