@@ -35,6 +35,7 @@ function text(input: Json, key: string) {
 
 const docsUrl = (slug: string) => absoluteUrl(`/docs/${slug}/`);
 const compareUrl = (slug: string) => absoluteUrl(`/compare/${slug}/`);
+const guideUrl = (slug: string) => absoluteUrl(`/guides/${slug}/`);
 
 const readOnly = { readOnlyHint: true } as const;
 
@@ -129,6 +130,44 @@ export const webMcpTools: WebMcpTool[] = [
         table: item.rows.map(([aspect, other, lykeion]) => ({ aspect, [item.name]: other, Lykeion: lykeion })),
         sections: item.sections.map(([title, ...paragraphs]) => ({ title, paragraphs })),
         source: { label: item.sourceLabel, url: item.source },
+      });
+    },
+  },
+  {
+    name: 'list_guides',
+    title: 'List guides on AI agents in science',
+    description: 'List the guides that answer common questions about AI agents in science: each guide\'s name, type, the question it answers, a one-sentence intro and a link.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: readOnly,
+    async execute() {
+      const { guides } = await import('./app/guides/content');
+      return result({ guides: Object.entries(guides).map(([slug, g]) => ({ slug, name: g.name, kind: g.kind, question: g.question, intro: g.intro, url: guideUrl(slug) })) });
+    },
+  },
+  {
+    name: 'get_guide',
+    title: 'Read a guide on AI agents in science',
+    description: 'Return one guide in full: a summary, its table if it has one, the sections, the frequently asked questions and the sources with the date each was checked. Get the slug from list_guides.',
+    inputSchema: {
+      type: 'object',
+      properties: { slug: { type: 'string', description: 'The guide slug, for example "what-is-an-ai-co-scientist".' } },
+      required: ['slug'],
+    },
+    annotations: readOnly,
+    async execute(input) {
+      const slug = text(input, 'slug');
+      const { guides } = await import('./app/guides/content');
+      const item = (guides as Record<string, (typeof guides)[keyof typeof guides]>)[slug];
+      if (!item) throw new Error(`No guide has the slug "${slug}". Use list_guides to find one.`);
+      return result({
+        slug,
+        name: item.name,
+        url: guideUrl(slug),
+        summary: item.summary,
+        table: 'table' in item ? { title: item.table.title, columns: item.table.head, rows: item.table.rows.map(([a, b, c]) => ({ [item.table.head[0]]: a, [item.table.head[1]]: b, [item.table.head[2]]: c })) } : null,
+        sections: item.sections.map(([title, ...paragraphs]) => ({ title, paragraphs })),
+        faq: item.faq.map(([question, answer]) => ({ question, answer })),
+        sources: item.sources.map(s => ({ label: s.label, url: s.url, checked: s.checked, supports: s.supports })),
       });
     },
   },
