@@ -16,6 +16,7 @@ import (
 	"lykeion/server/internal/board"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	"lykeion/server/internal/team"
@@ -381,6 +382,9 @@ func (h *H) remove(w http.ResponseWriter, r *http.Request, target uuid.UUID) {
 				return err
 			}
 		}
+		if err := h.Plan.Sync(r.Context(), tx); err != nil {
+			return err
+		}
 		return tx.Emit(r.Context(), "member.removed", nil, store.User(user), map[string]string{"user_id": target.String()})
 	})
 	if err != nil {
@@ -403,7 +407,23 @@ func (h *H) createInvitation(w http.ResponseWriter, r *http.Request) {
 	plain, hash, _ := auth.NewToken("inv_")
 	var inv db.CreateInvitationRow
 	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
-		var err error
+		st, err := h.Plan.State(r.Context(), tx)
+		if err != nil {
+			return err
+		}
+		if st.On {
+			again, err := tx.Q.HasPendingInvitation(r.Context(), db.HasPendingInvitationParams{WorkspaceID: ws, Email: email})
+			if err != nil {
+				return err
+			}
+			used := st.Members + st.Pending
+			if again {
+				used--
+			}
+			if used >= st.Seats {
+				return plan.ErrFull
+			}
+		}
 		inv, err = tx.Q.CreateInvitation(r.Context(), db.CreateInvitationParams{
 			WorkspaceID: ws, Email: email, Role: in.Role, TokenHash: hash, InvitedBy: user, ExpiresAt: time.Now().Add(inviteTTL),
 		})
@@ -412,6 +432,10 @@ func (h *H) createInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		return tx.Emit(r.Context(), "invitation.created", nil, store.User(user), map[string]string{"email": email, "role": in.Role})
 	})
+	if errors.Is(err, plan.ErrFull) {
+		writePlanErr(w, "plan_full", "This workspace has as many people as its plan allows.")
+		return
+	}
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -502,6 +526,13 @@ func (h *H) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		role = m.Role
 		if joined {
+			st, err := h.Plan.State(r.Context(), tx)
+			if err != nil {
+				return err
+			}
+			if st.On && st.Members >= st.Seats {
+				return plan.ErrFull
+			}
 			role = inv.Role
 			if err = tx.Q.AddMember(r.Context(), db.AddMemberParams{WorkspaceID: inv.WorkspaceID, UserID: id.UserID, Role: role}); err != nil {
 				return err
@@ -518,6 +549,10 @@ func (h *H) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	if errors.Is(err, plan.ErrFull) {
+		writePlanErr(w, "plan_full", "This workspace is full. Ask its owner to make room.")
+		return
+	}
 	if err != nil {
 		fail(w, r, err)
 		return

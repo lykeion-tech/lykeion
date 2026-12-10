@@ -24,6 +24,7 @@ import (
 	"lykeion/server/internal/flow"
 	"lykeion/server/internal/github"
 	"lykeion/server/internal/middleware"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/realtime"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/slack"
@@ -52,6 +53,7 @@ type H struct {
 	GitHub         *github.Service
 	Slack          *slack.Service
 	AgentRuns      *service.AgentRuns
+	Plan           *plan.Service // nil: no plans, no limits
 	Blobs          storage.Storage
 	Sources        http.Handler
 	Lab            http.Handler
@@ -76,6 +78,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writePlanErr refuses what the workspace's plan does not include; code tells
+// the dashboard which limit it was.
+func writePlanErr(w http.ResponseWriter, code, msg string) {
+	writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": msg, "code": code})
 }
 
 func readJSON(r *http.Request, v any) error {
