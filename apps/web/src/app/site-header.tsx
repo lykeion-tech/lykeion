@@ -1,12 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowRight, BookOpen, ChevronDown, FlaskConical, ListChecks, Quote, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { comparisons } from './compare/content';
-import { guides, type Guide } from './guides/content';
-
-const guideIcons: Record<Guide['icon'], LucideIcon> = { BookOpen, FlaskConical, Quote, ListChecks, ShieldCheck, Server };
+import { guides } from './guides/content';
+import { guideIcons } from './guides/icons';
 
 type NavRow = { href: string; mark: React.ReactNode; name: string; small: string };
 
