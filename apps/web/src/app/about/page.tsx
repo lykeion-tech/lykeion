@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import SiteFooter from '../site-footer';
+import SiteHeader from '../site-header';
 import './about.css';
 import { pageMetadata } from '../../seo';
 
@@ -9,7 +9,7 @@ export const metadata: Metadata = pageMetadata({ title: 'About · Lykeion', desc
 
 export default function AboutPage() {
   return <>
-    <header className="site-header"><div className="nav-inner"><Link className="brand" href="/" aria-label="Lykeion home"><img src="/lykeion.svg" alt=""/></Link><div className="nav-actions"><a className="github" href="https://github.com/lykeion-tech/lykeion"><img src="/github.svg" width="17" height="17" alt=""/> GitHub</a><a className="nav-login" href="/app/#/signin">Log in</a><a className="pill primary" href="/app/#/signin">Get started</a></div></div></header>
+    <SiteHeader/>
     <main className="about-page"><div className="about-content">
       <h1>About Lykeion</h1>
       <p>Lykeion — (<strong lang="el">Λύκειον</strong> in Greek) is a research lab where agents work and people steer.</p>

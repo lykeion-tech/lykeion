@@ -66,7 +66,7 @@ it('searches the docs, ranking title matches first, and reads an article', async
 
 it('lists and reads comparisons', async () => {
   const list = await data<{ comparisons: Hit[] }>('list_comparisons');
-  expect(list.comparisons.map((c) => c.slug)).toEqual(['claude-science', 'openscience', 'k-dense-byok', 'elicit', 'multica']);
+  expect(list.comparisons.map((c) => c.slug)).toEqual(['claude-science', 'google-co-scientist', 'openscience', 'k-dense-byok', 'elicit', 'multica']);
   const one = await data<{ table: object[]; source: { url: string } }>('get_comparison', { slug: 'elicit' });
   expect(one.table[0]).toHaveProperty('Lykeion');
   expect(one.source.url).toMatch(/^https:/);

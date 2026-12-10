@@ -35,6 +35,7 @@ export type Comparison = {
 export const checked = '2026-12-09';
 const published = '2026-11-16';
 const modified = '2026-12-09';
+const coScientistDate = '2026-12-10';
 
 const lykeionSources: ComparisonSource[] = [
   { label: 'Lykeion README', url: 'https://github.com/lykeion-tech/lykeion#readme', checked, supports: 'Lykeion’s licence (AGPL-3.0), self-hosting with Docker Compose, the desktop app for macOS and Linux, the supported agent CLIs and the missing Windows sandbox.' },
@@ -81,6 +82,49 @@ export const comparisons = {
       { label: 'Lykeion docs: Jev', url: 'https://app.lykeion.tech/docs/jev/', checked, supports: 'How Lykeion’s stage review works, and that it runs only under the owner’s own TypeSafe key.' },
     ],
     published, modified,
+  },
+  'google-co-scientist': {
+    name: 'Google Co-Scientist', maker: 'Google', icon: 'https://www.gstatic.com/images/branding/googleg/1x/googleg_standard_color_128dp.png',
+    source: 'https://docs.cloud.google.com/gemini/enterprise/docs/co-scientist', sourceLabel: 'Google Cloud: Co-Scientist agent (preview)',
+    title: 'Google Co-Scientist vs. Lykeion: from hypotheses to the whole study',
+    intro: 'Google Co-Scientist is a Gemini-based multi-agent system that generates and ranks hypotheses. Lykeion is an open-source (AGPL-3.0), self-hostable lab where agents carry the whole study.',
+    seoTitle: 'Open-source Google Co-Scientist alternative for labs',
+    seoDescription: 'Google Co-Scientist ranks new hypotheses with Gemini. Lykeion is open source (AGPL-3.0), self-hostable and takes a study on to experiments and validation.',
+    lede: 'Google Co-Scientist is a multi-agent system, built with Gemini, that turns a research goal into ranked hypotheses and a research proposal. Access is by request. Lykeion is an open-source (AGPL-3.0), self-hostable workspace where agents carry a study through Grounding, Hypotheses, Experimentation and Validation. Choose Co-Scientist to widen and rank the ideas worth testing; choose Lykeion to run the study around an idea, with recorded evidence and a review at every stage.',
+    overviewTitle: 'A hypothesis engine and a lab.', tableTitle: 'How the tools compare.',
+    summary: 'In Co-Scientist, a supervisor agent plans the work and directs specialist agents that propose, review, rank and refine hypotheses. In Lykeion, forming hypotheses is one of four stages on a shared study board: agents first ground the question in recorded sources, and later test the predictions and check the results.',
+    rows: [
+      ['Licence', 'Google’s hosted service, under Google Cloud’s pre-GA terms in Gemini Enterprise', 'Free software under the GNU AGPL v3 (AGPL-3.0-only)'],
+      ['Hosting', 'Hosted by Google', 'Hosted app at app.lykeion.tech or self-hosted with Docker Compose'],
+      ['Access', 'Restricted: ask your Google account team for Gemini Enterprise, or register interest at labs.google/science', 'Use the hosted app, or run it from the public repository'],
+      ['Price', 'No price on the Co-Scientist pages we checked', 'Free software: no licence fee to self-host; you pay for your agent CLI plans and your server. The hosted app has no published price list'],
+      ['Maturity', 'Preview in Gemini Enterprise; experimental in Google Labs. First announced in February 2025', 'Pre-1.0: v0.2.5, released December 8, 2026'],
+      ['Models and agents', 'Gemini: a supervisor and six specialist agents', 'The agent CLIs you have signed in to, such as Claude Code, Codex, OpenCode or GitHub Copilot'],
+      ['Starting point', 'A research goal in plain language, with your own seed ideas if you have them', 'A research question, opened as a study on a shared board'],
+      ['Evidence', 'Web search and databases such as ChEMBL and UniProt; AlphaFold in select collaborations', 'OpenAlex, Europe PMC and arXiv, plus files you attach. Every claim an agent keeps cites a recorded source'],
+      ['Review', 'Agents critique each other’s ideas and rank them in a tournament of simulated debates', 'Stage gates: server checks, then Jev’s review under the owner’s own TypeSafe key, or the owner’s approval'],
+      ['Where it ends', 'A research proposal for the scientist to review', 'Computational experiments with recorded runs, then validation of each hypothesis'],
+    ],
+    sections: [
+      ['What Co-Scientist does better', 'Co-Scientist goes deeper on the hypothesis itself. Its agents can explore thousands of directions, debate them in pairs and keep improving the strongest, and Google says most of the computation goes into verifying them. Lykeion has no such tournament: its review asks whether each hypothesis can be proved wrong, rests on cited evidence and has already been tested.', 'Its ideas have also been tested at the bench. Google’s collaborators confirmed that drugs it proposed for acute myeloid leukaemia inhibit tumour viability in cell lines. Liver fibrosis work with Stanford found a repurposing candidate that blocked 91% of a scarring-linked response in lab tests. With Imperial College London, it independently proposed a gene-transfer mechanism that the researchers had already found but not yet published.', 'Google also ran independent evaluations of chemical, biological, radiological and nuclear misuse, and built safety classifiers from the findings.'],
+      ['Where Lykeion is different', 'Lykeion keeps going after the hypothesis. Agents plan and run the analysis on attached or public data, the runs are recorded, and Validation checks each prediction against them. A stage advances only when its gate passes, so you can see what was checked and why the study moved on. Lykeion does not run a wet lab either: bench experiments stay with your team.', 'You also choose what it runs on. Co-Scientist is built with Gemini and hosted by Google. Lykeion is free software you can put on your own server, and it drives the agent CLIs you already use, so a lab can change agents without changing its workspace.'],
+      ['Google’s Co-Scientist Workbench', 'Google Labs is inviting researchers to an early access program for Co-Scientist Workbench, an experiment that brings its science tools together. Google describes shared projects with a steerable agent, provenance features for checking claims, and work that ranges from a quick literature scan to an in-silico experiment. That is closer to what Lykeion does than the Co-Scientist agent compared here, so it is worth watching if you already work with Google’s tools.'],
+      ['Which to choose', 'Choose Co-Scientist if your team has its own lab, can get access and wants a broad, hard-argued set of hypotheses to test. Choose Lykeion if you want an open-source lab where several people and agents share studies and the evidence stays attached. You can also use both: take a hypothesis from Co-Scientist and open it as a Lykeion study. Lykeion needs a macOS or Linux machine with a supported agent CLI signed in.'],
+    ],
+    faq: [
+      ['Is there an open-source alternative to Google Co-Scientist?', 'Lykeion is free software under the GNU AGPL v3, and its agents form and test hypotheses inside a study. It is not a one-for-one replacement: it has no tournament that ranks thousands of ideas against each other.'],
+      ['How do I get access to Google Co-Scientist?', 'Access is restricted. Organizations ask their Google account team about the preview in Gemini Enterprise. Individual researchers can register interest in Hypothesis Generation, the Google Labs tool built with Co-Scientist, at labs.google/science.'],
+      ['Does Google Co-Scientist run experiments?', 'The Co-Scientist agent returns hypotheses and a research proposal, and the lab results Google reports came from experiments run with its collaborators. Google Labs’ Co-Scientist Workbench, in early access, mentions in-silico experiments. Lykeion’s agents run computational experiments and record each run; neither replaces a wet lab.'],
+      ['Can I use Co-Scientist and Lykeion together?', 'Yes, by hand: there is no integration between them. Attach a Co-Scientist proposal to a new Lykeion study, and agents can ground it in recorded sources, test its predictions on data and validate the result.'],
+    ],
+    sources: [
+      { label: 'Google Cloud: Co-Scientist agent', url: 'https://docs.cloud.google.com/gemini/enterprise/docs/co-scientist', checked: coScientistDate, supports: 'The preview in Gemini Enterprise and its pre-GA terms, restricted access through a Google account team, the supervisor and six specialist agents, and the use of Gemini.' },
+      { label: 'Google DeepMind: Co-Scientist', url: 'https://deepmind.google/blog/co-scientist-a-multi-agent-ai-partner-to-accelerate-research/', checked: coScientistDate, supports: 'The tournament of ideas, web search, ChEMBL, UniProt and AlphaFold, the liver fibrosis result, the misuse evaluations and safety classifiers, and the Hypothesis Generation tool (May 19, 2026).' },
+      { label: 'Google Research: AI co-scientist', url: 'https://research.google/blog/accelerating-scientific-breakthroughs-with-an-ai-co-scientist/', checked: coScientistDate, supports: 'The first announcement (February 19, 2025), seed ideas and feedback from scientists, and the leukaemia, liver fibrosis and gene-transfer studies.' },
+      { label: 'Google Labs: science experiments', url: 'https://labs.google/science/', checked: coScientistDate, supports: 'Hypothesis Generation, and the early access program for Co-Scientist Workbench with shared projects, provenance features and in-silico experiments.' },
+      ...lykeionSources,
+    ],
+    published: coScientistDate, modified: coScientistDate,
   },
   openscience: {
     name: 'OpenScience', maker: 'Synthetic Sciences', icon: 'https://www.openscience.sh/favicon.svg',
@@ -239,14 +283,15 @@ export type ComparisonSlug = keyof typeof comparisons;
 // The /compare/ index: what each tool is for, in the order a lab usually meets the question.
 export const compareIndex = {
   title: 'Compare AI research tools: how to choose',
-  intro: 'How the open-source (AGPL-3.0), self-hostable Lykeion compares with Claude Science, OpenScience, K-Dense BYOK, Elicit and Multica, and which to choose.',
+  intro: 'How the open-source (AGPL-3.0), self-hostable Lykeion compares with Claude Science, Google Co-Scientist, OpenScience, K-Dense BYOK, Elicit and Multica, and which to choose.',
   seoTitle: 'Compare AI research agent tools: which one to choose',
-  seoDescription: 'Lykeion, the open-source AI co-scientist, vs Claude Science, OpenScience, K-Dense BYOK, Elicit and Multica: what each does best and which fits your lab.',
+  seoDescription: 'Lykeion, the open-source AI co-scientist, vs Claude Science, Google Co-Scientist, OpenScience, K-Dense BYOK, Elicit and Multica: which fits your lab.',
   published: modified,
-  modified,
+  modified: coScientistDate,
   choose: [
     ['A systematic literature review with screening and extraction', 'Elicit', 'elicit'],
     ['An integrated life-science analysis bench in Claude, with scientific viewers and managed compute', 'Claude Science', 'claude-science'],
+    ['A wide, ranked set of new hypotheses to test in your own lab', 'Google Co-Scientist', 'google-co-scientist'],
     ['An open-source agent workbench on your own machine, with a wide choice of models', 'OpenScience', 'openscience'],
     ['A private bench on your own computer with a provenance log the agent can’t edit', 'K-Dense BYOK', 'k-dense-byok'],
     ['A shared board for coding agents in a software team', 'Multica', 'multica'],
@@ -258,6 +303,7 @@ export const compareIndex = {
 export const toolFacts: Record<ComparisonSlug | 'lykeion', { licence: string; hosting: string }> = {
   lykeion: { licence: 'Open source (AGPL-3.0)', hosting: 'Hosted or self-hosted' },
   'claude-science': { licence: 'Part of Claude (commercial)', hosting: 'In Claude; beta on paid plans' },
+  'google-co-scientist': { licence: 'Google service (preview)', hosting: 'Hosted by Google; access by request' },
   openscience: { licence: 'Open source (Apache 2.0)', hosting: 'Desktop, browser or terminal on your machine' },
   'k-dense-byok': { licence: 'Open source (MIT)', hosting: 'On your computer' },
   elicit: { licence: 'Commercial', hosting: 'Hosted web app' },
