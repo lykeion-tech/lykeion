@@ -32,18 +32,19 @@ func TestContactSales(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		plan, email string
-		code        int
-	}{{"group", "ada@gmail.com", 204}, {"lab", "ada@gmail.com", 204}, {"group", "not-an-address", 400}, {"enterprise", "ada@university.edu", 400}, {"", "ada@gmail.com", 400}} {
-		input["plan"], input["email"] = c.plan, c.email
+		plan, period, email string
+		code                int
+	}{{"group", "month", "ada@gmail.com", 204}, {"lab", "year", "ada@gmail.com", 204}, {"group", "", "not-an-address", 400}, {"enterprise", "", "ada@university.edu", 400}, {"", "", "ada@gmail.com", 400}, {"lab", "week", "ada@university.edu", 400}, {"", "year", "ada@university.edu", 400}} {
+		input["plan"], input["period"], input["email"] = c.plan, c.period, c.email
 		if code := post(); code != c.code {
-			t.Errorf("plan %q, email %q: %d", c.plan, c.email, code)
+			t.Errorf("plan %q, period %q, email %q: %d", c.plan, c.period, c.email, code)
 		}
 	}
-	if body := s.Mail.last["noreply@lykeion.tech"]; !strings.Contains(body, "Lab plan request") {
-		t.Errorf("contact mail does not name the plan: %q", body)
+	if body := s.Mail.last["noreply@lykeion.tech"]; !strings.Contains(body, "Lab plan request, billed yearly") {
+		t.Errorf("contact mail does not name the plan and period: %q", body)
 	}
 	delete(input, "plan")
+	delete(input, "period")
 	input["email"] = "ada@university.edu"
 	input["first_name"] = "  "
 	if code := post(); code != 400 {

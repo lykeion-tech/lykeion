@@ -18,7 +18,8 @@ type contactSalesInput struct {
 	CompanySize       string `json:"company_size"`
 	Country           string `json:"country"`
 	Purpose           string `json:"purpose"`
-	Plan              string `json:"plan"` // group or lab from a pricing card, empty otherwise
+	Plan              string `json:"plan"`   // group or lab from a pricing card, empty otherwise
+	Period            string `json:"period"` // month or year, only with a plan
 	Goals             string `json:"goals"`
 	ContactConsent    bool   `json:"contact_consent"`
 	MarketingConsent  bool   `json:"marketing_consent"`
@@ -74,6 +75,16 @@ func (h *H) contactSales(w http.ResponseWriter, r *http.Request) {
 		subject = "Lykeion Lab plan request"
 	default:
 		writeErr(w, 400, "Unknown plan")
+		return
+	}
+	switch {
+	case in.Period == "":
+	case in.Plan != "" && in.Period == "month":
+		subject += ", billed monthly"
+	case in.Plan != "" && in.Period == "year":
+		subject += ", billed yearly"
+	default:
+		writeErr(w, 400, "Unknown billing period")
 		return
 	}
 	in.Email = normEmail(in.Email)

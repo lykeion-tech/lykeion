@@ -17,6 +17,19 @@ it('shows each plan with its price, size and where its button leads', () => {
   ].entries()) for (const part of parts) expect(cards[i]).toContain(part);
 });
 
+it('shows a cheaper yearly price and carries the choice to the button', () => {
+  expect(html).toMatch(/<input type="radio"[^>]*checked=""[^>]*\/>Monthly/);
+  const yearly = renderToStaticMarkup(<Pricing cta="/app/#/signin" startYearly />);
+  expect(yearly).toMatch(/<input type="radio"[^>]*checked=""[^>]*\/>Yearly/);
+  const cards = yearly.split('<h3>').slice(1);
+  for (const [i, parts] of [
+    ['Free', 'href="/app/#/signin">Get started'],
+    ['$390</strong><span> a year', '$78 less than paying monthly', 'href="/contact-sales/?plan=group&amp;period=year">Get Group'],
+    ['$790</strong><span> a year', '$158 less than paying monthly', 'href="/contact-sales/?plan=lab&amp;period=year">Get Lab'],
+    ['Custom', 'href="/contact-sales/">Contact sales'],
+  ].entries()) for (const part of parts) expect(cards[i]).toContain(part);
+});
+
 it('says what is not live yet and what a price leaves out', () => {
   for (const name of ['Phone app', 'Jev included, no key needed', 'Phone app for your own server']) expect(html).toContain(`<li>${name} <em>Coming soon</em></li>`);
   expect(html).toContain('billed by their providers');

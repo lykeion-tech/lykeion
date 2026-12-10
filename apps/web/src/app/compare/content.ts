@@ -56,7 +56,7 @@ export const comparisons = {
     rows: [
       ['Licence', 'Part of Claude, Anthropic’s commercial service', 'Open-source software under the GNU AGPL v3 (AGPL-3.0-only)'],
       ['Hosting', 'Runs in Claude; chats and files follow your Claude account’s data policies', 'Use the hosted app at app.lykeion.tech, or self-host the whole stack with Docker Compose'],
-      ['Price', 'Included in Claude Pro, Max, Ultra, Team and Enterprise plans; it runs on the Claude models in your plan', 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month for up to 5 people, $79 a month for up to 10, Enterprise custom'],
+      ['Price', 'Included in Claude Pro, Max, Ultra, Team and Enterprise plans; it runs on the Claude models in your plan', 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month ($390 a year) for up to 5 people, $79 a month ($790 a year) for up to 10, Enterprise custom'],
       ['Platforms', 'Used through Claude. Code can run on your computer, in Anthropic’s cloud, on a lab Linux box, an HPC login node or your own cluster', 'Web app, plus a desktop app for macOS and Linux. Agents run on macOS or Linux machines; Windows can’t run agents yet'],
       ['Maturity', 'Public beta since June 30, 2026; moved from a standalone desktop app into Claude (updated December 3, 2026)', 'Pre-1.0: v0.2.5, released December 8, 2026'],
       ['Models and agents', 'Claude models: a coordinating agent plus specialist agents', 'The agent CLIs you have signed in to: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Hermes Agent or Qwen Code'],
@@ -97,7 +97,7 @@ export const comparisons = {
       ['Licence', 'Google’s hosted service, under Google Cloud’s pre-GA terms in Gemini Enterprise', 'Open-source software under the GNU AGPL v3 (AGPL-3.0-only)'],
       ['Hosting', 'Hosted by Google', 'Hosted app at app.lykeion.tech or self-hosted with Docker Compose'],
       ['Access', 'Restricted: ask your Google account team for Gemini Enterprise, or register interest at labs.google/science', 'Use the hosted app, or run it from the public repository'],
-      ['Price', 'No price on the Co-Scientist pages we checked', 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month for up to 5 people, $79 a month for up to 10, Enterprise custom'],
+      ['Price', 'No price on the Co-Scientist pages we checked', 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month ($390 a year) for up to 5 people, $79 a month ($790 a year) for up to 10, Enterprise custom'],
       ['Maturity', 'Preview in Gemini Enterprise; experimental in Google Labs. First announced in February 2025', 'Pre-1.0: v0.2.5, released December 8, 2026'],
       ['Models and agents', 'Gemini: a supervisor and six specialist agents', 'The agent CLIs you have signed in to, such as Claude Code, Codex, OpenCode or GitHub Copilot'],
       ['Starting point', 'A research goal in plain language, with your own seed ideas if you have them', 'A research question, opened as a study on a shared board'],
@@ -216,7 +216,7 @@ export const comparisons = {
     rows: [
       ['Licence', 'Commercial hosted service', 'GNU AGPL v3 (AGPL-3.0-only)'],
       ['Hosting', 'Hosted web app at elicit.com; Enterprise adds custom deployments such as single-tenancy', 'Hosted app at app.lykeion.tech or self-hosted with Docker Compose'],
-      ['Price', 'Industry, billed yearly: Basic free; Pro $49 per user/month ($588 a year); Scale $229 per user/month ($2,748 a year); Enterprise custom. Academic, billed yearly: Plus $11, Pro $39, Scale $89 per user/month', 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month for up to 5 people, $79 a month for up to 10, Enterprise custom'],
+      ['Price', 'Industry, billed yearly: Basic free; Pro $49 per user/month ($588 a year); Scale $229 per user/month ($2,748 a year); Enterprise custom. Academic, billed yearly: Plus $11, Pro $39, Scale $89 per user/month', 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month ($390 a year) for up to 5 people, $79 a month ($790 a year) for up to 10, Enterprise custom'],
       ['Starting point', 'Paper search, research reports and systematic reviews', 'A study on a shared research board'],
       ['Literature review', 'A dedicated systematic review workflow that can screen 5,000 papers on Pro', 'Grounding work with recorded sources and citations, checked at the stage gate'],
       ['Beyond literature', 'A research agent and reports with data extraction', 'Agents work across study stages; shared Experiment and Cowrite projects'],

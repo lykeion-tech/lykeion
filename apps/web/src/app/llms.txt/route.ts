@@ -21,7 +21,7 @@ Researchers set the direction and keep the judgment. Agents carry studies forwar
 ## Product
 
 - [Lykeion app and website](${absoluteUrl('/')}): the research lab
-- [Pricing](${absoluteUrl('/#pricing')}): hosted plans are Researcher ($0, one person), Group ($39 a month, up to 5 people), Lab ($79 a month, up to 10 people) and Enterprise (custom)
+- [Pricing](${absoluteUrl('/#pricing')}): hosted plans are Researcher ($0, one person), Group ($39 a month or $390 a year, up to 5 people), Lab ($79 a month or $790 a year, up to 10 people) and Enterprise (custom)
 - [Download](${absoluteUrl('/download/')}): desktop app for macOS and Linux
 - [About](${absoluteUrl('/about/')}): the thinking behind Lykeion and the name
 - [Contact and demo requests](${absoluteUrl('/contact-sales/')})

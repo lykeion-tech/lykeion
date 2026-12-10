@@ -4,10 +4,12 @@ import { useSyncExternalStore } from 'react';
 import ContactForm, { planNames } from './contact-form';
 
 const noUpdates = () => () => {};
-const planFromUrl = () => new URLSearchParams(window.location.search).get('plan') ?? '';
+const search = () => window.location.search;
 
-// Get Group and Get Lab on the pricing cards open this page as /contact-sales/?plan=group or ?plan=lab.
+// Get Group and Get Lab on the pricing cards open this page as /contact-sales/?plan=group or ?plan=lab,
+// with &period=year when yearly is picked.
 export default function ContactSales() {
-  const plan = useSyncExternalStore(noUpdates, planFromUrl, () => '');
-  return <ContactForm plan={Object.hasOwn(planNames, plan) ? plan : undefined}/>;
+  const query = new URLSearchParams(useSyncExternalStore(noUpdates, search, () => ''));
+  const plan = query.get('plan') ?? '';
+  return <ContactForm plan={Object.hasOwn(planNames, plan) ? plan : undefined} period={query.get('period') === 'year' ? 'year' : 'month'}/>;
 }

@@ -10,7 +10,7 @@ import { regions } from './regions';
 
 export const planNames: Record<string, string> = { group: 'Group', lab: 'Lab' };
 
-export default function ContactForm({ plan }: { plan?: string }) {
+export default function ContactForm({ plan, period = 'month' }: { plan?: string; period?: 'month' | 'year' }) {
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [error, setError] = useState('');
 
@@ -23,7 +23,7 @@ export default function ContactForm({ plan }: { plan?: string }) {
       const response = await fetch('/api/contact-sales', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body, ...(plan && { plan }), contact_consent: form.has('contact_consent'), marketing_consent: form.has('marketing_consent'), processing_consent: form.has('processing_consent') }),
+        body: JSON.stringify({ ...body, ...(plan && { plan, period }), contact_consent: form.has('contact_consent'), marketing_consent: form.has('marketing_consent'), processing_consent: form.has('processing_consent') }),
       });
       if (!response.ok) {
         const message = response.status === 429 ? 'Too many requests. Please wait a little and try again.' : response.status === 400 ? plan ? 'Please check your details and email address.' : 'Please check your details and use a business email address.' : 'We could not send your request. Please try again later.';
@@ -41,7 +41,7 @@ export default function ContactForm({ plan }: { plan?: string }) {
   return <>
     <SiteHeader/>
     <main className="contact-page">
-      <div className="contact-heading">{plan ? <><p>PRICING</p><h1>Get the {planNames[plan]} plan</h1><p className="contact-lead">Send us your details and we’ll email you to set it up. You won’t be charged by sending this form.</p></> : <><p>CONTACT SALES</p><h1>Let’s understand your needs</h1></>}</div>
+      <div className="contact-heading">{plan ? <><p>PRICING</p><h1>Get the {planNames[plan]} plan</h1><p className="contact-lead">Billed {period === 'year' ? 'yearly' : 'monthly'}. Send us your details and we’ll email you to set it up. You won’t be charged by sending this form.</p></> : <><p>CONTACT SALES</p><h1>Let’s understand your needs</h1></>}</div>
       {status === 'sent' ? <section className="contact-form contact-success" role="status"><h2>Thank you for getting in touch.</h2><p>We’ve received your request and will be in touch.</p><Link href="/">Back to Lykeion →</Link></section> :
       <form className="contact-form" onSubmit={submit}>
         <div className="contact-row">
