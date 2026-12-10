@@ -109,15 +109,23 @@ func (s *Service) Sync(ctx context.Context, tx *store.Tx) error {
 	return tx.Emit(ctx, "plan.updated", nil, store.System, nil)
 }
 
-// ReadOnly tells work that starts outside a request whether it may go on.
-func (s *Service) ReadOnly(ctx context.Context, ws uuid.UUID) (bool, error) {
+// Frozen reports whether the transaction's workspace is read-only.
+func (s *Service) Frozen(ctx context.Context, tx *store.Tx) (bool, error) {
 	if s == nil || !s.On {
 		return false, nil
 	}
-	var st State
-	err := s.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) (err error) {
-		st, err = s.State(ctx, tx)
+	st, err := s.State(ctx, tx)
+	return st.ReadOnly(s.Clock()), err
+}
+
+// ReadOnly tells work that starts outside a request whether it may go on.
+func (s *Service) ReadOnly(ctx context.Context, ws uuid.UUID) (frozen bool, err error) {
+	if s == nil || !s.On {
+		return false, nil
+	}
+	err = s.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
+		frozen, err = s.Frozen(ctx, tx)
 		return err
 	})
-	return st.ReadOnly(s.Clock()), err
+	return frozen, err
 }

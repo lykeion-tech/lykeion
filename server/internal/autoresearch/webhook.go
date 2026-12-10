@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/seal"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -252,6 +253,11 @@ func (s *Service) Receive(ctx context.Context, tokenHash string, h http.Header, 
 			if !validHubSignature(secret, h.Get("X-Hub-Signature-256"), body) {
 				return ErrBadSignature
 			}
+		}
+		if frozen, err := s.Plan.Frozen(ctx, tx); err != nil {
+			return err
+		} else if frozen {
+			return plan.ErrReadOnly
 		}
 		ap, err := tx.Q.GetAutoresearch(ctx, db.GetAutoresearchParams{WorkspaceID: ref.WorkspaceID, ID: t.AutoresearchID})
 		if err != nil {

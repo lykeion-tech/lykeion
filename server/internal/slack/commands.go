@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	slackgo "github.com/slack-go/slack"
 
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -33,6 +34,11 @@ func (s *Service) HandleCommand(ctx context.Context, inst db.SlackInstallation, 
 	}
 	if !bound {
 		return linkText(link), nil, nil
+	}
+	if frozen, err := s.Plan.ReadOnly(ctx, inst.WorkspaceID); err != nil {
+		return genericError, nil, err
+	} else if frozen {
+		return plan.ErrReadOnly.Error(), nil, nil
 	}
 	name := strings.TrimPrefix(c.Name, "/")
 	if name == "study" { // Older Slack manifests still register /study.
@@ -100,6 +106,11 @@ func (s *Service) HandleAction(ctx context.Context, inst db.SlackInstallation, a
 	}
 	if !bound {
 		return linkText(link), nil
+	}
+	if frozen, err := s.Plan.ReadOnly(ctx, inst.WorkspaceID); err != nil {
+		return genericError, err
+	} else if frozen {
+		return plan.ErrReadOnly.Error(), nil
 	}
 	cl, err := s.session(inst)
 	if err != nil {

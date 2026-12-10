@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -40,6 +41,7 @@ type Sender func(ctx context.Context, msgs []Message) (dead []string, err error)
 type Dispatcher struct {
 	Store  *store.Store
 	Send   Sender
+	Plan   *plan.Service // nil limits nothing
 	events chan db.Event
 }
 
@@ -103,6 +105,11 @@ func (d *Dispatcher) Deliver(ctx context.Context, e db.Event) error {
 		var users []uuid.UUID
 		for _, n := range notes {
 			users = append(users, n.Users...)
+		}
+		// Composed first, so what is not sent now is not sent late either.
+		st, err := d.Plan.State(ctx, tx)
+		if err != nil || !st.Phone() {
+			return err
 		}
 		tokens, err = tx.Q.DeviceTokensFor(ctx, db.DeviceTokensForParams{WorkspaceID: e.WorkspaceID, UserIds: users})
 		return err

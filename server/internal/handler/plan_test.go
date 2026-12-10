@@ -21,6 +21,10 @@ func (s *server) plans(t *testing.T, ws, name string, seats int) {
 	t.Helper()
 	if s.H.Plan == nil {
 		s.H.Plan = &plan.Service{Store: s.H.Store, Mail: s.Mail, On: true, PublicURL: "https://lab.test"}
+		s.H.AgentRuns.Plan, s.H.Autoresearch.Plan, s.H.Slack.Plan = s.H.Plan, s.H.Plan, s.H.Plan
+		if s.H.Engine != nil {
+			s.H.Engine.Plan = s.H.Plan
+		}
 	}
 	if name != "" {
 		s.mustUpdate(t, `INSERT INTO workspace_plan (workspace_id, plan, seats) VALUES ($1, $2, $3)

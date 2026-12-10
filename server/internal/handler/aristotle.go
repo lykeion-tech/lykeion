@@ -70,11 +70,9 @@ func (h *H) bootstrapAristotle(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		// A read-only workspace still opens Coresearch, but starts nothing in it.
-		st, err := h.Plan.State(ctx, tx)
-		if err != nil {
+		if frozen, err := h.Plan.Frozen(ctx, tx); err != nil {
 			return err
-		}
-		if st.On && st.ReadOnly(h.Plan.Clock()) {
+		} else if frozen {
 			return plan.ErrReadOnly
 		}
 		p, err := tx.Q.CreateCoresearchProject(ctx, welcomeConversationTitle)

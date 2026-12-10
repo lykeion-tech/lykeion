@@ -34,6 +34,7 @@ import (
 	"lykeion/server/internal/labmemory"
 	"lykeion/server/internal/migrate"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/push"
 	"lykeion/server/internal/realtime"
 	"lykeion/server/internal/seal"
@@ -211,6 +212,8 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	// Hijacked sockets must finish their database work before the pool closes.
 	defer hub.Close()
 	st.Publish = hub.Publish
+	// Without a Stripe key nothing is sold, so nothing is limited.
+	plans := &plan.Service{Store: st, On: getenv("STRIPE_SECRET_KEY") != "", PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/")}
 	switch getenv("PUSH_PROVIDER") {
 	case "":
 	case "expo":
@@ -219,6 +222,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 			url = push.ExpoURL
 		}
 		pushes := push.New(st, push.Expo(nil, url, getenv("EXPO_ACCESS_TOKEN")))
+		pushes.Plan = plans
 		go pushes.Run(ctx)
 		st.Publish = func(ctx context.Context, events []db.Event) {
 			hub.Publish(ctx, events)
@@ -247,8 +251,8 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		}
 	}
 	publicURL := strings.TrimRight(getenv("PUBLIC_URL"), "/")
-	runs := &service.AgentRuns{Store: st, Blobs: blobs, MCPURL: publicURL + "/mcp/sources", LabMCPURL: publicURL + "/mcp/lab"}
-	engine := &flow.Engine{Store: st, AgentRuns: runs, Blobs: blobs}
+	runs := &service.AgentRuns{Store: st, Blobs: blobs, MCPURL: publicURL + "/mcp/sources", LabMCPURL: publicURL + "/mcp/lab", Plan: plans}
+	engine := &flow.Engine{Store: st, AgentRuns: runs, Blobs: blobs, Plan: plans}
 	// Optional local embeddings: live record tools remain usable without Search.
 	var labIndex *labindex.Index
 	if endpoint := getenv("EMBEDDINGS_URL"); endpoint != "" {
@@ -296,7 +300,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		}
 		return jev.OpenKey(secretKey, user, sealed)
 	}
-	ap := &autoresearch.Service{Store: st, AgentRuns: runs, Engine: engine, Key: secretKey}
+	ap := &autoresearch.Service{Store: st, AgentRuns: runs, Engine: engine, Key: secretKey, Plan: plans}
 	runs.OnSettlement = (&coresearch.Service{Store: st, Blobs: blobs}).OnSettlement((labmemory.Answers{Store: st}).SettlementHook(ap.OnSettlement(engine.OnSettlement)))
 	conn := &connectors.Client{HTTP: connectors.Guarded(), Secret: secretKey, Contact: getenv("CONTACT_EMAIL")}
 	runs.Keys = conn
@@ -312,7 +316,8 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	if addr := getenv("SMTP_ADDR"); addr != "" {
 		mail = auth.SMTPMailer{Addr: addr, From: getenv("SMTP_FROM"), User: getenv("SMTP_USER"), Pass: getenv("SMTP_PASS")}
 	}
-	h := &handler.H{Store: st, JWT: auth.Issuer{Secret: []byte(secret), TTL: 30 * 24 * time.Hour}, Mail: mail,
+	plans.Mail = mail
+	h := &handler.H{Store: st, Plan: plans, JWT: auth.Issuer{Secret: []byte(secret), TTL: 30 * 24 * time.Hour}, Mail: mail,
 		Limit: auth.Limiter{R: rdb}, Secure: getenv("COOKIE_SECURE") != "false", Hub: hub,
 		Autoresearch: ap, AgentRuns: runs, Blobs: blobs, Engine: engine, Sources: hosted.Handler(), Lab: labTools.Handler(), Connectors: conn,
 		Google:    auth.GoogleDefaults(getenv("GOOGLE_CLIENT_ID"), getenv("GOOGLE_CLIENT_SECRET"), getenv("PUBLIC_URL")+"/auth/google/callback"),
@@ -342,7 +347,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	if githubConfig.CanConnect() {
 		go h.GitHub.ResumeImports(ctx)
 	}
-	h.Slack = &slack.Service{Store: st, Key: secretKey, Redis: rdb, AgentRuns: runs, Drafter: h, PublicURL: h.PublicURL,
+	h.Slack = &slack.Service{Store: st, Key: secretKey, Redis: rdb, AgentRuns: runs, Drafter: h, PublicURL: h.PublicURL, Plan: plans,
 		DeleteChat: func(ctx context.Context, tx *store.Tx, user uuid.UUID, chat db.LabChat) error {
 			return handler.DeleteLabChatInTx(ctx, tx, runs, user, chat)
 		}}

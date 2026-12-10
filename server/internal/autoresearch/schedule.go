@@ -143,6 +143,10 @@ func (s *Service) fire(ctx context.Context, ws, trigger uuid.UUID) error {
 		if err := tx.Q.SetTriggerNextRun(ctx, db.SetTriggerNextRunParams{NextRunAt: &next, WorkspaceID: ws, ID: t.ID}); err != nil {
 			return err
 		}
+		// What falls due in a read-only workspace is not made up for later.
+		if frozen, err := s.Plan.Frozen(ctx, tx); err != nil || frozen {
+			return err
+		}
 		a := Admission{Autoresearch: ap.ID, Trigger: &t.ID, Source: "schedule", Actor: t.CreatedBy, PlannedAt: planned,
 			Key: "schedule:" + t.ID.String() + ":" + planned.Format(time.RFC3339)}
 		if now.Sub(planned) > MaxLateness {

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/flow"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -25,6 +26,7 @@ type Service struct {
 	Engine    *flow.Engine // starts the studies a run opens; nil leaves them unstarted
 	Key       []byte       // opens webhook signing secrets; nil when LYK_SECRET_KEY is unset
 	Now       func() time.Time
+	Plan      *plan.Service // nil limits nothing
 }
 
 var ErrAlreadyActive = errors.New("already_active: an active card from this Autoresearch has this title")
@@ -128,6 +130,9 @@ func (s *Service) Dispatch(ctx context.Context, ws, id uuid.UUID) error {
 
 func (s *Service) dispatch(ctx context.Context, ws, id uuid.UUID) error {
 	return s.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
+		if frozen, err := s.Plan.Frozen(ctx, tx); err != nil || frozen {
+			return err
+		}
 		if err := lockWorkspace(ctx, tx); err != nil {
 			return err
 		}

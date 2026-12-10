@@ -11,6 +11,7 @@ import (
 
 	"lykeion/server/internal/auth"
 	"lykeion/server/internal/autoresearch"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/seal"
 )
 
@@ -59,6 +60,8 @@ func (h *H) autoresearchWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, err.Error())
 	case errors.Is(err, autoresearch.ErrBadPayload):
 		writeErr(w, 400, err.Error())
+	case errors.Is(err, plan.ErrReadOnly):
+		writePlanErr(w, "plan_read_only", err.Error())
 	case errors.Is(err, seal.ErrNoKey):
 		writeErr(w, 503, "the signing secret cannot be checked")
 	default:

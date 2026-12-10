@@ -274,6 +274,9 @@ var (
 // is asked with no transaction open. When Jev cannot be reached the study
 // stays where it is and the next pass retries.
 func (e *Engine) Score(ctx context.Context, ws, card uuid.UUID) (resultErr error) {
+	if frozen, err := e.Plan.ReadOnly(ctx, ws); err != nil || frozen {
+		return err
+	}
 	in, ok, err := e.readScoring(ctx, ws, card, false)
 	if err != nil || !ok {
 		return err

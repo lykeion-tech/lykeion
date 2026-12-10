@@ -106,6 +106,9 @@ func (e *Engine) answerLostComments(ctx context.Context) error {
 			comment.ReplyRunID = &r.ReplyRunID
 		}
 		if err := e.Store.InWorkspace(ctx, r.WorkspaceID, uuid.Nil, func(tx *store.Tx) error {
+			if frozen, err := e.Plan.Frozen(ctx, tx); err != nil || frozen {
+				return err
+			}
 			c, err := lockCard(ctx, tx, r.CardID)
 			if err != nil {
 				return err

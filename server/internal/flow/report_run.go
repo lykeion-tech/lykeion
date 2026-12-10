@@ -34,7 +34,12 @@ func (e *Engine) goReport(kind string, ws, card uuid.UUID, f func(context.Contex
 	}
 	run := func() {
 		defer e.reporting.Delete(key)
-		if err := f(context.Background(), ws, card); err != nil {
+		// resumeReports takes it up again once the workspace fits its plan.
+		frozen, err := e.Plan.ReadOnly(context.Background(), ws)
+		if err == nil && !frozen {
+			err = f(context.Background(), ws, card)
+		}
+		if err != nil {
 			slog.Error(kind, "card", card, "err", err)
 		}
 	}

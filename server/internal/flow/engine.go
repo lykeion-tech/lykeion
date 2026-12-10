@@ -19,6 +19,7 @@ import (
 	"lykeion/server/internal/fence"
 	"lykeion/server/internal/jev"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/storage"
@@ -40,7 +41,8 @@ type Engine struct {
 	Sources review.Sources // resolves Grounding's papers and datasets; nil reviews no Grounding column
 	Retry   func() *jev.Retry
 	Now     func() time.Time
-	Inline  bool // run kicks in the caller's goroutine; tests use it to stay deterministic
+	Plan    *plan.Service // nil limits nothing
+	Inline  bool          // run kicks in the caller's goroutine; tests use it to stay deterministic
 
 	reporting sync.Map // the report work in flight, by kind and study
 }
@@ -119,10 +121,14 @@ func (e *Engine) Tick(ctx context.Context) error {
 // Advance starts the study's current column when it is working there and no
 // run of this attempt at the column exists yet. Once the column is declared
 // done it starts the auditor, and once that settles it scores the column, with
-// no transaction open. A study another pass holds is left to that pass.
+// no transaction open. A study another pass holds is left to that pass, and
+// one in a read-only workspace waits until the workspace fits its plan.
 func (e *Engine) Advance(ctx context.Context, ws, id uuid.UUID) error {
 	score := false
 	err := e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
+		if frozen, err := e.Plan.Frozen(ctx, tx); err != nil || frozen {
+			return err
+		}
 		if _, err := tx.Q.LockWorkspaceExecution(ctx, ws); err != nil {
 			return err
 		}
