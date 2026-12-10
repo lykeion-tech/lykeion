@@ -165,7 +165,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 				}
 				resuming = true
 				if checked.retryCause != nil {
-					if err := scoringUnavailable(ctx, tx, c, checked.retryCause); err != nil {
+					if err := scoringUnavailable(ctx, tx, c, checked.retryCause, e.now()); err != nil {
 						return err
 					}
 				}

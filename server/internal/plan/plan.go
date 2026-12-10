@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -156,6 +157,9 @@ func (s *Service) Save(ctx context.Context, tx *store.Tx, p db.SavePlanParams) e
 // ErrLiveSubscription means Stripe decides this workspace's plan.
 var ErrLiveSubscription = errors.New("this workspace has a live Stripe subscription; cancel it in Stripe first")
 
+// ErrOpenCheckout means an owner could still pay on a page opened in the last day.
+var ErrOpenCheckout = errors.New("an owner has a payment page open for this workspace; it expires 24 hours after it was opened")
+
 // Live reports whether a subscription with this Stripe status gives its plan.
 func Live(status string) bool {
 	return status == "active" || status == "trialing" || status == "past_due"
@@ -178,6 +182,15 @@ func (s *Service) SetEnterprise(ctx context.Context, ws uuid.UUID, seats int) er
 		}
 		if st.Subscription != "" && Live(st.Status) {
 			return ErrLiveSubscription
+		}
+		if seats > 0 {
+			open, err := tx.Q.OpenPlanCheckouts(ctx, ws)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(open, func(c db.PlanCheckout) bool { return time.Since(c.CreatedAt) < 24*time.Hour }) {
+				return ErrOpenCheckout
+			}
 		}
 		return s.Save(ctx, tx, p)
 	})

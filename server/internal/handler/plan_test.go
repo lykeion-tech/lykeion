@@ -105,6 +105,24 @@ func TestInviteAgainWhenFull(t *testing.T) {
 	}
 }
 
+func TestInvitedTwiceTakesOneSeat(t *testing.T) {
+	s := newServer(t)
+	tok, ws := s.planLab(t)
+	s.plans(t, ws, plan.Group, 3)
+	a := s.signIn(t, "a@new.test")
+	inv := s.invite(t, tok, ws, "a@new.test", "member")
+	s.invite(t, tok, ws, "a@new.test", "member")
+	if code, _ := s.accept(t, a, inv); code != 200 {
+		t.Fatalf("accept: %d", code)
+	}
+	if st := s.planState(t, ws); st.Members != 2 || st.Pending != 0 {
+		t.Errorf("state %+v", st)
+	}
+	if code, out := s.tryInvite(t, tok, ws, "b@new.test"); code != 201 {
+		t.Errorf("free seat: %d %+v", code, out)
+	}
+}
+
 func TestAcceptChecksMembersOnly(t *testing.T) {
 	s := newServer(t)
 	tok, ws := s.planLab(t)

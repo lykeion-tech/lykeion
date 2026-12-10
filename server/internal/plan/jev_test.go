@@ -110,6 +110,30 @@ func TestAllowance(t *testing.T) {
 	}
 }
 
+// Only answered requests count; a refusal costs the lab nothing.
+func TestRefusedRequestsAreGivenBack(t *testing.T) {
+	l := setup(t)
+	status := http.StatusUnauthorized
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", status) }))
+	t.Cleanup(srv.Close)
+	l.JevKey, l.JevURL, l.JevLimit = "ours", srv.URL, 1
+	ws, _ := l.workspace(1)
+	l.has(ws, Lab, true)
+	c := l.client(ws)
+	for _, status = range []int{401, 400, 429, 503} {
+		if err := l.ask(c); err == nil || errors.Is(err, jev.ErrAllowance) {
+			t.Errorf("%d: %v", status, err)
+		}
+	}
+	var used int
+	if err := l.Store.InWorkspace(t.Context(), ws, uuid.Nil, func(tx *store.Tx) (err error) {
+		used, err = l.JevUsed(t.Context(), tx)
+		return err
+	}); err != nil || used != 0 {
+		t.Errorf("refusals used %d: %v", used, err)
+	}
+}
+
 func TestAllowanceInParallel(t *testing.T) {
 	l := setup(t)
 	sent := l.typesafe(5)

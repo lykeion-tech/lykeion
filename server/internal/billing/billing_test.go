@@ -427,6 +427,22 @@ func TestEnterpriseSurvivesSync(t *testing.T) {
 	l.want(plan.Enterprise, "", 25)
 }
 
+// Someone could still pay for a plan that Enterprise replaces.
+func TestEnterpriseWaitsForAnOpenPayment(t *testing.T) {
+	l := setup(t)
+	if _, err := l.Checkout(t.Context(), l.ws, uuid.New(), plan.Lab, "month"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Plan.SetEnterprise(t.Context(), l.ws, 25); !errors.Is(err, plan.ErrOpenCheckout) {
+		t.Errorf("with a payment page open: %v", err)
+	}
+	l.exec(`UPDATE plan_checkout SET created_at = now() - interval '25 hours' WHERE workspace_id = $1`, l.ws)
+	if err := l.Plan.SetEnterprise(t.Context(), l.ws, 25); err != nil {
+		t.Errorf("after the page expired: %v", err)
+	}
+	l.want(plan.Enterprise, "", 25)
+}
+
 func TestBuyAgainAfterCancelling(t *testing.T) {
 	l := setup(t)
 	old := l.buy(plan.Lab, "month")

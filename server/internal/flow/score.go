@@ -52,6 +52,10 @@ const (
 // lets go when it runs out.
 const scoringLease = 10 * time.Minute
 
+// refusedWait is how long a study waits after TypeSafe refuses a request on
+// the server's key. Asking again at once would spend the lab's allowance.
+const refusedWait = time.Hour
+
 var errUnreadableJevKey = errors.New("the server could not read the study owner’s saved TypeSafe key")
 
 var errNoJev = errors.New("the study's owner has saved no TypeSafe key")
@@ -733,7 +737,7 @@ func advance(c db.Card, next *db.SaveCardFlowParams) bool {
 // scoringUnavailable says.
 func (e *Engine) gateUnjudged(ctx context.Context, tx *store.Tx, c db.Card, in scoring, cause error, checks string, details any) error {
 	if !errors.Is(cause, errNoJev) {
-		return scoringUnavailable(ctx, tx, c, cause)
+		return scoringUnavailable(ctx, tx, c, cause, e.now())
 	}
 	evidence, err := approvalEvidence(ctx, tx, c.ID)
 	if err != nil {
@@ -768,7 +772,13 @@ func (e *Engine) gateUnjudged(ctx context.Context, tx *store.Tx, c db.Card, in s
 
 // scoringUnavailable leaves the study where it is and records that once, in
 // an item Decisions does not show; the next pass retries.
-func scoringUnavailable(ctx context.Context, tx *store.Tx, c db.Card, cause error) error {
+func scoringUnavailable(ctx context.Context, tx *store.Tx, c db.Card, cause error, now time.Time) error {
+	if errors.Is(cause, jev.ErrServerRefused) {
+		until := now.Add(refusedWait)
+		if err := tx.Q.SetGatingLease(ctx, db.SetGatingLeaseParams{GatingUntil: &until, ID: c.ID, WorkspaceID: tx.WS}); err != nil {
+			return err
+		}
+	}
 	text := unavailableText(c.Number, c.BoardColumn) + scoringUnavailableReason(cause)
 	same, err := tx.Q.HasOpenScoringNotice(ctx, db.HasOpenScoringNoticeParams{WorkspaceID: tx.WS, CardID: c.ID, Text: text})
 	if err != nil || same {

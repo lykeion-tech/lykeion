@@ -5,7 +5,9 @@ SELECT COALESCE(p.plan, 'researcher')::text AS plan, COALESCE(p.seats, 1)::int A
   COALESCE(p.stripe_customer, '')::text AS customer, COALESCE(p.stripe_subscription, '')::text AS subscription,
   (SELECT count(*) FROM member m WHERE m.workspace_id = w.id)::int AS members,
   (SELECT count(DISTINCT i.email) FROM workspace_invitation i
-    WHERE i.workspace_id = w.id AND i.accepted_at IS NULL AND i.expires_at > now())::int AS pending
+    WHERE i.workspace_id = w.id AND i.accepted_at IS NULL AND i.expires_at > now()
+      AND NOT EXISTS (SELECT 1 FROM member m JOIN "user" mu ON mu.id = m.user_id
+        WHERE m.workspace_id = w.id AND mu.email = i.email))::int AS pending
 FROM workspace w LEFT JOIN workspace_plan p ON p.workspace_id = w.id LEFT JOIN "user" u ON u.id = p.jev_on_by
 WHERE w.id = @workspace_id;
 
@@ -70,3 +72,6 @@ SELECT p.workspace_id, @month::date, 1 FROM workspace_plan p
 WHERE p.workspace_id = @workspace_id AND p.plan IN ('lab', 'enterprise') AND p.jev_on_at IS NOT NULL
 ON CONFLICT (workspace_id, month) DO UPDATE SET requests = workspace_jev_usage.requests + 1
   WHERE workspace_jev_usage.requests < @monthly::int;
+
+-- name: RefundJevRequest :exec
+UPDATE workspace_jev_usage SET requests = requests - 1 WHERE workspace_id = @workspace_id AND month = @month::date AND requests > 0;

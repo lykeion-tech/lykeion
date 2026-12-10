@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,7 +36,7 @@ func (s *Service) JevUsed(ctx context.Context, tx *store.Tx) (int, error) {
 }
 
 // Jev is a client on the server's key, which counts each request before it is
-// sent. It is nil where included Jev is not offered or not turned on, and
+// sent and gives back one that TypeSafe refused. It is nil where included Jev is not offered or not turned on, and
 // jev.ErrAllowance when the month's requests are used up.
 func (s *Service) Jev(ctx context.Context, ws uuid.UUID) (*jev.Client, error) {
 	if s == nil || !s.On || s.JevKey == "" {
@@ -55,6 +56,12 @@ func (s *Service) Jev(ctx context.Context, ws uuid.UUID) (*jev.Client, error) {
 			}
 			return cmp.Or(s.jevStands(ctx, tx), jev.ErrAllowance)
 		})
+	}, Refund: func(ctx context.Context) {
+		if err := s.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
+			return tx.Q.RefundJevRequest(ctx, db.RefundJevRequestParams{WorkspaceID: ws, Month: month(s.Clock())})
+		}); err != nil {
+			slog.Warn("a refused Jev request stays counted", "workspace", ws, "err", err)
+		}
 	}}, nil
 }
 

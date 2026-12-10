@@ -242,7 +242,9 @@ SELECT COALESCE(p.plan, 'researcher')::text AS plan, COALESCE(p.seats, 1)::int A
   COALESCE(p.stripe_customer, '')::text AS customer, COALESCE(p.stripe_subscription, '')::text AS subscription,
   (SELECT count(*) FROM member m WHERE m.workspace_id = w.id)::int AS members,
   (SELECT count(DISTINCT i.email) FROM workspace_invitation i
-    WHERE i.workspace_id = w.id AND i.accepted_at IS NULL AND i.expires_at > now())::int AS pending
+    WHERE i.workspace_id = w.id AND i.accepted_at IS NULL AND i.expires_at > now()
+      AND NOT EXISTS (SELECT 1 FROM member m JOIN "user" mu ON mu.id = m.user_id
+        WHERE m.workspace_id = w.id AND mu.email = i.email))::int AS pending
 FROM workspace w LEFT JOIN workspace_plan p ON p.workspace_id = w.id LEFT JOIN "user" u ON u.id = p.jev_on_by
 WHERE w.id = $1
 `
@@ -306,6 +308,20 @@ func (q *Queries) PlanSweep(ctx context.Context) ([]uuid.UUID, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const refundJevRequest = `-- name: RefundJevRequest :exec
+UPDATE workspace_jev_usage SET requests = requests - 1 WHERE workspace_id = $1 AND month = $2::date AND requests > 0
+`
+
+type RefundJevRequestParams struct {
+	WorkspaceID uuid.UUID   `json:"workspace_id"`
+	Month       pgtype.Date `json:"month"`
+}
+
+func (q *Queries) RefundJevRequest(ctx context.Context, arg RefundJevRequestParams) error {
+	_, err := q.db.Exec(ctx, refundJevRequest, arg.WorkspaceID, arg.Month)
+	return err
 }
 
 const savePlan = `-- name: SavePlan :exec

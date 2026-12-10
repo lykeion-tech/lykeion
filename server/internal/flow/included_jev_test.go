@@ -81,6 +81,39 @@ func TestWhichKey(t *testing.T) {
 	}
 }
 
+// A refusal of our key or of one study must not be asked again on every tick.
+func TestRefusalOnOurKeyWaits(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		l := newLab(t)
+		l.legacy = legacy
+		stub := l.included(t, 50)
+		stub.status = 401
+		l.e.Sources = stubSources{}
+		now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+		l.e.Now = func() time.Time { return now }
+		l.e.Plan.Now = l.e.Now
+		c := l.groundingStudy(t)
+		l.item(t, c.ID, review.KindPaper, paper(paperA))
+		l.done(t, c.ID)
+		for range 5 {
+			l.e.Kick(l.ws, c.ID)
+			now = now.Add(5 * time.Second)
+		}
+		if n := len(stub.calls()); n != 1 {
+			t.Errorf("legacy %v: asked %d times in 25 seconds", legacy, n)
+		}
+		if n := l.jevUsed(t); n != 0 {
+			t.Errorf("legacy %v: used %d", legacy, n)
+		}
+		now = now.Add(refusedWait)
+		stub.status = 200
+		l.e.Kick(l.ws, c.ID)
+		if got := l.card(t, c.ID); got.BoardColumn == "grounding" && got.Round == c.Round {
+			t.Errorf("legacy %v: not reviewed after the wait: %s", legacy, got.State)
+		}
+	}
+}
+
 func TestAllowanceAsksTheOwner(t *testing.T) {
 	for name, tc := range map[string]struct {
 		limit, used int
