@@ -164,6 +164,7 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
     }
     case 'member':
       return [
+        keys.plan(ws),
         keys.proposals(ws),
         keys.decisionsAll(ws),
         keys.decisionCount(ws),
@@ -182,7 +183,9 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
         ['ws', ws, 'mcp-server'],
       ];
     case 'invitation':
-      return [keys.invitations(ws), keys.members(ws)];
+      return [keys.invitations(ws), keys.members(ws), keys.plan(ws)];
+    case 'plan':
+      return [keys.plan(ws)];
     case 'workspace':
       return [keys.workspace(ws), keys.workspaces];
     case 'pack':

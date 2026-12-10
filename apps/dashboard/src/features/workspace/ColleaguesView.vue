@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { useColleagueResearchProfile } from '../../api/research-profile';
@@ -97,6 +97,7 @@ const isAdmin = computed(() => myRole.value === 'owner' || myRole.value === 'adm
 const invitations = useInvitations(isAdmin);
 const error = ref('');
 const inviteError = ref('');
+const full = ref(false);
 const inviting = ref(false);
 const email = ref('');
 const role = ref<'member' | 'admin'>('member');
@@ -149,6 +150,7 @@ async function act(method: string, path: string, payload?: unknown, invitation =
   const current = () => generation === visit && workspaceId.value === workspace;
   const actionError = invitation ? inviteError : error;
   actionError.value = '';
+  full.value = false;
   busy.value = true;
   try {
     await api(method, `/api/workspaces/${workspace}/${path}`, payload);
@@ -161,6 +163,7 @@ async function act(method: string, path: string, payload?: unknown, invitation =
   } catch (e) {
     if (!current()) return;
     actionError.value = (e as Error).message;
+    full.value = e instanceof ApiError && e.body.code === 'plan_full';
     await refresh(workspace);
   } finally {
     if (current()) busy.value = false;
@@ -460,13 +463,22 @@ const invite = () =>
           </select></SelectPicker
         ></label
       >
-      <p v-if="inviteError" class="inline-error" role="alert">{{ inviteError }}</p>
+      <p v-if="inviteError" class="inline-error" role="alert">
+        {{ inviteError }}
+        <template v-if="full">
+          <RouterLink v-if="myRole === 'owner'" to="/settings?tab=plan">See plans</RouterLink>
+          <template v-else>Ask an owner to change the plan.</template>
+        </template>
+      </p>
       <button class="button primary" :disabled="busy">Send invitation</button>
     </form>
   </Modal>
 </template>
 <style scoped src="../../ui/resources.css"></style>
 <style scoped>
+.inline-error a {
+  text-decoration: underline;
+}
 .member-role-picker {
   width: 96px;
 }

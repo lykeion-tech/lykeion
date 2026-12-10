@@ -14,6 +14,7 @@ import ResearchProfilePanel from './settings/ResearchProfilePanel.vue';
 import SkillPanel from './settings/library/SkillPanel.vue';
 import ConnectorPanel from './settings/library/ConnectorPanel.vue';
 import CodePanel from './settings/CodePanel.vue';
+import PlanPanel from './settings/PlanPanel.vue';
 import CommunicationPanel from './settings/CommunicationPanel.vue';
 import TokenCreationForm from './settings/TokenCreationForm.vue';
 import ShortcutReference from './settings/ShortcutReference.vue';
@@ -21,7 +22,7 @@ import TimeZonePicker from '../../ui/TimeZonePicker.vue';
 import { api } from '../../api/client';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
-import { useMe, useTokens, useWorkspace, useWorkspaces } from '../../api/queries';
+import { useMe, usePlan, useTokens, useWorkspace, useWorkspaces } from '../../api/queries';
 import type { NewToken, Workspace } from '../../api/types';
 import { matchesQuery } from '../../lib/search';
 import { notify } from '../../state/notice';
@@ -36,7 +37,11 @@ const workspace = useWorkspace();
 const workspaces = useWorkspaces();
 const tokens = useTokens();
 const prefs = usePreferences();
-const section = computed(() => (props.section === 'workspace' ? 'general' : props.section));
+const plan = usePlan();
+const section = computed(() => {
+  if (props.section === 'workspace') return 'general';
+  return props.section === 'plan' && plan.data.value && !plan.data.value.on ? 'profile' : props.section;
+});
 const query = ref('');
 const error = ref('');
 const pending = ref(0);
@@ -73,6 +78,7 @@ const groups = computed(() =>
       title: workspace.data.value?.name ?? 'Workspace',
       items: [
         { id: 'general', label: 'General', icon: 'settings' },
+        ...(plan.data.value?.on ? [{ id: 'plan', label: 'Plan', icon: 'card' }] : []),
         { id: 'skills', label: 'Skills', icon: 'book' },
         { id: 'connectors', label: 'Connectors', icon: 'plug' },
       ],
@@ -99,6 +105,7 @@ const titles: Record<string, string> = {
   machines: 'Machines',
   updates: 'Updates',
   general: 'General',
+  plan: 'Plan',
   skills: 'Skills',
   connectors: 'Connectors',
   communication: 'Communication',
@@ -336,11 +343,14 @@ async function logoChanged(event: Event) {
 async function leaveOrDelete(kind: 'leave' | 'delete') {
   if (busy.value) return;
   const label = workspace.data.value?.name ?? 'this workspace';
+  const paying =
+    plan.data.value?.on &&
+    ['active', 'trialing', 'past_due'].includes(plan.data.value.status ?? '');
   if (
     !confirm(
       kind === 'leave'
         ? `Leave ${label}? You lose access until someone invites you again.`
-        : `Delete ${label} and every study in it? This cannot be undone.`,
+        : `Delete ${label} and every study in it? This cannot be undone.${paying ? ' This also cancels the plan.' : ''}`,
     )
   )
     return;
@@ -423,7 +433,7 @@ async function copySlug() {
           >
             <Icon name="plus" />Add a machine
           </button>
-          <span v-if="['general', 'communication', 'code'].includes(section)" class="scope-badge"
+          <span v-if="['general', 'plan', 'communication', 'code'].includes(section)" class="scope-badge"
             ><Icon name="users" :size="11" />{{ workspace.data.value?.name }} workspace</span
           >
         </header>
@@ -441,6 +451,7 @@ async function copySlug() {
         <SkillPanel v-else-if="section === 'skills'" />
         <ConnectorPanel v-else-if="section === 'connectors'" />
         <CommunicationPanel v-else-if="section === 'communication'" />
+        <PlanPanel v-else-if="section === 'plan'" :key="workspaceId" />
         <CodePanel v-else-if="section === 'code'" :key="workspaceId" />
         <template v-else-if="section === 'profile'">
           <h3>Personal information</h3>

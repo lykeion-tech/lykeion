@@ -206,6 +206,23 @@ describe('onboarding Laboratory step', () => {
     expect(textOf(root)).toContain('Instruction packs agents can use');
     expect(textOf(root)).toContain('Connections agents can use');
   });
+
+  it.each([
+    ['/settings?tab=plan&plan=lab&period=year', '/settings?tab=plan&plan=lab&period=year'],
+    ['', '/coresearch'],
+  ])('finishes at the saved link %s', async (link, target) => {
+    const saved = new Map([['lykeion.returnlink', link]]);
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => saved.get(k) ?? null,
+      setItem: (k: string, v: string) => void saved.set(k, v),
+    });
+    const { root, router } = await mount('?step=laboratory');
+    await click(root, 'Random');
+    await click(root, 'Create workspace');
+    await click(root, 'Skip');
+    await click(root, 'Enter workspace');
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(target));
+  });
 });
 
 async function click(root: ReturnType<typeof node>, label: string) {

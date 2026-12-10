@@ -69,6 +69,7 @@ import {
   Trash2,
   Eye,
   Code2,
+  CreditCard,
 } from '@lucide/vue';
 const props = withDefaults(defineProps<{ name: string; size?: number }>(), { size: 16 });
 // Lucide copy's back square with two eyes in the front one: a team of agents.
@@ -123,6 +124,7 @@ const icons: Record<string, unknown> = {
   switch: ArrowLeftRight,
   plug: Plug,
   users: Users,
+  card: CreditCard,
   user: UserRound,
   bot: Bot,
   monitor: Monitor,
