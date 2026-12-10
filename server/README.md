@@ -109,6 +109,41 @@ the first line of a decision) pass through Expo. Set `EXPO_ACCESS_TOKEN` when
 the Expo project requires authenticated sends; `EXPO_PUSH_URL` overrides the
 endpoint for testing. Without `PUSH_PROVIDER` the server sends no pushes.
 
+### Plans
+
+Without `STRIPE_SECRET_KEY` every workspace is unlimited and nothing is sold.
+With it, the server also needs `PUBLIC_URL` (where people come back after
+paying), `STRIPE_WEBHOOK_SECRET`, and the ids of four recurring prices:
+`STRIPE_PRICE_GROUP_MONTH`, `STRIPE_PRICE_GROUP_YEAR`, `STRIPE_PRICE_LAB_MONTH`
+and `STRIPE_PRICE_LAB_YEAR`. It refuses to start and names what is missing.
+Workspaces then start on Researcher, for one person, and those with more people
+become read-only after 14 days.
+
+In Stripe, with Managed Payments turned on:
+
+- Create two products, Lykeion Group and Lykeion Lab, each with a monthly and a
+  yearly price in US dollars, excluding tax.
+- Send notifications to `PUBLIC_URL` plus `/api/webhooks/stripe`:
+  `customer.subscription.created`, `customer.subscription.updated`,
+  `customer.subscription.deleted`, `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`,
+  `checkout.session.async_payment_failed` and `checkout.session.expired`.
+- In the customer portal, allow changing the card, reading invoices, cancelling
+  at the end of the period, and switching between the four prices: upgrades at
+  once with the difference charged, downgrades at the end of the period.
+- Cancel the subscription after the last failed payment.
+
+The server reads each subscription again from Stripe before applying it, so a
+repeated, late or out-of-order notification is harmless. Test mode has its own
+key, webhook secret and price ids; never mix them with the live ones.
+
+Enterprise is set by hand, where the server runs:
+
+```sh
+docker compose exec server server plan set <workspace id> --seats 25
+docker compose exec server server plan off <workspace id>
+```
+
 `/health` reports process health. `/readyz` requires working PostgreSQL and Redis;
 startup verifies both before announcing readiness. After startup, Redis loss
 allows realtime delivery through database polling, while sign-in rate limiting

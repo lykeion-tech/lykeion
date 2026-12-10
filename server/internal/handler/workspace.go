@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/auth"
+	"lykeion/server/internal/billing"
 	"lykeion/server/internal/board"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/pack"
@@ -203,25 +204,47 @@ func (h *H) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+// deleteWorkspace cancels the plan first, so nobody goes on paying for a
+// workspace that is gone.
 func (h *H) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
-	if err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
-		if err := tx.Emit(r.Context(), "workspace.deleted", nil, store.User(user), nil); err != nil {
-			return err
-		}
-		files, err := tx.Q.WorkspaceAttachments(r.Context(), ws)
-		if err != nil {
-			return err
-		}
-		if err := tx.Q.DeleteWorkspace(r.Context(), ws); err != nil {
-			return err
-		}
-		h.deleteFilesAfterCommit(r, tx, files)
-		return nil
-	}); err != nil {
-		fail(w, r, err)
+	ws, ok := logoWorkspace(w, r)
+	if !ok {
 		return
 	}
-	w.WriteHeader(204)
+	if err := h.ownerTx(r, ws, func(*store.Tx) error { return nil }); err != nil {
+		planFail(w, r, err)
+		return
+	}
+	remove := func(ctx context.Context) error {
+		return h.ownerTx(r, ws, func(tx *store.Tx) error {
+			if err := tx.Emit(ctx, "workspace.deleted", nil, store.User(user(r)), nil); err != nil {
+				return err
+			}
+			files, err := tx.Q.WorkspaceAttachments(ctx, ws)
+			if err != nil {
+				return err
+			}
+			if err := tx.Q.DeleteWorkspace(ctx, ws); err != nil {
+				return err
+			}
+			h.deleteFilesAfterCommit(r, tx, files)
+			return nil
+		})
+	}
+	var err error
+	if h.Billing == nil {
+		err = remove(r.Context())
+	} else {
+		err = h.Billing.Cancel(r.Context(), ws, remove)
+	}
+	switch {
+	case errors.Is(err, billing.ErrUnavailable):
+		writeErr(w, 503, "The plan could not be cancelled, so the workspace was not deleted. Try again in a few minutes.")
+	case err != nil:
+		planFail(w, r, err)
+	default:
+		w.WriteHeader(204)
+	}
 }
 
 func (h *H) listMembers(w http.ResponseWriter, r *http.Request) {

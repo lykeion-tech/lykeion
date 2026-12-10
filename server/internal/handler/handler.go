@@ -20,6 +20,7 @@ import (
 
 	"lykeion/server/internal/auth"
 	"lykeion/server/internal/autoresearch"
+	"lykeion/server/internal/billing"
 	"lykeion/server/internal/connectors"
 	"lykeion/server/internal/flow"
 	"lykeion/server/internal/github"
@@ -53,7 +54,8 @@ type H struct {
 	GitHub         *github.Service
 	Slack          *slack.Service
 	AgentRuns      *service.AgentRuns
-	Plan           *plan.Service // nil: no plans, no limits
+	Plan           *plan.Service    // nil: no plans, no limits
+	Billing        *billing.Service // nil: plans are not sold
 	Blobs          storage.Storage
 	Sources        http.Handler
 	Lab            http.Handler

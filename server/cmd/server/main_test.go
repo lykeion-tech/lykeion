@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -339,6 +340,43 @@ func TestServerRejectsInvalidConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestStartupNamesMissingSettings(t *testing.T) {
+	all := map[string]string{"JWT_SECRET": "0123456789abcdef0123456789abcdef", "PUBLIC_URL": "https://lab.test", "STRIPE_SECRET_KEY": "sk_test_never_log_this", "STRIPE_WEBHOOK_SECRET": "whsec_x",
+		"STRIPE_PRICE_GROUP_MONTH": "p1", "STRIPE_PRICE_GROUP_YEAR": "p2", "STRIPE_PRICE_LAB_MONTH": "p3", "STRIPE_PRICE_LAB_YEAR": "p4"}
+	start := func(change func(map[string]string)) string {
+		values := maps.Clone(all)
+		change(values)
+		err := run(t.Context(), func(k string) string { return values[k] }, nil)
+		if err == nil {
+			t.Fatal("started")
+		}
+		if strings.Contains(err.Error(), "never_log_this") {
+			t.Error("the key is in the error")
+		}
+		return err.Error()
+	}
+	for key := range all {
+		if key == "JWT_SECRET" || key == "STRIPE_SECRET_KEY" {
+			continue
+		}
+		if got := start(func(v map[string]string) { delete(v, key) }); !strings.Contains(got, key) {
+			t.Errorf("without %s: %s", key, got)
+		}
+	}
+	if got := start(func(v map[string]string) { delete(v, "STRIPE_PRICE_LAB_YEAR"); delete(v, "STRIPE_WEBHOOK_SECRET") }); !strings.Contains(got, "STRIPE_PRICE_LAB_YEAR") || !strings.Contains(got, "STRIPE_WEBHOOK_SECRET") {
+		t.Errorf("two missing: %s", got)
+	}
+	if got := start(func(v map[string]string) { v["STRIPE_PRICE_LAB_YEAR"] = "p1" }); !strings.Contains(got, "STRIPE_PRICE_") {
+		t.Errorf("one price twice: %s", got)
+	}
+	for _, change := range []func(map[string]string){func(map[string]string) {}, func(v map[string]string) { clear(v); v["JWT_SECRET"] = all["JWT_SECRET"] }} {
+		if got := start(change); strings.Contains(got, "STRIPE") {
+			t.Errorf("refused a complete or absent setup: %s", got)
+		}
+	}
+}
+
 func TestServerRejectsUnsafeDatabaseRoles(t *testing.T) {
 	env := testutil.Setup(t)
 	for _, mode := range []string{"owner", "wrong-role", "superuser", "bypassrls", "table-owner"} {

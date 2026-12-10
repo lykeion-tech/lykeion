@@ -90,6 +90,13 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
+      # Plans are off until the key is set; then all of these are needed.
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_GROUP_MONTH: ${STRIPE_PRICE_GROUP_MONTH:-}
+      STRIPE_PRICE_GROUP_YEAR: ${STRIPE_PRICE_GROUP_YEAR:-}
+      STRIPE_PRICE_LAB_MONTH: ${STRIPE_PRICE_LAB_MONTH:-}
+      STRIPE_PRICE_LAB_YEAR: ${STRIPE_PRICE_LAB_YEAR:-}
       OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
     volumes: [blobs:/data/blobs]

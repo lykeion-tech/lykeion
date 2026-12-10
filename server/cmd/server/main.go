@@ -23,6 +23,7 @@ import (
 
 	"lykeion/server/internal/auth"
 	"lykeion/server/internal/autoresearch"
+	"lykeion/server/internal/billing"
 	"lykeion/server/internal/connectors"
 	"lykeion/server/internal/coresearch"
 	"lykeion/server/internal/embed"
@@ -104,10 +105,45 @@ func main() {
 	}
 }
 
+// stripePrices reads what the server sells. Without STRIPE_SECRET_KEY it sells
+// nothing; with it, every other Stripe setting is needed.
+func stripePrices(getenv func(string) string) (map[string]billing.Price, error) {
+	if getenv("STRIPE_SECRET_KEY") == "" {
+		return nil, nil
+	}
+	var missing []string
+	for _, key := range []string{"STRIPE_WEBHOOK_SECRET", "PUBLIC_URL"} {
+		if getenv(key) == "" {
+			missing = append(missing, key)
+		}
+	}
+	prices := map[string]billing.Price{}
+	for _, name := range []string{plan.Group, plan.Lab} {
+		for _, period := range []string{"month", "year"} {
+			key := "STRIPE_PRICE_" + strings.ToUpper(name+"_"+period)
+			id := getenv(key)
+			if id == "" {
+				missing = append(missing, key)
+			} else if _, used := prices[id]; used {
+				return nil, fmt.Errorf("%s names a price another STRIPE_PRICE_ setting already names", key)
+			}
+			prices[id] = billing.Price{Plan: name, Period: period}
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("STRIPE_SECRET_KEY also needs %s", strings.Join(missing, ", "))
+	}
+	return prices, nil
+}
+
 func run(ctx context.Context, getenv func(string) string, ready chan<- string) error {
 	secret := getenv("JWT_SECRET")
 	if len(secret) < 32 {
 		return errors.New("JWT_SECRET must be at least 32 bytes")
+	}
+	prices, err := stripePrices(getenv)
+	if err != nil {
+		return err
 	}
 	mode := getenv("MIGRATIONS_MODE")
 	if mode != "" && mode != "auto" && mode != "external" {
@@ -330,6 +366,10 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		Google:    auth.GoogleDefaults(getenv("GOOGLE_CLIENT_ID"), getenv("GOOGLE_CLIENT_SECRET"), getenv("PUBLIC_URL")+"/auth/google/callback"),
 		PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/"), Shipped: pack.Shipped(),
 		TrustedProxies: handler.ParseTrustedProxies(getenv("TRUSTED_PROXIES"))}
+	if plans.On {
+		h.Billing = &billing.Service{Store: st, Plan: plans, Key: getenv("STRIPE_SECRET_KEY"), WebhookSecret: getenv("STRIPE_WEBHOOK_SECRET"),
+			PublicURL: plans.PublicURL, Prices: prices}
+	}
 	// Native phone sign-in. Google ID tokens name the web client (Android) or
 	// an iOS client as audience; Apple tokens name the app's bundle.
 	h.GoogleIDTokens = &auth.IDTokens{JWKSURL: auth.GoogleJWKS, Issuers: auth.GoogleIssuers,
