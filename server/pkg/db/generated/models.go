@@ -950,6 +950,19 @@ type PersonalAccessToken struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
+type PlanCheckout struct {
+	ID          uuid.UUID       `json:"id"`
+	WorkspaceID uuid.UUID       `json:"workspace_id"`
+	RequestKey  uuid.UUID       `json:"request_key"`
+	Plan        string          `json:"plan"`
+	Period      string          `json:"period"`
+	Params      json.RawMessage `json:"params"`
+	Session     string          `json:"session"`
+	Url         string          `json:"url"`
+	Status      string          `json:"status"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
 type Record struct {
 	ID                   uuid.UUID       `json:"id"`
 	WorkspaceID          uuid.UUID       `json:"workspace_id"`
@@ -1184,6 +1197,13 @@ type StageAddon struct {
 	Mcp         json.RawMessage `json:"mcp"`
 	UpdatedBy   uuid.UUID       `json:"updated_by"`
 	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
+type StripeEvent struct {
+	ID          string    `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Type        string    `json:"type"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type StudyDraftRequest struct {

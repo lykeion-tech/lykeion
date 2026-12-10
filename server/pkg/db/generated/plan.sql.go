@@ -7,10 +7,29 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+const claimPlanNotice = `-- name: ClaimPlanNotice :execrows
+UPDATE workspace_plan SET over_notice = $1 WHERE workspace_id = $2 AND over_notice < $1
+`
+
+type ClaimPlanNoticeParams struct {
+	Notice      int16     `json:"notice"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+}
+
+// Claims the right to send one email, so two servers send it once.
+func (q *Queries) ClaimPlanNotice(ctx context.Context, arg ClaimPlanNoticeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimPlanNotice, arg.Notice, arg.WorkspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const hasPendingInvitation = `-- name: HasPendingInvitation :one
 SELECT EXISTS (SELECT 1 FROM workspace_invitation
@@ -27,6 +46,152 @@ func (q *Queries) HasPendingInvitation(ctx context.Context, arg HasPendingInvita
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const insertPlanCheckout = `-- name: InsertPlanCheckout :one
+INSERT INTO plan_checkout (id, workspace_id, request_key, plan, period, params)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, workspace_id, request_key, plan, period, params, session, url, status, created_at
+`
+
+type InsertPlanCheckoutParams struct {
+	ID          uuid.UUID       `json:"id"`
+	WorkspaceID uuid.UUID       `json:"workspace_id"`
+	RequestKey  uuid.UUID       `json:"request_key"`
+	Plan        string          `json:"plan"`
+	Period      string          `json:"period"`
+	Params      json.RawMessage `json:"params"`
+}
+
+func (q *Queries) InsertPlanCheckout(ctx context.Context, arg InsertPlanCheckoutParams) (PlanCheckout, error) {
+	row := q.db.QueryRow(ctx, insertPlanCheckout,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.RequestKey,
+		arg.Plan,
+		arg.Period,
+		arg.Params,
+	)
+	var i PlanCheckout
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.RequestKey,
+		&i.Plan,
+		&i.Period,
+		&i.Params,
+		&i.Session,
+		&i.Url,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const markStripeEvent = `-- name: MarkStripeEvent :execrows
+INSERT INTO stripe_event (id, workspace_id, type) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING
+`
+
+type MarkStripeEventParams struct {
+	ID          string    `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Type        string    `json:"type"`
+}
+
+func (q *Queries) MarkStripeEvent(ctx context.Context, arg MarkStripeEventParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markStripeEvent, arg.ID, arg.WorkspaceID, arg.Type)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const openPlanCheckouts = `-- name: OpenPlanCheckouts :many
+SELECT id, workspace_id, request_key, plan, period, params, session, url, status, created_at FROM plan_checkout WHERE workspace_id = $1 AND status IN ('creating', 'open') ORDER BY created_at
+`
+
+func (q *Queries) OpenPlanCheckouts(ctx context.Context, workspaceID uuid.UUID) ([]PlanCheckout, error) {
+	rows, err := q.db.Query(ctx, openPlanCheckouts, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlanCheckout
+	for rows.Next() {
+		var i PlanCheckout
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.RequestKey,
+			&i.Plan,
+			&i.Period,
+			&i.Params,
+			&i.Session,
+			&i.Url,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const planCheckout = `-- name: PlanCheckout :one
+SELECT id, workspace_id, request_key, plan, period, params, session, url, status, created_at FROM plan_checkout WHERE workspace_id = $1 AND id = $2
+`
+
+type PlanCheckoutParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	ID          uuid.UUID `json:"id"`
+}
+
+func (q *Queries) PlanCheckout(ctx context.Context, arg PlanCheckoutParams) (PlanCheckout, error) {
+	row := q.db.QueryRow(ctx, planCheckout, arg.WorkspaceID, arg.ID)
+	var i PlanCheckout
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.RequestKey,
+		&i.Plan,
+		&i.Period,
+		&i.Params,
+		&i.Session,
+		&i.Url,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const planCheckoutByRequest = `-- name: PlanCheckoutByRequest :one
+SELECT id, workspace_id, request_key, plan, period, params, session, url, status, created_at FROM plan_checkout WHERE workspace_id = $1 AND request_key = $2
+`
+
+type PlanCheckoutByRequestParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	RequestKey  uuid.UUID `json:"request_key"`
+}
+
+func (q *Queries) PlanCheckoutByRequest(ctx context.Context, arg PlanCheckoutByRequestParams) (PlanCheckout, error) {
+	row := q.db.QueryRow(ctx, planCheckoutByRequest, arg.WorkspaceID, arg.RequestKey)
+	var i PlanCheckout
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.RequestKey,
+		&i.Plan,
+		&i.Period,
+		&i.Params,
+		&i.Session,
+		&i.Url,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const planState = `-- name: PlanState :one
@@ -74,6 +239,97 @@ func (q *Queries) PlanState(ctx context.Context, workspaceID uuid.UUID) (PlanSta
 		&i.Pending,
 	)
 	return i, err
+}
+
+const planSweep = `-- name: PlanSweep :many
+SELECT plan_sweep()::uuid AS workspace_id
+`
+
+func (q *Queries) PlanSweep(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, planSweep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var workspace_id uuid.UUID
+		if err := rows.Scan(&workspace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, workspace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const savePlan = `-- name: SavePlan :exec
+INSERT INTO workspace_plan (workspace_id, plan, seats, stripe_customer, stripe_subscription, status, period, period_end, cancel_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (workspace_id) DO UPDATE SET plan = excluded.plan, seats = excluded.seats,
+  stripe_customer = COALESCE(NULLIF(excluded.stripe_customer, ''), workspace_plan.stripe_customer),
+  stripe_subscription = excluded.stripe_subscription,
+  status = excluded.status, period = excluded.period, period_end = excluded.period_end, cancel_at = excluded.cancel_at
+`
+
+type SavePlanParams struct {
+	WorkspaceID        uuid.UUID  `json:"workspace_id"`
+	Plan               string     `json:"plan"`
+	Seats              int32      `json:"seats"`
+	StripeCustomer     string     `json:"stripe_customer"`
+	StripeSubscription string     `json:"stripe_subscription"`
+	Status             string     `json:"status"`
+	Period             string     `json:"period"`
+	PeriodEnd          *time.Time `json:"period_end"`
+	CancelAt           *time.Time `json:"cancel_at"`
+}
+
+// An empty customer keeps the one saved before.
+func (q *Queries) SavePlan(ctx context.Context, arg SavePlanParams) error {
+	_, err := q.db.Exec(ctx, savePlan,
+		arg.WorkspaceID,
+		arg.Plan,
+		arg.Seats,
+		arg.StripeCustomer,
+		arg.StripeSubscription,
+		arg.Status,
+		arg.Period,
+		arg.PeriodEnd,
+		arg.CancelAt,
+	)
+	return err
+}
+
+const setPlanCheckout = `-- name: SetPlanCheckout :execrows
+UPDATE plan_checkout SET status = CASE WHEN status = 'complete' THEN status ELSE $1 END, session = $2,
+  url = CASE WHEN $3::text = '' THEN url ELSE $3::text END
+WHERE workspace_id = $4 AND id = $5 AND session IN ('', $2)
+`
+
+type SetPlanCheckoutParams struct {
+	Status      string    `json:"status"`
+	Session     string    `json:"session"`
+	Url         string    `json:"url"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	ID          uuid.UUID `json:"id"`
+}
+
+// Saves Stripe's answer. A session already attached is never replaced, and a
+// finished purchase stays finished.
+func (q *Queries) SetPlanCheckout(ctx context.Context, arg SetPlanCheckoutParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPlanCheckout,
+		arg.Status,
+		arg.Session,
+		arg.Url,
+		arg.WorkspaceID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setPlanOverSince = `-- name: SetPlanOverSince :exec

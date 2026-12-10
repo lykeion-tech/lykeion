@@ -91,6 +91,13 @@ func newStorage(ctx context.Context, getenv func(string) string) (storage.Storag
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "plan" {
+		if err := runPlan(ctx, os.Getenv, os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(ctx, os.Getenv, nil); err != nil {
 		slog.Error("server stopped", "err", err)
 		os.Exit(1)
@@ -445,6 +452,9 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		for {
 			if err := handler.SweepAttachments(attachCtx, st, blobs, time.Now); err != nil && attachCtx.Err() == nil {
 				slog.Error("attachment sweep", "err", err)
+			}
+			if err := plans.Sweep(attachCtx); err != nil && attachCtx.Err() == nil {
+				slog.Error("plan sweep", "err", err)
 			}
 			select {
 			case <-attachCtx.Done():

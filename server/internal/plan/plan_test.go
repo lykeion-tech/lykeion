@@ -3,6 +3,7 @@ package plan
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,5 +183,99 @@ func TestPlanIsolation(t *testing.T) {
 	}
 	if _, err := conn.Exec(t.Context(), `INSERT INTO workspace_jev_usage (workspace_id, month, requests) VALUES ($1, '2027-01-01', 1)`, b); err == nil {
 		t.Error("wrote usage for another workspace")
+	}
+}
+
+type sentMail struct{ to, subject, body string }
+
+type mailbox struct{ sent []sentMail }
+
+func (m *mailbox) Send(_ context.Context, to, subject, body string) error {
+	m.sent = append(m.sent, sentMail{to, subject, body})
+	return nil
+}
+
+func (l *lab) sweep() {
+	l.t.Helper()
+	if err := l.Sweep(l.t.Context()); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+const (
+	firstSubject  = "Your Lykeion workspace has more people than its plan allows"
+	secondSubject = "Your Lykeion workspace becomes read-only in 3 days"
+)
+
+func TestSweepEmailsTwice(t *testing.T) {
+	l := setup(t)
+	box := &mailbox{}
+	l.Mail = box
+	ws, users := l.workspace(3)
+	l.exec(`UPDATE member SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2`, ws, users[1])
+	days := map[string][]int{}
+	for h := range 15 * 24 {
+		l.clock = day0.Add(time.Duration(h) * time.Hour)
+		n := len(box.sent)
+		l.sweep()
+		for _, m := range box.sent[n:] {
+			days[m.to+" "+m.subject] = append(days[m.to+" "+m.subject], h/24)
+			for _, want := range []string{"Lab", "3 people", "allows 1", "24 December 2026", "Nothing is deleted", "https://lab.test/app/#/settings?tab=plan"} {
+				if !strings.Contains(m.body, want) {
+					t.Errorf("%s: no %q in %q", m.subject, want, m.body)
+				}
+			}
+		}
+	}
+	if len(box.sent) != 4 {
+		t.Errorf("%d emails", len(box.sent))
+	}
+	for i := range 2 {
+		to := fmt.Sprintf("p%d-%s@lab.test ", i, ws)
+		if d := days[to+firstSubject]; len(d) != 1 || d[0] != 0 {
+			t.Errorf("owner %d, first email on days %v", i, d)
+		}
+		if d := days[to+secondSubject]; len(d) != 1 || d[0] != 11 {
+			t.Errorf("owner %d, second email on days %v", i, d)
+		}
+	}
+}
+
+func TestSweepStartsAgain(t *testing.T) {
+	l := setup(t)
+	box := &mailbox{}
+	l.Mail = box
+	ws, _ := l.workspace(3)
+	l.sweep()
+	l.exec(`UPDATE workspace_plan SET plan = 'group', seats = 5 WHERE workspace_id = $1`, ws)
+	l.sweep()
+	if st := l.state(l.Service, ws); st.OverSince != nil {
+		t.Fatalf("still over: %+v", st)
+	}
+	l.clock = day0.AddDate(0, 1, 0)
+	l.exec(`UPDATE workspace_plan SET plan = 'researcher', seats = 1 WHERE workspace_id = $1`, ws)
+	l.sweep()
+	if len(box.sent) != 2 || box.sent[1].subject != firstSubject {
+		t.Fatalf("%+v", box.sent)
+	}
+}
+
+func TestSweepFindsWorkspaceWithoutPlan(t *testing.T) {
+	l := setup(t)
+	l.Mail = &mailbox{}
+	ws, _ := l.workspace(3)
+	fits, _ := l.workspace(1)
+	l.On = false
+	l.sweep()
+	l.On = true
+	if st := l.state(l.Service, ws); st.OverSince != nil {
+		t.Fatal("counted while plans are off")
+	}
+	l.sweep()
+	if st := l.state(l.Service, ws); st.OverSince == nil || !st.OverSince.Equal(day0) {
+		t.Errorf("over since %v", st.OverSince)
+	}
+	if st := l.state(l.Service, fits); st.OverSince != nil {
+		t.Error("started for a workspace that fits")
 	}
 }

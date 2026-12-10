@@ -6,6 +6,7 @@ package plan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -128,4 +129,120 @@ func (s *Service) ReadOnly(ctx context.Context, ws uuid.UUID) (frozen bool, err 
 		return err
 	})
 	return frozen, err
+}
+
+// Save writes a workspace's plan, tells the workspace, and starts or ends its
+// 14 days. The caller holds the workspace lock.
+func (s *Service) Save(ctx context.Context, tx *store.Tx, p db.SavePlanParams) error {
+	if err := tx.Q.SavePlan(ctx, p); err != nil {
+		return err
+	}
+	if err := tx.Emit(ctx, "plan.updated", nil, store.System, nil); err != nil {
+		return err
+	}
+	return s.Sync(ctx, tx)
+}
+
+// ErrLiveSubscription means Stripe decides this workspace's plan.
+var ErrLiveSubscription = errors.New("this workspace has a live Stripe subscription; cancel it in Stripe first")
+
+// Live reports whether a subscription with this Stripe status gives its plan.
+func Live(status string) bool {
+	return status == "active" || status == "trialing" || status == "past_due"
+}
+
+// SetEnterprise gives a workspace Enterprise with the given seats; 0 seats
+// puts it back on Researcher.
+func (s *Service) SetEnterprise(ctx context.Context, ws uuid.UUID, seats int) error {
+	p := db.SavePlanParams{WorkspaceID: ws, Plan: Enterprise, Seats: int32(seats)}
+	if seats == 0 {
+		p.Plan, p.Seats = Researcher, 1
+	}
+	return s.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
+		if _, err := tx.Q.LockWorkspaceForMutation(ctx, ws); err != nil {
+			return err
+		}
+		st, err := s.State(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if st.Subscription != "" && Live(st.Status) {
+			return ErrLiveSubscription
+		}
+		return s.Save(ctx, tx, p)
+	})
+}
+
+// Sweep checks every workspace with more people than its plan allows, and
+// writes to its owners when the 14 days start and again three days before
+// they end.
+func (s *Service) Sweep(ctx context.Context) error {
+	if s == nil || !s.On {
+		return nil
+	}
+	ids, err := s.Store.Global().PlanSweep(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, ws := range ids {
+		if err := s.notify(ctx, ws); err != nil {
+			errs = append(errs, fmt.Errorf("workspace %s: %w", ws, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Service) notify(ctx context.Context, ws uuid.UUID) error {
+	var owners []string
+	var subject, body string
+	err := s.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
+		if _, err := tx.Q.LockWorkspaceForMutation(ctx, ws); err != nil {
+			return err
+		}
+		if err := s.Sync(ctx, tx); err != nil {
+			return err
+		}
+		st, err := s.State(ctx, tx)
+		at := st.ReadOnlyAt()
+		if err != nil || at == nil || st.ReadOnly(s.Clock()) {
+			return err
+		}
+		notice := int16(1)
+		subject = "Your Lykeion workspace has more people than its plan allows"
+		if !s.Clock().Before(at.AddDate(0, 0, -3)) {
+			notice, subject = 2, "Your Lykeion workspace becomes read-only in 3 days"
+		}
+		n, err := tx.Q.ClaimPlanNotice(ctx, db.ClaimPlanNoticeParams{WorkspaceID: ws, Notice: notice})
+		if err != nil || n == 0 {
+			return err
+		}
+		w, err := tx.Q.GetWorkspace(ctx, ws)
+		if err != nil {
+			return err
+		}
+		members, err := tx.Q.ListMembers(ctx, ws)
+		if err != nil {
+			return err
+		}
+		for _, m := range members {
+			if m.Role == "owner" {
+				owners = append(owners, m.Email)
+			}
+		}
+		body = fmt.Sprintf("%s has %d people and its plan allows %d. It becomes read-only on %s, when nobody can start or change work in it. "+
+			"Nothing is deleted, and it opens again as soon as it fits its plan.\n\nChange the plan or the people here:\n%s/app/#/settings?tab=plan",
+			w.Name, st.Members, st.Seats, at.UTC().Format("2 January 2006"), s.PublicURL)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, to := range owners {
+		if err := s.Mail.Send(ctx, to, subject, body); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
