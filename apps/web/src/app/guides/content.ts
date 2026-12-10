@@ -98,7 +98,7 @@ export const guides = {
     published, modified,
   },
   'can-ai-agents-do-scientific-research': {
-    name: 'Can AI agents do research?', kind: 'Explainer', icon: 'ShieldCheck',
+    name: 'Can AI agents do research?', kind: 'Explainer', icon: 'BookOpen',
     question: 'Can AI agents do scientific research, or replace scientists?',
     title: 'Can AI agents do scientific research? What the evidence says',
     intro: 'AI agents can do parts of research well, but results left to run without a person are much less reliable. What the studies show, and how to use agents safely.',
