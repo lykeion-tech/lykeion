@@ -345,7 +345,20 @@ func TestEventForADeletedWorkspace(t *testing.T) {
 	l := setup(t)
 	sub := l.buy(plan.Lab, "month")
 	l.exec(`DELETE FROM workspace WHERE id = $1`, l.ws)
+	var logs bytes.Buffer
+	was := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(was)
 	l.event("evt_1", "customer.subscription.updated", sub)
+	if !strings.Contains(logs.String(), "nobody is still paying") {
+		t.Errorf("a live subscription without a workspace went unnoticed: %s", logs.String())
+	}
+	logs.Reset()
+	l.fake.Change(sub, func(s *billingtest.Subscription) { s.Status = "canceled" })
+	l.event("evt_2", "customer.subscription.deleted", sub)
+	if strings.Contains(logs.String(), "nobody is still paying") {
+		t.Errorf("an ended subscription raised the alarm: %s", logs.String())
+	}
 }
 
 func TestStatuses(t *testing.T) {

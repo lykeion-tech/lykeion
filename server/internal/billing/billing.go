@@ -427,6 +427,9 @@ func (s *Service) applySession(ctx context.Context, conn *pgxpool.Conn, c db.Pla
 func (s *Service) applySubscription(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID, sub *stripe.Subscription, n *notice) error {
 	st, _, err := s.state(ctx, conn, ws)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if !plan.Live(string(sub.Status)) {
+			return nil // Deleting a workspace ends its subscription.
+		}
 		return errGone
 	}
 	if err != nil {
