@@ -7,6 +7,7 @@ import { keys } from '../../../api/keys';
 import { usePlan, useWorkspaces } from '../../../api/queries';
 import { workspaceId } from '../../../api/session';
 import type { Plan } from '../../../api/types';
+import Modal from '../../../ui/Modal.vue';
 
 type Period = 'month' | 'year';
 // US dollars a month. A year costs ten months.
@@ -32,6 +33,7 @@ const busy = ref(false);
 const error = ref('');
 const note = ref('');
 const link = ref('');
+const asking = ref(false);
 let visit = 0;
 let request: { plan: string; period: Period; request_key: string } | undefined;
 
@@ -47,7 +49,7 @@ watch(
   () => {
     visit++;
     request = undefined;
-    busy.value = false;
+    busy.value = asking.value = false;
     error.value = note.value = link.value = '';
   },
   { flush: 'sync' },
@@ -70,7 +72,11 @@ watch(
 );
 
 // Runs one request to Stripe's side of the server for the workspace shown.
-async function act(action: string, body?: object): Promise<{ url?: string } | undefined> {
+async function act(
+  action: string,
+  body?: object,
+  method = 'POST',
+): Promise<{ url?: string } | undefined> {
   if (busy.value) return;
   const workspace = workspaceId.value;
   const started = visit;
@@ -78,7 +84,7 @@ async function act(action: string, body?: object): Promise<{ url?: string } | un
   error.value = note.value = link.value = '';
   try {
     const answer = await api<{ url?: string }>(
-      'POST',
+      method,
       `/api/workspaces/${workspace}/plan/${action}`,
       body,
     );
@@ -113,6 +119,13 @@ async function buy(id: string) {
 }
 async function manage() {
   follow((await act('portal'))?.url);
+}
+
+async function setJev(on: boolean) {
+  asking.value = false;
+  const workspace = workspaceId.value;
+  const fresh = (await act('jev', { on }, 'PUT')) as Plan | undefined;
+  if (fresh) client.setQueryData(keys.plan(workspace), fresh);
 }
 
 // Coming back from paying: ask Stripe once instead of waiting for its notification.
@@ -190,6 +203,30 @@ const paid = computed(() => {
             Manage billing
           </button>
         </div>
+        <div v-if="plan.jev.available" class="setting-row">
+          <span
+            >Included Jev<small id="included-jev"
+              >Reviews your lab's studies without a TypeSafe key. Study content, including attached
+              images, is sent to TypeSafe in the US.</small
+            ><small v-if="plan.jev.on && plan.jev.used !== undefined"
+              >{{ plan.jev.used.toLocaleString('en-US') }} of
+              {{ plan.jev.limit?.toLocaleString('en-US') }} requests used this month</small
+            ></span
+          >
+          <button
+            v-if="owner"
+            type="button"
+            class="jev-switch"
+            role="switch"
+            aria-label="Included Jev"
+            aria-describedby="included-jev"
+            :aria-checked="plan.jev.on"
+            @click="plan.jev.on ? setJev(false) : (asking = true)"
+          >
+            <span />
+          </button>
+          <span v-else class="jev-state">{{ plan.jev.on ? 'On' : 'Off' }}</span>
+        </div>
         <div v-if="link" class="setting-row">
           <span>Stripe's page opens in your browser.</span>
           <a class="button primary" :href="link" target="_blank" rel="noopener noreferrer"
@@ -251,6 +288,20 @@ const paid = computed(() => {
         <p class="plan-note">One price for the whole workspace. Excluding tax.</p>
       </template>
     </template>
+    <Modal v-if="asking" class="jev-modal" title="Turn on included Jev?" @close="asking = false">
+      <div class="jev-dialog">
+        <h2>Turn on included Jev?</h2>
+        <p>
+          Jev will review every study in this workspace whose owner has no TypeSafe key. The study's
+          content, including attached images, is sent to TypeSafe AI, Inc. in the United States,
+          under Lykeion's key. You can turn it off at any time.
+        </p>
+        <footer>
+          <button type="button" class="button" @click="asking = false">Cancel</button>
+          <button type="button" class="button primary" @click="setJev(true)">Turn on</button>
+        </footer>
+      </div>
+    </Modal>
   </section>
 </template>
 <style scoped>
@@ -282,6 +333,58 @@ const paid = computed(() => {
   color: var(--muted);
   font-size: 13px;
   line-height: 18px;
+}
+.setting-row > .jev-state {
+  flex: none;
+  color: var(--muted);
+}
+.jev-switch {
+  flex: none;
+  width: 32px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--muted);
+  background: var(--input);
+  color: var(--muted);
+  cursor: pointer;
+}
+.jev-switch span {
+  display: block;
+  height: 14px;
+  width: 14px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.jev-switch[aria-checked='true'] {
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
+}
+.jev-switch[aria-checked='true'] span {
+  margin-left: auto;
+}
+.jev-modal {
+  width: 460px;
+}
+.jev-dialog {
+  padding: 20px;
+}
+.jev-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.jev-dialog p {
+  margin: 12px 0 20px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--muted);
+}
+.jev-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .plan-period {
   display: flex;

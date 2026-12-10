@@ -1027,7 +1027,8 @@ export interface Plan {
   pending: number;
   read_only_at: string | null;
   read_only: boolean;
-  jev: { available: boolean };
+  // Included Jev. Who turned it on and the requests are sent to owners only.
+  jev: { available: boolean; on: boolean; by?: string; used?: number; limit?: number };
   status?: string;
   period?: 'month' | 'year';
   period_end?: string;

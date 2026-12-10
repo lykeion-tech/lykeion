@@ -47,7 +47,7 @@ const base: Plan = {
   pending: 0,
   read_only_at: null,
   read_only: false,
-  jev: { available: false },
+  jev: { available: false, on: false },
 };
 const lab: Plan = {
   ...base,
@@ -479,4 +479,87 @@ it('follows changes to the plan and the people', () => {
     ({ id: 1, workspace_id: 'w', type, payload: {}, card_id: null }) as unknown as LykEvent;
   for (const type of ['plan.updated', 'member.joined', 'invitation.created'])
     expect(invalidationsFor('w', event(type))).toContainEqual(keys.plan('w'));
+});
+
+const withJev = { ...lab, jev: { available: true, on: false } };
+const jevOn = {
+  ...lab,
+  jev: { available: true, on: true, by: 'Ana', used: 1204, limit: 5000 },
+};
+const jevSwitch = (root: Root) => all(root).find((n) => n.props.role === 'switch');
+const puts = () => calls.filter((c) => c.method === 'PUT');
+
+it('asks before turning included Jev on', async () => {
+  const { root } = await mount(PlanPanel, withJev, {
+    respond: (c) => (c.method === 'PUT' ? Response.json(jevOn) : undefined),
+  });
+  expect(jevSwitch(root)!.props['aria-checked']).toBe(false);
+  expect(textOf(root)).toContain('is sent to TypeSafe in the US.');
+  expect(textOf(root)).not.toContain('requests used');
+  await click(root, 'Included Jev');
+  expect(textOf(root)).toContain('TypeSafe AI, Inc. in the United States');
+  await click(root, 'Cancel');
+  expect(textOf(root)).not.toContain('TypeSafe AI, Inc.');
+  expect(puts()).toEqual([]);
+
+  await click(root, 'Included Jev');
+  expect(puts()).toEqual([]);
+  await click(root, 'Turn on');
+  expect(puts()).toEqual([
+    { method: 'PUT', path: '/api/workspaces/w/plan/jev', body: { on: true } },
+  ]);
+  expect(jevSwitch(root)!.props['aria-checked']).toBe(true);
+  expect(textOf(root)).toContain('1,204 of 5,000 requests used this month');
+  expect(textOf(root)).not.toContain('TypeSafe AI, Inc.');
+});
+
+it('turns included Jev off at once and keeps it on when that fails', async () => {
+  const { root } = await mount(PlanPanel, jevOn, {
+    respond: (c) =>
+      c.method === 'PUT' ? Response.json({ error: 'Try later.' }, { status: 503 }) : undefined,
+  });
+  await click(root, 'Included Jev');
+  expect(puts()).toMatchObject([{ body: { on: false } }]);
+  expect(textOf(root)).toContain('Try later.');
+  expect(jevSwitch(root)!.props['aria-checked']).toBe(true);
+  respond = (c) => (c.method === 'PUT' ? Response.json(withJev) : undefined);
+  await click(root, 'Included Jev');
+  expect(jevSwitch(root)!.props['aria-checked']).toBe(false);
+});
+
+it('shows included Jev only where the plan has it', async () => {
+  for (const plan of [base, { ...lab, plan: 'group' as const, seats: 5 }]) {
+    const { root } = await mount(PlanPanel, plan);
+    expect(textOf(root)).not.toContain('Included Jev');
+  }
+});
+
+it('tells a member whether included Jev is on, without a switch', async () => {
+  for (const [on, says] of [
+    [true, 'On'],
+    [false, 'Off'],
+  ] as const) {
+    const { root } = await mount(
+      PlanPanel,
+      { ...lab, jev: { available: true, on } },
+      { role: 'member' },
+    );
+    expect(jevSwitch(root)).toBeUndefined();
+    expect(textOf(root)).toContain('Included Jev');
+    expect(all(root).some((n) => textOf(n).trim() === says)).toBe(true);
+    expect(textOf(root)).not.toContain('requests used');
+  }
+});
+
+it('says on API Tokens that no key is needed while included Jev is on', async () => {
+  const says = 'Included Jev is on in this workspace.';
+  for (const [plan, shown] of [
+    [jevOn, true],
+    [withJev, false],
+    [{ on: false } as const, false],
+  ] as const) {
+    const { root } = await mount(SettingsView, plan, { props: { section: 'tokens' } });
+    expect(textOf(root)).toContain('TypeSafe key');
+    expect(textOf(root).includes(says)).toBe(shown);
+  }
 });

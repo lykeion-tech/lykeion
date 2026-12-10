@@ -10,7 +10,7 @@ const researcher = {
   pending: 0,
   read_only_at: null as string | null,
   read_only: false,
-  jev: { available: false },
+  jev: { available: false, on: false },
 };
 const lab = {
   ...researcher,
@@ -86,6 +86,42 @@ for (const width of [1280, 390]) {
     await tabTo(page, 'Manage billing');
     expect(await fits(page)).toBe(true);
     await page.screenshot({ path: `test-results/plan/lab-${width}.png` });
+  });
+
+  test(`an owner turns included Jev on at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const jev = { available: true, on: false };
+    await answerPlan(page, { ...lab, jev });
+    const ws = await labWorkspace(page.request);
+    const sent: object[] = [];
+    await page.route(`**/api/workspaces/${ws}/plan/jev`, (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: { ...lab, jev: { ...jev, on: true, used: 1204, limit: 5000 } },
+      });
+    });
+    await page.goto('/#/settings?tab=plan');
+    const jevSwitch = page.getByRole('switch', { name: 'Included Jev' });
+    await expect(jevSwitch).not.toBeChecked();
+    await tabTo(page, 'Included Jev');
+    await page.keyboard.press('Space');
+    const ask = page.getByRole('dialog', { name: 'Turn on included Jev?' });
+    await expect(ask).toContainText('TypeSafe AI, Inc. in the United States');
+    expect(await fits(page)).toBe(true);
+    await page.screenshot({ path: `test-results/plan/jev-ask-${width}.png` });
+    await page.keyboard.press('Escape');
+    await expect(ask).toBeHidden();
+    await expect(jevSwitch).toBeFocused();
+    expect(sent).toEqual([]);
+
+    await page.keyboard.press('Space');
+    await ask.getByRole('button', { name: 'Turn on' }).press('Enter');
+    await expect(jevSwitch).toBeChecked();
+    await expect(jevSwitch).toBeFocused();
+    expect(sent).toEqual([{ on: true }]);
+    await expect(page.getByText('1,204 of 5,000 requests used this month')).toBeVisible();
+    expect(await fits(page)).toBe(true);
+    await page.screenshot({ path: `test-results/plan/jev-on-${width}.png` });
   });
 
   test(`everyone sees that the workspace is over its plan at ${width}px`, async ({ page }) => {

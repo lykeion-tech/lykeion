@@ -40,7 +40,9 @@ const prefs = usePreferences();
 const plan = usePlan();
 const section = computed(() => {
   if (props.section === 'workspace') return 'general';
-  return props.section === 'plan' && plan.data.value && !plan.data.value.on ? 'profile' : props.section;
+  return props.section === 'plan' && plan.data.value && !plan.data.value.on
+    ? 'profile'
+    : props.section;
 });
 const query = ref('');
 const error = ref('');
@@ -194,7 +196,10 @@ function patchMe(body: Record<string, unknown>) {
     async (own) => {
       await api('PATCH', '/api/me', body);
       await refreshAccount(own, keys.me);
-      if ((typeof body.avatar_url === 'string' || typeof body.career_stage === 'string') && own.workspace)
+      if (
+        (typeof body.avatar_url === 'string' || typeof body.career_stage === 'string') &&
+        own.workspace
+      )
         await client.invalidateQueries({ queryKey: keys.members(own.workspace) });
       if (
         own.current() &&
@@ -433,7 +438,9 @@ async function copySlug() {
           >
             <Icon name="plus" />Add a machine
           </button>
-          <span v-if="['general', 'plan', 'communication', 'code'].includes(section)" class="scope-badge"
+          <span
+            v-if="['general', 'plan', 'communication', 'code'].includes(section)"
+            class="scope-badge"
             ><Icon name="users" :size="11" />{{ workspace.data.value?.name }} workspace</span
           >
         </header>
@@ -545,8 +552,14 @@ async function copySlug() {
         <template v-else-if="section === 'tokens'">
           <h3>TypeSafe key</h3>
           <p class="table-description typesafe-description">
-            Jev reviews the studies you own with your own TypeSafe key. Without one, you review
-            each stage yourself. The key is encrypted on the server and sent only to TypeSafe.
+            <template v-if="plan.data.value?.on && plan.data.value.jev.on"
+              >Included Jev is on in this workspace. Your studies are reviewed without a key. If you
+              save your own, yours is used instead.</template
+            ><template v-else
+              >Jev reviews the studies you own with your own TypeSafe key. Without one, you review
+              each stage yourself.</template
+            >
+            The key is encrypted on the server and sent only to TypeSafe.
           </p>
           <form class="setting-box typesafe-key" @submit.prevent="saveTypesafeKey">
             <div class="setting-row">
