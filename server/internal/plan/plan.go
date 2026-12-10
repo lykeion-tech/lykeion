@@ -65,7 +65,8 @@ type Service struct {
 	Now       func() time.Time // nil means time.Now
 }
 
-func (s *Service) now() time.Time {
+// Clock is the time the service decides by.
+func (s *Service) Clock() time.Time {
 	if s.Now != nil {
 		return s.Now()
 	}
@@ -99,7 +100,7 @@ func (s *Service) Sync(ctx context.Context, tx *store.Tx) error {
 	}
 	var since *time.Time
 	if over {
-		now := s.now()
+		now := s.Clock()
 		since = &now
 	}
 	if err := tx.Q.SetPlanOverSince(ctx, db.SetPlanOverSinceParams{WorkspaceID: tx.WS, OverSince: since}); err != nil {
@@ -118,5 +119,5 @@ func (s *Service) ReadOnly(ctx context.Context, ws uuid.UUID) (bool, error) {
 		st, err = s.State(ctx, tx)
 		return err
 	})
-	return st.ReadOnly(s.now()), err
+	return st.ReadOnly(s.Clock()), err
 }

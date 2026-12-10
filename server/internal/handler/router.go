@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/middleware"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/workspacemcp"
 )
@@ -123,6 +124,7 @@ func NewRouter(h *H) http.Handler {
 
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(h.Store, h.JWT))
+		r.Use(middleware.PlanGate(h.Store, func() *plan.Service { return h.Plan }))
 		if h.Hub != nil {
 			r.Get("/ws", h.Hub.ServeWS)
 		}
