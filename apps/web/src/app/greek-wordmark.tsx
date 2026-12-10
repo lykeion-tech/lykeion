@@ -176,9 +176,10 @@ export default function GreekWordmark() {
     };
   }, []);
 
-  const hold = (held: boolean) => () => { word.current.held = held; };
+  const hold = () => { word.current.held = true; };
+  const release = () => { word.current.held = false; };
   return <div className="wordmark wrap">
-    <p className="wordmark-note" data-on={complete || undefined} inert={!complete} onPointerEnter={hold(true)} onPointerLeave={hold(false)} onFocus={hold(true)} onBlur={hold(false)}><Link href="/about/"><span lang="el">Λύκειον</span>: the school Aristotle founded in Athens, and where our name comes from.</Link></p>
+    <p className="wordmark-note" data-on={complete || undefined} inert={!complete} onPointerEnter={hold} onPointerLeave={release} onFocus={hold} onBlur={release}><Link href="/about/"><span lang="el">Λύκειον</span>: the school Aristotle founded in Athens, and where our name comes from.</Link></p>
     <canvas ref={canvasRef} aria-hidden="true"/>
   </div>;
 }
