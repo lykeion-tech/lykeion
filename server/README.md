@@ -119,6 +119,12 @@ and `STRIPE_PRICE_LAB_YEAR`. It refuses to start and names what is missing.
 Workspaces then start on Researcher, for one person, and those with more people
 become read-only after 14 days.
 
+`TYPESAFE_API_KEY` lets Lab and Enterprise workspaces use Jev without a key of
+their own, once an owner turns it on. A study owner's own key is always used
+first. `JEV_MONTHLY_LIMIT` (5000) caps the requests per workspace and calendar
+month, in UTC; after that the study's owner approves each column. The key stays
+on the server: no answer, agent run or log carries it.
+
 In Stripe, with Managed Payments turned on:
 
 - Create two products, Lykeion Group and Lykeion Lab, each with a monthly and a

@@ -1,12 +1,12 @@
 -- name: PlanState :one
 SELECT COALESCE(p.plan, 'researcher')::text AS plan, COALESCE(p.seats, 1)::int AS seats,
   COALESCE(p.status, '')::text AS status, COALESCE(p.period, '')::text AS period,
-  p.period_end, p.cancel_at, p.over_since, p.jev_on_at,
+  p.period_end, p.cancel_at, p.over_since, p.jev_on_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS jev_on_by,
   COALESCE(p.stripe_customer, '')::text AS customer, COALESCE(p.stripe_subscription, '')::text AS subscription,
   (SELECT count(*) FROM member m WHERE m.workspace_id = w.id)::int AS members,
   (SELECT count(DISTINCT i.email) FROM workspace_invitation i
     WHERE i.workspace_id = w.id AND i.accepted_at IS NULL AND i.expires_at > now())::int AS pending
-FROM workspace w LEFT JOIN workspace_plan p ON p.workspace_id = w.id
+FROM workspace w LEFT JOIN workspace_plan p ON p.workspace_id = w.id LEFT JOIN "user" u ON u.id = p.jev_on_by
 WHERE w.id = @workspace_id;
 
 -- name: SetPlanOverSince :exec
@@ -55,3 +55,18 @@ WHERE workspace_id = @workspace_id AND id = @id AND session IN ('', @session);
 
 -- name: MarkStripeEvent :execrows
 INSERT INTO stripe_event (id, workspace_id, type) VALUES (@id, @workspace_id, @type) ON CONFLICT (id) DO NOTHING;
+
+-- name: SetPlanJev :exec
+UPDATE workspace_plan SET jev_on_at = sqlc.narg(jev_on_at), jev_on_by = sqlc.narg(jev_on_by) WHERE workspace_id = @workspace_id;
+
+-- name: JevUsed :one
+SELECT COALESCE((SELECT requests FROM workspace_jev_usage WHERE workspace_id = @workspace_id AND month = @month::date), 0)::int;
+
+-- Counts one request to TypeSafe. No row means it must not be sent: the plan
+-- has no included Jev, it is off, or the month's allowance is used up.
+-- name: CountJevRequest :execrows
+INSERT INTO workspace_jev_usage (workspace_id, month, requests)
+SELECT p.workspace_id, @month::date, 1 FROM workspace_plan p
+WHERE p.workspace_id = @workspace_id AND p.plan IN ('lab', 'enterprise') AND p.jev_on_at IS NOT NULL
+ON CONFLICT (workspace_id, month) DO UPDATE SET requests = workspace_jev_usage.requests + 1
+  WHERE workspace_jev_usage.requests < @monthly::int;

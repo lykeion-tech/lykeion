@@ -27,7 +27,17 @@ type Client struct {
 	Key     string
 	Model   string // pinned; an answer from any other model is refused
 	HTTP    *http.Client
+	// Before runs right before each request, every attempt of it; its error
+	// keeps the request from being sent.
+	Before func(context.Context) error
 }
+
+// ErrAllowance and ErrOff are why a request on the server's key was not sent.
+// Asking again soon cannot succeed.
+var (
+	ErrAllowance = errors.New("the monthly Jev allowance is used up")
+	ErrOff       = errors.New("included Jev is off")
+)
 
 type Answer struct {
 	Choice        string             `json:"choice"`
@@ -175,6 +185,11 @@ func (c *Client) post(ctx context.Context, state string, questions map[string]an
 	if h == nil {
 		h = &http.Client{Timeout: 60 * time.Second}
 	}
+	if c.Before != nil {
+		if err := c.Before(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if start, ok := ctx.Value(startKey{}).(func()); ok {
 		start()
 	}
@@ -252,7 +267,7 @@ func (r *Retry) Do(ctx context.Context, fn func() error) error {
 		if err == nil {
 			return nil
 		}
-		if errors.Is(err, ErrTooLong) || errors.Is(err, ErrRefused) {
+		if errors.Is(err, ErrTooLong) || errors.Is(err, ErrRefused) || errors.Is(err, ErrAllowance) || errors.Is(err, ErrOff) {
 			return err
 		}
 		if attempt >= len(r.Waits) || r.spent+r.Waits[attempt] > r.Max {

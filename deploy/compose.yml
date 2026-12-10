@@ -97,6 +97,9 @@ services:
       STRIPE_PRICE_GROUP_YEAR: ${STRIPE_PRICE_GROUP_YEAR:-}
       STRIPE_PRICE_LAB_MONTH: ${STRIPE_PRICE_LAB_MONTH:-}
       STRIPE_PRICE_LAB_YEAR: ${STRIPE_PRICE_LAB_YEAR:-}
+      # Jev on our key, for Lab and Enterprise
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      JEV_MONTHLY_LIMIT: ${JEV_MONTHLY_LIMIT:-}
       OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
     volumes: [blobs:/data/blobs]

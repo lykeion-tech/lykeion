@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -136,12 +138,25 @@ func stripePrices(getenv func(string) string) (map[string]billing.Price, error) 
 	return prices, nil
 }
 
+// jevLimit is how many requests a workspace may make on TYPESAFE_API_KEY in a month.
+func jevLimit(getenv func(string) string) (int, error) {
+	n, err := strconv.ParseInt(cmp.Or(getenv("JEV_MONTHLY_LIMIT"), "5000"), 10, 32)
+	if err != nil || n < 1 {
+		return 0, errors.New("JEV_MONTHLY_LIMIT must be a number above zero")
+	}
+	return int(n), nil
+}
+
 func run(ctx context.Context, getenv func(string) string, ready chan<- string) error {
 	secret := getenv("JWT_SECRET")
 	if len(secret) < 32 {
 		return errors.New("JWT_SECRET must be at least 32 bytes")
 	}
 	prices, err := stripePrices(getenv)
+	if err != nil {
+		return err
+	}
+	monthly, err := jevLimit(getenv)
 	if err != nil {
 		return err
 	}
@@ -256,7 +271,8 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	defer hub.Close()
 	st.Publish = hub.Publish
 	// Without a Stripe key nothing is sold, so nothing is limited.
-	plans := &plan.Service{Store: st, On: getenv("STRIPE_SECRET_KEY") != "", PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/")}
+	plans := &plan.Service{Store: st, On: getenv("STRIPE_SECRET_KEY") != "", PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/"),
+		JevKey: getenv("TYPESAFE_API_KEY"), JevLimit: monthly}
 	switch getenv("PUSH_PROVIDER") {
 	case "":
 	case "expo":
@@ -332,7 +348,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	if err != nil {
 		return err
 	}
-	// Jev reviews a study only under its owner's own TypeSafe key.
+	// Jev reviews a study under its owner's own TypeSafe key, if they saved one.
 	engine.JevKey = func(ctx context.Context, user uuid.UUID) (string, error) {
 		sealed, err := st.Global().GetUserTypesafeKey(ctx, user)
 		if errors.Is(err, pgx.ErrNoRows) {

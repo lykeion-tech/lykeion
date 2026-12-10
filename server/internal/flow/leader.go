@@ -191,7 +191,7 @@ func (e *Engine) afterRun(ctx context.Context, t db.AgentRun) error {
 			return err
 		}
 		if h != nil && h.Status == "ask" && h.Decision != nil {
-			if j := e.JevFor(ctx, owner); j != nil {
+			if j := e.JevFor(ctx, t.WorkspaceID, owner); j != nil {
 				fit = e.fitCheck(ctx, j, *t.CardID, brief, *h.Decision)
 			}
 		}

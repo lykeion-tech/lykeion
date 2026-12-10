@@ -24,6 +24,7 @@ var allowedWhileReadOnly = []string{
 	"DELETE /api/workspaces/{id}", "DELETE /api/workspaces/{id}/members/{user}", "POST /api/workspaces/{id}/leave",
 	"DELETE /api/workspaces/{id}/invitations/{inv}", "DELETE /api/workspaces/{id}/research-profile",
 	"POST /api/workspaces/{id}/plan/checkout", "POST /api/workspaces/{id}/plan/portal", "POST /api/workspaces/{id}/plan/refresh",
+	"PUT /api/workspaces/{id}/plan/jev",
 	"PATCH /api/me", "PUT /api/me/research-profile", "PUT /api/me/research-profile/save", "POST /api/me/research-profile/publish",
 	"PUT /api/me/typesafe-key", "DELETE /api/me/typesafe-key", "POST /api/cli-token", "POST /api/tokens", "DELETE /api/tokens/{id}",
 	"POST /api/feedback", "POST /daemon/storage", "POST /api/workspaces", "POST /api/invitations/{token}/accept",

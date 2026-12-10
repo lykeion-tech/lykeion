@@ -262,6 +262,7 @@ func NewRouter(h *H) http.Handler {
 			r.Post("/plan/checkout", h.planCheckout)
 			r.Post("/plan/portal", h.planPortal)
 			r.Post("/plan/refresh", h.planRefresh)
+			r.Put("/plan/jev", h.planSetJev)
 			r.Delete("/", h.deleteWorkspace)
 			r.Group(func(r chi.Router) {
 				r.Use(middleware.Scope(h.Store, middleware.FromURL("id")))

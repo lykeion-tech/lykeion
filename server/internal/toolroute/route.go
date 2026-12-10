@@ -39,8 +39,8 @@ const nameMax = 128
 // excerptMax bounds the text one question quotes from a description or section.
 const excerptMax = 600
 
-// ErrNoJev is routing asked for a person who saved no TypeSafe key.
-var ErrNoJev = errors.New("Jev is unavailable: the study's owner has saved no TypeSafe key")
+// ErrNoJev is routing asked where neither the person's key nor the plan gives Jev.
+var ErrNoJev = errors.New("Jev is unavailable: the study's owner has saved no TypeSafe key, and the workspace has no included Jev left to use")
 
 type Skill struct {
 	Name, Domain, Description string

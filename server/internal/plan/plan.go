@@ -37,7 +37,7 @@ type State struct {
 	Plan, Period, Status                    string
 	Seats, Members, Pending                 int
 	PeriodEnd, CancelAt, OverSince, JevOnAt *time.Time
-	Customer, Subscription                  string
+	JevOnBy, Customer, Subscription         string
 }
 
 // ReadOnlyAt is when the workspace becomes, or became, read-only.
@@ -64,6 +64,10 @@ type Service struct {
 	On        bool
 	PublicURL string
 	Now       func() time.Time // nil means time.Now
+
+	JevKey   string // ours; empty includes Jev in no plan
+	JevURL   string // empty means TypeSafe's own
+	JevLimit int    // requests per workspace and month
 }
 
 // Clock is the time the service decides by.
@@ -85,15 +89,21 @@ func (s *Service) State(ctx context.Context, tx *store.Tx) (State, error) {
 	}
 	return State{On: true, Plan: r.Plan, Period: r.Period, Status: r.Status,
 		Seats: int(r.Seats), Members: int(r.Members), Pending: int(r.Pending),
-		PeriodEnd: r.PeriodEnd, CancelAt: r.CancelAt, OverSince: r.OverSince, JevOnAt: r.JevOnAt,
+		PeriodEnd: r.PeriodEnd, CancelAt: r.CancelAt, OverSince: r.OverSince, JevOnAt: r.JevOnAt, JevOnBy: r.JevOnBy,
 		Customer: r.Customer, Subscription: r.Subscription}, nil
 }
 
-// Sync starts or ends the 14 days after the people or the plan changed.
+// Sync starts or ends the 14 days after the people or the plan changed, and
+// turns included Jev off when the plan no longer has it.
 func (s *Service) Sync(ctx context.Context, tx *store.Tx) error {
 	st, err := s.State(ctx, tx)
 	if err != nil || !st.On {
 		return err
+	}
+	if st.JevOnAt != nil && !st.HasJev() { // Save has told the workspace
+		if err := tx.Q.SetPlanJev(ctx, db.SetPlanJevParams{WorkspaceID: tx.WS}); err != nil {
+			return err
+		}
 	}
 	over := st.Members > st.Seats
 	if over == (st.OverSince != nil) {

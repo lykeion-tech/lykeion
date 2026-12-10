@@ -245,3 +245,24 @@ func TestARefusedRequestIsNotRetried(t *testing.T) {
 		t.Fatalf("a 503 was asked %d times, want 2", calls)
 	}
 }
+
+func TestRetryStopsWhenIncludedJevStops(t *testing.T) {
+	for _, stop := range []error{ErrAllowance, ErrOff} {
+		r, tries := NewRetry(), 0
+		r.Sleep = func(context.Context, time.Duration) error { t.Error("waited"); return nil }
+		if err := r.Do(context.Background(), func() error { tries++; return stop }); !errors.Is(err, stop) || tries != 1 {
+			t.Errorf("%v after %d tries", err, tries)
+		}
+	}
+}
+
+func TestBeforeStopsTheRequest(t *testing.T) {
+	s := server(t, 200, Model)
+	defer s.Close()
+	starts := 0
+	ctx := WithStart(context.Background(), func() { starts++ })
+	c := &Client{BaseURL: s.URL, Key: "k", Model: Model, Before: func(context.Context) error { return ErrOff }}
+	if _, err := c.Choice(ctx, "s", "pick", map[string]string{"a": "A", "b": "B"}); !errors.Is(err, ErrOff) || starts != 0 {
+		t.Errorf("%v, %d started", err, starts)
+	}
+}

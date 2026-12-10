@@ -19,6 +19,7 @@ import (
 	"lykeion/server/internal/fence"
 	"lykeion/server/internal/jev"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/records"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
@@ -110,8 +111,13 @@ func doneText(number int32, column string) string {
 	return fmt.Sprintf("Study #%d is done, in its %s column.", number, title(column))
 }
 
-func noJevText(number int32, column, checks string) string {
-	return fmt.Sprintf("Study #%d, %s. %s Jev did not judge this work because you have saved no TypeSafe key. Read the work, then approve the column or send it back.", number, title(column), checks)
+// noJevText asks the owner to judge in Jev's place, saying why they must.
+func noJevText(number int32, column, checks string, cause error, now time.Time) string {
+	why := "you have saved no TypeSafe key."
+	if errors.Is(cause, jev.ErrAllowance) {
+		why = "this lab's monthly Jev allowance is used up. It resets on " + plan.NextMonth(now).Format("2 January 2006") + "."
+	}
+	return fmt.Sprintf("Study #%d, %s. %s Jev did not judge this work because %s Read the work, then approve the column or send it back.", number, title(column), checks, why)
 }
 
 func unavailableText(number int32, column string) string {
@@ -300,7 +306,7 @@ func (e *Engine) Score(ctx context.Context, ws, card uuid.UUID) (resultErr error
 		}
 	}
 	if err == nil {
-		answers, err = e.askJev(ctx, in, checks.Quotes, checks.Values)
+		answers, err = e.askJev(ctx, ws, in, checks.Quotes, checks.Values)
 	}
 	markReviewFailed(ctx, err)
 	moved, werr := e.applyScore(ctx, ws, in, answers, err)
@@ -427,8 +433,8 @@ func (e *Engine) readScoring(ctx context.Context, ws, id uuid.UUID, recheck bool
 	return in, ok, err
 }
 
-func (e *Engine) askJev(ctx context.Context, in scoring, quotes []QuoteMatch, values []ValueMatch) (map[string]jev.ScoreAnswer, error) {
-	j, err := e.ownerJev(ctx, in.card.OwnerID)
+func (e *Engine) askJev(ctx context.Context, ws uuid.UUID, in scoring, quotes []QuoteMatch, values []ValueMatch) (map[string]jev.ScoreAnswer, error) {
+	j, err := e.ownerJev(ctx, ws, in.card.OwnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -448,8 +454,11 @@ func (e *Engine) askJev(ctx context.Context, in scoring, quotes []QuoteMatch, va
 			out, err = j.Score(ctx, state, qs)
 			return err
 		})
+		if err == nil {
+			return out, nil
+		}
 		if !errors.Is(err, jev.ErrTooLong) || budget/2 < minJevInput {
-			return out, err
+			return nil, jevFailed(err)
 		}
 	}
 }
@@ -719,7 +728,7 @@ func advance(c db.Card, next *db.SaveCardFlowParams) bool {
 }
 
 // gateUnjudged settles a column Jev could not judge. When the study's owner
-// saved no TypeSafe key the study blocks on the owner's decision to approve
+// has no Jev to ask the study blocks on the owner's decision to approve
 // the column, redo it, close or park the study; otherwise it waits as
 // scoringUnavailable says.
 func (e *Engine) gateUnjudged(ctx context.Context, tx *store.Tx, c db.Card, in scoring, cause error, checks string, details any) error {
@@ -740,7 +749,7 @@ func (e *Engine) gateUnjudged(ctx context.Context, tx *store.Tx, c db.Card, in s
 		State: "blocked", Round: c.Round, Redos: c.Redos, HandoffNote: c.HandoffNote}); err != nil {
 		return err
 	}
-	if err := holdForDecision(ctx, tx, c, "needs_decision", "no_jev", checkedDecisionText(c, checks, in.checkedAt), e.now()); err != nil {
+	if err := holdForDecision(ctx, tx, c, "needs_decision", "no_jev", noJevText(c.Number, c.BoardColumn, checkedText(checks, in.checkedAt), cause, e.now()), e.now()); err != nil {
 		return err
 	}
 	item, err := tx.Q.OpenKeylessDecisionID(ctx, db.OpenKeylessDecisionIDParams{WorkspaceID: tx.WS, CardID: c.ID})

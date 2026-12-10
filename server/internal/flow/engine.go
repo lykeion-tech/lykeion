@@ -536,27 +536,45 @@ func (e *Engine) deferScoringForComments(ctx context.Context, tx *store.Tx, c db
 
 // JevFor is the optional Jev client for ancillary tasks. Stage gates use
 // ownerJev to distinguish a missing key from one the server cannot read.
-func (e *Engine) JevFor(ctx context.Context, user uuid.UUID) *jev.Client {
-	j, err := e.ownerJev(ctx, user)
+func (e *Engine) JevFor(ctx context.Context, ws, user uuid.UUID) *jev.Client {
+	j, err := e.ownerJev(ctx, ws, user)
 	if err != nil && !errors.Is(err, errNoJev) {
 		slog.Warn("typesafe key unavailable", "user", user, "err", err)
 	}
 	return j
 }
 
-func (e *Engine) ownerJev(ctx context.Context, user uuid.UUID) (*jev.Client, error) {
+// ownerJev asks under the person's own key, or under the server's when they
+// saved none and the workspace turned included Jev on. It reads the database,
+// so no transaction may be open.
+func (e *Engine) ownerJev(ctx context.Context, ws, user uuid.UUID) (*jev.Client, error) {
 	if e.Jev != nil {
 		return e.Jev, nil
 	}
-	if e.JevKey == nil || user == uuid.Nil {
-		return nil, errNoJev
+	if e.JevKey != nil && user != uuid.Nil {
+		key, err := e.JevKey(ctx, user)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", errUnreadableJevKey, err)
+		}
+		if key != "" {
+			return &jev.Client{BaseURL: jev.BaseURL, Key: key, Model: jev.Model}, nil
+		}
 	}
-	key, err := e.JevKey(ctx, user)
+	j, err := e.Plan.Jev(ctx, ws)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errUnreadableJevKey, err)
+		return nil, jevFailed(err)
 	}
-	if key == "" {
+	if j == nil {
 		return nil, errNoJev
 	}
-	return &jev.Client{BaseURL: jev.BaseURL, Key: key, Model: jev.Model}, nil
+	return j, nil
+}
+
+// jevFailed says why Jev gave no answer. Included Jev that is off or used up
+// is no Jev at all, so the study's owner decides instead of waiting.
+func jevFailed(err error) error {
+	if errors.Is(err, jev.ErrAllowance) || errors.Is(err, jev.ErrOff) {
+		return fmt.Errorf("%w: %w", errNoJev, err)
+	}
+	return fmt.Errorf("%w: %w", errJevUnavailable, err)
 }

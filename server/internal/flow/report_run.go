@@ -146,8 +146,11 @@ func (e *Engine) judgeReport(ctx context.Context, ws, card uuid.UUID) error {
 	rep := report.Build(in)
 	var judged report.Judged
 	var jerr error
-	if j := e.JevFor(ctx, owner); j != nil {
+	if j := e.JevFor(ctx, ws, owner); j != nil {
 		judged, jerr = report.Judge(ctx, retryAsker{&reviewPass{e: e, ws: ws, jev: j, retry: e.retry(), renewed: e.now()}}, rep, report.Ground(rep, h))
+	}
+	if errors.Is(jerr, errNoJev) { // included Jev stopped halfway; the report stands without it
+		judged, jerr = report.Judged{}, nil
 	}
 	if jerr != nil {
 		slog.Warn("report judging unavailable", "card", card, "err", jerr)
@@ -231,9 +234,22 @@ func storeJudged(ctx context.Context, tx *store.Tx, card uuid.UUID, j report.Jud
 // answer, the checks are unavailable and nothing is stored.
 func (e *Engine) checkReport(ctx context.Context, ws, card uuid.UUID) error {
 	var in report.Input
-	var j *jev.Client
 	var runID *uuid.UUID
+	var owner uuid.UUID
 	err := e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
+		c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: ws, ID: card})
+		owner = c.OwnerID
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	j := e.JevFor(ctx, ws, owner)
+	pending := false
+	err = e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
 		c, err := lockCard(ctx, tx, card)
 		if err != nil || c.ID == uuid.Nil {
 			return err
@@ -245,15 +261,15 @@ func (e *Engine) checkReport(ctx context.Context, ws, card uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		if j = e.JevFor(ctx, c.OwnerID); j == nil {
+		if j == nil {
 			_, err = tx.Q.SetReportChecksStatus(ctx, db.SetReportChecksStatusParams{ChecksStatus: "unavailable", WorkspaceID: ws, CardID: card})
 			return err
 		}
-		runID = b.AgentRunID
+		pending, runID = true, b.AgentRunID
 		in, err = report.Load(ctx, tx, c)
 		return err
 	})
-	if err != nil || j == nil {
+	if err != nil || !pending {
 		return err
 	}
 	rep := report.Build(in)

@@ -34,8 +34,14 @@ type planView struct {
 	CancelAt  *time.Time `json:"cancel_at,omitempty"`
 }
 
+// planJev is included Jev. Who turned it on and how much is used are for
+// owners only.
 type planJev struct {
-	Available bool `json:"available"`
+	Available bool   `json:"available"`
+	On        bool   `json:"on"`
+	By        string `json:"by,omitempty"`
+	Used      *int   `json:"used,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
 }
 
 // ownerTx is memberTx for owners only.
@@ -56,10 +62,10 @@ func planFail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, middleware.ErrForbidden):
 		writeErr(w, 403, "owners only")
-	case errors.Is(err, billing.ErrUnknownPlan):
+	case errors.Is(err, billing.ErrUnknownPlan), errors.Is(err, errJevAnswer):
 		writeErr(w, 400, err.Error())
 	case errors.Is(err, billing.ErrSubscribed), errors.Is(err, billing.ErrEnterprise), errors.Is(err, billing.ErrChanged),
-		errors.Is(err, billing.ErrEnded), errors.Is(err, billing.ErrNoCustomer):
+		errors.Is(err, billing.ErrEnded), errors.Is(err, billing.ErrNoCustomer), errors.Is(err, plan.ErrNoIncludedJev):
 		writeErr(w, 409, err.Error())
 	case errors.Is(err, billing.ErrUnavailable):
 		writeErr(w, 503, err.Error())
@@ -74,14 +80,17 @@ func (h *H) getPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var st plan.State
-	role := ""
+	role, used := "", 0
 	if err := h.memberTx(r, ws, false, func(tx *store.Tx) error {
 		m, err := tx.Q.GetMember(r.Context(), db.GetMemberParams{WorkspaceID: ws, UserID: user(r)})
 		if err != nil {
 			return err
 		}
 		role = m.Role
-		st, err = h.Plan.State(r.Context(), tx)
+		if st, err = h.Plan.State(r.Context(), tx); err != nil || !st.On {
+			return err
+		}
+		used, err = h.Plan.JevUsed(r.Context(), tx)
 		return err
 	}); err != nil {
 		planFail(w, r, err)
@@ -93,8 +102,13 @@ func (h *H) getPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	out := planView{On: true, Plan: st.Plan, Seats: st.Seats, Members: st.Members, Pending: st.Pending,
 		ReadOnlyAt: st.ReadOnlyAt(), ReadOnly: st.ReadOnly(h.Plan.Clock())}
+	out.Jev.Available = h.Plan.OffersJev(st)
+	out.Jev.On = out.Jev.Available && st.JevOnAt != nil
 	if role == "owner" {
 		out.Status, out.Period, out.PeriodEnd, out.CancelAt = st.Status, st.Period, st.PeriodEnd, st.CancelAt
+		if out.Jev.On {
+			out.Jev.By, out.Jev.Used, out.Jev.Limit = st.JevOnBy, &used, h.Plan.JevLimit
+		}
 	}
 	writeJSON(w, 200, out)
 }
@@ -159,6 +173,34 @@ func (h *H) planRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Billing.Sync(r.Context(), ws); err != nil {
+		planFail(w, r, err)
+		return
+	}
+	h.getPlan(w, r)
+}
+
+var errJevAnswer = errors.New("on is required")
+
+// planSetJev turns included Jev on or off. Turning it on sends the studies of
+// everyone without a key to TypeSafe, so only an owner decides it.
+func (h *H) planSetJev(w http.ResponseWriter, r *http.Request) {
+	ws, ok := logoWorkspace(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		On *bool `json:"on"`
+	}
+	unread := readJSON(r, &in)
+	if err := h.ownerTx(r, ws, func(tx *store.Tx) error {
+		if unread != nil || in.On == nil {
+			return errJevAnswer
+		}
+		if h.Plan == nil {
+			return plan.ErrNoIncludedJev
+		}
+		return h.Plan.SetJev(r.Context(), tx, user(r), *in.On)
+	}); err != nil {
 		planFail(w, r, err)
 		return
 	}

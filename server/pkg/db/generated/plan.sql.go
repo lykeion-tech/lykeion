@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const claimPlanNotice = `-- name: ClaimPlanNotice :execrows
@@ -25,6 +26,30 @@ type ClaimPlanNoticeParams struct {
 // Claims the right to send one email, so two servers send it once.
 func (q *Queries) ClaimPlanNotice(ctx context.Context, arg ClaimPlanNoticeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, claimPlanNotice, arg.Notice, arg.WorkspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countJevRequest = `-- name: CountJevRequest :execrows
+INSERT INTO workspace_jev_usage (workspace_id, month, requests)
+SELECT p.workspace_id, $1::date, 1 FROM workspace_plan p
+WHERE p.workspace_id = $2 AND p.plan IN ('lab', 'enterprise') AND p.jev_on_at IS NOT NULL
+ON CONFLICT (workspace_id, month) DO UPDATE SET requests = workspace_jev_usage.requests + 1
+  WHERE workspace_jev_usage.requests < $3::int
+`
+
+type CountJevRequestParams struct {
+	Month       pgtype.Date `json:"month"`
+	WorkspaceID uuid.UUID   `json:"workspace_id"`
+	Monthly     int32       `json:"monthly"`
+}
+
+// Counts one request to TypeSafe. No row means it must not be sent: the plan
+// has no included Jev, it is off, or the month's allowance is used up.
+func (q *Queries) CountJevRequest(ctx context.Context, arg CountJevRequestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, countJevRequest, arg.Month, arg.WorkspaceID, arg.Monthly)
 	if err != nil {
 		return 0, err
 	}
@@ -85,6 +110,22 @@ func (q *Queries) InsertPlanCheckout(ctx context.Context, arg InsertPlanCheckout
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const jevUsed = `-- name: JevUsed :one
+SELECT COALESCE((SELECT requests FROM workspace_jev_usage WHERE workspace_id = $1 AND month = $2::date), 0)::int
+`
+
+type JevUsedParams struct {
+	WorkspaceID uuid.UUID   `json:"workspace_id"`
+	Month       pgtype.Date `json:"month"`
+}
+
+func (q *Queries) JevUsed(ctx context.Context, arg JevUsedParams) (int32, error) {
+	row := q.db.QueryRow(ctx, jevUsed, arg.WorkspaceID, arg.Month)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const markStripeEvent = `-- name: MarkStripeEvent :execrows
@@ -197,12 +238,12 @@ func (q *Queries) PlanCheckoutByRequest(ctx context.Context, arg PlanCheckoutByR
 const planState = `-- name: PlanState :one
 SELECT COALESCE(p.plan, 'researcher')::text AS plan, COALESCE(p.seats, 1)::int AS seats,
   COALESCE(p.status, '')::text AS status, COALESCE(p.period, '')::text AS period,
-  p.period_end, p.cancel_at, p.over_since, p.jev_on_at,
+  p.period_end, p.cancel_at, p.over_since, p.jev_on_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS jev_on_by,
   COALESCE(p.stripe_customer, '')::text AS customer, COALESCE(p.stripe_subscription, '')::text AS subscription,
   (SELECT count(*) FROM member m WHERE m.workspace_id = w.id)::int AS members,
   (SELECT count(DISTINCT i.email) FROM workspace_invitation i
     WHERE i.workspace_id = w.id AND i.accepted_at IS NULL AND i.expires_at > now())::int AS pending
-FROM workspace w LEFT JOIN workspace_plan p ON p.workspace_id = w.id
+FROM workspace w LEFT JOIN workspace_plan p ON p.workspace_id = w.id LEFT JOIN "user" u ON u.id = p.jev_on_by
 WHERE w.id = $1
 `
 
@@ -215,6 +256,7 @@ type PlanStateRow struct {
 	CancelAt     *time.Time `json:"cancel_at"`
 	OverSince    *time.Time `json:"over_since"`
 	JevOnAt      *time.Time `json:"jev_on_at"`
+	JevOnBy      string     `json:"jev_on_by"`
 	Customer     string     `json:"customer"`
 	Subscription string     `json:"subscription"`
 	Members      int32      `json:"members"`
@@ -233,6 +275,7 @@ func (q *Queries) PlanState(ctx context.Context, workspaceID uuid.UUID) (PlanSta
 		&i.CancelAt,
 		&i.OverSince,
 		&i.JevOnAt,
+		&i.JevOnBy,
 		&i.Customer,
 		&i.Subscription,
 		&i.Members,
@@ -330,6 +373,21 @@ func (q *Queries) SetPlanCheckout(ctx context.Context, arg SetPlanCheckoutParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setPlanJev = `-- name: SetPlanJev :exec
+UPDATE workspace_plan SET jev_on_at = $1, jev_on_by = $2 WHERE workspace_id = $3
+`
+
+type SetPlanJevParams struct {
+	JevOnAt     *time.Time `json:"jev_on_at"`
+	JevOnBy     *uuid.UUID `json:"jev_on_by"`
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+}
+
+func (q *Queries) SetPlanJev(ctx context.Context, arg SetPlanJevParams) error {
+	_, err := q.db.Exec(ctx, setPlanJev, arg.JevOnAt, arg.JevOnBy, arg.WorkspaceID)
+	return err
 }
 
 const setPlanOverSince = `-- name: SetPlanOverSince :exec

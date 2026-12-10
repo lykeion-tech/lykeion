@@ -370,6 +370,11 @@ func TestStartupNamesMissingSettings(t *testing.T) {
 	if got := start(func(v map[string]string) { v["STRIPE_PRICE_LAB_YEAR"] = "p1" }); !strings.Contains(got, "STRIPE_PRICE_") {
 		t.Errorf("one price twice: %s", got)
 	}
+	for _, limit := range []string{"0", "-1", "many", "3000000000"} {
+		if got := start(func(v map[string]string) { v["JEV_MONTHLY_LIMIT"] = limit }); !strings.Contains(got, "JEV_MONTHLY_LIMIT") {
+			t.Errorf("limit %s: %s", limit, got)
+		}
+	}
 	for _, change := range []func(map[string]string){func(map[string]string) {}, func(v map[string]string) { clear(v); v["JWT_SECRET"] = all["JWT_SECRET"] }} {
 		if got := start(change); strings.Contains(got, "STRIPE") {
 			t.Errorf("refused a complete or absent setup: %s", got)
