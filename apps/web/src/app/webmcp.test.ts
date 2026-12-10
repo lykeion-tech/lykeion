@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { guides } from './guides/content';
 import { findModelContext, registerWebMcpTools, webMcpTools, type ModelContextLike, type WebMcpTool } from '../webmcp';
 
 function fakeContext() {
@@ -71,6 +72,19 @@ it('lists and reads comparisons', async () => {
   expect(one.table[0]).toHaveProperty('Lykeion');
   expect(one.source.url).toMatch(/^https:/);
   await expect(tool('get_comparison').execute({ slug: 'x' })).rejects.toThrow(/list_comparisons/);
+});
+
+it('lists and reads guides', async () => {
+  const list = await data<{ guides: (Hit & { kind: string; question: string })[] }>('list_guides');
+  expect(list.guides.map(g => g.slug)).toEqual(Object.keys(guides));
+  expect(list.guides[0]).toMatchObject({ kind: 'Explainer', url: 'https://app.lykeion.tech/guides/what-is-an-ai-co-scientist/' });
+  const one = await data<{ summary: string; table: { rows: object[] } | null; sections: { paragraphs: string[] }[]; faq: object[]; sources: { checked: string }[] }>('get_guide', { slug: 'self-hosted-ai-research-agents' });
+  expect(one.summary).toBe(guides['self-hosted-ai-research-agents'].summary);
+  expect(one.table?.rows.length).toBeGreaterThan(0);
+  expect(one.sections.length).toBe(guides['self-hosted-ai-research-agents'].sections.length);
+  expect(one.faq.length).toBeGreaterThan(0);
+  expect(one.sources[0].checked).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(tool('get_guide').execute({ slug: 'x' })).rejects.toThrow(/list_guides/);
 });
 
 it('returns the start links as text content and structured data', async () => {
