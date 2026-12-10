@@ -553,8 +553,8 @@ async function copySlug() {
           <h3>TypeSafe key</h3>
           <p class="table-description typesafe-description">
             <template v-if="plan.data.value?.on && plan.data.value.jev.on"
-              >Included Jev is on in this workspace. Your studies are reviewed without a key. If you
-              save your own, yours is used instead.</template
+              >Jev is on in this workspace. Your studies are reviewed without a key. If you save
+              your own, yours is used instead.</template
             ><template v-else
               >Jev reviews the studies you own with your own TypeSafe key. Without one, you review
               each stage yourself.</template

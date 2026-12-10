@@ -254,8 +254,8 @@ it.each([
   [
     'Lab by month',
     lab,
-    ['$79 a month', '8 of 10 people', 'renews 10 January 2027', '$790 a year, $158 less'],
-    [],
+    ['$79 a month', '8 of 10 people', 'renews 10 January 2027'],
+    ['less', 'a year'],
   ],
   [
     'Group by year',
@@ -494,15 +494,15 @@ it('asks before turning included Jev on', async () => {
     respond: (c) => (c.method === 'PUT' ? Response.json(jevOn) : undefined),
   });
   expect(jevSwitch(root)!.props['aria-checked']).toBe(false);
-  expect(textOf(root)).toContain('is sent to TypeSafe in the US.');
+  expect(textOf(root)).not.toContain('is sent to TypeSafe');
   expect(textOf(root)).not.toContain('requests used');
-  await click(root, 'Included Jev');
+  await click(root, 'Jev');
   expect(textOf(root)).toContain('TypeSafe AI, Inc. in the United States');
   await click(root, 'Cancel');
   expect(textOf(root)).not.toContain('TypeSafe AI, Inc.');
   expect(puts()).toEqual([]);
 
-  await click(root, 'Included Jev');
+  await click(root, 'Jev');
   expect(puts()).toEqual([]);
   await click(root, 'Turn on');
   expect(puts()).toEqual([
@@ -518,19 +518,19 @@ it('turns included Jev off at once and keeps it on when that fails', async () =>
     respond: (c) =>
       c.method === 'PUT' ? Response.json({ error: 'Try later.' }, { status: 503 }) : undefined,
   });
-  await click(root, 'Included Jev');
+  await click(root, 'Jev');
   expect(puts()).toMatchObject([{ body: { on: false } }]);
   expect(textOf(root)).toContain('Try later.');
   expect(jevSwitch(root)!.props['aria-checked']).toBe(true);
   respond = (c) => (c.method === 'PUT' ? Response.json(withJev) : undefined);
-  await click(root, 'Included Jev');
+  await click(root, 'Jev');
   expect(jevSwitch(root)!.props['aria-checked']).toBe(false);
 });
 
 it('shows included Jev only where the plan has it', async () => {
   for (const plan of [base, { ...lab, plan: 'group' as const, seats: 5 }]) {
     const { root } = await mount(PlanPanel, plan);
-    expect(textOf(root)).not.toContain('Included Jev');
+    expect(textOf(root)).not.toContain('Jev');
   }
 });
 
@@ -545,14 +545,14 @@ it('tells a member whether included Jev is on, without a switch', async () => {
       { role: 'member' },
     );
     expect(jevSwitch(root)).toBeUndefined();
-    expect(textOf(root)).toContain('Included Jev');
+    expect(textOf(root)).toContain('Jev');
     expect(all(root).some((n) => textOf(n).trim() === says)).toBe(true);
     expect(textOf(root)).not.toContain('requests used');
   }
 });
 
 it('says on API Tokens that no key is needed while included Jev is on', async () => {
-  const says = 'Included Jev is on in this workspace.';
+  const says = 'Jev is on in this workspace.';
   for (const [plan, shown] of [
     [jevOn, true],
     [withJev, false],

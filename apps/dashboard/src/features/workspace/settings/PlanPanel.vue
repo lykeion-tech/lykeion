@@ -187,11 +187,7 @@ const paid = computed(() => {
             }}<template v-if="owner && paid && plan.period">
               · {{ amount(paid, plan.period) }}</template
             ><small>{{ people }}{{ owner ? until : '' }}</small
-            ><small v-if="!owner">An owner can change the plan.</small
-            ><small v-if="owner && paid && plan.period === 'month'"
-              >Yearly is {{ amount(paid, 'year') }}, ${{ prices[paid] * 2 }} less than paying
-              monthly.</small
-            ></span
+            ><small v-if="!owner">An owner can change the plan.</small></span
           >
           <button
             v-if="owner && paid"
@@ -205,9 +201,7 @@ const paid = computed(() => {
         </div>
         <div v-if="plan.jev.available" class="setting-row">
           <span
-            >Included Jev<small id="included-jev"
-              >Reviews your lab's studies without a TypeSafe key. Study content, including attached
-              images, is sent to TypeSafe in the US.</small
+            >Jev<small id="plan-jev">Reviews your lab's studies without a TypeSafe key.</small
             ><small v-if="plan.jev.on && plan.jev.used !== undefined"
               >{{ plan.jev.used.toLocaleString('en-US') }} of
               {{ plan.jev.limit?.toLocaleString('en-US') }} requests used this month</small
@@ -218,8 +212,8 @@ const paid = computed(() => {
             type="button"
             class="jev-switch"
             role="switch"
-            aria-label="Included Jev"
-            aria-describedby="included-jev"
+            aria-label="Jev"
+            aria-describedby="plan-jev"
             :aria-checked="plan.jev.on"
             @click="plan.jev.on ? setJev(false) : (asking = true)"
           >
@@ -288,9 +282,9 @@ const paid = computed(() => {
         <p class="plan-note">One price for the whole workspace. Excluding tax.</p>
       </template>
     </template>
-    <Modal v-if="asking" class="jev-modal" title="Turn on included Jev?" @close="asking = false">
+    <Modal v-if="asking" class="jev-modal" title="Turn on Jev?" @close="asking = false">
       <div class="jev-dialog">
-        <h2>Turn on included Jev?</h2>
+        <h2>Turn on Jev?</h2>
         <p>
           Jev will review every study in this workspace whose owner has no TypeSafe key. The study's
           content, including attached images, is sent to TypeSafe AI, Inc. in the United States,

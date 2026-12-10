@@ -101,11 +101,11 @@ for (const width of [1280, 390]) {
       });
     });
     await page.goto('/#/settings?tab=plan');
-    const jevSwitch = page.getByRole('switch', { name: 'Included Jev' });
+    const jevSwitch = page.getByRole('switch', { name: 'Jev' });
     await expect(jevSwitch).not.toBeChecked();
-    await tabTo(page, 'Included Jev');
+    await tabTo(page, 'Jev');
     await page.keyboard.press('Space');
-    const ask = page.getByRole('dialog', { name: 'Turn on included Jev?' });
+    const ask = page.getByRole('dialog', { name: 'Turn on Jev?' });
     await expect(ask).toContainText('TypeSafe AI, Inc. in the United States');
     expect(await fits(page)).toBe(true);
     await page.screenshot({ path: `test-results/plan/jev-ask-${width}.png` });
