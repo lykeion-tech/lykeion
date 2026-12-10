@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/coresearch"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -68,6 +69,12 @@ func (h *H) bootstrapAristotle(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		// A read-only workspace still opens Coresearch, but starts nothing in it.
+		if frozen, err := h.Plan.Frozen(ctx, tx); err != nil {
+			return err
+		} else if frozen {
+			return plan.ErrReadOnly
+		}
 		p, err := tx.Q.CreateCoresearchProject(ctx, welcomeConversationTitle)
 		if err != nil {
 			return err
@@ -82,6 +89,10 @@ func (h *H) bootstrapAristotle(w http.ResponseWriter, r *http.Request) {
 		c, err = tx.Q.CreateWelcomeConversation(ctx, db.CreateWelcomeConversationParams{AgentID: a.ID, ProjectID: p, ChatID: chat.ID})
 		return err
 	})
+	if errors.Is(err, plan.ErrReadOnly) {
+		writePlanErr(w, "plan_read_only", err.Error())
+		return
+	}
 	if coresearchAnswer(w, r, err) {
 		writeJSON(w, 200, map[string]any{"agent": a, "conversation": c})
 	}

@@ -552,7 +552,7 @@ func (e *Engine) judgeObjections(ctx context.Context, ws uuid.UUID, in scoring, 
 	if len(pending) == 0 {
 		return nil, nil
 	}
-	j, err := e.ownerJev(ctx, in.card.OwnerID)
+	j, err := e.ownerJev(ctx, ws, in.card.OwnerID)
 	if err != nil {
 		return nil, err
 	}

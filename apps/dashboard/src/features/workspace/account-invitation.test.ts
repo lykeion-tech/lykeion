@@ -150,3 +150,57 @@ it('announces a confirmed account replacement observed by the mounted App', asyn
   app.unmount();
   client.clear();
 });
+
+it.each([
+  ['signing in', 401, '/signin'],
+  ['onboarding', 200, '/onboarding'],
+])('keeps a Plan link through %s', async (_name, status, landed) => {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+  };
+  vi.stubGlobal('sessionStorage', storage);
+  vi.stubGlobal('localStorage', storage);
+  vi.stubGlobal('window', {
+    lykeionDesktop: undefined,
+    location: { origin: 'https://app.example' },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  vi.stubGlobal('document', {
+    title: '',
+    baseURI: 'https://app.example/',
+    querySelector: () => null,
+    documentElement: { dataset: {}, style: { setProperty() {} } },
+  });
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === '/api/me' ? Response.json({ id: 'b', onboarded_at: null }, { status }) : Response.json([]),
+    ),
+  );
+  const { default: App } = await import('../../App.vue');
+  const page = { render: () => null };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/settings', component: page },
+      { path: '/onboarding', component: page, meta: { bare: true } },
+      { path: '/signin', component: page, meta: { bare: true, public: true } },
+    ],
+  });
+  const link = '/settings?tab=plan&plan=lab&period=year';
+  await router.push(link);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const app = createTreeApp({ render: () => h(App) });
+  app.use(router);
+  app.use(VueQueryPlugin, { queryClient: client });
+  app.mount(node('root'));
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(landed));
+  expect(data.get('lykeion.returnlink')).toBe(link);
+  app.unmount();
+  client.clear();
+});

@@ -19,6 +19,7 @@ import (
 	"lykeion/server/internal/fence"
 	"lykeion/server/internal/jev"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/storage"
@@ -40,7 +41,8 @@ type Engine struct {
 	Sources review.Sources // resolves Grounding's papers and datasets; nil reviews no Grounding column
 	Retry   func() *jev.Retry
 	Now     func() time.Time
-	Inline  bool // run kicks in the caller's goroutine; tests use it to stay deterministic
+	Plan    *plan.Service // nil limits nothing
+	Inline  bool          // run kicks in the caller's goroutine; tests use it to stay deterministic
 
 	reporting sync.Map // the report work in flight, by kind and study
 }
@@ -119,10 +121,14 @@ func (e *Engine) Tick(ctx context.Context) error {
 // Advance starts the study's current column when it is working there and no
 // run of this attempt at the column exists yet. Once the column is declared
 // done it starts the auditor, and once that settles it scores the column, with
-// no transaction open. A study another pass holds is left to that pass.
+// no transaction open. A study another pass holds is left to that pass, and
+// one in a read-only workspace waits until the workspace fits its plan.
 func (e *Engine) Advance(ctx context.Context, ws, id uuid.UUID) error {
 	score := false
 	err := e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
+		if frozen, err := e.Plan.Frozen(ctx, tx); err != nil || frozen {
+			return err
+		}
 		if _, err := tx.Q.LockWorkspaceExecution(ctx, ws); err != nil {
 			return err
 		}
@@ -530,27 +536,45 @@ func (e *Engine) deferScoringForComments(ctx context.Context, tx *store.Tx, c db
 
 // JevFor is the optional Jev client for ancillary tasks. Stage gates use
 // ownerJev to distinguish a missing key from one the server cannot read.
-func (e *Engine) JevFor(ctx context.Context, user uuid.UUID) *jev.Client {
-	j, err := e.ownerJev(ctx, user)
+func (e *Engine) JevFor(ctx context.Context, ws, user uuid.UUID) *jev.Client {
+	j, err := e.ownerJev(ctx, ws, user)
 	if err != nil && !errors.Is(err, errNoJev) {
 		slog.Warn("typesafe key unavailable", "user", user, "err", err)
 	}
 	return j
 }
 
-func (e *Engine) ownerJev(ctx context.Context, user uuid.UUID) (*jev.Client, error) {
+// ownerJev asks under the person's own key, or under the server's when they
+// saved none and the workspace turned included Jev on. It reads the database,
+// so no transaction may be open.
+func (e *Engine) ownerJev(ctx context.Context, ws, user uuid.UUID) (*jev.Client, error) {
 	if e.Jev != nil {
 		return e.Jev, nil
 	}
-	if e.JevKey == nil || user == uuid.Nil {
-		return nil, errNoJev
+	if e.JevKey != nil && user != uuid.Nil {
+		key, err := e.JevKey(ctx, user)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", errUnreadableJevKey, err)
+		}
+		if key != "" {
+			return &jev.Client{BaseURL: jev.BaseURL, Key: key, Model: jev.Model}, nil
+		}
 	}
-	key, err := e.JevKey(ctx, user)
+	j, err := e.Plan.Jev(ctx, ws)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errUnreadableJevKey, err)
+		return nil, jevFailed(err)
 	}
-	if key == "" {
+	if j == nil {
 		return nil, errNoJev
 	}
-	return &jev.Client{BaseURL: jev.BaseURL, Key: key, Model: jev.Model}, nil
+	return j, nil
+}
+
+// jevFailed says why Jev gave no answer. Included Jev that is off or used up
+// is no Jev at all, so the study's owner decides instead of waiting.
+func jevFailed(err error) error {
+	if errors.Is(err, jev.ErrAllowance) || errors.Is(err, jev.ErrOff) {
+		return fmt.Errorf("%w: %w", errNoJev, err)
+	}
+	return fmt.Errorf("%w: %w", errJevUnavailable, err)
 }

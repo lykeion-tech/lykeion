@@ -1017,3 +1017,20 @@ export interface StudyPullRequest {
   mergeability?: string | null;
   snapshot_stale?: boolean;
 }
+
+// A workspace's plan. The last four fields are sent to owners only.
+export interface Plan {
+  on: true;
+  plan: 'researcher' | 'group' | 'lab' | 'enterprise';
+  seats: number;
+  members: number;
+  pending: number;
+  read_only_at: string | null;
+  read_only: boolean;
+  // Included Jev. Who turned it on and the requests are sent to owners only.
+  jev: { available: boolean; on: boolean; by?: string; used?: number; limit?: number };
+  status?: string;
+  period?: 'month' | 'year';
+  period_end?: string;
+  cancel_at?: string;
+}

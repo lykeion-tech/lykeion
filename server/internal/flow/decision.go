@@ -165,13 +165,13 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 				}
 				resuming = true
 				if checked.retryCause != nil {
-					if err := scoringUnavailable(ctx, tx, c, checked.retryCause); err != nil {
+					if err := scoringUnavailable(ctx, tx, c, checked.retryCause, e.now()); err != nil {
 						return err
 					}
 				}
 				return emitSteered(ctx, tx, c.ID, store.System)
 			}
-			if checked.legacyText != "" && it.Text != checked.legacyText {
+			if !strings.Contains(it.Text, checked.legacyChecks) {
 				refreshing = true
 				return refreshApprovalChecks(ctx, tx, c, item)
 			}
@@ -213,7 +213,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 			return err
 		}
 		if !checked.resumeReview {
-			if _, err := e.ownerJev(ctx, recheck.OwnerID); errors.Is(err, errUnreadableJevKey) {
+			if _, err := e.ownerJev(ctx, ws, recheck.OwnerID); errors.Is(err, errUnreadableJevKey) {
 				checked.resumeReview, checked.retryCause = true, err
 			}
 		}
@@ -278,8 +278,8 @@ func loadApprovalSnapshot(ctx context.Context, tx *store.Tx, c db.Card, decision
 	return snapshot, nil
 }
 
-func checkedDecisionText(c db.Card, checks string, checkedAt time.Time) string {
-	return noJevText(c.Number, c.BoardColumn, fmt.Sprintf("Server checks ran at %s. %s", checkedAt.UTC().Format("2 Jan 2006 15:04:05 UTC"), checks))
+func checkedText(checks string, checkedAt time.Time) string {
+	return fmt.Sprintf("Server checks ran at %s. %s", checkedAt.UTC().Format("2 Jan 2006 15:04:05 UTC"), checks)
 }
 
 func refreshApprovalChecks(ctx context.Context, tx *store.Tx, c db.Card, item uuid.UUID) error {
@@ -301,7 +301,7 @@ func refreshApprovalChecks(ctx context.Context, tx *store.Tx, c db.Card, item uu
 type approvalChecks struct {
 	checkedAt    time.Time
 	version      int64
-	legacyText   string
+	legacyChecks string
 	resumeReview bool
 	retryCause   error
 	evidence     string
@@ -331,7 +331,7 @@ func (e *Engine) checkOwnerApproval(ctx context.Context, ws uuid.UUID, c db.Card
 		if err != nil {
 			return out, err
 		}
-		out.legacyText = checkedDecisionText(c, checks.summary(), checkedAt)
+		out.legacyChecks = checkedText(checks.summary(), checkedAt)
 		return out, e.persistChecks(ctx, ws, in, checks)
 	}
 	if c.BoardColumn == board.Validation {
@@ -382,12 +382,13 @@ func (e *Engine) checkOwnerApproval(ctx context.Context, ws uuid.UUID, c db.Card
 	if !stopsBeforeApproval(res) {
 		return out, nil
 	}
-	if _, err := e.ownerJev(ctx, c.OwnerID); !errors.Is(err, errNoJev) {
-		out.resumeReview, out.retryCause = true, err
+	_, cause := e.ownerJev(ctx, ws, c.OwnerID)
+	if !errors.Is(cause, errNoJev) {
+		out.resumeReview, out.retryCause = true, cause
 		return out, nil
 	}
 	res.Judgment = "unavailable"
-	moved, err := e.applyReview(ctx, ws, in, res, errNoJev)
+	moved, err := e.applyReview(ctx, ws, in, res, cause)
 	return out, e.rejectCheckedApproval(ws, c.ID, moved, err)
 }
 

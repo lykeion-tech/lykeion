@@ -56,7 +56,7 @@ A workspace holds studies. Each study is a research question, and it moves acros
 | **Experimentation** | Plan and run the analysis on attached or public data, with recorded runs        |
 | **Validation**      | Check each hypothesis against its recorded runs and sources, and reproduce work |
 
-A study advances only when its gate passes. The server checks what it can verify mechanically, such as whether a cited source resolves. When the study's owner has saved their own TypeSafe key in Settings, [Jev](https://app.lykeion.tech/docs/jev/) reviews the work that needs judgment; without a key, the owner reads the work and approves the stage or sends it back. Failed items go back for a limited redo. If the redo still fails, the study is blocked, and in some cases it asks its owner for a decision.
+A study advances only when its gate passes. The server checks what it can verify mechanically, such as whether a cited source resolves. When the study's owner has saved their own TypeSafe key in Settings, [Jev](https://app.lykeion.tech/docs/jev/) reviews the work that needs judgment; a server that sells plans can also offer Jev under its own key. Without either, the owner reads the work and approves the stage or sends it back. Failed items go back for a limited redo. If the redo still fails, the study is blocked, and in some cases it asks its owner for a decision.
 
 Agents search the literature through Lykeion's sources server (OpenAlex, Europe PMC and arXiv), and every source they rely on is recorded. Attachments and the files agents save with `lyk output put` are recorded too. Every claim an agent keeps must cite a recorded source, so any conclusion can be traced back to where it came from.
 
@@ -164,7 +164,7 @@ JWT_SECRET=...                        # openssl rand -hex 32
 LYK_SECRET_KEY=...                    # openssl rand -base64 32; seals connector keys
 ```
 
-Optional settings turn on Google sign-in, sign-in emails over SMTP and an OpenAlex key. Jev review needs no server setting: each person saves their own TypeSafe key in Settings, sealed with `LYK_SECRET_KEY`. Then build and start it:
+Optional settings turn on Google sign-in, sign-in emails over SMTP and an OpenAlex key. Jev review needs no server setting: each person can save their own TypeSafe key in Settings, sealed with `LYK_SECRET_KEY`. Then build and start it:
 
 ```sh
 cd deploy

@@ -391,7 +391,7 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 			c.Skills = append(c.Skills, soloSkills...)
 		}
 	}
-	res, err := toolroute.Route(r.Context(), h.Engine.JevFor(r.Context(), payer), in.Need, c)
+	res, err := toolroute.Route(r.Context(), h.Engine.JevFor(r.Context(), middleware.RoleFrom(r.Context()).WorkspaceID, payer), in.Need, c)
 	if err != nil {
 		slog.Warn("route tools", "agent_run", middleware.RoleFrom(r.Context()).AgentRunID, "err", err)
 		writeErr(w, 503, err.Error())

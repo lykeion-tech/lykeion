@@ -950,6 +950,19 @@ type PersonalAccessToken struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
+type PlanCheckout struct {
+	ID          uuid.UUID       `json:"id"`
+	WorkspaceID uuid.UUID       `json:"workspace_id"`
+	RequestKey  uuid.UUID       `json:"request_key"`
+	Plan        string          `json:"plan"`
+	Period      string          `json:"period"`
+	Params      json.RawMessage `json:"params"`
+	Session     string          `json:"session"`
+	Url         string          `json:"url"`
+	Status      string          `json:"status"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
 type Record struct {
 	ID                   uuid.UUID       `json:"id"`
 	WorkspaceID          uuid.UUID       `json:"workspace_id"`
@@ -1186,6 +1199,13 @@ type StageAddon struct {
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
+type StripeEvent struct {
+	ID          string    `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Type        string    `json:"type"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
 type StudyDraftRequest struct {
 	WorkspaceID    uuid.UUID   `json:"workspace_id"`
 	AutoresearchID uuid.UUID   `json:"autoresearch_id"`
@@ -1333,6 +1353,12 @@ type WorkspaceInvitation struct {
 	CreatedAt   time.Time  `json:"created_at"`
 }
 
+type WorkspaceJevUsage struct {
+	WorkspaceID uuid.UUID   `json:"workspace_id"`
+	Month       pgtype.Date `json:"month"`
+	Requests    int32       `json:"requests"`
+}
+
 type WorkspaceMcpServer struct {
 	WorkspaceID      uuid.UUID `json:"workspace_id"`
 	ID               uuid.UUID `json:"id"`
@@ -1343,6 +1369,22 @@ type WorkspaceMcpServer struct {
 	CreatedBy        uuid.UUID `json:"created_by"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+type WorkspacePlan struct {
+	WorkspaceID        uuid.UUID  `json:"workspace_id"`
+	Plan               string     `json:"plan"`
+	Seats              int32      `json:"seats"`
+	StripeCustomer     string     `json:"stripe_customer"`
+	StripeSubscription string     `json:"stripe_subscription"`
+	Status             string     `json:"status"`
+	Period             string     `json:"period"`
+	PeriodEnd          *time.Time `json:"period_end"`
+	CancelAt           *time.Time `json:"cancel_at"`
+	OverSince          *time.Time `json:"over_since"`
+	OverNotice         int16      `json:"over_notice"`
+	JevOnAt            *time.Time `json:"jev_on_at"`
+	JevOnBy            *uuid.UUID `json:"jev_on_by"`
 }
 
 type WorkspaceSkill struct {

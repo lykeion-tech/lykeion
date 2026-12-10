@@ -9,6 +9,7 @@ import SidebarFooter from './ui/SidebarFooter.vue';
 import { usePaneResize } from './lib/resize';
 import { studyDisplayTitle } from './lib/studies';
 import Modal from './ui/Modal.vue';
+import PlanBanner from './features/workspace/PlanBanner.vue';
 import WorkspaceTabs from './features/workspace/WorkspaceTabs.vue';
 import ReleaseHighlights from './features/workspace/ReleaseHighlights.vue';
 import { markReleaseSeen, shouldShowRelease } from './features/workspace/release-highlights';
@@ -40,7 +41,7 @@ import { useCards, useMe, useWorkspace, useWorkspaces } from './api/queries';
 import { useRealtimeSync } from './api/realtime';
 import { notice, notify } from './state/notice';
 import { readText, writeText } from './storage';
-import { landedOn, rememberSlackLink, takeSlackLink } from './lib/slack-return';
+import { landedOn, rememberReturnLink, takeReturnLink } from './lib/return-link';
 import { usePins } from './state/pins';
 import { useStudyComposer } from './state/study-composer';
 import { accountViewBlocked, useWorkspaceTabs, verifyAccountSwitch } from './state/workspace-tabs';
@@ -147,7 +148,7 @@ watch(
   ([, signedOut, lost]) => {
     if (verifying.value || (!signedOut && !lost) || route.meta.public) return;
     if (route.params.token) writeText('lykeion.invite', String(route.params.token), 'session');
-    rememberSlackLink(route.path, route.fullPath);
+    rememberReturnLink(route.fullPath);
     void router.replace('/signin');
   },
   { immediate: true },
@@ -396,7 +397,7 @@ watch(
       const signedOut = authenticationIsLost() || state.wasLost === true;
       if (!user || (signedOut && !state.accepted)) {
         if (route.params.token) writeText('lykeion.invite', String(route.params.token), 'session');
-        rememberSlackLink(route.path, route.fullPath);
+        rememberReturnLink(route.fullPath);
         if (state.resumed) {
           await desktopSession.clearForIdentityChange();
           if (!current()) return;
@@ -441,8 +442,8 @@ watch(
         client.setQueryData(keys.me, user);
         if (state.accepted && route.path === '/signin') {
           const invite = readText('lykeion.invite', 'session');
-          const slack = takeSlackLink();
-          const target = slack || (invite ? '/invite/' + encodeURIComponent(invite) : lastPage());
+          const link = takeReturnLink();
+          const target = link || (invite ? '/invite/' + encodeURIComponent(invite) : lastPage());
           switchingAccount.value = true;
           await router.replace(target);
           if (!current()) return;
@@ -481,9 +482,9 @@ watch(
       if (!current()) return;
       const invite =
         route.params.token || (route.path === '/signin' && readText('lykeion.invite', 'session'));
-      const slack = route.path === '/signin' ? takeSlackLink() : '';
+      const link = route.path === '/signin' ? takeReturnLink() : '';
       const target =
-        slack || (invite ? '/invite/' + encodeURIComponent(String(invite)) : '/coresearch');
+        link || (invite ? '/invite/' + encodeURIComponent(String(invite)) : '/coresearch');
       await router.replace(target);
       if (!current()) return;
       if (!landedOn(route, target)) throw new Error('Account navigation was blocked');
@@ -677,7 +678,9 @@ function acknowledgeRelease() {
 watch(
   [onboardingTarget, () => route.meta.bare, unauthorized, verifying, authLost],
   ([target, bare, signedOut, checking, lost]) => {
-    if (target && !bare && !signedOut && !checking && !lost) void router.replace(target);
+    if (!target || bare || signedOut || checking || lost) return;
+    rememberReturnLink(route.fullPath);
+    void router.replace(target);
   },
   { immediate: true },
 );
@@ -1177,6 +1180,7 @@ onUnmounted(() => {
       @click="$event.detail === 0 && (collapsed = !collapsed)"
     />
     <main class="main-pane">
+      <PlanBanner v-if="!shellPending && !shellFailure" />
       <header
         v-if="current !== 'settings' && !route.meta.ownHeader && !shownReport"
         class="page-header"

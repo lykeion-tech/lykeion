@@ -1,4 +1,4 @@
-import { workspaceId } from './session';
+import { planRefusals, workspaceId } from './session';
 import {
   advanceAuthenticationEpoch,
   authenticationDataGeneration,
@@ -215,6 +215,7 @@ async function request<T = void>(
         rememberVerification({ ...verification.value, accepted: true });
       }
     }
+    if (res.status === 402) planRefusals.value++;
     if (res.status === 401 && path !== '/auth/verify-code') authenticationLost(requestEpoch);
     if (res.status === 204)
       return (

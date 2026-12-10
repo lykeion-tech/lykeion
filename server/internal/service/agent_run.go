@@ -28,6 +28,7 @@ import (
 	"lykeion/server/internal/availability"
 	"lykeion/server/internal/connectors"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/pricing"
 	"lykeion/server/internal/skill"
 	"lykeion/server/internal/storage"
@@ -409,6 +410,7 @@ type AgentRuns struct {
 	OnAttemptEnded func(workspace, run uuid.UUID, attempt int32)
 	afterClaim     func(context.Context, *store.Tx, db.AgentRun) error
 	Stale          time.Duration // a runtime silent this long is offline; default 60 s
+	Plan           *plan.Service // nil limits nothing
 }
 
 func agentRunEvent(t db.AgentRun) map[string]any {
@@ -942,6 +944,9 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						return err
 					}
 					if err := owned(ctx, tx, user, ref); err != nil {
+						return err
+					}
+					if frozen, err := s.Plan.Frozen(ctx, tx); err != nil || frozen {
 						return err
 					}
 					runtime, err := tx.Q.LockRuntime(ctx, db.LockRuntimeParams{ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID})

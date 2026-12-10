@@ -25,6 +25,7 @@ import type {
   LykEvent,
   Me,
   Member,
+  Plan,
   StoreTeam,
   TeamDetail,
   RunMessage,
@@ -52,6 +53,27 @@ export const useWorkspace = () =>
   useQuery({
     queryKey: computed(() => keys.workspace(ws.value)),
     queryFn: () => api<Workspace>('GET', `/api/workspaces/${ws.value}`),
+    enabled: inWorkspace,
+  });
+
+// A server without plans, or with plans off, limits nothing.
+export const usePlan = () =>
+  useQuery({
+    queryKey: computed(() => keys.plan(ws.value)),
+    queryFn: async ({ queryKey, signal }): Promise<Plan | { on: false }> => {
+      try {
+        return await api<Plan | { on: false }>(
+          'GET',
+          `/api/workspaces/${queryKey[1]}/plan`,
+          undefined,
+          undefined,
+          { signal },
+        );
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return { on: false };
+        throw e;
+      }
+    },
     enabled: inWorkspace,
   });
 

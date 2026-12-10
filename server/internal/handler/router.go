@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/middleware"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/workspacemcp"
 )
@@ -44,6 +45,7 @@ func NewRouter(h *H) http.Handler {
 
 	r.With(hiddenServiceCredential, middleware.Auth(h.Store, h.JWT), personalOnly).Get("/api/daemon/runs/{run}/services/{id}", h.daemonService)
 	r.Post("/api/webhooks/github", h.githubWebhook)
+	r.Post("/api/webhooks/stripe", h.stripeWebhook)
 	r.Post("/api/webhooks/autoresearch/{token}", h.autoresearchWebhook)
 	r.Get("/api/github/setup", h.setupGitHub)
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
@@ -123,6 +125,7 @@ func NewRouter(h *H) http.Handler {
 
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(h.Store, h.JWT))
+		r.Use(middleware.PlanGate(h.Store, func() *plan.Service { return h.Plan }))
 		if h.Hub != nil {
 			r.Get("/ws", h.Hub.ServeWS)
 		}
@@ -254,11 +257,17 @@ func NewRouter(h *H) http.Handler {
 			// transaction, because they call storage.
 			r.Put("/logo", h.putLogo)
 			r.Get("/logo", h.getLogo)
+			// So do the plan routes and deletion, because they call Stripe.
+			r.Get("/plan", h.getPlan)
+			r.Post("/plan/checkout", h.planCheckout)
+			r.Post("/plan/portal", h.planPortal)
+			r.Post("/plan/refresh", h.planRefresh)
+			r.Put("/plan/jev", h.planSetJev)
+			r.Delete("/", h.deleteWorkspace)
 			r.Group(func(r chi.Router) {
 				r.Use(middleware.Scope(h.Store, middleware.FromURL("id")))
 				r.Get("/", h.getWorkspace)
 				r.With(middleware.RequireAdmin).Patch("/", h.updateWorkspace)
-				r.With(middleware.RequireOwner).Delete("/", h.deleteWorkspace)
 				r.With(middleware.RequireOwner).Patch("/settings", h.setSettings)
 				r.Get("/addons", h.listAddons)
 				r.With(middleware.RequireOwner).Patch("/addons/{column}", h.setAddon)

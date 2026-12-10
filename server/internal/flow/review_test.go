@@ -374,10 +374,10 @@ func TestJevForUsesOnlyTheOwnersKey(t *testing.T) {
 		}
 		return "", nil
 	}}
-	if j := e.JevFor(context.Background(), owner); j == nil || j.Key != "owner-key" {
+	if j := e.JevFor(context.Background(), uuid.New(), owner); j == nil || j.Key != "owner-key" {
 		t.Fatalf("owner's client: %+v", j)
 	}
-	if j := e.JevFor(context.Background(), other); j != nil {
+	if j := e.JevFor(context.Background(), uuid.New(), other); j != nil {
 		t.Fatalf("a member with no key got %+v", j)
 	}
 }

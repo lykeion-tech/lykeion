@@ -12,6 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	slackgo "github.com/slack-go/slack"
 
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -43,6 +44,7 @@ type Service struct {
 	// DeleteChat deletes a private lab chat and cancels its runs (set to
 	// handler.DeleteLabChatInTx; slack cannot import handler).
 	DeleteChat func(ctx context.Context, tx *store.Tx, user uuid.UUID, chat db.LabChat) error
+	Plan       *plan.Service // nil limits nothing
 	LeaseTTL   time.Duration // 0 = 30 s; shorter in tests
 
 	holdFunc func(ctx context.Context, ws, id uuid.UUID) // tests stub hold

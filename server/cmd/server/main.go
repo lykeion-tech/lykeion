@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +25,7 @@ import (
 
 	"lykeion/server/internal/auth"
 	"lykeion/server/internal/autoresearch"
+	"lykeion/server/internal/billing"
 	"lykeion/server/internal/connectors"
 	"lykeion/server/internal/coresearch"
 	"lykeion/server/internal/embed"
@@ -34,6 +37,7 @@ import (
 	"lykeion/server/internal/labmemory"
 	"lykeion/server/internal/migrate"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/push"
 	"lykeion/server/internal/realtime"
 	"lykeion/server/internal/seal"
@@ -90,16 +94,71 @@ func newStorage(ctx context.Context, getenv func(string) string) (storage.Storag
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "plan" {
+		if err := runPlan(ctx, os.Getenv, os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(ctx, os.Getenv, nil); err != nil {
 		slog.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
+// stripePrices reads what the server sells. Without STRIPE_SECRET_KEY it sells
+// nothing; with it, every other Stripe setting is needed.
+func stripePrices(getenv func(string) string) (map[string]billing.Price, error) {
+	if getenv("STRIPE_SECRET_KEY") == "" {
+		return nil, nil
+	}
+	var missing []string
+	for _, key := range []string{"STRIPE_WEBHOOK_SECRET", "PUBLIC_URL"} {
+		if getenv(key) == "" {
+			missing = append(missing, key)
+		}
+	}
+	prices := map[string]billing.Price{}
+	for _, name := range []string{plan.Group, plan.Lab} {
+		for _, period := range []string{"month", "year"} {
+			key := "STRIPE_PRICE_" + strings.ToUpper(name+"_"+period)
+			id := getenv(key)
+			if id == "" {
+				missing = append(missing, key)
+			} else if _, used := prices[id]; used {
+				return nil, fmt.Errorf("%s names a price another STRIPE_PRICE_ setting already names", key)
+			}
+			prices[id] = billing.Price{Plan: name, Period: period}
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("STRIPE_SECRET_KEY also needs %s", strings.Join(missing, ", "))
+	}
+	return prices, nil
+}
+
+// jevLimit is how many requests a workspace may make on TYPESAFE_API_KEY in a month.
+func jevLimit(getenv func(string) string) (int, error) {
+	n, err := strconv.ParseInt(cmp.Or(getenv("JEV_MONTHLY_LIMIT"), "5000"), 10, 32)
+	if err != nil || n < 1 {
+		return 0, errors.New("JEV_MONTHLY_LIMIT must be a number above zero")
+	}
+	return int(n), nil
+}
+
 func run(ctx context.Context, getenv func(string) string, ready chan<- string) error {
 	secret := getenv("JWT_SECRET")
 	if len(secret) < 32 {
 		return errors.New("JWT_SECRET must be at least 32 bytes")
+	}
+	prices, err := stripePrices(getenv)
+	if err != nil {
+		return err
+	}
+	monthly, err := jevLimit(getenv)
+	if err != nil {
+		return err
 	}
 	mode := getenv("MIGRATIONS_MODE")
 	if mode != "" && mode != "auto" && mode != "external" {
@@ -211,6 +270,9 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	// Hijacked sockets must finish their database work before the pool closes.
 	defer hub.Close()
 	st.Publish = hub.Publish
+	// Without a Stripe key nothing is sold, so nothing is limited.
+	plans := &plan.Service{Store: st, On: getenv("STRIPE_SECRET_KEY") != "", PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/"),
+		JevKey: getenv("TYPESAFE_API_KEY"), JevLimit: monthly}
 	switch getenv("PUSH_PROVIDER") {
 	case "":
 	case "expo":
@@ -219,6 +281,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 			url = push.ExpoURL
 		}
 		pushes := push.New(st, push.Expo(nil, url, getenv("EXPO_ACCESS_TOKEN")))
+		pushes.Plan = plans
 		go pushes.Run(ctx)
 		st.Publish = func(ctx context.Context, events []db.Event) {
 			hub.Publish(ctx, events)
@@ -247,8 +310,8 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		}
 	}
 	publicURL := strings.TrimRight(getenv("PUBLIC_URL"), "/")
-	runs := &service.AgentRuns{Store: st, Blobs: blobs, MCPURL: publicURL + "/mcp/sources", LabMCPURL: publicURL + "/mcp/lab"}
-	engine := &flow.Engine{Store: st, AgentRuns: runs, Blobs: blobs}
+	runs := &service.AgentRuns{Store: st, Blobs: blobs, MCPURL: publicURL + "/mcp/sources", LabMCPURL: publicURL + "/mcp/lab", Plan: plans}
+	engine := &flow.Engine{Store: st, AgentRuns: runs, Blobs: blobs, Plan: plans}
 	// Optional local embeddings: live record tools remain usable without Search.
 	var labIndex *labindex.Index
 	if endpoint := getenv("EMBEDDINGS_URL"); endpoint != "" {
@@ -285,7 +348,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	if err != nil {
 		return err
 	}
-	// Jev reviews a study only under its owner's own TypeSafe key.
+	// Jev reviews a study under its owner's own TypeSafe key, if they saved one.
 	engine.JevKey = func(ctx context.Context, user uuid.UUID) (string, error) {
 		sealed, err := st.Global().GetUserTypesafeKey(ctx, user)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -296,7 +359,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		}
 		return jev.OpenKey(secretKey, user, sealed)
 	}
-	ap := &autoresearch.Service{Store: st, AgentRuns: runs, Engine: engine, Key: secretKey}
+	ap := &autoresearch.Service{Store: st, AgentRuns: runs, Engine: engine, Key: secretKey, Plan: plans}
 	runs.OnSettlement = (&coresearch.Service{Store: st, Blobs: blobs}).OnSettlement((labmemory.Answers{Store: st}).SettlementHook(ap.OnSettlement(engine.OnSettlement)))
 	conn := &connectors.Client{HTTP: connectors.Guarded(), Secret: secretKey, Contact: getenv("CONTACT_EMAIL")}
 	runs.Keys = conn
@@ -312,12 +375,17 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	if addr := getenv("SMTP_ADDR"); addr != "" {
 		mail = auth.SMTPMailer{Addr: addr, From: getenv("SMTP_FROM"), User: getenv("SMTP_USER"), Pass: getenv("SMTP_PASS")}
 	}
-	h := &handler.H{Store: st, JWT: auth.Issuer{Secret: []byte(secret), TTL: 30 * 24 * time.Hour}, Mail: mail,
+	plans.Mail = mail
+	h := &handler.H{Store: st, Plan: plans, JWT: auth.Issuer{Secret: []byte(secret), TTL: 30 * 24 * time.Hour}, Mail: mail,
 		Limit: auth.Limiter{R: rdb}, Secure: getenv("COOKIE_SECURE") != "false", Hub: hub,
 		Autoresearch: ap, AgentRuns: runs, Blobs: blobs, Engine: engine, Sources: hosted.Handler(), Lab: labTools.Handler(), Connectors: conn,
 		Google:    auth.GoogleDefaults(getenv("GOOGLE_CLIENT_ID"), getenv("GOOGLE_CLIENT_SECRET"), getenv("PUBLIC_URL")+"/auth/google/callback"),
 		PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/"), Shipped: pack.Shipped(),
 		TrustedProxies: handler.ParseTrustedProxies(getenv("TRUSTED_PROXIES"))}
+	if plans.On {
+		h.Billing = &billing.Service{Store: st, Plan: plans, Key: getenv("STRIPE_SECRET_KEY"), WebhookSecret: getenv("STRIPE_WEBHOOK_SECRET"),
+			PublicURL: plans.PublicURL, Prices: prices}
+	}
 	// Native phone sign-in. Google ID tokens name the web client (Android) or
 	// an iOS client as audience; Apple tokens name the app's bundle.
 	h.GoogleIDTokens = &auth.IDTokens{JWKSURL: auth.GoogleJWKS, Issuers: auth.GoogleIssuers,
@@ -342,7 +410,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	if githubConfig.CanConnect() {
 		go h.GitHub.ResumeImports(ctx)
 	}
-	h.Slack = &slack.Service{Store: st, Key: secretKey, Redis: rdb, AgentRuns: runs, Drafter: h, PublicURL: h.PublicURL,
+	h.Slack = &slack.Service{Store: st, Key: secretKey, Redis: rdb, AgentRuns: runs, Drafter: h, PublicURL: h.PublicURL, Plan: plans,
 		DeleteChat: func(ctx context.Context, tx *store.Tx, user uuid.UUID, chat db.LabChat) error {
 			return handler.DeleteLabChatInTx(ctx, tx, runs, user, chat)
 		}}
@@ -440,6 +508,9 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		for {
 			if err := handler.SweepAttachments(attachCtx, st, blobs, time.Now); err != nil && attachCtx.Err() == nil {
 				slog.Error("attachment sweep", "err", err)
+			}
+			if err := plans.Sweep(attachCtx); err != nil && attachCtx.Err() == nil {
+				slog.Error("plan sweep", "err", err)
 			}
 			select {
 			case <-attachCtx.Done():

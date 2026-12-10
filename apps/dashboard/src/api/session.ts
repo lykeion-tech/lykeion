@@ -16,3 +16,6 @@ export async function selectWorkspace(id: string): Promise<boolean> {
   workspaceId.value = id;
   return true;
 }
+
+// Counts requests refused because of the workspace's plan, so the shell reads the plan again.
+export const planRefusals = ref(0);

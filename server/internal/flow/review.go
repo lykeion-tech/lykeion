@@ -81,7 +81,7 @@ func (e *Engine) reviewColumn(ctx context.Context, ws uuid.UUID, in scoring) err
 	if in.card.BoardColumn == board.Grounding && !in.recheckStanding {
 		// A keyless approval certifies current source checks for standing
 		// papers too. Reading the owner’s key locally does not ask Jev.
-		_, keyErr := e.ownerJev(ctx, in.card.OwnerID)
+		_, keyErr := e.ownerJev(ctx, ws, in.card.OwnerID)
 		in.recheckStanding = errors.Is(keyErr, errNoJev)
 	}
 	res, run, err := e.deterministicReview(ctx, ws, in)
@@ -96,7 +96,7 @@ func (e *Engine) reviewColumn(ctx context.Context, ws uuid.UUID, in scoring) err
 		err = errors.Join(err, persistErr)
 	}
 	if err == nil && (res.NeedsJudgment || res.Recall != nil && len(res.Recall.Unscreened) != 0) {
-		j, jerr := e.ownerJev(ctx, in.card.OwnerID)
+		j, jerr := e.ownerJev(ctx, ws, in.card.OwnerID)
 		if jerr == nil {
 			judged, jerr := run(retryAsker{&reviewPass{e: e, ws: ws, card: in.card, jev: j, retry: e.retry(), renewed: e.now()}})
 			if jerr == nil {
@@ -996,7 +996,7 @@ func (a retryAsker) Noul(ctx context.Context, state string, qs map[string]string
 		return err
 	})
 	if err != nil {
-		err = fmt.Errorf("%w: %w", errJevUnavailable, err)
+		err = jevFailed(err)
 	}
 	return out, err
 }
@@ -1014,7 +1014,7 @@ func (a retryAsker) NoulImages(ctx context.Context, state string, qs map[string]
 		return err
 	})
 	if err != nil {
-		err = fmt.Errorf("%w: %w", errJevUnavailable, err)
+		err = jevFailed(err)
 	}
 	return out, err
 }
@@ -1031,7 +1031,7 @@ func (a retryAsker) Choice(ctx context.Context, state, instructions string, opti
 		return err
 	})
 	if err != nil {
-		err = fmt.Errorf("%w: %w", errJevUnavailable, err)
+		err = jevFailed(err)
 	}
 	return out, err
 }

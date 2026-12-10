@@ -12,6 +12,7 @@ import (
 	slackgo "github.com/slack-go/slack"
 
 	"lykeion/server/internal/labmemory"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -117,6 +118,12 @@ func (s *Service) HandleMessage(ctx context.Context, inst db.SlackInstallation, 
 	if !bound {
 		committed = true
 		return say(reply{true, linkText(link)})
+	}
+	if frozen, err := s.Plan.ReadOnly(ctx, inst.WorkspaceID); err != nil {
+		return err
+	} else if frozen {
+		committed = true
+		return say(reply{true, plan.ErrReadOnly.Error()})
 	}
 	text := strings.TrimSpace(strings.ReplaceAll(m.Text, "<@"+inst.BotUserID+">", ""))
 	switch {

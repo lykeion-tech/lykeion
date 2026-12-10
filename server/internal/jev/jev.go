@@ -27,7 +27,20 @@ type Client struct {
 	Key     string
 	Model   string // pinned; an answer from any other model is refused
 	HTTP    *http.Client
+	// Before runs right before each request, every attempt of it; its error
+	// keeps the request from being sent.
+	Before func(context.Context) error
+	// Refund gives back what Before counted when the answer is an HTTP error.
+	// It is set only on the server's key.
+	Refund func(context.Context)
 }
+
+// ErrAllowance and ErrOff are why a request on the server's key was not sent.
+// Asking again soon cannot succeed.
+var (
+	ErrAllowance = errors.New("the monthly Jev allowance is used up")
+	ErrOff       = errors.New("included Jev is off")
+)
 
 type Answer struct {
 	Choice        string             `json:"choice"`
@@ -175,6 +188,11 @@ func (c *Client) post(ctx context.Context, state string, questions map[string]an
 	if h == nil {
 		h = &http.Client{Timeout: 60 * time.Second}
 	}
+	if c.Before != nil {
+		if err := c.Before(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if start, ok := ctx.Value(startKey{}).(func()); ok {
 		start()
 	}
@@ -184,11 +202,17 @@ func (c *Client) post(ctx context.Context, state string, questions map[string]an
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if c.Refund != nil {
+			c.Refund(context.WithoutCancel(ctx))
+		}
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		switch {
 		case resp.StatusCode == http.StatusBadRequest && bytes.Contains(b, []byte("max_tokens_exceeded")):
 			return nil, fmt.Errorf("%w: %s: %s", ErrTooLong, resp.Status, b)
 		case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusRequestTimeout:
+			if c.Refund != nil {
+				return nil, fmt.Errorf("%w: %s: %s", ErrServerRefused, resp.Status, b)
+			}
 			return nil, fmt.Errorf("%w: %s: %s", ErrRefused, resp.Status, b)
 		}
 		return nil, fmt.Errorf("jev: %s: %s", resp.Status, b)
@@ -221,6 +245,10 @@ var ErrTooLong = errors.New("jev: the request is over the model's token limit")
 // unchanged cannot succeed.
 var ErrRefused = errors.New("jev refused the request")
 
+// ErrServerRefused is ErrRefused on the server's key, where each repeat of a
+// review can spend more of the lab's allowance.
+var ErrServerRefused = fmt.Errorf("on the server's key: %w", ErrRefused)
+
 type Retry struct {
 	Waits []time.Duration
 	Max   time.Duration
@@ -252,7 +280,7 @@ func (r *Retry) Do(ctx context.Context, fn func() error) error {
 		if err == nil {
 			return nil
 		}
-		if errors.Is(err, ErrTooLong) || errors.Is(err, ErrRefused) {
+		if errors.Is(err, ErrTooLong) || errors.Is(err, ErrRefused) || errors.Is(err, ErrAllowance) || errors.Is(err, ErrOff) {
 			return err
 		}
 		if attempt >= len(r.Waits) || r.spent+r.Waits[attempt] > r.Max {

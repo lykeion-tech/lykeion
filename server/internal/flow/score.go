@@ -19,6 +19,7 @@ import (
 	"lykeion/server/internal/fence"
 	"lykeion/server/internal/jev"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/plan"
 	"lykeion/server/internal/records"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
@@ -50,6 +51,10 @@ const (
 // longer than the retry's waits plus three timed-out requests. A crashed pass
 // lets go when it runs out.
 const scoringLease = 10 * time.Minute
+
+// refusedWait is how long a study waits after TypeSafe refuses a request on
+// the server's key. Asking again at once would spend the lab's allowance.
+const refusedWait = time.Hour
 
 var errUnreadableJevKey = errors.New("the server could not read the study owner’s saved TypeSafe key")
 
@@ -110,8 +115,13 @@ func doneText(number int32, column string) string {
 	return fmt.Sprintf("Study #%d is done, in its %s column.", number, title(column))
 }
 
-func noJevText(number int32, column, checks string) string {
-	return fmt.Sprintf("Study #%d, %s. %s Jev did not judge this work because you have saved no TypeSafe key. Read the work, then approve the column or send it back.", number, title(column), checks)
+// noJevText asks the owner to judge in Jev's place, saying why they must.
+func noJevText(number int32, column, checks string, cause error, now time.Time) string {
+	why := "you have saved no TypeSafe key."
+	if errors.Is(cause, jev.ErrAllowance) {
+		why = "this lab's monthly Jev allowance is used up. It resets on " + plan.NextMonth(now).Format("2 January 2006") + "."
+	}
+	return fmt.Sprintf("Study #%d, %s. %s Jev did not judge this work because %s Read the work, then approve the column or send it back.", number, title(column), checks, why)
 }
 
 func unavailableText(number int32, column string) string {
@@ -274,6 +284,9 @@ var (
 // is asked with no transaction open. When Jev cannot be reached the study
 // stays where it is and the next pass retries.
 func (e *Engine) Score(ctx context.Context, ws, card uuid.UUID) (resultErr error) {
+	if frozen, err := e.Plan.ReadOnly(ctx, ws); err != nil || frozen {
+		return err
+	}
 	in, ok, err := e.readScoring(ctx, ws, card, false)
 	if err != nil || !ok {
 		return err
@@ -297,7 +310,7 @@ func (e *Engine) Score(ctx context.Context, ws, card uuid.UUID) (resultErr error
 		}
 	}
 	if err == nil {
-		answers, err = e.askJev(ctx, in, checks.Quotes, checks.Values)
+		answers, err = e.askJev(ctx, ws, in, checks.Quotes, checks.Values)
 	}
 	markReviewFailed(ctx, err)
 	moved, werr := e.applyScore(ctx, ws, in, answers, err)
@@ -424,8 +437,8 @@ func (e *Engine) readScoring(ctx context.Context, ws, id uuid.UUID, recheck bool
 	return in, ok, err
 }
 
-func (e *Engine) askJev(ctx context.Context, in scoring, quotes []QuoteMatch, values []ValueMatch) (map[string]jev.ScoreAnswer, error) {
-	j, err := e.ownerJev(ctx, in.card.OwnerID)
+func (e *Engine) askJev(ctx context.Context, ws uuid.UUID, in scoring, quotes []QuoteMatch, values []ValueMatch) (map[string]jev.ScoreAnswer, error) {
+	j, err := e.ownerJev(ctx, ws, in.card.OwnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -445,8 +458,11 @@ func (e *Engine) askJev(ctx context.Context, in scoring, quotes []QuoteMatch, va
 			out, err = j.Score(ctx, state, qs)
 			return err
 		})
+		if err == nil {
+			return out, nil
+		}
 		if !errors.Is(err, jev.ErrTooLong) || budget/2 < minJevInput {
-			return out, err
+			return nil, jevFailed(err)
 		}
 	}
 }
@@ -716,12 +732,12 @@ func advance(c db.Card, next *db.SaveCardFlowParams) bool {
 }
 
 // gateUnjudged settles a column Jev could not judge. When the study's owner
-// saved no TypeSafe key the study blocks on the owner's decision to approve
+// has no Jev to ask the study blocks on the owner's decision to approve
 // the column, redo it, close or park the study; otherwise it waits as
 // scoringUnavailable says.
 func (e *Engine) gateUnjudged(ctx context.Context, tx *store.Tx, c db.Card, in scoring, cause error, checks string, details any) error {
 	if !errors.Is(cause, errNoJev) {
-		return scoringUnavailable(ctx, tx, c, cause)
+		return scoringUnavailable(ctx, tx, c, cause, e.now())
 	}
 	evidence, err := approvalEvidence(ctx, tx, c.ID)
 	if err != nil {
@@ -737,7 +753,7 @@ func (e *Engine) gateUnjudged(ctx context.Context, tx *store.Tx, c db.Card, in s
 		State: "blocked", Round: c.Round, Redos: c.Redos, HandoffNote: c.HandoffNote}); err != nil {
 		return err
 	}
-	if err := holdForDecision(ctx, tx, c, "needs_decision", "no_jev", checkedDecisionText(c, checks, in.checkedAt), e.now()); err != nil {
+	if err := holdForDecision(ctx, tx, c, "needs_decision", "no_jev", noJevText(c.Number, c.BoardColumn, checkedText(checks, in.checkedAt), cause, e.now()), e.now()); err != nil {
 		return err
 	}
 	item, err := tx.Q.OpenKeylessDecisionID(ctx, db.OpenKeylessDecisionIDParams{WorkspaceID: tx.WS, CardID: c.ID})
@@ -756,7 +772,13 @@ func (e *Engine) gateUnjudged(ctx context.Context, tx *store.Tx, c db.Card, in s
 
 // scoringUnavailable leaves the study where it is and records that once, in
 // an item Decisions does not show; the next pass retries.
-func scoringUnavailable(ctx context.Context, tx *store.Tx, c db.Card, cause error) error {
+func scoringUnavailable(ctx context.Context, tx *store.Tx, c db.Card, cause error, now time.Time) error {
+	if errors.Is(cause, jev.ErrServerRefused) {
+		until := now.Add(refusedWait)
+		if err := tx.Q.SetGatingLease(ctx, db.SetGatingLeaseParams{GatingUntil: &until, ID: c.ID, WorkspaceID: tx.WS}); err != nil {
+			return err
+		}
+	}
 	text := unavailableText(c.Number, c.BoardColumn) + scoringUnavailableReason(cause)
 	same, err := tx.Q.HasOpenScoringNotice(ctx, db.HasOpenScoringNoticeParams{WorkspaceID: tx.WS, CardID: c.ID, Text: text})
 	if err != nil || same {

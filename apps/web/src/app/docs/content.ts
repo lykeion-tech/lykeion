@@ -244,6 +244,23 @@ Open Settings and the workspace's General section to inspect its details. Admini
 
 Skills and Connectors are configured in their own workspace settings sections. A connected machine is execution infrastructure; creating a workspace does not automatically install or authenticate agent CLIs on your computer.
 
+## Plans and people
+
+On the hosted service, a workspace's plan sets how many people it holds:
+
+| Plan | People |
+| --- | --- |
+| Researcher | 1 |
+| Group | up to 5 |
+| Lab | up to 10 |
+| Enterprise | as agreed |
+
+Open invitations count when you invite someone. Once the plan is full, remove a person or an invitation, or change the plan, before inviting again.
+
+When a workspace has more people than its plan allows, its owners get an email and have 14 days to change the plan or the people. After that the workspace is **read-only**: everyone can open and read everything, but nobody can start or change work, and queued and scheduled work waits. Nothing is deleted. The workspace opens again as soon as it fits its plan.
+
+See who can change the plan in [members and roles](/docs/members-and-roles/). A server you run yourself has no such limits unless it sells plans.
+
 ## When something is missing
 
 If expected studies or colleagues are absent, check the selected workspace and account first. Do not create a duplicate workspace to recover access. Ask the lab's administrator to confirm your membership.
@@ -283,6 +300,8 @@ Confirm success in the invitations list, then check membership after acceptance.
 ## Manage access
 
 Open the colleague's workspace access section to inspect available role controls. Ownership changes require an owner. The application protects the last owner from leaving the workspace. Give each colleague only the role their work needs.
+
+Everyone in a workspace can see its plan and how many people it holds in **Settings → Plan**. Only owners see prices and billing, buy, change or cancel a plan, and turn [Jev](/docs/jev/) on or off.
 
 If a control is absent, first check your role and selected workspace. A failed access change must be resolved before assuming the displayed permissions have changed. Ask an owner when you cannot complete the action yourself.
 
@@ -1016,9 +1035,20 @@ Connect requires all six values. If the server is missing any, Settings shows �
 
 Agents carry out the work in a study; Jev helps review research items before configured stages advance. It is an independent check on the work, not a progress meter or a grade for an agent. Open a study's Review surface to inspect the recorded checks, evidence and outstanding limits.
 
-## Your own TypeSafe key
+## Two ways to use Jev
 
-Jev is run by TypeSafe and reviews a study only under its owner's own TypeSafe key. Save yours in **Settings → API Tokens**; it is stored encrypted on the server and sent only to TypeSafe. The server runs and records its deterministic checks before asking Jev. Known failures follow the stage's redo or block rules. Without a key, no work is sent to TypeSafe. When the server checks leave a judgment to make, [Decisions](/docs/decisions/) lists the checks that ran and says that Jev did not judge the work. The owner can approve, redo with guidance, close the study or park it. The decision shows when the server checked the evidence. Approval uses a complete check for the same stage, round and evidence revision, up to 24 hours old. Missing, older or changed evidence sends the work through background review before the owner is asked again. Approval itself does not look up sources live, so a retraction that appears within that window is picked up on the next source refresh.
+Jev is run by TypeSafe. It reviews a study under one of two keys:
+
+- **Your own TypeSafe key,** on any plan. Save it in **Settings → API Tokens**. It is stored encrypted on the server, sent only to TypeSafe, and used for the studies you own.
+- **Lykeion's key,** in a Lab or Enterprise workspace. An owner turns on **Jev** in **Settings → Plan**. Jev then reviews every study in the workspace whose owner saved no key. The study content under review, including attached images, is sent to TypeSafe in the United States. An owner can turn it off at any time, and no further requests are sent.
+
+Your own key always comes first when you saved one. Everyone in the workspace can see whether Jev is on.
+
+Lykeion's key covers 5,000 requests per workspace per calendar month, in UTC. Owners see how many are used in **Settings → Plan**. When they run out, the owner of each study approves its stages, as without a key, until the next month starts. The decision says so and gives the date. Requests on your own key are not counted.
+
+## When Jev does not judge the work
+
+The server runs and records its deterministic checks before asking Jev. Known failures follow the stage's redo or block rules. Without a key or Jev on the plan, no work is sent to TypeSafe. When the server checks leave a judgment to make, [Decisions](/docs/decisions/) lists the checks that ran and says that Jev did not judge the work. The owner can approve, redo with guidance, close the study or park it. The decision shows when the server checked the evidence. Approval uses a complete check for the same stage, round and evidence revision, up to 24 hours old. Missing, older or changed evidence sends the work through background review before the owner is asked again. Approval itself does not look up sources live, so a retraction that appears within that window is picked up on the next source refresh.
 
 ## Review the work, item by item
 
@@ -1028,7 +1058,7 @@ The server performs checks it can verify mechanically, such as resolving a sourc
 
 ## What the stages examine
 
-- **Grounding:** whether sources can be resolved and bear on the research question or its conditions, including a recall search for potentially missed papers. Without a key, eligible recall candidates are recorded as unscreened and do not count as qualifying or block the stage.
+- **Grounding:** whether sources can be resolved and bear on the research question or its conditions, including a recall search for potentially missed papers. Without Jev, eligible recall candidates are recorded as unscreened and do not count as qualifying or block the stage.
 - **Hypotheses:** whether predictions are falsifiable and supported by cited evidence, and whether the exact prediction was already tested.
 - **Experimentation:** whether recorded outputs and values satisfy the applicable checks; some Jev checks give warnings rather than deciding the stage.
 - **Validation:** whether recorded assessments and verdicts are supported, with objections and limitations considered where applicable.

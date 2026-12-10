@@ -26,6 +26,7 @@ import { daemonSessionKey } from '../../lib/daemon-session';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { notify } from '../../state/notice';
+import { takeReturnLink } from '../../lib/return-link';
 import { useLaboratories, useMe, useRuntimes, useWorkspaces } from '../../api/queries';
 import type { CareerStage, Me, Workspace } from '../../api/types';
 import LabChartScene from '../lab-chart/LabChartScene.vue';
@@ -308,7 +309,7 @@ async function finishSetup() {
   if (account) markReleaseSeen(account);
   if (visit !== currentVisit) return;
   await client.invalidateQueries({ queryKey: keys.me });
-  if (visit === currentVisit) await router.replace('/coresearch');
+  if (visit === currentVisit) await router.replace(takeReturnLink() || '/coresearch');
 }
 
 const finish = () => run(finishSetup);
