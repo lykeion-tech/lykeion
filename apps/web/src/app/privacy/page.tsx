@@ -12,7 +12,7 @@ export default function PrivacyPage() {
           {'Lykeion'}
         </Link>
         <h1>{'Privacy Policy'}</h1>
-        <p className="updated">{'Last updated: 6 December 2026'}</p>
+        <p className="updated">{'Last updated: 10 December 2026'}</p>
         <h2>{'Who is responsible'}</h2>
         <p>
           {
@@ -35,6 +35,12 @@ export default function PrivacyPage() {
             <strong>{'Account:'}</strong>
             {
               ' your email address, the name you give, your time zone and, if you sign in with\n          Google, your Google account ID, name and email. We never receive your Google password. If you save a\n          TypeSafe key, we store it encrypted and use it only to ask Jev about studies you own.\n        '
+            }
+          </li>
+          <li>
+            <strong>{'Paid plans:'}</strong>
+            {
+              ' which plan a workspace has, its billing period and status, and the IDs Stripe gives the customer and the\n          subscription. We never receive your full card number. If an owner turns on Jev for a workspace, we keep who\n          did it, when, and how many requests were sent each month.\n        '
             }
           </li>
           <li>
@@ -77,7 +83,7 @@ export default function PrivacyPage() {
         <ul>
           <li>
             {
-              'To provide Lykeion to you: running your account and workspaces (GDPR Art. 6(1)(b), contract).'
+              'To provide Lykeion to you: running your account and workspaces, and the plans you buy (GDPR Art. 6(1)(b), contract).'
             }
           </li>
           <li>
@@ -106,9 +112,15 @@ export default function PrivacyPage() {
             }
           </li>
           <li>
+            <strong>{'Stripe'}</strong>
+            {
+              ', including Stripe Technology Europe, Limited, sells our paid plans and handles the payment, tax, receipts\n          and payment support, also under the name Link. You give it your payment and billing details directly, under\n          its own privacy policy. We send it the ID of your workspace and the plan you chose, never your research.\n        '
+            }
+          </li>
+          <li>
             <strong>{'TypeSafe AI, Inc.'}</strong>
             {
-              ' runs Jev, the AI model that reviews a study before it moves to the next stage, only for studies whose\n          owner has saved their own TypeSafe key. It then receives the study content under review, including attached\n          images, but not your account details. It processes them in the United States and does not use them to train\n          its models. Without a key, nothing is sent to TypeSafe and the owner approves each stage.\n        '
+              ' runs Jev, the AI model that reviews a study before it moves to the next stage, only for studies whose\n          owner has saved their own TypeSafe key, or in Lab and Enterprise workspaces where an owner turned on Jev\n          under our key. It then receives the study content under review, including attached\n          images, but not your account details. It processes them in the United States and does not use them to train\n          its models. Otherwise nothing is sent to TypeSafe and the owner approves each stage.\n        '
             }
           </li>
         </ul>

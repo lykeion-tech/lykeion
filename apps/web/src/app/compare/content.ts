@@ -61,7 +61,7 @@ export const comparisons = {
       ['Maturity', 'Public beta since June 30, 2026; moved from a standalone desktop app into Claude (updated December 3, 2026)', 'Pre-1.0: v0.2.5, released December 8, 2026'],
       ['Models and agents', 'Claude models: a coordinating agent plus specialist agents', 'The agent CLIs you have signed in to: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Hermes Agent or Qwen Code'],
       ['Research work', 'Literature, multi-step analysis, figures and manuscripts in one session', 'Studies on a shared board, alongside shared Experiment and Cowrite projects'],
-      ['Review', 'A reviewer agent checks citations and calculations and flags untraceable numbers', 'Stage gates: server checks, then Jev’s review under the owner’s own TypeSafe key, or the owner’s approval'],
+      ['Review', 'A reviewer agent checks citations and calculations and flags untraceable numbers', 'Stage gates: server checks, then Jev’s review, or the owner’s approval'],
     ],
     sections: [
       ['What Claude Science does better', 'Claude Science is further along as a life-science analysis bench. It natively renders 3D protein structures, genome browser tracks and chemical structures, ships a life sciences plugin for genomics, single-cell, proteomics, structural biology and cheminformatics, and can query 60+ scientific databases. It manages compute for you, including in Anthropic’s cloud, and you can fork a session to compare two approaches. Lykeion has no comparable built-in scientific viewers or life-science plugin; for domain tools it relies on the agent CLI and the software on the machine you connect.'],
@@ -73,13 +73,13 @@ export const comparisons = {
       ['Can I self-host Lykeion?', 'Yes. The repository’s deploy/compose.yml runs the whole stack on one server with Docker Compose: PostgreSQL, Redis, the Go server and Caddy, which serves the website and dashboard.'],
       ['Does Lykeion need Claude?', 'No. Lykeion drives whichever supported agent CLI you have installed and signed in to on a macOS or Linux machine. Claude Code is one option; Codex, OpenCode, GitHub Copilot and others also work.'],
       ['How much does Claude Science cost?', 'Anthropic lists no separate price. Claude Science is in beta on Claude Pro, Max, Ultra, Team and Enterprise plans and runs on the Claude models included in your plan. Team and Enterprise admins must enable it first.'],
-      ['How does review work in each?', 'In Claude Science, a reviewer agent checks citations and calculations and flags what it can’t trace. In Lykeion, the server runs deterministic checks at each stage gate, then Jev reviews under the owner’s own TypeSafe key; without a key, the owner approves each stage.'],
+      ['How does review work in each?', 'In Claude Science, a reviewer agent checks citations and calculations and flags what it can’t trace. In Lykeion, the server runs deterministic checks at each stage gate, then Jev reviews under the owner’s own TypeSafe key, or without one on the Lab and Enterprise plans; otherwise the owner approves each stage.'],
     ],
     sources: [
       { label: 'Anthropic: Introducing Claude Science', url: 'https://www.anthropic.com/news/claude-science-ai-workbench', checked, supports: 'Launch on June 30, 2026 and the December 3, 2026 update; beta on Pro, Max, Ultra, Team and Enterprise plans; where code can run; the coordinating, specialist and reviewer agents; native rendering of protein structures, genome browser tracks and chemical structures; managed compute; session forking.' },
       { label: 'Claude: Claude Science (beta)', url: 'https://claude.com/science', checked, supports: 'Public beta; runs on the Claude models already in your plan; 60+ scientific databases; data stored under your Claude account’s policies; the move from the standalone desktop app into Claude; Team and Enterprise admins enable it.' },
       ...lykeionSources,
-      { label: 'Lykeion docs: Jev', url: 'https://app.lykeion.tech/docs/jev/', checked, supports: 'How Lykeion’s stage review works, and that it runs only under the owner’s own TypeSafe key.' },
+      { label: 'Lykeion docs: Jev', url: 'https://app.lykeion.tech/docs/jev/', checked, supports: 'How Lykeion’s stage review works, and whose TypeSafe key it runs under.' },
     ],
     published, modified,
   },
@@ -102,7 +102,7 @@ export const comparisons = {
       ['Models and agents', 'Gemini: a supervisor and six specialist agents', 'The agent CLIs you have signed in to, such as Claude Code, Codex, OpenCode or GitHub Copilot'],
       ['Starting point', 'A research goal in plain language, with your own seed ideas if you have them', 'A research question, opened as a study on a shared board'],
       ['Evidence', 'Web search and databases such as ChEMBL and UniProt; AlphaFold in select collaborations', 'OpenAlex, Europe PMC and arXiv, plus files you attach. Every claim an agent keeps cites a recorded source'],
-      ['Review', 'Agents critique each other’s ideas and rank them in a tournament of simulated debates', 'Stage gates: server checks, then Jev’s review under the owner’s own TypeSafe key, or the owner’s approval'],
+      ['Review', 'Agents critique each other’s ideas and rank them in a tournament of simulated debates', 'Stage gates: server checks, then Jev’s review, or the owner’s approval'],
       ['Where it ends', 'A research proposal for the scientist to review', 'Computational experiments with recorded runs, then validation of each hypothesis'],
     ],
     sections: [
@@ -141,7 +141,7 @@ export const comparisons = {
       ['Hosting', 'Desktop app (macOS, Windows, Linux), browser workspace or terminal command, on your machine against your files', 'Hosted app at app.lykeion.tech or self-hosted with Docker Compose; desktop app for macOS and Linux'],
       ['Model access', 'Your own API keys, a supported provider sign-in, a local model (Ollama, LM Studio), or Ace, a pay-as-you-go option', 'The agent CLIs you have signed in to, such as Claude Code and Codex'],
       ['Collaboration', 'A lead agent delegates to parallel workers; its README describes no shared team workspace', 'A shared workspace with members and roles, a study board, agent Teams and lab memory'],
-      ['Review and gates', 'Permission prompts for risky actions; every step is visible in the trace', 'Stage gates: server checks, then Jev’s review under the owner’s key, or the owner’s approval'],
+      ['Review and gates', 'Permission prompts for risky actions; every step is visible in the trace', 'Stage gates: server checks, then Jev’s review, or the owner’s approval'],
       ['Compute', 'Local kernels; Modal, SSH hosts, or Slurm and PBS clusters, approved before they run', 'Agent CLIs on connected macOS or Linux machines, in the operating system’s sandbox'],
     ],
     sections: [

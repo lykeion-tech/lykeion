@@ -11,6 +11,24 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.6': [
+    {
+      title: 'Plans for your lab',
+      description:
+        'Work alone for free, or share one workspace with up to 5 people on Group and 10 on Lab, for one price per workspace. Owners choose and change the plan in Settings, under Plan.',
+      icon: 'card',
+      color: 'blue',
+      details: ['One price per workspace', 'Monthly or yearly', 'Cancel at any time'],
+    },
+    {
+      title: 'Jev in the Lab plan',
+      description:
+        'In a Lab or Enterprise workspace, an owner can turn on Jev in Settings, under Plan. It then reviews studies whose owner has no TypeSafe key.',
+      icon: 'check',
+      color: 'violet',
+      details: ['No key needed', 'An owner turns it on', 'Your own key comes first'],
+    },
+  ],
   '0.2.5': [
     {
       title: 'Run on Hermes Agent',
