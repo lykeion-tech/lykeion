@@ -46,6 +46,13 @@ var mobileRoutes = func() chi.Router {
 	r.Get("/api/cards/{id}/records", http.NotFound)
 	r.Post("/api/cards/{id}/comments", http.NotFound)
 	r.Get("/api/cards/{id}/comments", http.NotFound)
+	// Read a study, and follow up on a finished or blocked one. Any member reads
+	// it; the reopen and redo handlers admit only its owner.
+	r.Get("/api/cards/{id}", http.NotFound)
+	r.Post("/api/cards/{id}/reopen", http.NotFound)
+	r.Post("/api/cards/{id}/redo", http.NotFound)
+	// Files for an Aristotle turn. Only their uploader can attach them.
+	r.Post("/api/coresearch/uploads", http.NotFound)
 	r.Put("/api/mobile/devices", http.NotFound)
 	r.Delete("/api/mobile/devices/{token}", http.NotFound)
 	// Projects from the phone: create one, file a study or an Aristotle chat

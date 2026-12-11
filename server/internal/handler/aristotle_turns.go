@@ -93,7 +93,7 @@ func (h *H) acceptAristotleTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mobile := middleware.IdentityFrom(r.Context()).Mobile
-	if mobile && (in.AgentID != nil || in.Capabilities != nil || len(in.Attachments) > 0 || in.Selection != nil || in.Template != "") {
+	if mobile && (in.AgentID != nil || in.Capabilities != nil || in.Selection != nil || in.Template != "") {
 		writeErr(w, 422, "mobile planning turns use your built-in Aristotle")
 		return
 	}
