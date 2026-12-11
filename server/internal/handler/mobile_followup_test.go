@@ -96,9 +96,10 @@ func TestPhoneAttachesFilesToAristotle(t *testing.T) {
 	if code != 201 || id == "" {
 		t.Fatalf("upload: %d %q", code, id)
 	}
+	name := "notes.txt"
 	turn := func() map[string]any {
 		return map[string]any{"body": "Read my notes", "request_id": uuid.NewString(), "mode": "experiment", "harness": "claude",
-			"attachments": []map[string]string{{"upload_id": id, "name": "notes.txt"}}}
+			"attachments": []map[string]string{{"upload_id": id, "name": name}}}
 	}
 	const start = "/api/coresearch/conversations"
 	if code := s.call(t, "POST", start, other, ws, turn(), nil); code != 422 {
@@ -110,6 +111,32 @@ func TestPhoneAttachesFilesToAristotle(t *testing.T) {
 	}
 	if n := s.count(t, `SELECT count(*) FROM coresearch_file f JOIN coresearch_conversation c ON c.project_id=f.project_id WHERE c.id=$1 AND f.path LIKE '%notes.txt'`, out.Conversation.ID); n != 1 {
 		t.Fatalf("%d files saved with the chat", n)
+	}
+	// A file also goes with a later turn, but only in the person's own
+	// Aristotle chat.
+	s.mustUpdate(t, `UPDATE agent_run SET status='cancelled' WHERE workspace_id=$1`, ws)
+	name = "more-notes.txt"
+	later := start + "/" + out.Conversation.ID + "/turns"
+	if _, id = upload(other); id == "" {
+		t.Fatal("colleague upload failed")
+	}
+	if code := s.call(t, "POST", later, other, ws, turn(), nil); code != 404 {
+		t.Fatalf("colleague attached a file to someone else's chat: %d", code)
+	}
+	if _, id = upload(owner); id == "" {
+		t.Fatal("owner upload failed")
+	}
+	var custom struct{ Conversation struct{ ID string } }
+	selected := s.stagedAgent(t, a, ws, "experimentation")
+	if code := s.call(t, "POST", start, a, ws, map[string]any{"body": "Hi", "request_id": uuid.NewString(), "agent_id": selected}, &custom); code != 201 {
+		t.Fatalf("custom agent chat: %d", code)
+	}
+	s.mustUpdate(t, `UPDATE agent_run SET status='cancelled' WHERE workspace_id=$1`, ws)
+	if code := s.call(t, "POST", start+"/"+custom.Conversation.ID+"/turns", owner, ws, turn(), nil); code != 404 {
+		t.Fatalf("phone attached a file to a custom agent's chat: %d", code)
+	}
+	if code := s.call(t, "POST", later, owner, ws, turn(), nil); code != 201 {
+		t.Fatalf("later turn with a file: %d", code)
 	}
 	// The phone still can't choose an agent or its capabilities.
 	for _, key := range []string{"agent_id", "capabilities"} {
