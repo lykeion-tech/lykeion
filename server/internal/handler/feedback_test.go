@@ -27,7 +27,7 @@ func TestFeedback(t *testing.T) {
 		t.Fatalf("mail: %q", got)
 	}
 	if got := post(s.phone(t, "feedback@example.com"), "From the phone"); got != 204 || s.Mail.last["noreply@lykeion.tech"] != "From the phone" {
-		t.Fatalf("phone: %d", got)
+		t.Fatalf("phone: %d, mail %q", got, s.Mail.last["noreply@lykeion.tech"])
 	}
 	s.H.Mail = auth.LogMailer{}
 	if got := post(token, "Hello"); got != 503 {
