@@ -210,7 +210,8 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 	err := chi.Walk(NewRouter(s.H).(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if !strings.HasPrefix(route, "/api/") || strings.HasPrefix(route, "/api/tokens") ||
 			route == "/api/webhooks/github" || route == "/api/webhooks/stripe" || route == "/api/github/setup" || route == "/api/me" || route == "/api/me/typesafe-key" || strings.HasPrefix(route, "/api/me/research-profile") || route == "/api/feedback" || route == "/api/cli-token" || route == "/api/contact-sales" || route == "/api/workspaces" || route == "/api/laboratories" ||
-			strings.HasPrefix(route, "/api/invitations") || strings.HasPrefix(route, "/api/daemon") || strings.HasPrefix(route, "/api/role") || strings.HasPrefix(route, "/api/run/coresearch") || strings.HasPrefix(route, "/api/workflows") {
+			strings.HasPrefix(route, "/api/invitations") || strings.HasPrefix(route, "/api/daemon") || strings.HasPrefix(route, "/api/role") || strings.HasPrefix(route, "/api/run/coresearch") || strings.HasPrefix(route, "/api/workflows") ||
+			route == "/api/plugins/oauth/callback" { // the callback takes its workspace from the signed state; TestPluginCallbackAnswersEveryFailureWithARedirect covers another user
 			return nil
 		}
 
@@ -223,11 +224,12 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 			// Lists and proposal creation operate on the workspace in the header.
 			header = wa.ID
 			path = strings.NewReplacer("{card}", c.ID, "{stage}", "grounding", "{round}", "1", "{output}", attached, "{id}", c.ID).Replace(path)
-		} else if strings.HasPrefix(route, "/api/connectors") || route == "/api/mcp-servers" || route == "/api/skills" || route == "/api/skills/import" {
+		} else if strings.HasPrefix(route, "/api/connectors") || strings.HasPrefix(route, "/api/plugins") || route == "/api/mcp-servers" || route == "/api/skills" || route == "/api/skills/import" {
 			// Connectors and skills are workspace-scoped: probe them with A's
 			// workspace, which membership must refuse for B's user.
 			header = wa.ID
 			path = strings.Replace(path, "{name}", "omim", 1)
+			path = strings.Replace(path, "{slug}", "notion", 1)
 		} else if route == "/api/lab/chats" || route == "/api/coresearch/uploads" || route == "/api/coresearch/templates" || route == "/api/coresearch/bootstrap" || route == "/api/coresearch/conversations" || route == "/api/coresearch/projects" || route == "/api/analytics" || route == "/api/storage" || route == "/api/autoresearch" || route == "/api/autoresearch/with-trigger" || route == "/api/cards" || route == "/api/study-drafts" || strings.HasPrefix(route, "/api/github") || strings.HasPrefix(route, "/api/slack") || route == "/api/lab-chart" || route == "/api/decisions" || route == "/api/decisions/count" || route == "/api/decisions/manual" || route == "/api/runtimes" || route == "/api/researches" || route == "/api/agents" ||
 			route == "/api/attachments" || route == "/api/packs" || route == "/api/teams" || route == "/api/packs/catalog" || route == "/api/me/pack" {
 			// Collection routes have no resource id to probe, so scope B to A.

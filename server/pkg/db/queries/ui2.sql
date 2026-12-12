@@ -54,7 +54,7 @@ WHERE p.workspace_id = @workspace_id AND p.scope_kind = @scope_kind AND p.scope_
 ORDER BY v.name, v.skill_id;
 
 -- name: ListWorkspaceMCPServers :many
-SELECT workspace_id, id, name, transport, revision, created_by, created_at, updated_at
+SELECT workspace_id, id, name, transport, revision, created_by, created_at, updated_at, plugin_slug
 FROM workspace_mcp_server WHERE workspace_id = @workspace_id ORDER BY name, id;
 
 -- name: GetWorkspaceMCPServer :one

@@ -205,6 +205,14 @@ func NewRouter(h *H) http.Handler {
 		r.Put("/api/mcp-servers/{id}", h.saveWorkspaceMCP(false))
 		r.Delete("/api/mcp-servers/{id}", h.deleteWorkspaceMCP)
 
+		// Plugins are catalog connectors the service manages. The callback is a browser navigation, so it authenticates by the session cookie
+		// and takes its workspace from the signed state.
+		r.Get("/api/plugins", h.listPlugins)
+		r.Post("/api/plugins/{slug}/oauth/start", h.startPluginOAuth)
+		r.Get("/api/plugins/oauth/callback", h.pluginOAuthCallback)
+		r.Put("/api/plugins/{slug}/credentials", h.savePluginCredentials)
+		r.Delete("/api/plugins/{slug}", h.deletePlugin)
+
 		// Team creation reads selected folders and writes the pack blob before its transaction.
 		// The upload checks membership itself and streams its body to storage.
 		r.Post("/api/attachments", h.uploadAttachment)

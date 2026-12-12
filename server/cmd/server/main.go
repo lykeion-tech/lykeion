@@ -38,6 +38,7 @@ import (
 	"lykeion/server/internal/migrate"
 	"lykeion/server/internal/pack"
 	"lykeion/server/internal/plan"
+	"lykeion/server/internal/plugins"
 	"lykeion/server/internal/push"
 	"lykeion/server/internal/realtime"
 	"lykeion/server/internal/seal"
@@ -379,6 +380,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	h := &handler.H{Store: st, Plan: plans, JWT: auth.Issuer{Secret: []byte(secret), TTL: 30 * 24 * time.Hour}, Mail: mail,
 		Limit: auth.Limiter{R: rdb}, Secure: getenv("COOKIE_SECURE") != "false", Hub: hub,
 		Autoresearch: ap, AgentRuns: runs, Blobs: blobs, Engine: engine, Sources: hosted.Handler(), Lab: labTools.Handler(), Connectors: conn,
+		GoogleMCP: plugins.Client{ID: getenv("LYK_GOOGLE_MCP_CLIENT_ID"), Secret: getenv("LYK_GOOGLE_MCP_CLIENT_SECRET")},
 		Google:    auth.GoogleDefaults(getenv("GOOGLE_CLIENT_ID"), getenv("GOOGLE_CLIENT_SECRET"), getenv("PUBLIC_URL")+"/auth/google/callback"),
 		PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/"), Shipped: pack.Shipped(),
 		TrustedProxies: handler.ParseTrustedProxies(getenv("TRUSTED_PROXIES"))}
