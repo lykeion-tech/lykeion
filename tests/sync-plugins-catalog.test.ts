@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -87,6 +87,22 @@ describe('sync-plugins-catalog', () => {
     expect(sync(root, { check: true, exported }).stale).toContain(
       'packages/plugins/generated/apps.ts',
     );
+  });
+
+  it('flags an orphaned dashboard icon in --check and removes it on sync', () => {
+    const root = copyRoot();
+    expect(sync(root, { exported }).errors).toEqual([]);
+    const orphan = path.join(root, 'apps/dashboard/public/plugins/icons/figma.svg');
+    writeFileSync(orphan, '<svg/>');
+    expect(sync(root, { check: true, exported }).stale).toEqual([
+      'apps/dashboard/public/plugins/icons/figma.svg',
+    ]);
+    expect(existsSync(orphan)).toBe(true);
+    expect(sync(root, { exported }).stale).toEqual([
+      'apps/dashboard/public/plugins/icons/figma.svg',
+    ]);
+    expect(existsSync(orphan)).toBe(false);
+    expect(sync(root, { check: true, exported }).stale).toEqual([]);
   });
 
   it('reports manifest problems instead of writing', () => {

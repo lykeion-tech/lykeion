@@ -126,7 +126,7 @@ export function validateApp(app, fileSlug) {
   text(app.tagline, 1, 60, 'tagline', errors);
   text(app.description, 80, 600, 'description', errors);
   if (/https?:\/\//.test(app.description || '')) errors.push('description must not contain links');
-  if (!(app.category in CATEGORIES)) errors.push('category must be one of ' + Object.keys(CATEGORIES).join(', '));
+  if (!Object.hasOwn(CATEGORIES, app.category)) errors.push('category must be one of ' + Object.keys(CATEGORIES).join(', '));
   if (exact(app.creator, ['name', 'url'], 'creator', errors)) {
     text(app.creator.name, 1, 40, 'creator.name', errors);
     link(app.creator.url, 'creator.url', errors);

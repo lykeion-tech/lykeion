@@ -64,7 +64,9 @@ var (
 )
 
 // Apps lists the 15 catalog apps in catalog.json order. The decoder ignores the marketing fields the server never uses.
-var Apps = sync.OnceValues(func() ([]App, error) {
+func Apps() ([]App, error) { return loadApps() }
+
+var loadApps = sync.OnceValues(func() ([]App, error) {
 	var file struct {
 		Apps []App `json:"apps"`
 	}

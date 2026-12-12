@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { validateApp, validateCatalog } from '../scripts/plugins-manifest.mjs';
@@ -24,6 +23,7 @@ describe('validateApp', () => {
     ['an IP address host', (a) => (a.connection.url = 'https://10.0.0.1/mcp'), /connection.url must use a public DNS name/],
     ['a wrong icon path', (a) => (a.icon = '/x.svg'), /icon must be/],
     ['an unknown category', (a) => (a.category = 'misc'), /category must be one of/],
+    ['an inherited property as category', (a) => (a.category = 'toString'), /category must be one of/],
     ['an unknown connection kind', (a) => (a.connection.kind = 'magic'), /connection.kind must be one of/],
   ];
   it.each(cases)('rejects %s', (_name, mutate, message) => {
