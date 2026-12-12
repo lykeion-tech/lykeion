@@ -60,7 +60,7 @@ type App struct {
 var (
 	ErrUnknownApp    = errors.New("unknown plugin")
 	ErrInvalidTenant = errors.New("invalid tenant")
-	tenantPattern    = regexp.MustCompile("^[a-z0-9-]+$")
+	tenantPattern    = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 )
 
 // Apps lists the 15 catalog apps in catalog.json order. The decoder ignores the marketing fields the server never uses.
@@ -114,8 +114,8 @@ func Managed() ([]App, error) {
 	return out, nil
 }
 
-// ValidTenant reports whether t may stand in the {tenant} token: lowercase letters, digits and hyphens, 1 to 63 characters.
-func ValidTenant(t string) bool { return len(t) >= 1 && len(t) <= 63 && tenantPattern.MatchString(t) }
+// ValidTenant reports whether t may stand in the {tenant} token: one DNS label, lowercase letters, digits and inner hyphens, 1 to 63 characters.
+func ValidTenant(t string) bool { return tenantPattern.MatchString(t) }
 
 // ServerURL is the MCP address of the app, with {tenant} replaced when the app has one.
 func (a App) ServerURL(tenant string) (string, error) {

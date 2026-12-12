@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildOutputs, readSources, sync } from '../scripts/sync-plugins-catalog.mjs';
+import { buildOutputs, readSources, svgProblems, sync } from '../scripts/sync-plugins-catalog.mjs';
 
 const exported = {
   teams: ['grounding-team', 'hypotheses-team', 'validation-team'].map((slug) => ({
@@ -103,6 +103,62 @@ describe('sync-plugins-catalog', () => {
     ]);
     expect(existsSync(orphan)).toBe(false);
     expect(sync(root, { check: true, exported }).stale).toEqual([]);
+  });
+
+  it('accepts every shipped icon, including namespaced and local references', () => {
+    const root = copyRoot();
+    expect(sync(root, { exported }).errors).toEqual([]);
+    expect(
+      svgProblems(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><use href="#a"/><use xlink:href="#a"/><path d="M0 0"/></svg>',
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a script element',
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+      'contains <script>',
+    ],
+    [
+      'an event handler',
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>',
+      'contains an on* event handler',
+    ],
+    [
+      'a javascript: URI',
+      '<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"/></svg>',
+      'contains a javascript: URI',
+    ],
+    [
+      'an https href',
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.example/x.png"/></svg>',
+      'contains an external href',
+    ],
+    [
+      'an xlink:href to http',
+      '<svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="http://evil.example/x.svg#a"/></svg>',
+      'contains an external href',
+    ],
+    [
+      'a protocol-relative href',
+      "<svg xmlns='http://www.w3.org/2000/svg'><use href='//evil.example/x.svg#a'/></svg>",
+      'contains an external href',
+    ],
+  ])('flags %s in an icon', (_name, svg, why) => {
+    expect(svgProblems(svg)).toContain(why);
+  });
+
+  it('refuses to sync when an icon is unsafe', () => {
+    const root = copyRoot();
+    const icon = path.join(root, 'apps/web/public/plugins/icons/notion.svg');
+    writeFileSync(icon, readFileSync(icon, 'utf8').replace('<svg', '<svg onload="x()"'));
+    const result = sync(root, { exported });
+    expect(result.errors).toEqual([
+      'apps/web/public/plugins/icons/notion.svg: contains an on* event handler',
+    ]);
+    expect(result.stale).toEqual([]);
   });
 
   it('reports manifest problems instead of writing', () => {

@@ -29,7 +29,11 @@ function list(value, min, max, path, errors, each) {
   }
   value.forEach((item, i) => each(item, path + '[' + i + ']'));
 }
-function publicHttps(value, path, errors) {
+function publicHttps(value, path, errors, allowTenant = false) {
+  if (!allowTenant && String(value).includes('{tenant}')) {
+    errors.push(path + ' must not contain {tenant}');
+    return;
+  }
   let url;
   try {
     url = new URL(String(value).replace('{tenant}', 'tenant'));
@@ -49,9 +53,6 @@ function tenantPlacement(url, path, errors) {
   if (count === 1 && !host.split('.')[0].includes('{tenant}')) errors.push(path + ' may use {tenant} only in the host\'s leftmost label');
   return count;
 }
-function link(value, path, errors) {
-  publicHttps(value, path, errors);
-}
 
 function connection(c, errors) {
   const p = 'connection';
@@ -64,7 +65,7 @@ function connection(c, errors) {
     if (exact(c, ['kind', 'settingsTab'], p, errors) && !['communication', 'code'].includes(c.settingsTab)) errors.push(p + '.settingsTab must be communication or code');
   } else if (c.kind === 'oauth') {
     if (!exact(c, ['kind', 'url', 'client', 'tenant', 'requirements'], p, errors)) return;
-    publicHttps(c.url, p + '.url', errors);
+    publicHttps(c.url, p + '.url', errors, true);
     const tokens = typeof c.url === 'string' ? tenantPlacement(c.url, p + '.url', errors) : 0;
     if (!['dynamic', 'google'].includes(c.client)) errors.push(p + '.client must be dynamic or google');
     if (tokens === 1 && !c.tenant) errors.push(p + '.tenant is required when url contains {tenant}');
@@ -84,7 +85,7 @@ function connection(c, errors) {
       if (!HEADER.test(f.header || '')) errors.push(path + '.header is not an HTTP header name');
       if (typeof f.prefix !== 'string') errors.push(path + '.prefix must be a string');
       strings(f.hint, path + '.hint');
-      link(f.docsUrl, path + '.docsUrl', errors);
+      publicHttps(f.docsUrl, path + '.docsUrl', errors);
       if (f.optional !== undefined && typeof f.optional !== 'boolean') errors.push(path + '.optional must be a boolean');
     });
   } else if (c.kind === 'local') {
@@ -106,7 +107,7 @@ function connection(c, errors) {
       strings(f.id, path + '.id');
       strings(f.label, path + '.label');
       strings(f.hint, path + '.hint');
-      link(f.docsUrl, path + '.docsUrl', errors);
+      publicHttps(f.docsUrl, path + '.docsUrl', errors);
     });
     list(c.requirements, 1, 4, p + '.requirements', errors, strings);
   } else if (c.kind === 'cli-guided') {
@@ -129,14 +130,14 @@ export function validateApp(app, fileSlug) {
   if (!Object.hasOwn(CATEGORIES, app.category)) errors.push('category must be one of ' + Object.keys(CATEGORIES).join(', '));
   if (exact(app.creator, ['name', 'url'], 'creator', errors)) {
     text(app.creator.name, 1, 40, 'creator.name', errors);
-    link(app.creator.url, 'creator.url', errors);
+    publicHttps(app.creator.url, 'creator.url', errors);
   }
   if (app.icon !== '/plugins/icons/' + app.slug + '.svg') errors.push('icon must be /plugins/icons/' + app.slug + '.svg');
   list(app.examplePrompts, 3, 3, 'examplePrompts', errors, (s, path) => text(s, 20, 200, path, errors));
   list(app.capabilities, 2, 6, 'capabilities', errors, (s, path) => text(s, 1, 90, path, errors));
   list(app.boundaries, 2, 6, 'boundaries', errors, (s, path) => text(s, 1, 90, path, errors));
   if (exact(app.policyLinks, ['website', 'privacy', 'terms', 'docs'], 'policyLinks', errors)) {
-    for (const k of ['website', 'privacy', 'terms', 'docs']) link(app.policyLinks[k], 'policyLinks.' + k, errors);
+    for (const k of ['website', 'privacy', 'terms', 'docs']) publicHttps(app.policyLinks[k], 'policyLinks.' + k, errors);
   }
   connection(app.connection, errors);
   return errors;

@@ -47,6 +47,25 @@ describe('validateApp', () => {
     expect(validateApp(app, 'benchling').join('\n')).toMatch(/leftmost label/);
   });
 
+  it.each([
+    ['key', 'huggingface'],
+    ['cli-guided', 'overleaf'],
+  ])('rejects {tenant} in the url of a %s app', (kind, slug) => {
+    const app = clone(load(slug));
+    expect(app.connection.kind).toBe(kind);
+    app.connection.url = 'https://{tenant}.example.com/mcp';
+    expect(validateApp(app, slug).join('\n')).toMatch(/connection.url must not contain \{tenant\}/);
+  });
+
+  it('rejects {tenant} in policy links and creator url', () => {
+    const app = clone(load('benchling'));
+    app.policyLinks.docs = 'https://{tenant}.benchling.com/docs';
+    app.creator.url = 'https://{tenant}.benchling.com';
+    const errors = validateApp(app, 'benchling').join('\n');
+    expect(errors).toMatch(/policyLinks.docs must not contain \{tenant\}/);
+    expect(errors).toMatch(/creator.url must not contain \{tenant\}/);
+  });
+
   it('refuses secrets in fixed env, overlapping env, and unpinned commands', () => {
     const app = clone(load('obsidian'));
     app.connection.env.OBSIDIAN_API_KEY = 'abc';

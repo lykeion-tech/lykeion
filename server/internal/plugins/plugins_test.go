@@ -2,11 +2,8 @@ package plugins
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
-	"regexp"
-	"slices"
+	"strings"
 	"testing"
 )
 
@@ -41,9 +38,14 @@ func TestServerURLAndTenant(t *testing.T) {
 	if err != nil || got != "https://acme-bio.mcp.benchling.com/mcp" {
 		t.Fatalf("%q %v", got, err)
 	}
-	for _, bad := range []string{"", "Acme", "a.b", "a/b", "a b", string(make([]byte, 64))} {
+	for _, bad := range []string{"", "Acme", "a.b", "a/b", "a b", "-acme", "acme-", strings.Repeat("a", 64)} {
 		if _, err := b.ServerURL(bad); err != ErrInvalidTenant {
 			t.Fatalf("tenant %q accepted", bad)
+		}
+	}
+	for _, ok := range []string{"a", "a--b", "acme-bio", strings.Repeat("a", 63)} {
+		if _, err := b.ServerURL(ok); err != nil {
+			t.Fatalf("tenant %q rejected: %v", ok, err)
 		}
 	}
 	n, _ := Lookup("notion")
@@ -55,73 +57,35 @@ func TestServerURLAndTenant(t *testing.T) {
 	}
 }
 
-const generated = "../../../packages/plugins/generated/"
-
-func slugsIn(t *testing.T, file string) []string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(generated, file))
+// TestAppsMatchGeneratedJSON decodes apps.gen.json on its own and checks Apps() returns the same apps in the same order.
+// npm run plugins:check keeps that file in sync with packages/plugins.
+func TestAppsMatchGeneratedJSON(t *testing.T) {
+	var raw struct {
+		Apps []struct {
+			Slug       string `json:"slug"`
+			Name       string `json:"name"`
+			Category   string `json:"category"`
+			Connection struct {
+				Kind string `json:"kind"`
+				URL  string `json:"url"`
+			} `json:"connection"`
+		} `json:"apps"`
+	}
+	if err := json.Unmarshal(appsJSON, &raw); err != nil {
+		t.Fatal(err)
+	}
+	apps, err := Apps()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []string
-	for _, m := range regexp.MustCompile("(?m)^    \"slug\": \"([^\"]+)\"").FindAllStringSubmatch(string(raw), -1) {
-		out = append(out, m[1])
+	if len(apps) == 0 || len(apps) != len(raw.Apps) {
+		t.Fatalf("Apps() has %d apps, apps.gen.json has %d", len(apps), len(raw.Apps))
 	}
-	return out
-}
-
-// TestPluginsCatalogInSync fails when someone changed a catalog or a manifest without running npm run plugins:sync.
-func TestPluginsCatalogInSync(t *testing.T) {
-	e, err := ExportAll()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var teams, skills, conns []string
-	for _, x := range e.Teams {
-		teams = append(teams, x.Slug)
-	}
-	for _, x := range e.Skills {
-		skills = append(skills, x.Slug)
-	}
-	for _, x := range e.Connectors {
-		conns = append(conns, x.Slug)
-	}
-	for file, want := range map[string][]string{"teams.ts": teams, "skills.ts": skills, "connectors.ts": conns} {
-		if got := slugsIn(t, file); !slices.Equal(got, want) {
-			t.Fatalf("%s is out of date: %d slugs, the server has %d. Run npm run plugins:sync", file, len(got), len(want))
+	for i, want := range raw.Apps {
+		got := apps[i]
+		if got.Slug != want.Slug || got.Name != want.Name || got.Category != want.Category ||
+			got.Connection.Kind != want.Connection.Kind || got.Connection.URL != want.Connection.URL {
+			t.Fatalf("app %d: Apps() has %+v, apps.gen.json has %+v", i, got, want)
 		}
-	}
-	var catalog struct {
-		Order []string `json:"order"`
-	}
-	readJSON(t, "../../../packages/plugins/catalog.json", &catalog)
-	var merged []any
-	for _, slug := range catalog.Order {
-		var manifest any
-		readJSON(t, "../../../packages/plugins/apps/"+slug+".json", &manifest)
-		merged = append(merged, manifest)
-	}
-	var embedded struct {
-		Apps []any `json:"apps"`
-	}
-	if err := json.Unmarshal(appsJSON, &embedded); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(embedded.Apps, merged) {
-		t.Fatal("apps.gen.json differs from packages/plugins/apps/*.json. Run npm run plugins:sync")
-	}
-	if got := slugsIn(t, "apps.ts"); !slices.Equal(got, catalog.Order) {
-		t.Fatalf("apps.ts order %v, catalog %v", got, catalog.Order)
-	}
-}
-
-func readJSON(t *testing.T, path string, into any) {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, into); err != nil {
-		t.Fatal(err)
 	}
 }

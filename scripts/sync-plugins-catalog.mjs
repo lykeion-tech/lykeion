@@ -26,12 +26,27 @@ export function readSources(root) {
   return { apps, catalog: readJson(path.join(root, 'packages/plugins/catalog.json')) };
 }
 
+// The dashboard serves these files from its own origin, so an icon must not carry script or load anything remote.
+const SVG_UNSAFE = [
+  [/<script/i, 'contains <script>'],
+  [/[\s"'/]on[a-z]+\s*=/i, 'contains an on* event handler'],
+  [/javascript:/i, 'contains a javascript: URI'],
+  [/(?:xlink:)?href\s*=\s*["']?\s*(?:[a-z][a-z0-9+.-]*:|\/\/)/i, 'contains an external href'],
+];
+export function svgProblems(svg) {
+  return SVG_UNSAFE.filter(([re]) => re.test(svg)).map(([, why]) => why);
+}
+
 export function problems(root, sources, exported) {
   const errors = [];
   for (const [slug, app] of sources.apps) {
     for (const e of validateApp(app, slug)) errors.push('apps/' + slug + '.json: ' + e);
-    if (!existsSync(path.join(root, 'apps/web/public/plugins/icons', slug + '.svg')))
+    const icon = path.join(root, 'apps/web/public/plugins/icons', slug + '.svg');
+    if (!existsSync(icon))
       errors.push('apps/' + slug + '.json: missing apps/web/public/plugins/icons/' + slug + '.svg');
+    else
+      for (const why of svgProblems(readFileSync(icon, 'utf8')))
+        errors.push('apps/web/public/plugins/icons/' + slug + '.svg: ' + why);
   }
   const known = {
     teams: exported.teams.map((t) => t.slug),
