@@ -11,8 +11,14 @@ describe('machinesPath', () => {
 
 describe('legacyMachinesTarget', () => {
   it('redirects the old Settings tab and keeps the machine and desktop profile', () => {
-    expect(legacyMachinesTarget('profile', { tab: 'machines' })).toEqual({ path: '/machines', query: {} });
-    expect(legacyMachinesTarget(undefined, { tab: 'machines', machine: 'm1' })).toEqual({ path: '/machines/m1', query: {} });
+    expect(legacyMachinesTarget('profile', { tab: 'machines' })).toEqual({
+      path: '/machines',
+      query: {},
+    });
+    expect(legacyMachinesTarget(undefined, { tab: 'machines', machine: 'm1' })).toEqual({
+      path: '/machines/m1',
+      query: {},
+    });
     expect(legacyMachinesTarget('machines', { machine: 'm1', desktopProfile: '1' })).toEqual({
       path: '/machines/m1',
       query: { desktopProfile: '1' },

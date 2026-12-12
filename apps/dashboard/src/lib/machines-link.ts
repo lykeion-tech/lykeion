@@ -13,5 +13,8 @@ export function legacyMachinesTarget(
 ): { path: string; query: Record<string, string> } | null {
   if (section !== 'machines' && query.tab !== 'machines') return null;
   const machine = typeof query.machine === 'string' && query.machine ? query.machine : undefined;
-  return { path: machinesPath(machine), query: query.desktopProfile === '1' ? { desktopProfile: '1' } : {} };
+  return {
+    path: machinesPath(machine),
+    query: query.desktopProfile === '1' ? { desktopProfile: '1' } : {},
+  };
 }

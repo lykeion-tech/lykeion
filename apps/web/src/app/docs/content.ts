@@ -538,7 +538,7 @@ After submission, inspect Activity to see the actual members' contributions and 
 
 Team skills provide reusable instructions; they do not supply credentials or create a connected runtime. If a needed capability is unavailable, inspect [skills](/docs/skills/), [connectors](/docs/connectors/) and the selected machine before retrying.
 
-You have a suitable assignment when the Team's stage and roles match the study and its first run produces an inspectable hand-in or a clear blocker. 
+You have a suitable assignment when the Team's stage and roles match the study and its first run produces an inspectable hand-in or a clear blocker.
 `,
   },
   {

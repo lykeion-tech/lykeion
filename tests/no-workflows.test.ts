@@ -17,7 +17,9 @@ describe('Workflows are gone from the dashboard, the website and the README', ()
   });
 
   it('has no Workflows docs article, preview image or link on the website', () => {
-    expect(read('apps/web/src/app/docs/content.ts')).not.toMatch(/slug: 'workflows'|\/docs\/workflows\//);
+    expect(read('apps/web/src/app/docs/content.ts')).not.toMatch(
+      /slug: 'workflows'|\/docs\/workflows\//,
+    );
     expect(read('apps/web/src/app/dashboard-preview.tsx')).not.toMatch(/orkflow/);
     expect(existsSync('apps/web/public/demo-preview/demo-workflows.webp')).toBe(false);
     expect(read('README.md')).not.toMatch(/docs\/workflows|\[Workflows\]/);
@@ -25,7 +27,8 @@ describe('Workflows are gone from the dashboard, the website and the README', ()
 
   it('sends the old docs URLs to the Studies guide', () => {
     const caddy = read('deploy/Caddyfile');
-    for (const from of ['/docs/workflows', '/docs/workflows/']) expect(caddy).toContain('redir ' + from + ' /docs/studies/ permanent');
+    for (const from of ['/docs/workflows', '/docs/workflows/'])
+      expect(caddy).toContain('redir ' + from + ' /docs/studies/ permanent');
     for (const from of ['/docs/workflows/markdown', '/docs/workflows/markdown/'])
       expect(caddy).toContain('redir ' + from + ' /docs/studies/markdown/ permanent');
   });
