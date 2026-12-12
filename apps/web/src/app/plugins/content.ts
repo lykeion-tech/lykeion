@@ -50,6 +50,8 @@ const exceptions: Record<string, string> = {
   nist: 'NIST', sdss: 'SDSS', simbad: 'SIMBAD', core: 'CORE', doaj: 'DOAJ', figshare: 'figshare', pmc: 'PMC',
   pubtator: 'PubTator', ror: 'ROR', 'gwas-catalog': 'GWAS Catalog', regulomedb: 'RegulomeDB', jaspar: 'JASPAR',
   myvariant: 'MyVariant', encode: 'ENCODE', mousemine: 'MouseMine', biostudies: 'BioStudies',
+  'ucsc-genome': 'UCSC Genome', string: 'STRING', 'nasa-exoplanet-archive': 'NASA Exoplanet Archive',
+  opencitations: 'OpenCitations',
 };
 function words(slug: string) {
   return slug.split('-').join(' ');
@@ -60,6 +62,9 @@ export const connectorName = (slug: string) =>
   exceptions[slug] ?? words(slug).replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 const firstSentence = (text: string) => (text.match(/^.*?[.!?](?=\s|$)/) ?? [text])[0];
 const stageName = (stage: string) => sentence(stage);
+// 'A', 'A and B', 'A, B, and C'.
+const list = (items: string[]) =>
+  items.length <= 2 ? items.join(' and ') : items.slice(0, -1).join(', ') + ', and ' + items[items.length - 1];
 
 export const catalogHref = {
   teams: '/app/#/teams',
@@ -160,8 +165,8 @@ export function connectSteps(app: App): { steps: string[]; note: string | null; 
       const optional = c.fields.every((f) => f.optional);
       return {
         steps: [
-          'Open the same page.',
-          'Paste ' + c.fields.map((f) => f.label).join(' and ') + '.' + (optional ? ' A token is optional.' : ''),
+          open,
+          'Paste ' + list(c.fields.map((f) => f.label)) + '.' + (optional ? ' A token is optional.' : ''),
           availability,
         ],
         note: 'Keys are sealed on Lykeion’s server with AES-256-GCM. Agents never see them.',
@@ -172,7 +177,7 @@ export function connectSteps(app: App): { steps: string[]; note: string | null; 
       return {
         steps: [
           'Make sure each requirement is met on the machine connected to Lykeion: ' + c.requirements.join('; ') + '.',
-          'Open the page and paste ' + c.secretFields.map((f) => f.label).join(' and ') + '.',
+          open.slice(0, -1) + ' and paste ' + list(c.secretFields.map((f) => f.label)) + '.',
           availability,
         ],
         note: 'Runs on the connected machine that claims each run.',
@@ -215,14 +220,20 @@ export const getConnector = (slug: string) => connectorBySlug.get(slug);
 export const accessText = (c: Connector) => c.access;
 
 // Titles stay within 60 characters and descriptions within 155; a pattern that is too long drops its suffix.
-const clip = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max - 1).trimEnd() + '…');
+// Cuts at the last word boundary that fits, so an ellipsis never lands mid-word.
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max - 1);
+  const space = head.search(/\s\S*$/);
+  return (space > 0 ? head.slice(0, space) : head).replace(/[\s,;:.\-–—]+$/, '') + '…';
+}
 export function seo(listing: Listing | null, tab: Tab): { title: string; description: string } {
   if (!listing) {
     const t = {
       teams: ['Ready-made research Teams for AI agents | Lykeion', 'Browse the four stage Teams that carry a study through Grounding, Hypotheses, Experimentation and Validation, with their members and skills.'],
       skills: ['Research skills for AI agents in science | Lykeion', 'Browse ' + count('skills') + ' scientific methods that Lykeion agents load on demand, from citation management to exploratory data analysis.'],
       connectors: ['Scientific database connectors | Lykeion', 'Browse ' + count('connectors') + ' scientific databases and literature sources that Lykeion agents can query, with their access terms.'],
-      apps: ['Research apps for AI agents in science | Lykeion', 'Connect Notion, Google Drive, Zotero, Overleaf and ' + (count('apps') - 4) + ' more research apps so agents can read your notes and files.'],
+      apps: ['Research apps for AI agents in science | Lykeion', 'Connect Notion, Google Drive, Zotero, Dropbox and ' + (count('apps') - 4) + ' more research apps so agents can read your notes and files.'],
     }[tab];
     return { title: clip(t[0], 60), description: clip(t[1], 155) };
   }
