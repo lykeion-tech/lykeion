@@ -80,7 +80,7 @@ const groups = computed(() =>
       title: workspace.data.value?.name ?? 'Workspace',
       items: [
         { id: 'general', label: 'General', icon: 'settings' },
-        ...(plan.data.value?.on ? [{ id: 'plan', label: 'Plan', icon: 'card' }] : []),
+        ...(plan.data.value?.on ? [{ id: 'plan', label: 'Billing', icon: 'card' }] : []),
         { id: 'skills', label: 'Skills', icon: 'book' },
         { id: 'connectors', label: 'Connectors', icon: 'plug' },
       ],
@@ -107,7 +107,7 @@ const titles: Record<string, string> = {
   machines: 'Machines',
   updates: 'Updates',
   general: 'General',
-  plan: 'Plan',
+  plan: 'Billing',
   skills: 'Skills',
   connectors: 'Connectors',
   communication: 'Communication',

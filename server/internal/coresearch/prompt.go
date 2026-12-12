@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+	"strconv"
 	"strings"
 
 	"lykeion/server/internal/fence"
@@ -43,6 +44,8 @@ type PromptIn struct {
 	// Queued is set when the turn was sent while an earlier turn was still in
 	// progress; the history and file heads above were read at that moment.
 	Queued bool
+	// NameChat asks the agent to title a conversation on its first turn.
+	NameChat bool
 }
 
 func Prompt(p PromptIn) string {
@@ -107,6 +110,9 @@ func Prompt(p PromptIn) string {
 		raw, _ := json.Marshal(p.Capabilities)
 		b.WriteString("The researcher selected these skills and connectors for this message. Use them where applicable.\n")
 		b.WriteString(fence.Untrusted("selected capabilities", string(raw)))
+	}
+	if p.NameChat {
+		b.WriteString("This is the first message of the conversation. End your final reply with one fenced chat-title block containing only a short, specific title for the conversation (plain text, at most " + strconv.Itoa(MaxChatTitle) + " characters, in the researcher's language), after everything else including any study-draft block. The block is removed before the researcher sees your reply.\n")
 	}
 	b.WriteString(fence.Untrusted("new message", p.Message))
 	return b.String()

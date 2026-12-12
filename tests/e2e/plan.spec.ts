@@ -56,7 +56,7 @@ for (const width of [1280, 390]) {
     await page.goto('/#/settings?tab=plan&plan=lab&period=year');
     const getLab = page.getByRole('button', { name: 'Get Lab, billed yearly' });
     await expect(getLab).toBeFocused();
-    const plan = page.getByRole('region', { name: 'Plan' });
+    const plan = page.getByRole('region', { name: 'Billing' });
     await expect(plan).toContainText('$790 a year');
     expect(asked).toEqual([]);
     expect(await fits(page)).toBe(true);
@@ -80,7 +80,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await answerPlan(page, lab);
     await page.goto('/#/settings?tab=plan');
-    await expect(page.getByRole('region', { name: 'Plan' })).toContainText(
+    await expect(page.getByRole('region', { name: 'Billing' })).toContainText(
       '8 of 10 people · renews 10 January 2027',
     );
     await tabTo(page, 'Manage billing');

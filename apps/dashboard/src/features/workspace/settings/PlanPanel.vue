@@ -171,7 +171,7 @@ const paid = computed(() => {
 });
 </script>
 <template>
-  <section aria-label="Plan">
+  <section aria-label="Billing">
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
     <p v-if="note" class="plan-note" role="status">{{ note }}</p>
     <p v-if="query.isError.value" class="inline-error" role="alert">

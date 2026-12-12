@@ -144,3 +144,11 @@ UPDATE agent_run SET agent_id = @agent_id WHERE workspace_id = @workspace_id AND
 
 -- name: SetCoresearchProjectSource :exec
 UPDATE coresearch_project SET source_card_id = @source_card_id::uuid WHERE workspace_id = app_workspace() AND id = @id;
+
+-- name: CoresearchRunMessages :many
+SELECT * FROM coresearch_message WHERE workspace_id=app_workspace() AND agent_run_id= @agent_run_id ORDER BY created_at,id;
+
+-- The text coresearch_settle stored as the reply, before it removed a chat-title block.
+-- name: CoresearchRunReplyText :one
+SELECT coalesce((SELECT m.content #>> '{}' FROM agent_run_message m JOIN agent_run r ON r.workspace_id=m.workspace_id AND r.id=m.agent_run_id
+  WHERE r.workspace_id=app_workspace() AND r.id= @agent_run_id AND m.attempt=r.attempt AND m.type='text' ORDER BY m.seq DESC LIMIT 1),'')::text;

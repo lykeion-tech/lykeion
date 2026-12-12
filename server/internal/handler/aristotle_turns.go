@@ -362,8 +362,7 @@ func (h *H) acceptAristotleTurn(w http.ResponseWriter, r *http.Request) {
 			if startingWelcome {
 				title := c.Title
 				if title == welcomeConversationTitle {
-					titleRunes := []rune(strings.TrimSpace(in.Body))
-					title = string(titleRunes[:min(80, len(titleRunes))])
+					title = coresearch.FirstTurnTitle(in.Body)
 				}
 				if e = tx.Q.ConvertWelcomeProject(ctx, db.ConvertWelcomeProjectParams{ID: c.ProjectID, Name: title, Mode: mode}); e != nil {
 					return e
@@ -380,8 +379,7 @@ func (h *H) acceptAristotleTurn(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if target == "" {
-				titleRunes := []rune(strings.TrimSpace(in.Body))
-				title := string(titleRunes[:min(80, len(titleRunes))])
+				title := coresearch.FirstTurnTitle(in.Body)
 				p, e := tx.Q.CreateCoresearchProject(ctx, title)
 				if e != nil {
 					return e

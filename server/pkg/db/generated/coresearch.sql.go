@@ -298,6 +298,52 @@ func (q *Queries) CoresearchProjectBytes(ctx context.Context, arg CoresearchProj
 	return bytes, err
 }
 
+const coresearchRunMessages = `-- name: CoresearchRunMessages :many
+SELECT id, workspace_id, chat_id, kind, author_user_id, agent_run_id, body, created_at FROM coresearch_message WHERE workspace_id=app_workspace() AND agent_run_id= $1 ORDER BY created_at,id
+`
+
+func (q *Queries) CoresearchRunMessages(ctx context.Context, agentRunID *uuid.UUID) ([]CoresearchMessage, error) {
+	rows, err := q.db.Query(ctx, coresearchRunMessages, agentRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CoresearchMessage
+	for rows.Next() {
+		var i CoresearchMessage
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ChatID,
+			&i.Kind,
+			&i.AuthorUserID,
+			&i.AgentRunID,
+			&i.Body,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const coresearchRunReplyText = `-- name: CoresearchRunReplyText :one
+SELECT coalesce((SELECT m.content #>> '{}' FROM agent_run_message m JOIN agent_run r ON r.workspace_id=m.workspace_id AND r.id=m.agent_run_id
+  WHERE r.workspace_id=app_workspace() AND r.id= $1 AND m.attempt=r.attempt AND m.type='text' ORDER BY m.seq DESC LIMIT 1),'')::text
+`
+
+// The text coresearch_settle stored as the reply, before it removed a chat-title block.
+func (q *Queries) CoresearchRunReplyText(ctx context.Context, agentRunID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, coresearchRunReplyText, agentRunID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countCoresearchOwners = `-- name: CountCoresearchOwners :one
 SELECT count(*) FROM coresearch_member WHERE workspace_id = $1 AND project_id = $2 AND role='owner'
 `
