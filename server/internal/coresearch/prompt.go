@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+	"strconv"
 	"strings"
 
 	"lykeion/server/internal/fence"
@@ -111,7 +112,7 @@ func Prompt(p PromptIn) string {
 		b.WriteString(fence.Untrusted("selected capabilities", string(raw)))
 	}
 	if p.NameChat {
-		b.WriteString("This is the first message of the conversation. End your final reply with one fenced chat-title block containing only a short, specific title for the conversation (plain text, at most 60 characters, in the researcher's language), after everything else including any study-draft block. The block is removed before the researcher sees your reply.\n")
+		b.WriteString("This is the first message of the conversation. End your final reply with one fenced chat-title block containing only a short, specific title for the conversation (plain text, at most " + strconv.Itoa(MaxChatTitle) + " characters, in the researcher's language), after everything else including any study-draft block. The block is removed before the researcher sees your reply.\n")
 	}
 	b.WriteString(fence.Untrusted("new message", p.Message))
 	return b.String()

@@ -331,6 +331,19 @@ func (q *Queries) CoresearchRunMessages(ctx context.Context, agentRunID *uuid.UU
 	return items, nil
 }
 
+const coresearchRunReplyText = `-- name: CoresearchRunReplyText :one
+SELECT coalesce((SELECT m.content #>> '{}' FROM agent_run_message m JOIN agent_run r ON r.workspace_id=m.workspace_id AND r.id=m.agent_run_id
+  WHERE r.workspace_id=app_workspace() AND r.id= $1 AND m.attempt=r.attempt AND m.type='text' ORDER BY m.seq DESC LIMIT 1),'')::text
+`
+
+// The text coresearch_settle stored as the reply, before it removed a chat-title block.
+func (q *Queries) CoresearchRunReplyText(ctx context.Context, agentRunID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, coresearchRunReplyText, agentRunID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countCoresearchOwners = `-- name: CountCoresearchOwners :one
 SELECT count(*) FROM coresearch_member WHERE workspace_id = $1 AND project_id = $2 AND role='owner'
 `
@@ -1148,20 +1161,6 @@ func (q *Queries) SetCoresearchMember(ctx context.Context, arg SetCoresearchMemb
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const setCoresearchMessageBody = `-- name: SetCoresearchMessageBody :exec
-UPDATE coresearch_message SET body= $1 WHERE workspace_id=app_workspace() AND id= $2
-`
-
-type SetCoresearchMessageBodyParams struct {
-	Body string    `json:"body"`
-	ID   uuid.UUID `json:"id"`
-}
-
-func (q *Queries) SetCoresearchMessageBody(ctx context.Context, arg SetCoresearchMessageBodyParams) error {
-	_, err := q.db.Exec(ctx, setCoresearchMessageBody, arg.Body, arg.ID)
-	return err
 }
 
 const setCoresearchProjectMode = `-- name: SetCoresearchProjectMode :exec

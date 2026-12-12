@@ -3,6 +3,7 @@ package coresearch
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -189,8 +190,9 @@ func (s *Service) OnSettlement(next func(context.Context, service.Settlement) er
 			return nil
 		}
 		if len(settled) > 0 {
+			// A title is cosmetic: it must never keep a settled run from building.
 			if err = s.applyChatTitle(ctx, n.AgentRun.WorkspaceID, *n.AgentRun.RequesterID, n.ID, settled[0]); err != nil {
-				return err
+				slog.Warn("Coresearch chat title not applied", "agent_run_id", n.ID, "error", err)
 			}
 		}
 		err = s.Store.InWorkspace(ctx, n.AgentRun.WorkspaceID, *n.AgentRun.RequesterID, func(tx *store.Tx) error {
@@ -237,8 +239,9 @@ func (s *Service) OnSettlement(next func(context.Context, service.Settlement) er
 	}
 }
 
-// applyChatTitle removes the agent's chat-title block from its reply and,
-// unless the researcher renamed the conversation, uses it as the title.
+// applyChatTitle names a conversation from the chat-title block of its first
+// reply, unless the researcher renamed it first. coresearch_settle has already
+// removed the block from the stored reply.
 func (s *Service) applyChatTitle(ctx context.Context, ws, owner, run uuid.UUID, m db.SettleCoresearchRow) error {
 	return s.Store.InWorkspace(ctx, ws, owner, func(tx *store.Tx) error {
 		c, err := tx.Q.GetCoresearchConversationForChat(ctx, m.ChatID)
@@ -248,33 +251,25 @@ func (s *Service) applyChatTitle(ctx context.Context, ws, owner, run uuid.UUID, 
 		if err != nil {
 			return err
 		}
+		raw, err := tx.Q.CoresearchRunReplyText(ctx, run)
+		if err != nil {
+			return err
+		}
+		title, ok := ParseChatTitle(raw)
+		if !ok {
+			return nil
+		}
 		messages, err := tx.Q.CoresearchRunMessages(ctx, &run)
 		if err != nil {
 			return err
 		}
-		var turn, reply *db.CoresearchMessage
-		for i := range messages {
-			switch messages[i].Kind {
-			case "turn":
-				turn = &messages[i]
-			case "reply":
-				reply = &messages[i]
+		renamed := true
+		for _, message := range messages {
+			if message.Kind == "turn" && c.Title == FirstTurnTitle(message.Body) {
+				renamed = false
 			}
 		}
-		if reply == nil {
-			return nil
-		}
-		title, rest, ok := ParseChatTitle(reply.Body)
-		if !ok {
-			return nil
-		}
-		if err = tx.Q.SetCoresearchMessageBody(ctx, db.SetCoresearchMessageBodyParams{ID: reply.ID, Body: rest}); err != nil {
-			return err
-		}
-		if err = tx.Emit(ctx, "coresearch.message.created", nil, store.System, map[string]any{"project_id": m.ProjectID, "chat_id": m.ChatID, "message_id": reply.ID}); err != nil {
-			return err
-		}
-		if turn == nil || c.Title != FirstTurnTitle(turn.Body) {
+		if renamed {
 			return nil
 		}
 		if _, err = tx.Q.UpdateCoresearchConversation(ctx, db.UpdateCoresearchConversationParams{ID: c.ID, Title: title, ResearchID: c.ResearchID, PinnedAt: c.PinnedAt, ArchivedAt: c.ArchivedAt}); err != nil {

@@ -13,15 +13,24 @@ import (
 )
 
 func TestCoresearchAgentTitlesConversation(t *testing.T) {
-	for _, renamed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "agent title", true: "researcher rename kept"}[renamed], func(t *testing.T) {
+	const first = "Hello from Android. Reply with one short sentence."
+	for _, tc := range []struct {
+		name, title, want string
+		renamed            bool
+	}{
+		{"agent title", "Android connection check", "Android connection check", false},
+		{"researcher rename kept", "Android connection check", "Mine", true},
+		{"rejected title still hidden", "Two\nlines", first, false},
+	} {
+		renamed := tc.renamed
+		t.Run(tc.name, func(t *testing.T) {
 			s, owner, _, _, ws, _ := csFixture(t)
 			ref := csRegister(t, s, owner, ws, "titles", "claude")
 			var accepted struct {
 				Conversation db.CoresearchConversation
 				Run          db.AgentRun
 			}
-			if code := s.call(t, "POST", "/api/coresearch/conversations", owner, ws, map[string]string{"body": "Hello from Android. Reply with one short sentence.", "request_id": uuid.NewString()}, &accepted); code != 201 {
+			if code := s.call(t, "POST", "/api/coresearch/conversations", owner, ws, map[string]string{"body": first, "request_id": uuid.NewString()}, &accepted); code != 201 {
 				t.Fatalf("accept %d", code)
 			}
 			if !strings.Contains(accepted.Run.Prompt, "chat-title") {
@@ -43,7 +52,7 @@ func TestCoresearchAgentTitlesConversation(t *testing.T) {
 			if e := s.H.AgentRuns.Start(t.Context(), id, ref, run); e != nil {
 				t.Fatal(e)
 			}
-			reply, _ := json.Marshal("Hello, your message came through.\n\n```chat-title\nAndroid connection check\n```\n")
+			reply, _ := json.Marshal("Hello, your message came through.\n\n```chat-title\n" + tc.title + "\n```\n")
 			if e := s.H.AgentRuns.Messages(t.Context(), id, ref, run, []service.Message{{Seq: 1, Type: "text", Content: reply}}); e != nil {
 				t.Fatal(e)
 			}
@@ -54,10 +63,7 @@ func TestCoresearchAgentTitlesConversation(t *testing.T) {
 			if code := s.call(t, "GET", "/api/mobile/coresearch/"+accepted.Conversation.ID.String()+"/messages", owner, ws, nil, &messages); code != 200 || len(messages) != 2 || messages[1].Body != "Hello, your message came through." {
 				t.Fatalf("%d %+v", code, messages)
 			}
-			want := "Android connection check"
-			if renamed {
-				want = "Mine"
-			}
+			want := tc.want
 			var conversations []db.ListCoresearchConversationsRow
 			if code := s.call(t, "GET", "/api/coresearch/conversations", owner, ws, nil, &conversations); code != 200 || len(conversations) != 1 || conversations[0].Title != want {
 				t.Fatalf("%d %+v", code, conversations)
