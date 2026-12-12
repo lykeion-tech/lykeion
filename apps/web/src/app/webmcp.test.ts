@@ -87,6 +87,17 @@ it('lists and reads guides', async () => {
   await expect(tool('get_guide').execute({ slug: 'x' })).rejects.toThrow(/list_guides/);
 });
 
+it('lists plugins by tab, category and search words', async () => {
+  const apps = await data<{ total: number; plugins: Hit[] }>('list_plugins', { tab: 'apps' });
+  expect(apps.total).toBe(15);
+  expect(apps.plugins[0]).toMatchObject({ slug: 'notion', url: 'https://app.lykeion.tech/plugins/apps/notion/' });
+  const storage = await data<{ plugins: Hit[] }>('list_plugins', { tab: 'apps', category: 'Storage' });
+  expect(storage.plugins.map(p => p.slug)).toEqual(['google-drive', 'dropbox']);
+  expect((await data<{ total: number }>('list_plugins', { tab: 'skills' })).total).toBe(125);
+  expect((await data<{ plugins: Hit[] }>('list_plugins', { tab: 'connectors', q: 'pubmed' })).plugins.map(p => p.slug)).toContain('pubmed');
+  await expect(tool('list_plugins').execute({ tab: 'x' })).rejects.toThrow(/tab must be/);
+});
+
 it('returns the start links as text content and structured data', async () => {
   const result = await tool('get_started').execute({});
   expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);

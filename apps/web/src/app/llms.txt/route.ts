@@ -1,6 +1,7 @@
 import { articles } from '../docs/content';
 import { compareIndex, comparisons } from '../compare/content';
 import { guides, guidesIndex } from '../guides/content';
+import { listings, tabs } from '../plugins/content';
 import { absoluteUrl, githubUrl } from '../../seo';
 
 export const dynamic = 'force-static';
@@ -16,6 +17,10 @@ export function GET() {
   const guideLines = [
     `- [${guidesIndex.title}](${absoluteUrl('/guides/')}): ${guidesIndex.intro}`,
     ...Object.entries(guides).map(([slug, g]) => `- [${g.title}](${absoluteUrl(`/guides/${slug}/`)}): ${g.intro} Updated ${g.modified}.`),
+  ];
+  const plugins = [
+    ...tabs.map(tab => `- [Plugins: ${tab.label}](${absoluteUrl(tab.path)}): ${listings(tab.id).length} ${tab.noun} that Lykeion agents can use.`),
+    ...listings('apps').map(app => `- [${app.name}](${absoluteUrl(app.path)}): ${app.summary.replace(/\.$/, '')}.`),
   ];
   const body = `# Lykeion
 
@@ -57,6 +62,10 @@ ${compare.join('\n')}
 ## Guides
 
 ${guideLines.join('\n')}
+
+## Plugins
+
+${plugins.join('\n')}
 `;
   return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 }

@@ -5,6 +5,7 @@ import sitemap from './sitemap';
 import { GET as llms } from './llms.txt/route';
 import { pageMetadata } from '../seo';
 import { articles } from './docs/content';
+import { updatedAt } from './plugins/content';
 
 // Reads robots.txt the way a crawler does: blank-line separated groups of "Field: value" lines.
 function parseRobots(text: string) {
@@ -52,6 +53,13 @@ it('lists the public routes and every docs article in the sitemap, and nothing p
   expect(urls.some(url => /\/app\/|\/api\//.test(url))).toBe(false);
 });
 
+it('puts the 4 plugin index pages and 216 plugin detail pages in the sitemap with the catalog date', () => {
+  const entries = sitemap().filter(entry => entry.url.includes('/plugins/'));
+  expect(entries).toHaveLength(220);
+  expect(entries.every(entry => entry.lastModified === updatedAt)).toBe(true);
+  expect(entries.map(entry => entry.url)).toContain('https://app.lykeion.tech/plugins/apps/notion/');
+});
+
 it('serves llms.txt as plain text that names Lykeion, its licence and the repository', async () => {
   const response = llms();
   expect(response.headers.get('Content-Type')).toMatch(/^text\/plain/);
@@ -59,6 +67,9 @@ it('serves llms.txt as plain text that names Lykeion, its licence and the reposi
   expect(body).toMatch(/^# Lykeion\n\n> /);
   expect(body).toContain('https://github.com/lykeion-tech/lykeion');
   expect(body).toContain('AGPL');
+  expect(body).toContain('## Plugins');
+  expect(body).toContain('(https://app.lykeion.tech/plugins/apps/)');
+  expect(body).toContain('[Notion](https://app.lykeion.tech/plugins/apps/notion/)');
 });
 
 it('builds canonical, Open Graph and Twitter metadata from one route path', () => {
