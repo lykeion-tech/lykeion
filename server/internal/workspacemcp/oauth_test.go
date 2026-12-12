@@ -237,3 +237,82 @@ func TestSealedOAuthBundleRoundTripsWithoutPlaintext(t *testing.T) {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
 }
+
+func TestSaveFailureAfterOwnerReconnectUsesTheReconnectedToken(t *testing.T) {
+	var calls atomic.Int32
+	srv := tokenServer(t, &calls, 200)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(10*time.Second)), revision: 1}
+	r := f.refresher(srv.Client(), now)
+	var loads int
+	r.load = func(context.Context) (Config, int64, bool, error) {
+		loads++
+		if loads == 1 {
+			return f.config, 1, false, nil
+		}
+		return bundle(srv.URL, "access-owner", now.Add(time.Hour)), 2, false, nil
+	}
+	r.save = func(context.Context, Config, int64) error { return errors.New("database unavailable") }
+	got, err := r.token(t.Context(), "")
+	if err != nil || got != "access-owner" || calls.Load() != 1 {
+		t.Fatalf("%q %v, %d refreshes", got, err, calls.Load())
+	}
+}
+
+func TestSaveFailureWithoutANewRevisionIsAnError(t *testing.T) {
+	var calls atomic.Int32
+	srv := tokenServer(t, &calls, 200)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(10*time.Second)), revision: 1}
+	r := f.refresher(srv.Client(), now)
+	r.save = func(context.Context, Config, int64) error { return errors.New("database unavailable") }
+	got, err := r.token(t.Context(), "")
+	if !errors.Is(err, ErrBroker) || got != "" {
+		t.Fatalf("%q %v", got, err)
+	}
+	var nr *NeedsReconnect
+	if errors.As(err, &nr) || f.expired.Load() != 0 {
+		t.Fatalf("a transient save failure must not mark the plugin: %v, expired %d", err, f.expired.Load())
+	}
+}
+
+func TestSaveFailureWithAnExpiringReconnectedTokenIsAnError(t *testing.T) {
+	var calls atomic.Int32
+	srv := tokenServer(t, &calls, 200)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(10*time.Second)), revision: 1}
+	r := f.refresher(srv.Client(), now)
+	var loads int
+	r.load = func(context.Context) (Config, int64, bool, error) {
+		loads++
+		if loads == 1 {
+			return f.config, 1, false, nil
+		}
+		return bundle(srv.URL, "access-owner", now.Add(30*time.Second)), 2, false, nil
+	}
+	r.save = func(context.Context, Config, int64) error { return errors.New("database unavailable") }
+	if got, err := r.token(t.Context(), ""); !errors.Is(err, ErrBroker) || got != "" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestValidateRequiresHTTPSOAuthEndpoints(t *testing.T) {
+	for name, mutate := range map[string]func(*OAuthBundle){
+		"http token endpoint": func(o *OAuthBundle) { o.TokenEndpoint = "http://as.example.org/token" },
+		"relative endpoint":   func(o *OAuthBundle) { o.TokenEndpoint = "/token" },
+		"no host":             func(o *OAuthBundle) { o.TokenEndpoint = "https:///token" },
+		"http resource":       func(o *OAuthBundle) { o.Resource = "http://mcp.example.org/mcp" },
+		"resource no host":    func(o *OAuthBundle) { o.Resource = "https:///mcp" },
+	} {
+		c := bundle("https://as.example.org", "a", time.Now())
+		mutate(c.OAuth)
+		if _, err := Validate("notion", c); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	c := bundle("https://as.example.org", "a", time.Now())
+	c.OAuth.Resource = ""
+	if _, err := Validate("notion", c); err != nil {
+		t.Errorf("an empty resource is allowed: %v", err)
+	}
+}

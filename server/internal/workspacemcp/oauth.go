@@ -94,6 +94,11 @@ func (r *refresher) token(ctx context.Context, rejected string) (string, error) 
 	o.ExpiresAt = t.ExpiresAt(r.now())
 	c.OAuth = &o
 	if err := r.save(ctx, c, revision); err != nil {
+		// The vendor may already have rotated the refresh token. If an owner reconnected meanwhile, their fresh
+		// sign-in supersedes ours; use it. Otherwise report the failure.
+		if cur, rev, reconnect, lerr := r.load(ctx); lerr == nil && !reconnect && rev != revision && cur.OAuth != nil && cur.OAuth.ExpiresAt.Sub(r.now()) > refreshWindow {
+			return cur.OAuth.AccessToken, nil
+		}
 		return "", ErrBroker
 	}
 	return o.AccessToken, nil

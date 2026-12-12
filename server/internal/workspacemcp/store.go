@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -79,6 +80,9 @@ func Validate(name string, c Config) (string, error) {
 		if c.URL == "" || c.Command != "" || hasHeader(c.Headers, "Authorization") || o.TokenEndpoint == "" || o.ClientID == "" || o.AccessToken == "" {
 			return "", ErrOAuthShape
 		}
+		if !httpsEndpoint(o.TokenEndpoint) || (o.Resource != "" && !httpsEndpoint(o.Resource)) {
+			return "", ErrOAuthShape
+		}
 	}
 	pc := pack.Connector{URL: c.URL, Env: c.Env}
 	transport := "url"
@@ -93,6 +97,20 @@ func Validate(name string, c Config) (string, error) {
 		return "", ErrInvalid
 	}
 	return transport, nil
+}
+
+// httpsEndpoint reports whether raw is an absolute https URL with a host.
+func httpsEndpoint(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Host != ""
+}
+
+// pluginOnly rejects the fields only a plugin connection may carry.
+func pluginOnly(c Config) error {
+	if c.OAuth != nil || strings.TrimSpace(c.Tenant) != "" {
+		return ErrInvalid
+	}
+	return nil
 }
 func resource(id uuid.UUID) string { return "mcp-servers/" + id.String() }
 func (s *Service) seal(ws, id uuid.UUID, c Config) ([]byte, error) {
@@ -174,6 +192,9 @@ func (s *Service) List(ctx context.Context, ws, user uuid.UUID) ([]Summary, erro
 }
 func (s *Service) Create(ctx context.Context, ws, user uuid.UUID, name string, c Config) (Summary, error) {
 	var out Summary
+	if err := pluginOnly(c); err != nil {
+		return out, err
+	}
 	name = strings.TrimSpace(name)
 	transport, err := Validate(name, c)
 	if err != nil {
@@ -201,6 +222,9 @@ func (s *Service) Update(ctx context.Context, ws, user, id uuid.UUID, expected i
 	var out Summary
 	if expected < 1 {
 		return out, ErrInvalid
+	}
+	if err := pluginOnly(c); err != nil {
+		return out, err
 	}
 	name = strings.TrimSpace(name)
 	transport, err := Validate(name, c)
