@@ -2,6 +2,7 @@ import type { MetadataRoute } from 'next';
 import { articles } from './docs/content';
 import { compareIndex, comparisons } from './compare/content';
 import { guides, guidesIndex } from './guides/content';
+import { listings, tabs, updatedAt } from './plugins/content';
 import { absoluteUrl } from '../seo';
 
 export const dynamic = 'force-static';
@@ -22,5 +23,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: absoluteUrl('/guides/'), lastModified: guidesIndex.modified },
     ...Object.entries(guides).map(([slug, item]) => ({ url: absoluteUrl(`/guides/${slug}/`), lastModified: item.modified })),
   ];
-  return [...paths.map(path => ({ url: absoluteUrl(path) })), ...compare, ...guidePages];
+  // The 4 plugin index pages and the 216 detail pages all carry the date the catalog was last updated.
+  const pluginPages = [
+    ...tabs.map(tab => ({ url: absoluteUrl(tab.path), lastModified: updatedAt })),
+    ...tabs.flatMap(tab => listings(tab.id).map(item => ({ url: absoluteUrl(item.path), lastModified: updatedAt }))),
+  ];
+  return [...paths.map(path => ({ url: absoluteUrl(path) })), ...compare, ...guidePages, ...pluginPages];
 }

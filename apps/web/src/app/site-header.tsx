@@ -1,16 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { AppWindow, ArrowRight, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { comparisons } from './compare/content';
 import { guides } from './guides/content';
 import { guideIcons } from './guides/icons';
+import { glyphs } from './plugins/icons';
+import { pluginNav } from './plugins/nav';
 
 type NavRow = { href: string; mark: React.ReactNode; name: string; small: string };
 
-// The Compare and Guides dropdowns share this: the open and close, hover delay, Escape and `inert` behaviour are
-// one piece of code. Plugins is a label only until its page exists.
+// The Guides, Compare and Plugins dropdowns share this: the open and close, hover delay, Escape and `inert` behaviour
+// are one piece of code.
 function NavDropdown({ id, label, rows, note, all }: { id: string; label: string; rows: NavRow[]; note: string; all: { href: string; text: string } }) {
   const [open, setOpen] = useState(false);
   const item = useRef<HTMLLIElement>(null);
@@ -67,6 +69,12 @@ const compareRows: NavRow[] = Object.entries(comparisons).map(([slug, comparison
   href: `/compare/${slug}/`, mark: <img src={comparison.icon} width="20" height="20" alt=""/>, name: comparison.name, small: 'vs. Lykeion',
 }));
 
+const pluginMarks = { ...glyphs, apps: AppWindow };
+const pluginRows: NavRow[] = pluginNav.map((row) => {
+  const Icon = pluginMarks[row.id];
+  return { href: row.href, mark: <Icon size={20} aria-hidden="true"/>, name: row.name, small: row.small };
+});
+
 export default function SiteHeader({ cta = '/app/#/signin' }: { cta?: string }) {
   const [stuck, setStuck] = useState(false);
   useEffect(() => {
@@ -82,7 +90,7 @@ export default function SiteHeader({ cta = '/app/#/signin' }: { cta?: string }) 
       <nav className="site-nav" aria-label="Primary navigation"><ul className="site-nav-track">
         <NavDropdown id="guides" label="Guides" rows={guideRows} note="Plain answers on AI agents in science." all={{ href: '/guides/', text: 'All guides' }}/>
         <NavDropdown id="compare" label="Compare" rows={compareRows} note="How Lykeion differs from other research tools." all={{ href: '/compare/', text: 'All comparisons' }}/>
-        <li className="site-nav-static">Plugins</li>
+        <NavDropdown id="plugins" label="Plugins" rows={pluginRows} note="Everything your agents can use." all={{ href: '/plugins/', text: 'All plugins' }}/>
         <li className="site-nav-link"><Link className="site-nav-trigger" href="/#pricing">Pricing</Link></li>
       </ul></nav>
       <div className="nav-actions"><a className="nav-github" href="https://github.com/lykeion-tech/lykeion" aria-label="Lykeion on GitHub"><img src="/github.svg" width="28" height="28" alt=""/></a><a className="nav-download" href="/download/">Download</a><a className="pill primary" href={cta}>Get started</a></div>

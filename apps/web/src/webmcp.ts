@@ -36,6 +36,7 @@ function text(input: Json, key: string) {
 const docsUrl = (slug: string) => absoluteUrl(`/docs/${slug}/`);
 const compareUrl = (slug: string) => absoluteUrl(`/compare/${slug}/`);
 const guideUrl = (slug: string) => absoluteUrl(`/guides/${slug}/`);
+const pluginTabs = ['teams', 'skills', 'connectors', 'apps'] as const;
 
 const readOnly = { readOnlyHint: true } as const;
 
@@ -169,6 +170,30 @@ export const webMcpTools: WebMcpTool[] = [
         faq: item.faq.map(([question, answer]) => ({ question, answer })),
         sources: item.sources.map(s => ({ label: s.label, url: s.url, checked: s.checked, supports: s.supports })),
       });
+    },
+  },
+  {
+    name: 'list_plugins',
+    title: 'List Lykeion plugins',
+    description: 'List the Teams, Skills, Connectors and research apps that Lykeion agents can use. Filter by category or by words in the name, summary or creator. Returns each match with its name, tagline and link.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tab: { type: 'string', enum: [...pluginTabs], description: 'Which list to read.' },
+        category: { type: 'string', description: 'Only entries in this category, for example "Storage".' },
+        q: { type: 'string', description: 'Only entries whose name, summary or creator contains this text.' },
+      },
+      required: ['tab'],
+    },
+    annotations: readOnly,
+    async execute(input) {
+      const tab = pluginTabs.find(t => t === input.tab);
+      if (!tab) throw new Error('tab must be one of ' + pluginTabs.join(', ') + '.');
+      const [{ listings }, { filterListings }] = await Promise.all([import('./app/plugins/content'), import('./app/plugins/listing')]);
+      const category = typeof input.category === 'string' ? input.category : '';
+      const q = typeof input.q === 'string' ? input.q : '';
+      const matches = filterListings(listings(tab), q, category);
+      return result({ tab, total: matches.length, plugins: matches.map(m => ({ slug: m.slug, name: m.name, tagline: m.summary, category: m.category, url: absoluteUrl(m.path) })) });
     },
   },
   {
