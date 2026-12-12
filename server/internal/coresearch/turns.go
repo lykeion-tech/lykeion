@@ -103,7 +103,13 @@ func enqueueTurn(ctx context.Context, tx *store.Tx, runs *service.AgentRuns, cha
 		}
 		researcherContext = fence.Researcher(researcher.Name, user.String())
 	}
-	prompt := Prompt(PromptIn{ResearchDirectory: researchDirectory, ResearcherContext: researcherContext, Capabilities: capabilities, Selection: selection, ProjectName: p.Name, Files: rows, Mode: chat.Mode, Message: body, History: history, Environment: env, Queued: active > 0})
+	nameChat := false
+	if len(history) == 0 {
+		if nameChat, err = tx.Q.CoresearchChatIsAristotle(ctx, db.CoresearchChatIsAristotleParams{WorkspaceID: tx.WS, ChatID: chat.ID}); err != nil {
+			return zero, err
+		}
+	}
+	prompt := Prompt(PromptIn{NameChat: nameChat, ResearchDirectory: researchDirectory, ResearcherContext: researcherContext, Capabilities: capabilities, Selection: selection, ProjectName: p.Name, Files: rows, Mode: chat.Mode, Message: body, History: history, Environment: env, Queued: active > 0})
 	if instructions != "" {
 		prompt = "Agent instructions:\n" + instructions + "\n\n" + prompt
 	}
@@ -155,6 +161,7 @@ func (s *Service) OnSettlement(next func(context.Context, service.Settlement) er
 			}
 			return nil
 		}
+		var settled []db.SettleCoresearchRow
 		err := s.Store.Maintenance(ctx, func(tx *store.Tx) error {
 			if err := tx.Workspace(ctx, n.AgentRun.WorkspaceID); err != nil {
 				return err
@@ -163,6 +170,7 @@ func (s *Service) OnSettlement(next func(context.Context, service.Settlement) er
 				return err
 			}
 			rows, err := tx.Q.SettleCoresearch(ctx, n.ID)
+			settled = rows
 			if err != nil {
 				return err
 			}
@@ -179,6 +187,11 @@ func (s *Service) OnSettlement(next func(context.Context, service.Settlement) er
 		var chat db.CoresearchChat
 		if n.AgentRun.RequesterID == nil {
 			return nil
+		}
+		if len(settled) > 0 {
+			if err = s.applyChatTitle(ctx, n.AgentRun.WorkspaceID, *n.AgentRun.RequesterID, n.ID, settled[0]); err != nil {
+				return err
+			}
 		}
 		err = s.Store.InWorkspace(ctx, n.AgentRun.WorkspaceID, *n.AgentRun.RequesterID, func(tx *store.Tx) error {
 			var e error
@@ -222,4 +235,60 @@ func (s *Service) OnSettlement(next func(context.Context, service.Settlement) er
 		return err
 
 	}
+}
+
+// applyChatTitle removes the agent's chat-title block from its reply and,
+// unless the researcher renamed the conversation, uses it as the title.
+func (s *Service) applyChatTitle(ctx context.Context, ws, owner, run uuid.UUID, m db.SettleCoresearchRow) error {
+	return s.Store.InWorkspace(ctx, ws, owner, func(tx *store.Tx) error {
+		c, err := tx.Q.GetCoresearchConversationForChat(ctx, m.ChatID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		messages, err := tx.Q.CoresearchRunMessages(ctx, &run)
+		if err != nil {
+			return err
+		}
+		var turn, reply *db.CoresearchMessage
+		for i := range messages {
+			switch messages[i].Kind {
+			case "turn":
+				turn = &messages[i]
+			case "reply":
+				reply = &messages[i]
+			}
+		}
+		if reply == nil {
+			return nil
+		}
+		title, rest, ok := ParseChatTitle(reply.Body)
+		if !ok {
+			return nil
+		}
+		if err = tx.Q.SetCoresearchMessageBody(ctx, db.SetCoresearchMessageBodyParams{ID: reply.ID, Body: rest}); err != nil {
+			return err
+		}
+		if err = tx.Emit(ctx, "coresearch.message.created", nil, store.System, map[string]any{"project_id": m.ProjectID, "chat_id": m.ChatID, "message_id": reply.ID}); err != nil {
+			return err
+		}
+		if turn == nil || c.Title != FirstTurnTitle(turn.Body) {
+			return nil
+		}
+		if _, err = tx.Q.UpdateCoresearchConversation(ctx, db.UpdateCoresearchConversationParams{ID: c.ID, Title: title, ResearchID: c.ResearchID, PinnedAt: c.PinnedAt, ArchivedAt: c.ArchivedAt}); err != nil {
+			return err
+		}
+		p, err := tx.Q.LockCoresearchProject(ctx, db.LockCoresearchProjectParams{WorkspaceID: ws, ID: c.ProjectID})
+		if err != nil {
+			return err
+		}
+		if p.Name == c.Title {
+			if _, err = tx.Q.RenameCoresearchProject(ctx, db.RenameCoresearchProjectParams{WorkspaceID: ws, ID: p.ID, Name: title}); err != nil {
+				return err
+			}
+		}
+		return tx.EmitPrivate(ctx, owner, "coresearch.conversation.updated", store.System, map[string]uuid.UUID{"project_id": c.ProjectID})
+	})
 }

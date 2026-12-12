@@ -33,7 +33,7 @@ const providers = [
     <p class="sign-in-title">Check provider sign-in in your terminal</p>
     <p v-for="provider in providers" :key="provider.id">
       For {{ provider.name }}, run <code>{{ provider.status }}</code> to check or
-      <code>{{ provider.login }}</code> to sign in.
+      <code>{{ provider.login }}</code> to sign in.<br />
       <a :href="provider.reference" target="_blank" rel="noopener noreferrer"
         >{{ provider.name }} command reference</a
       >

@@ -361,13 +361,13 @@ it('does not open a page that was asked for another workspace', async () => {
 
 it('hides the page while plans are off', async () => {
   const off = await mount(SettingsView, { on: false }, { props: { section: 'plan' } });
-  expect(buttons(off.root)).not.toContain('Plan');
+  expect(buttons(off.root)).not.toContain('Billing');
   expect(textOf(off.root)).toContain('Personal information');
   const on = await mount(SettingsView, base, { props: { section: 'plan' } });
-  expect(buttons(on.root)).toContain('Plan');
+  expect(buttons(on.root)).toContain('Billing');
   expect(textOf(on.root)).not.toContain('Personal information');
   expect(textOf(on.root)).toContain('Lab A workspace');
-  expect(all(on.root).some((n) => n.tag === 'h2' && textOf(n) === 'Plan')).toBe(true);
+  expect(all(on.root).some((n) => n.tag === 'h2' && textOf(n) === 'Billing')).toBe(true);
 });
 
 it('treats a server without plans as off', async () => {

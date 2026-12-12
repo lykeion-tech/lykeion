@@ -301,7 +301,7 @@ Confirm success in the invitations list, then check membership after acceptance.
 
 Open the colleague's workspace access section to inspect available role controls. Ownership changes require an owner. The application protects the last owner from leaving the workspace. Give each colleague only the role their work needs.
 
-Everyone in a workspace can see its plan and how many people it holds in **Settings → Plan**. Only owners see prices and billing, buy, change or cancel a plan, and turn [Jev](/docs/jev/) on or off.
+Everyone in a workspace can see its plan and how many people it holds in **Settings → Billing**. Only owners see prices and billing, buy, change or cancel a plan, and turn [Jev](/docs/jev/) on or off.
 
 If a control is absent, first check your role and selected workspace. A failed access change must be resolved before assuming the displayed permissions have changed. Ask an owner when you cannot complete the action yourself.
 
@@ -1040,11 +1040,11 @@ Agents carry out the work in a study; Jev helps review research items before con
 Jev is run by TypeSafe. It reviews a study under one of two keys:
 
 - **Your own TypeSafe key,** on any plan. Save it in **Settings → API Tokens**. It is stored encrypted on the server, sent only to TypeSafe, and used for the studies you own.
-- **Lykeion's key,** in a Lab or Enterprise workspace. An owner turns on **Jev** in **Settings → Plan**. Jev then reviews every study in the workspace whose owner saved no key. The study content under review, including attached images, is sent to TypeSafe in the United States. An owner can turn it off at any time, and no further requests are sent.
+- **Lykeion's key,** in a Lab or Enterprise workspace. An owner turns on **Jev** in **Settings → Billing**. Jev then reviews every study in the workspace whose owner saved no key. The study content under review, including attached images, is sent to TypeSafe in the United States. An owner can turn it off at any time, and no further requests are sent.
 
 Your own key always comes first when you saved one. Everyone in the workspace can see whether Jev is on.
 
-Lykeion's key covers 5,000 requests per workspace per calendar month, in UTC. Owners see how many are used in **Settings → Plan**. When they run out, the owner of each study approves its stages, as without a key, until the next month starts. The decision says so and gives the date. Requests on your own key are not counted.
+Lykeion's key covers 5,000 requests per workspace per calendar month, in UTC. Owners see how many are used in **Settings → Billing**. When they run out, the owner of each study approves its stages, as without a key, until the next month starts. The decision says so and gives the date. Requests on your own key are not counted.
 
 ## When Jev does not judge the work
 
