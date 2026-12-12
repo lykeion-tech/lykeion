@@ -117,6 +117,10 @@ const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\
   border: 1px solid var(--border);
   border-radius: 10px;
 }
+.search:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
 .search input {
   flex: 1;
   min-width: 0;
@@ -172,11 +176,16 @@ a.name {
   border-radius: 50%;
   background: currentColor;
 }
-.status[data-status='connected'] {
-  color: #1a7f4b;
-}
+/* Text stays on theme tokens for contrast; only the dot carries the status colour. */
+.status[data-status='connected'],
 .status[data-status='needs_reconnect'] {
-  color: #b7791f;
+  color: var(--text);
+}
+.status[data-status='connected'] .dot {
+  background: #1a7f4b;
+}
+.status[data-status='needs_reconnect'] .dot {
+  background: #d97706;
 }
 .empty {
   color: var(--muted);
