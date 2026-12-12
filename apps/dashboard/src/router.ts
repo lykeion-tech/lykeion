@@ -25,13 +25,13 @@ import LabChartView from './features/lab-chart/LabChartView.vue';
 import TeamsView from './features/teams/TeamsView.vue';
 import TeamDetail from './features/teams/TeamDetail.vue';
 import TeamForm from './features/teams/TeamForm.vue';
-import WorkflowsView from './features/workflows/WorkflowsView.vue';
-import WorkflowDetail from './features/workflows/WorkflowDetail.vue';
+import MachinesView from './features/machines/MachinesView.vue';
 import SettingsView from './features/workspace/SettingsView.vue';
 import SignInView from './features/workspace/SignInView.vue';
 import AcceptInvite from './features/workspace/AcceptInvite.vue';
 import SlackLinkView from './features/workspace/SlackLinkView.vue';
 import OnboardingView from './features/workspace/OnboardingView.vue';
+import { legacyMachinesTarget } from './lib/machines-link';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -190,17 +190,6 @@ const routes: RouteRecordRaw[] = [
     meta: { page: 'teams', title: 'Teams', ownHeader: true },
   },
   {
-    path: '/workflows',
-    component: WorkflowsView,
-    meta: { page: 'workflows', title: 'Workflows' },
-  },
-  {
-    path: '/workflows/:slug',
-    component: WorkflowDetail,
-    props: true,
-    meta: { page: 'workflows', title: 'Workflows', ownHeader: true },
-  },
-  {
     path: '/lab-chart',
     component: LabChartView,
     meta: { page: 'lab-chart', title: 'Lykeion' },
@@ -217,13 +206,9 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/machines/:machineId?',
-    redirect: (route) => ({
-      path: '/settings',
-      query: {
-        tab: 'machines',
-        ...(param(route, 'machineId') ? { machine: param(route, 'machineId') } : {}),
-      },
-    }),
+    component: MachinesView,
+    props: (route) => ({ machineId: param(route, 'machineId') }),
+    meta: { page: 'machines', title: 'Machines' },
   },
   {
     path: '/settings/:section?',
@@ -231,7 +216,6 @@ const routes: RouteRecordRaw[] = [
     meta: { page: 'settings', title: 'Settings' },
     props: (route) => ({
       section: String(route.query.tab || param(route, 'section') || 'profile'),
-      machineId: typeof route.query.machine === 'string' ? route.query.machine : undefined,
     }),
   },
   { path: '/:pathMatch(.*)*', redirect: '/coresearch' },
@@ -239,6 +223,13 @@ const routes: RouteRecordRaw[] = [
 
 // Case-sensitive so a miscased path is an unknown path.
 export const router = createRouter({ history: createWebHashHistory(), routes, sensitive: true });
+
+// Old Settings → Machines links, including same-route query changes that skip beforeEnter.
+router.beforeEach((to) =>
+  to.meta.page === 'settings'
+    ? (legacyMachinesTarget(param(to, 'section'), to.query) ?? true)
+    : true,
+);
 
 registerDraftNavigation(router);
 registerLastPage(router);

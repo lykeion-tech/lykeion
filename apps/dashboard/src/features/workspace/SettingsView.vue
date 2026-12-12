@@ -7,7 +7,6 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { themes } from '../../theme';
 import Icon from '../../ui/Icon.vue';
 import StoragePanel from './settings/StoragePanel.vue';
-import MachinesView from '../machines/MachinesView.vue';
 import UpdatesView from './UpdatesView.vue';
 import AnalyticsPanel from './settings/AnalyticsPanel.vue';
 import ResearchProfilePanel from './settings/ResearchProfilePanel.vue';
@@ -29,8 +28,7 @@ import { notify } from '../../state/notice';
 import { usePreferences } from '../../state/preferences';
 
 const router = useRouter();
-const props = defineProps<{ section: string; machineId?: string }>();
-const machinePanel = ref<InstanceType<typeof MachinesView>>();
+const props = defineProps<{ section: string }>();
 const client = useQueryClient();
 const me = useMe();
 const workspace = useWorkspace();
@@ -89,7 +87,6 @@ const groups = computed(() =>
       id: 'connections',
       title: 'Connections',
       items: [
-        { id: 'machines', label: 'Machines', icon: 'monitor' },
         { id: 'communication', label: 'Communication', icon: 'chat' },
         { id: 'code', label: 'Code', icon: 'code' },
       ],
@@ -104,7 +101,6 @@ const titles: Record<string, string> = {
   shortcuts: 'Keyboard shortcuts',
   tokens: 'API Tokens',
   storage: 'Storage',
-  machines: 'Machines',
   updates: 'Updates',
   general: 'General',
   plan: 'Billing',
@@ -431,13 +427,6 @@ async function copySlug() {
       >
         <header v-if="section !== 'skills' && section !== 'connectors'" class="settings-heading">
           <h2>{{ titles[section] ?? 'Settings' }}</h2>
-          <button
-            v-if="section === 'machines' && !machineId"
-            class="button primary settings-heading-action"
-            @click="machinePanel?.openAdd()"
-          >
-            <Icon name="plus" />Add a machine
-          </button>
           <span
             v-if="['general', 'plan', 'communication', 'code'].includes(section)"
             class="scope-badge"
@@ -448,12 +437,6 @@ async function copySlug() {
 
         <ShortcutReference v-if="section === 'shortcuts'" />
         <StoragePanel v-else-if="section === 'storage'" />
-        <MachinesView
-          v-else-if="section === 'machines'"
-          ref="machinePanel"
-          :machine-id="machineId"
-          embedded
-        />
         <UpdatesView v-else-if="section === 'updates'" />
         <SkillPanel v-else-if="section === 'skills'" />
         <ConnectorPanel v-else-if="section === 'connectors'" />

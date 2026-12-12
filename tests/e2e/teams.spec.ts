@@ -35,8 +35,8 @@ test('the sidebar shows the final IT Department order', async ({ page }) => {
   expect(
     names
       .map((name) => name.trim())
-      .filter((name) => ['Teams', 'Agents', 'Autoresearch'].includes(name)),
-  ).toEqual(['Autoresearch', 'Teams', 'Agents']);
+      .filter((name) => ['Teams', 'Machines', 'Agents', 'Autoresearch'].includes(name)),
+  ).toEqual(['Autoresearch', 'Teams', 'Machines', 'Agents']);
   await expect(nav.getByText('IT Department', { exact: true })).toBeVisible();
   await nav.getByRole('link', { name: 'Teams', exact: true }).click();
   await expect(page).toHaveURL(/#\/teams$/);

@@ -10,7 +10,6 @@ const screens = {
   erosion: { label: 'How sensitive is trail erosion to rainfall intensity?', image: '/demo-preview/study4.webp' },
   replication: { label: 'Does a cooling estimate survive a held-out block?', image: '/demo-preview/study5.webp' },
   myStudies: { label: 'My Studies', image: '/demo-preview/demo-my-studies.webp' },
-  workflows: { label: 'Workflows', image: '/demo-preview/demo-workflows.webp' },
   projects: { label: 'Projects', image: '/demo-preview/demo-projects.webp' },
   project: { label: 'Urban Climate Lab', image: '/demo-preview/demo-project.webp' },
   decisions: { label: 'Decisions', image: '/demo-preview/demo-decisions.webp' },
@@ -29,7 +28,6 @@ type Hotspot = { label: string; to: Screen; x: number; y: number; width: number;
 const navigation: Hotspot[] = [
   { label: 'Open Lykeion lab', to: 'lab', x: 42, y: 67, width: 68, height: 23 },
   { label: 'Open My Studies', to: 'myStudies', x: 10, y: 215, width: 199, height: 32 },
-  { label: 'Open Workflows', to: 'workflows', x: 10, y: 451, width: 199, height: 32 },
   { label: 'Open Studies board', to: 'board', x: 10, y: 284, width: 199, height: 32 },
   { label: 'Open Projects', to: 'projects', x: 10, y: 316, width: 199, height: 32 },
   { label: 'Open Colleagues', to: 'colleagues', x: 10, y: 348, width: 199, height: 32 },

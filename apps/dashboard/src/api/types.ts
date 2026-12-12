@@ -284,8 +284,6 @@ export interface Card {
   role: string; // GET /api/cards only; '' when no run is queued, dispatched or running
   waiting?: string; // GET /api/cards only; as AgentRun.waiting for the card's waiting run
   pack_id: string | null;
-  workflow?: string | null;
-  workflow_release?: string | null;
   block_kind: BlockKind;
   // Why a study held outside a low score waits for its owner; empty or absent otherwise.
   hold_text?: string;
@@ -884,27 +882,6 @@ export interface AffectedMachineRun {
   study_title: string;
   colleague: string;
 }
-
-export type WorkflowSummary = {
-  slug: string;
-  name: string;
-  domain: string;
-  field: string;
-  subfield: string;
-  description: string;
-  tags: string[];
-  authors: { name: string; organization: string }[];
-  experience: string;
-  expert_hours: number;
-  agent_budget_sec: number;
-  cpus: number;
-  memory_mb: number;
-};
-export type WorkflowDetail = WorkflowSummary & {
-  files: { path: string; size: number; embedded: boolean }[];
-  readme: string;
-  instruction: string;
-};
 
 export interface LabChat {
   id: string;

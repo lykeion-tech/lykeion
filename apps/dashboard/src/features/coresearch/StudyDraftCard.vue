@@ -30,7 +30,7 @@ function review() {
   const assignment = team.value
     ? { type: 'team' as const, teams: { [props.draft.stage]: team.value.id } }
     : undefined;
-  openComposer(assignment, props.researchId ?? undefined, undefined, props.draft);
+  openComposer(assignment, props.researchId ?? undefined, props.draft);
 }
 
 async function start() {

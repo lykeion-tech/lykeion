@@ -60,7 +60,7 @@ Sign in and follow onboarding. Add your research profile after Welcome, then cho
 
 ## 2. Connect a machine
 
-Use the [download page](/download/) to install the desktop app, which includes the daemon. Sign in to your lab account and install and sign in to a supported agent CLI (Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent) on that computer. For a remote computer, use the prebuilt CLI instructions on the same page, choose your workspace and start the daemon. Linux also needs bubblewrap. Open Settings → Connections → Machines to confirm the computer and intended runtime are online. See [connect a machine](/docs/connect-machine/) for the complete setup.
+Use the [download page](/download/) to install the desktop app, which includes the daemon. Sign in to your lab account and install and sign in to a supported agent CLI (Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent) on that computer. For a remote computer, use the prebuilt CLI instructions on the same page, choose your workspace and start the daemon. Linux also needs bubblewrap. Open the Machines page to confirm the computer and intended runtime are online. See [connect a machine](/docs/connect-machine/) for the complete setup.
 
 ## 3. Create the study
 
@@ -94,7 +94,7 @@ Before assigning research, separate the question you want answered from the soft
 1. Choose a **workspace**, the shared context for your lab's studies, colleagues and configuration.
 2. Create a **study**, a question or task with a description, assignee and stage scope.
 3. Assign an **agent**, a configured research role, or a **Team**, a coordinated group for a stage.
-4. Open Settings → Connections → Machines to confirm the runtime needed by your agent or Team is online. A **machine** is the computer exposing those runtimes; a **run** records one execution attempt.
+4. Open the Machines page to confirm the runtime needed by your agent or Team is online. A **machine** is the computer exposing those runtimes; a **run** records one execution attempt.
 5. Inspect the resulting activity, hand-ins, files, notebook records and review.
 
 A machine can expose more than one runtime. An agent's identity is reusable across work; its individual runs have their own progress and errors.
@@ -105,7 +105,7 @@ The stage vocabulary is Grounding, Hypotheses, Experimentation and Validation. A
 
 ## Add reusable support
 
-Skills carry working instructions and supporting material. Connectors provide access to configured tools or data sources. Workflows package a specific experimental task. Aristotle helps you ask about workspace material and follow evidence. These serve different purposes; adding a skill does not connect a machine or supply database credentials.
+Skills carry working instructions and supporting material. Connectors provide access to configured tools or data sources. Aristotle helps you ask about workspace material and follow evidence. These serve different purposes; adding a skill does not connect a machine or supply database credentials.
 
 ## Check your understanding
 
@@ -174,7 +174,7 @@ This capture shows the setup form, before submitting another workspace. Existing
 
 ## 2. Connect execution
 
-Install the desktop app from the [download page](/download/) for your own computer, or follow its prebuilt CLI instructions for a remote macOS / Linux machine. Install and sign in to a supported agent CLI there (see [connect a machine](/docs/connect-machine/) for the list); Linux also needs bubblewrap. For the CLI, sign in to Lykeion, choose your workspace and start the daemon. Then open Settings → Connections → Machines to check runtime availability. See [connect a machine](/docs/connect-machine/) for the steps; the source-build dialog is an alternative. Keep credentials in the terminal flow; do not paste them into a study.
+Install the desktop app from the [download page](/download/) for your own computer, or follow its prebuilt CLI instructions for a remote macOS / Linux machine. Install and sign in to a supported agent CLI there (see [connect a machine](/docs/connect-machine/) for the list); Linux also needs bubblewrap. For the CLI, sign in to Lykeion, choose your workspace and start the daemon. Then open the Machines page to check runtime availability. See [connect a machine](/docs/connect-machine/) for the steps; the source-build dialog is an alternative. Keep credentials in the terminal flow; do not paste them into a study.
 
 [![Actual Claude Code and Codex runtime rows marked Online](/docs/machine-runtimes-detail.jpg)](/docs/machine-runtimes.jpg)
 
@@ -187,7 +187,7 @@ Check that the desired runtime is online and usable. A machine's presence in the
 1. Open Studies and create a study.
 2. Use the example question as the title. In the description, request citations, competing explanations and a list of inaccessible sources.
 3. Choose an appropriate agent or Team and review the stage scope. For your first exercise you can keep the scope bounded to Grounding.
-4. Check the assignee, stage scope and required inputs, then select Create study. Check a bound machine in the agent configuration, or availability in Settings → Connections → Machines; the manual study composer has no machine selector.
+4. Check the assignee, stage scope and required inputs, then select Create study. Check a bound machine in the agent configuration, or availability on the Machines page; the manual study composer has no machine selector.
 5. Record the resulting study identifier so you can return to it.
 
 Use [studies](/docs/studies/) for assignment details and [Teams](/docs/teams/) for coordinated stage work.
@@ -202,7 +202,7 @@ The demonstration produced real hand-ins, but scoring was unavailable. This is a
 
 ## 5. Review results
 
-When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies, Workflow runs and older studies without a report do not show it. The local demonstration studies are waiting for scoring, so they do not yet have a finished report. Report access is described from the implementation; it was not verified live for these studies.
+When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies and older studies without a report do not show it. The local demonstration studies are waiting for scoring, so they do not yet have a finished report. Report access is described from the implementation; it was not verified live for these studies.
 
 Read the hand-in and follow its source references. Compare the answer with your requested scope. Open Files for produced artifacts, Notebook for recorded computations and Review for available checks and their explanations. These surfaces can be empty when that kind of record has not been produced.
 
@@ -337,7 +337,7 @@ To add a study to a workspace project, open the card's three-dot menu and choose
 
 Open **New study**, describe the work, and choose one agent or Team. Set its stage if prompted, and optionally select a project. Select **To-do** from the stage picker. **Create To-do** shares the proposal with the workspace. Open the proposal to edit it. **Close** saves valid edits, and **Start study** saves them and starts work. Workspace members can use **Add to project** or **Delete** in the three-dot menu on any To-do or study.
 
-Board and List show To-do, Grounding, Hypotheses, Experimentation, Validation, Done and Blocked in that order. **My Studies** shows your proposals. A project's Studies tab shows the proposals linked to it. Use **Create study** for attachments, dates, workflows or a scope covering multiple stages.
+Board and List show To-do, Grounding, Hypotheses, Experimentation, Validation, Done and Blocked in that order. **My Studies** shows your proposals. A project's Studies tab shows the proposals linked to it. Use **Create study** for attachments, dates or a scope covering multiple stages.
 
 ## Follow and steer work
 
@@ -452,7 +452,7 @@ The example shows a Searcher hand-in. Grounding scoring was unavailable, so this
 
 ## Open a final report
 
-When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies, Workflow runs and older studies without a report do not show it. The local demonstration studies are waiting for scoring, so they do not yet have a finished report. Report access is described from the implementation; it was not verified live for these studies.
+When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies and older studies without a report do not show it. The local demonstration studies are waiting for scoring, so they do not yet have a finished report. Report access is described from the implementation; it was not verified live for these studies.
 
 ## Inspect recorded output files
 
@@ -476,38 +476,6 @@ You are ready to use an output when you can locate it, trace its relevant eviden
 `,
   },
   {
-    slug: 'workflows',
-    title: 'Workflows',
-    description:
-      'Inspect a packaged experimental workflow and start a study with the inputs it requires.',
-    section: 'Research',
-    markdown: `# Workflows
-
-A workflow packages instructions and files for a particular experimental task. Lykeion's workflows are ported from [Terminal-Bench-Science](https://github.com/harbor-framework/terminal-bench-science). Use one when its documented inputs and purpose match your question. You need access to the workspace, the required input files and a suitable Experimentation agent on a usable machine.
-
-## Inspect before starting
-
-1. Open Workflows and select the relevant workflow.
-2. Read README for its purpose, facts and prerequisites.
-3. Open Instruction to inspect what the execution is asked to do.
-4. Browse Files and search for supporting material when needed.
-
-Check data requirements and expected outputs before assigning work. A workflow title is not enough to establish that your dataset or scientific question is appropriate.
-
-## Start a workflow study
-
-Choose Start study with this workflow. The study composer retains the selected workflow and uses Experimentation scope. Select a suitable agent, describe your task and attach the required input files. Wait for uploads to finish, then review and submit the study.
-
-The workflow creation path expects an individual agent rather than a Team assignment. If the composer drops an incompatible assignee, choose an Experimentation agent and check the remaining requirements. See [studies](/docs/studies/) and [agents](/docs/agents/).
-
-## Verify the output
-
-Open the created study and confirm that the workflow and inputs match your intent. Follow Activity for execution and inspect Files and Notebook for produced artifacts and computation. Read Review where available before using the outcome.
-
-If creation is disabled, check the selected agent and missing input files. If execution fails, preserve the specific error and inspect the machine and input compatibility before retrying. This guide explains the product flow; it does not certify any workflow's scientific suitability for a new dataset. Use [evidence and results](/docs/evidence-and-results/) to review the work.
-`,
-  },
-  {
     slug: 'agents',
     title: 'Agents',
     description:
@@ -525,7 +493,7 @@ An agent is a reusable research role with instructions and execution settings. I
 4. Open **Customize** under **Capabilities** to review the skills and connectors it can use.
 5. Check recent work, then choose it as the study assignee when its role matches the task.
 
-An agent with no stage needs an appropriate stage selection before stage-specific assignment can work. A workflow study requires an Experimentation agent. See [studies](/docs/studies/) and [workflows](/docs/workflows/).
+An agent with no stage needs an appropriate stage selection before stage-specific assignment can work. See [studies](/docs/studies/).
 
 ## Edit with a concrete purpose
 
@@ -570,7 +538,7 @@ After submission, inspect Activity to see the actual members' contributions and 
 
 Team skills provide reusable instructions; they do not supply credentials or create a connected runtime. If a needed capability is unavailable, inspect [skills](/docs/skills/), [connectors](/docs/connectors/) and the selected machine before retrying.
 
-You have a suitable assignment when the Team's stage and roles match the study and its first run produces an inspectable hand-in or a clear blocker. For a task designed around a packaged Experimentation workflow, follow [workflows](/docs/workflows/) and its individual-agent assignment requirements.
+You have a suitable assignment when the Team's stage and roles match the study and its first run produces an inspectable hand-in or a clear blocker.
 `,
   },
   {
@@ -658,7 +626,7 @@ Hermes Agent must be installed with its standard installer (the \`~/.hermes/herm
 
 1. Open the [download page](/download/) and choose the desktop app for your platform.
 2. Install it and sign in to your lab account. The app includes the agent daemon.
-3. Check Settings → Connections → Machines for this computer and its detected runtimes. Use its daemon controls to start execution when needed.
+3. Check the Machines page for this computer and its detected runtimes. Use its daemon controls to start execution when needed.
 4. Confirm that the intended agent runtime is online and healthy before assigning work.
 
 ## Connect a remote computer with the prebuilt CLI

@@ -5,6 +5,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import OnboardingView from '../workspace/OnboardingView.vue';
 import { createDaemonSession, daemonSessionKey } from '../../lib/daemon-session';
 import MachinesView from './MachinesView.vue';
+import { machinesPath } from '../../lib/machines-link';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { notice } from '../../state/notice';
@@ -99,7 +100,7 @@ async function mount(
   const app = createTreeApp({
     render: () =>
       options.machine
-        ? h(MachinesView, { machineId: id.value, embedded: true })
+        ? h(MachinesView, { machineId: id.value })
         : h(DaemonSettings, { machineId: id.value!, isOwner: own.value, accountId: 'owner' }),
   });
   if (options.machine) {
@@ -135,19 +136,15 @@ async function mount(
       routes: [{ path: '/:p(.*)*', component: { render: () => null } }],
     });
     await router.push({
-      path: '/settings',
-      query: {
-        tab: 'machines',
-        ...(id.value ? { machine: id.value } : {}),
-        ...(options.desktopProfile ? { desktopProfile: '1' } : {}),
-      },
+      path: machinesPath(id.value || undefined),
+      query: options.desktopProfile ? { desktopProfile: '1' } : {},
     });
     app.use(router);
     cleanups.push(
       watch(
-        () => router!.currentRoute.value.query.machine,
+        () => router!.currentRoute.value.path.match(/^\/machines\/([^/?]+)/)?.[1],
         (value) => {
-          id.value = typeof value === 'string' ? value : undefined;
+          id.value = value ? decodeURIComponent(value) : undefined;
         },
         { flush: 'sync' },
       ),
@@ -266,12 +263,12 @@ describe('Daemon settings mounted section', () => {
     });
     await vi.waitFor(() => expect(t.text()).toContain('This machine'));
     const link = all(t.root).find((n) => n.tag === 'a' && textOf(n).includes('This machine'))!;
-    expect(link.props.href).toContain('machine=local:placeholder');
+    expect(link.props.href).toContain('/machines/local%3Aplaceholder');
     expect(link.props.href).toContain('desktopProfile=1');
     expect(t.text()).not.toContain('0 runtimes');
     await t.router!.replace({
-      path: '/settings',
-      query: { tab: 'machines', machine: 'local:placeholder', desktopProfile: '1' },
+      path: machinesPath('local:placeholder'),
+      query: { desktopProfile: '1' },
     });
     t.id.value = 'local:placeholder';
     await nextTick();
@@ -289,7 +286,7 @@ describe('Daemon settings mounted section', () => {
     });
     await (find('Start').props.onClick as () => Promise<void>)();
     expect(t.bridge.start).toHaveBeenCalledTimes(1);
-    expect(t.router!.currentRoute.value.query.machine).not.toBe('new-id');
+    expect(t.router!.currentRoute.value.path).not.toBe('/machines/new-id');
     t.listener(snapshot({ daemonID: 'new-id' }));
     await nextTick();
     expect(t.text()).not.toContain('Computer not found');
@@ -310,7 +307,7 @@ describe('Daemon settings mounted section', () => {
         shared_with: [],
       },
     ]);
-    await vi.waitFor(() => expect(t.router!.currentRoute.value.query.machine).toBe('new-id'));
+    await vi.waitFor(() => expect(t.router!.currentRoute.value.path).toBe('/machines/new-id'));
     expect(t.router!.currentRoute.value.query.desktopProfile).toBeUndefined();
     expect(t.text()).not.toContain('Computer not found');
     expect(t.text()).toContain('1 runtime');
@@ -327,8 +324,8 @@ describe('Daemon settings mounted section', () => {
       expect(t.text()).not.toContain('This machine');
       expect(t.bridge.getPreferences).not.toHaveBeenCalled();
       await t.router!.replace({
-        path: '/settings',
-        query: { tab: 'machines', machine: 'local:placeholder', desktopProfile: '1' },
+        path: machinesPath('local:placeholder'),
+        query: { desktopProfile: '1' },
       });
       t.id.value = 'local:placeholder';
       await nextTick();
@@ -371,8 +368,8 @@ describe('Daemon settings mounted section', () => {
     await nextTick();
     expect(t.text()).toContain('This machine');
     await t.router!.replace({
-      path: '/settings',
-      query: { tab: 'machines', machine: 'local:placeholder', desktopProfile: '1' },
+      path: machinesPath('local:placeholder'),
+      query: { desktopProfile: '1' },
     });
     t.id.value = 'local:placeholder';
     await nextTick();
@@ -402,8 +399,8 @@ describe('Daemon settings mounted section', () => {
       expect(t.text()).not.toContain('desktop-profile');
       expect(t.button('Auto-start on launch').props.disabled).toBe(true);
       await t.router!.replace({
-        path: '/settings',
-        query: { tab: 'machines', machine: id, desktopProfile: '1' },
+        path: machinesPath(id),
+        query: { desktopProfile: '1' },
       });
       await nextTick();
       await vi.waitFor(() => expect(t.button('Auto-start on launch')?.props.disabled).toBe(false));

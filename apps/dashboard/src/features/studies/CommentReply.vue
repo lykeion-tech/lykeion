@@ -77,7 +77,7 @@ async function post(action: 'reopen' | 'redo') {
         type="button"
         class="text-button"
         :disabled="busy"
-        @click="openComposer(undefined, undefined, undefined, undefined, message)"
+        @click="openComposer(undefined, undefined, undefined, message)"
       >
         Start a follow-up study
       </button>

@@ -81,7 +81,6 @@ _Give every stage the right researchers, and every researcher the right tools._
 - **[Teams](https://app.lykeion.tech/docs/teams/) →** A leader and members for one stage. Four stage Teams ship with Lykeion; duplicate one to make it your own.
 - **[Skills](https://app.lykeion.tech/docs/skills/) →** Turn a research method, such as a literature screening procedure, into instructions every agent can reuse.
 - **[Connectors](https://app.lykeion.tech/docs/connectors/) →** Give agents access to scientific databases and tools, with credentials sealed on the server.
-- **[Workflows](https://app.lykeion.tech/docs/workflows/) →** Packaged experimental tasks, ported from [Terminal-Bench-Science](https://github.com/harbor-framework/terminal-bench-science).
 
 ## Hand off the work.
 
@@ -142,7 +141,7 @@ Use the [Lykeion CLI skill](https://github.com/lykeion-tech/lykeion-cli) to insp
 
 **1. Open a workspace.** Sign in and follow the laboratory onboarding. Create a workspace, or join your lab's, and keep the default laboratory for your first study.
 
-**2. Connect a machine.** Install the desktop app and sign in, or start the daemon with the CLI. On Linux, install bubblewrap too. Check **Settings → Machines** to confirm the computer and its agent CLI are online.
+**2. Connect a machine.** Install the desktop app and sign in, or start the daemon with the CLI. On Linux, install bubblewrap too. Check the **Machines** page to confirm the computer and its agent CLI are online.
 
 **3. Start a study.** Open **Studies**, create a study with a modest literature question (for example, _How does sleep affect memory consolidation?_), and assign it to the Grounding Team. Ask for a cited evidence summary.
 
@@ -180,18 +179,18 @@ To run each part yourself instead, follow [Run locally](#run-locally) below.
 
 Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have already installed and signed in to, and runs each one inside the operating system's sandbox.
 
-| Agent CLI      | Command    | Protocol                | macOS sandbox | Linux sandbox |
-| -------------- | ---------- | ----------------------- | ------------- | ------------- |
-| Claude Code    | `claude`   | Native                  | Seatbelt      | bubblewrap    |
-| Codex          | `codex`    | Native                  | Seatbelt      | bubblewrap    |
-| OpenCode       | `opencode` | Agent Client Protocol   | Seatbelt      | bubblewrap    |
-| Kimi Code      | `kimi`     | Agent Client Protocol   | Seatbelt      | bubblewrap    |
-| Kiro           | `kiro-cli` | Agent Client Protocol   | Seatbelt      | bubblewrap    |
-| Devin          | `devin`    | Agent Client Protocol   | Seatbelt      | bubblewrap    |
-| GitHub Copilot | `copilot`  | Agent Client Protocol   | Seatbelt      | bubblewrap    |
-| Antigravity    | `agy`      | Agent Client Protocol   | Seatbelt      | bubblewrap    |
-| Hermes Agent   | `hermes`   | Agent Client Protocol   | Seatbelt      | bubblewrap    |
-| Qwen Code      | `qwen`     | Agent Client Protocol   | Seatbelt      | bubblewrap    |
+| Agent CLI      | Command    | Protocol              | macOS sandbox | Linux sandbox |
+| -------------- | ---------- | --------------------- | ------------- | ------------- |
+| Claude Code    | `claude`   | Native                | Seatbelt      | bubblewrap    |
+| Codex          | `codex`    | Native                | Seatbelt      | bubblewrap    |
+| OpenCode       | `opencode` | Agent Client Protocol | Seatbelt      | bubblewrap    |
+| Kimi Code      | `kimi`     | Agent Client Protocol | Seatbelt      | bubblewrap    |
+| Kiro           | `kiro-cli` | Agent Client Protocol | Seatbelt      | bubblewrap    |
+| Devin          | `devin`    | Agent Client Protocol | Seatbelt      | bubblewrap    |
+| GitHub Copilot | `copilot`  | Agent Client Protocol | Seatbelt      | bubblewrap    |
+| Antigravity    | `agy`      | Agent Client Protocol | Seatbelt      | bubblewrap    |
+| Hermes Agent   | `hermes`   | Agent Client Protocol | Seatbelt      | bubblewrap    |
+| Qwen Code      | `qwen`     | Agent Client Protocol | Seatbelt      | bubblewrap    |
 
 Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files; Hermes Agent is the exception, and lends only the configured provider's API key and model settings. Hermes loads your own Hermes setup, but runs can't call its MCP servers or personal tools.
 
@@ -199,17 +198,17 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
 
 ## Documentation
 
-| I want to…                         | Start here                                                                                                               |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Get a study running today          | [Your first study](https://app.lykeion.tech/docs/quickstart/) · [Complete tutorial](https://app.lykeion.tech/docs/complete-tutorial/)                                          |
-| Understand how the pieces fit      | [Core concepts](https://app.lykeion.tech/docs/core-concepts/) · [How Lykeion works](https://app.lykeion.tech/docs/how-lykeion-works/)                                          |
-| Plan and follow research           | [Studies](https://app.lykeion.tech/docs/studies/) · [Scientific stages](https://app.lykeion.tech/docs/scientific-stages/) · [Decisions](https://app.lykeion.tech/docs/decisions/)                          |
-| Check what agents delivered        | [Evidence and results](https://app.lykeion.tech/docs/evidence-and-results/) · [Runs](https://app.lykeion.tech/docs/runs/) · [Jev](https://app.lykeion.tech/docs/jev/)                                      |
-| Set up agents and Teams            | [Agents](https://app.lykeion.tech/docs/agents/) · [Teams](https://app.lykeion.tech/docs/teams/) · [Skills](https://app.lykeion.tech/docs/skills/) · [Connectors](https://app.lykeion.tech/docs/connectors/)                            |
-| Connect my computers               | [Connect a machine](https://app.lykeion.tech/docs/connect-machine/)                                                                                  |
-| Work with colleagues               | [Workspaces](https://app.lykeion.tech/docs/workspaces/) · [Members and roles](https://app.lykeion.tech/docs/members-and-roles/) · [Coresearch](https://app.lykeion.tech/docs/coresearch/)                  |
-| Automate recurring research        | [Autoresearch](https://app.lykeion.tech/docs/autoresearch/) · [Workflows](https://app.lykeion.tech/docs/workflows/)                                                             |
-| Work out why a study is stuck      | [Runs](https://app.lykeion.tech/docs/runs/) · [Troubleshooting](https://app.lykeion.tech/docs/troubleshooting/)                                                                 |
+| I want to…                    | Start here                                                                                                                                                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Get a study running today     | [Your first study](https://app.lykeion.tech/docs/quickstart/) · [Complete tutorial](https://app.lykeion.tech/docs/complete-tutorial/)                                                                       |
+| Understand how the pieces fit | [Core concepts](https://app.lykeion.tech/docs/core-concepts/) · [How Lykeion works](https://app.lykeion.tech/docs/how-lykeion-works/)                                                                       |
+| Plan and follow research      | [Studies](https://app.lykeion.tech/docs/studies/) · [Scientific stages](https://app.lykeion.tech/docs/scientific-stages/) · [Decisions](https://app.lykeion.tech/docs/decisions/)                           |
+| Check what agents delivered   | [Evidence and results](https://app.lykeion.tech/docs/evidence-and-results/) · [Runs](https://app.lykeion.tech/docs/runs/) · [Jev](https://app.lykeion.tech/docs/jev/)                                       |
+| Set up agents and Teams       | [Agents](https://app.lykeion.tech/docs/agents/) · [Teams](https://app.lykeion.tech/docs/teams/) · [Skills](https://app.lykeion.tech/docs/skills/) · [Connectors](https://app.lykeion.tech/docs/connectors/) |
+| Connect my computers          | [Connect a machine](https://app.lykeion.tech/docs/connect-machine/)                                                                                                                                         |
+| Work with colleagues          | [Workspaces](https://app.lykeion.tech/docs/workspaces/) · [Members and roles](https://app.lykeion.tech/docs/members-and-roles/) · [Coresearch](https://app.lykeion.tech/docs/coresearch/)                   |
+| Automate recurring research   | [Autoresearch](https://app.lykeion.tech/docs/autoresearch/)                                                                                                                                                 |
+| Work out why a study is stuck | [Runs](https://app.lykeion.tech/docs/runs/) · [Troubleshooting](https://app.lykeion.tech/docs/troubleshooting/)                                                                                             |
 
 ## Architecture
 
@@ -236,14 +235,14 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
           └────────────────────────┘
 ```
 
-| Layer          | Stack                                                                      |
-| -------------- | -------------------------------------------------------------------------- |
-| Website        | Next.js, served as static files                                            |
-| Dashboard      | Vue 3, Vite, TypeScript and TanStack Query                                 |
-| Desktop        | Electron around the dashboard, managing the local daemon and its updates   |
-| Server         | Go (chi, sqlc, WebSocket, MCP)                                             |
-| Data           | PostgreSQL 17 with row-level security per workspace, Redis, local or S3 file storage |
-| Agent runtime  | The `lyk` daemon, running Claude Code, Codex or an ACP agent CLI in Seatbelt or bubblewrap |
+| Layer         | Stack                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| Website       | Next.js, served as static files                                                            |
+| Dashboard     | Vue 3, Vite, TypeScript and TanStack Query                                                 |
+| Desktop       | Electron around the dashboard, managing the local daemon and its updates                   |
+| Server        | Go (chi, sqlc, WebSocket, MCP)                                                             |
+| Data          | PostgreSQL 17 with row-level security per workspace, Redis, local or S3 file storage       |
+| Agent runtime | The `lyk` daemon, running Claude Code, Codex or an ACP agent CLI in Seatbelt or bubblewrap |
 
 ## Repository layout
 
@@ -300,19 +299,19 @@ GOMAXPROCS=2 go run -p 1 ./cmd/server
 
 The server also applies migrations each time it starts.
 
-| Variable                                                    | Purpose                                                                                            |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `REDIS_URL`                                | Required                                                                                           |
-| `MIGRATE_DATABASE_URL`                                     | Required by default; omit from server processes using `MIGRATIONS_MODE=external` after running the release's `cmd/migrate` |
-| `MIGRATIONS_MODE`                                          | `auto` (default) runs migrations at startup; `external` checks migrations applied by a separate step |
-| `DATABASE_ROLE`                                            | Defaults to `lykeion_app`; `lykeion_app_v2` is an optional restricted login for external migration mode. See the server README. |
-| `JWT_SECRET`                                                | Required, at least 32 bytes                                                                        |
-| `STORAGE`                                                   | `local:/abs/path` or `s3` (`S3_BUCKET`, `S3_REGION`, optional `S3_ENDPOINT` and AWS keys)          |
-| `PUBLIC_URL`                                                | Where people reach the dashboard. Used for invite links, sign-in redirects and the sources MCP URL |
-| `LYK_SECRET_KEY`                                            | Base64 of 32 bytes (`openssl rand -base64 32`). Seals connector keys and personal TypeSafe keys on the server |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                  | Google sign-in. The redirect URI is `PUBLIC_URL` + `/auth/google/callback`                         |
-| `SMTP_ADDR`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASS`          | Sign-in emails. Without SMTP, the server logs the codes instead                                    |
-| `OPENALEX_API_KEY`, `CONTACT_EMAIL`, `SOURCES_EXCLUDE_FILE` | Sources server settings                                                                            |
+| Variable                                                    | Purpose                                                                                                                         |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `REDIS_URL`                                 | Required                                                                                                                        |
+| `MIGRATE_DATABASE_URL`                                      | Required by default; omit from server processes using `MIGRATIONS_MODE=external` after running the release's `cmd/migrate`      |
+| `MIGRATIONS_MODE`                                           | `auto` (default) runs migrations at startup; `external` checks migrations applied by a separate step                            |
+| `DATABASE_ROLE`                                             | Defaults to `lykeion_app`; `lykeion_app_v2` is an optional restricted login for external migration mode. See the server README. |
+| `JWT_SECRET`                                                | Required, at least 32 bytes                                                                                                     |
+| `STORAGE`                                                   | `local:/abs/path` or `s3` (`S3_BUCKET`, `S3_REGION`, optional `S3_ENDPOINT` and AWS keys)                                       |
+| `PUBLIC_URL`                                                | Where people reach the dashboard. Used for invite links, sign-in redirects and the sources MCP URL                              |
+| `LYK_SECRET_KEY`                                            | Base64 of 32 bytes (`openssl rand -base64 32`). Seals connector keys and personal TypeSafe keys on the server                   |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                  | Google sign-in. The redirect URI is `PUBLIC_URL` + `/auth/google/callback`                                                      |
+| `SMTP_ADDR`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASS`          | Sign-in emails. Without SMTP, the server logs the codes instead                                                                 |
+| `OPENALEX_API_KEY`, `CONTACT_EMAIL`, `SOURCES_EXCLUDE_FILE` | Sources server settings                                                                                                         |
 
 [server/README.md](server/README.md) covers credentials, timeouts and the server's tests in more detail.
 
