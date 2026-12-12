@@ -79,7 +79,6 @@ test('Profile and Preferences save to the account and the device', async ({ page
       'General',
       'Skills',
       'Connectors',
-      'Machines',
       'Communication',
       'Code',
     ]);
