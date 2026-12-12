@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useRouter } from 'vue-router';
+import { machinesPath } from '../../lib/machines-link';
 import Icon from '../../ui/Icon.vue';
 import CliIcon from '../coresearch/CliIcon.vue';
 import Modal from '../../ui/Modal.vue';
@@ -87,13 +88,8 @@ watch(
   ([local, selected]) => {
     if (local && selected)
       void router.replace({
-        path: '/settings',
-        query: {
-          ...router.currentRoute.value.query,
-          tab: 'machines',
-          machine: local.id,
-          desktopProfile: undefined,
-        },
+        path: machinesPath(local.id),
+        query: { ...router.currentRoute.value.query, desktopProfile: undefined },
       });
   },
   { immediate: true },
@@ -264,7 +260,7 @@ async function remove(d: Daemon) {
     if (!own.current()) return;
     await refresh(own.workspace);
     if (own.current() && props.machineId === own.id)
-      await router.push({ path: '/settings', query: { tab: 'machines' } });
+      await router.push(machinesPath());
   } catch (e) {
     if (!own.current()) return;
     removalError.value = { id: own.id, message: message(e, 'remove') };
@@ -450,8 +446,7 @@ async function remove(d: Daemon) {
       <div v-else class="small-empty">
         <Icon name="monitor" :size="28" />
         <p>{{ runtimes.isPending.value ? 'Loading computer…' : 'Computer not found' }}</p>
-        <RouterLink class="button" :to="{ path: '/settings', query: { tab: 'machines' } }"
-          >Back to Machines</RouterLink
+        <RouterLink class="button" :to="machinesPath()">Back to Machines</RouterLink
         >
       </div>
     </template>
@@ -479,12 +474,8 @@ async function remove(d: Daemon) {
           <RouterLink
             class="machine-link"
             :to="{
-              path: '/settings',
-              query: {
-                tab: 'machines',
-                machine: d.id,
-                ...(d.localProfile ? { desktopProfile: '1' } : {}),
-              },
+              path: machinesPath(d.id),
+              query: d.localProfile ? { desktopProfile: '1' } : {},
             }"
           >
             <span class="square-icon"><Icon name="monitor" /></span>

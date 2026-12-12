@@ -25,7 +25,9 @@ import LabChartView from './features/lab-chart/LabChartView.vue';
 import TeamsView from './features/teams/TeamsView.vue';
 import TeamDetail from './features/teams/TeamDetail.vue';
 import TeamForm from './features/teams/TeamForm.vue';
+import MachinesView from './features/machines/MachinesView.vue';
 import WorkflowsView from './features/workflows/WorkflowsView.vue';
+import { legacyMachinesTarget } from './lib/machines-link';
 import WorkflowDetail from './features/workflows/WorkflowDetail.vue';
 import SettingsView from './features/workspace/SettingsView.vue';
 import SignInView from './features/workspace/SignInView.vue';
@@ -217,21 +219,17 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/machines/:machineId?',
-    redirect: (route) => ({
-      path: '/settings',
-      query: {
-        tab: 'machines',
-        ...(param(route, 'machineId') ? { machine: param(route, 'machineId') } : {}),
-      },
-    }),
+    component: MachinesView,
+    props: (route) => ({ machineId: param(route, 'machineId') }),
+    meta: { page: 'machines', title: 'Machines' },
   },
   {
     path: '/settings/:section?',
     component: SettingsView,
     meta: { page: 'settings', title: 'Settings' },
+    beforeEnter: (to) => legacyMachinesTarget(param(to, 'section'), to.query) ?? true,
     props: (route) => ({
       section: String(route.query.tab || param(route, 'section') || 'profile'),
-      machineId: typeof route.query.machine === 'string' ? route.query.machine : undefined,
     }),
   },
   { path: '/:pathMatch(.*)*', redirect: '/coresearch' },

@@ -246,12 +246,12 @@ async function change(t: Awaited<ReturnType<typeof mount>>, label: string, value
 }
 
 describe('Shared machines', () => {
-  it('links Settings machine rows to their details without an actions menu', async () => {
+  it('links machine rows to their details without an actions menu', async () => {
     fetching();
-    const t = await mount(SettingsView, () => ({ section: 'machines' }));
+    const t = await mount(MachinesView, () => ({}), '/', undefined, false);
     try {
       const link = t.all().find((n) => n.tag === 'a' && n.props.class === 'machine-link');
-      expect(link?.props.href).toBe('/settings?tab=machines&machine=d1');
+      expect(link?.props.href).toBe('/machines/d1');
       expect(textOf(link!)).not.toContain('daemon');
       expect(t.all().find((n) => n.props['aria-label'] === 'Machine actions')).toBeUndefined();
       expect(t.button(/^Add a machine$/)).toBeTruthy();
@@ -279,7 +279,7 @@ describe('Shared machines', () => {
   });
   it('renders machines within Settings without row actions or detail idle timestamps', async () => {
     fetching();
-    const t = await mount(SettingsView, () => ({ section: 'machines', machineId: 'd1' }));
+    const t = await mount(MachinesView, () => ({ machineId: 'd1', embedded: true }));
     try {
       expect(t.text()).toContain('Bench');
       expect(t.text()).toContain('Runtimes');

@@ -87,7 +87,7 @@ async function runtimeList(page: import('@playwright/test').Page, ws: string) {
   return (await response.json()) as MachineRuntime[];
 }
 async function openMachine(page: import('@playwright/test').Page, name: string) {
-  await page.goto('/#/settings?tab=machines');
+  await page.goto('/#/machines');
   await page.getByRole('listitem').filter({ hasText: name }).getByRole('link').click();
 }
 async function edit(page: import('@playwright/test').Page, name: string, draft: string) {
@@ -230,7 +230,7 @@ test('another owner gets real rename/remove refusals; offline own machines can b
       page.once('dialog', (dialog) => dialog.accept());
       await page.getByRole('button', { name: 'Remove', exact: true }).click();
       expect(await heldRefusal).toBe(404);
-      await page.goto('/#/settings?tab=machines');
+      await page.goto('/#/machines');
       await page.getByRole('button', { name: 'Add a machine', exact: true }).click();
       await expect(page.getByRole('dialog', { name: 'Add a machine' })).toBeVisible();
       await page.keyboard.press('Escape');
@@ -302,13 +302,13 @@ test('another owner gets real rename/remove refusals; offline own machines can b
       await page.unroute('**/api/runtimes/*');
     }
     // The first removal reaches the list by a realtime event; a stale list resends it.
-    await page.goto('/#/settings?tab=machines');
+    await page.goto('/#/machines');
     const remaining = page.getByRole('listitem').filter({ hasText: 'Offline owned computer' });
     await expect(remaining).toContainText('1 runtime');
     await remaining.getByRole('link').click();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
-    await expect(page).toHaveURL(/#\/settings\?tab=machines$/);
+    await expect(page).toHaveURL(/#\/machines$/);
     await expect(page.getByRole('button', { name: 'Add a machine', exact: true })).toBeVisible();
     await expect(
       page.getByRole('listitem').filter({ hasText: 'Offline owned computer' }),
@@ -566,7 +566,7 @@ test('computer setup offers supported platform commands, real clipboard, and det
       'Connected: Freshly connected computer',
     );
     await dialog.getByRole('link', { name: 'View computer' }).click();
-    await expect(page).toHaveURL(new RegExp('tab=machines&machine=' + records[0]!.daemon_id + '$'));
+    await expect(page).toHaveURL(new RegExp('#/machines/' + records[0]!.daemon_id + '$'));
     await page
       .getByRole('navigation', { name: 'Settings', exact: true })
       .getByRole('button', { name: 'Machines', exact: true })
@@ -593,7 +593,7 @@ test('machine detail uses actual versions, canonical rename, keyboard links and 
     await expect(link).toBeVisible();
     await link.focus();
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(new RegExp('tab=machines&machine=' + records[0]!.daemon_id + '$'));
+    await expect(page).toHaveURL(new RegExp('#/machines/' + records[0]!.daemon_id + '$'));
     await expect(page.getByRole('heading', { name: 'Detail computer', exact: true })).toBeVisible();
     const table = page.getByRole('table', { name: 'Runtimes' });
     await expect(table.getByRole('row')).toHaveCount(3);

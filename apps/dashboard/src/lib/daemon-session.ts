@@ -8,7 +8,7 @@ export const daemonSessionKey: InjectionKey<ReturnType<typeof createDaemonSessio
 const stopFailure =
   'The desktop daemon could not be stopped. Retry logging out before changing accounts.';
 const configureFailure =
-  'The desktop daemon could not be configured. Check Daemon in Settings → Machines.';
+  'The desktop daemon could not be configured. Check the Machines page.';
 
 export function createDaemonSession(options: {
   bridge?: DesktopDaemonBridge;

@@ -198,7 +198,7 @@ const groups = [
     name: 'IT Department',
     items: [
       { id: 'teams', name: 'Teams', icon: 'team' },
-      { id: 'workflows', name: 'Workflows', icon: 'flask' },
+      { id: 'machines', name: 'Machines', icon: 'monitor' },
       { id: 'agents', name: 'Agents', icon: 'bot' },
     ],
   },
