@@ -198,7 +198,7 @@ const groups = [
     name: 'IT Department',
     items: [
       { id: 'teams', name: 'Teams', icon: 'team' },
-      { id: 'workflows', name: 'Workflows', icon: 'flask' },
+      { id: 'machines', name: 'Machines', icon: 'monitor' },
       { id: 'agents', name: 'Agents', icon: 'bot' },
     ],
   },
@@ -1188,16 +1188,7 @@ onUnmounted(() => {
           'machine-detail-shell-heading': current === 'machines' && route.params.machineId,
         }"
       >
-        <div v-if="current === 'workflows'" class="workflow-heading">
-          <h1>{{ heading }}</h1>
-          <a
-            class="workflow-attribution"
-            href="https://github.com/harbor-framework/terminal-bench-science"
-            target="_blank"
-            rel="noopener noreferrer"
-          >Workflows are ported from Terminal-Bench-Science ↗</a>
-        </div>
-        <div v-else-if="(['studies', 'my-studies'].includes(current ?? '') && !cardId) || current === 'decisions'" class="study-heading">
+        <div v-if="(['studies', 'my-studies'].includes(current ?? '') && !cardId) || current === 'decisions'" class="study-heading">
           <h1>{{ heading }}</h1>
           <a
             class="header-doc-link"
@@ -1239,7 +1230,6 @@ onUnmounted(() => {
       v-if="composer.open"
       :assignee="composer.assignee"
       :project-id="composer.projectId"
-      :workflow="composer.workflow"
       :coresearch-draft="composer.coresearchDraft"
       :question="composer.question"
       @close="closeComposer()"
@@ -1521,7 +1511,6 @@ onUnmounted(() => {
 </style>
 
 <style scoped>
-.workflow-heading,
 .study-heading {
   display: flex;
   align-items: baseline;
@@ -1531,10 +1520,6 @@ onUnmounted(() => {
   color: var(--primary-text);
   font-size: 13px;
   line-height: 1.3;
-}
-.workflow-attribution {
-  color: var(--primary-text);
-  font-size: 13px;
 }
 .page-header-count {
   margin-left: 8px;

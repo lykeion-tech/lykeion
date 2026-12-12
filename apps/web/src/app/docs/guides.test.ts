@@ -16,7 +16,6 @@ const required = [
   'decisions',
   'jev',
   'evidence-and-results',
-  'workflows',
   'agents',
   'teams',
   'skills',
@@ -106,10 +105,10 @@ it('does not present native Windows commands as supported agent execution', () =
   expect(machine).not.toContain('On Windows, read the foreground output');
 });
 
-it('checks runtime availability in Settings after choosing an agent or Team', () => {
+it('checks runtime availability on the Machines page after choosing an agent or Team', () => {
   const concepts = getArticle('core-concepts')!.markdown;
   expect(concepts).not.toContain('Select a **machine**');
-  expect(concepts).toContain('Settings → Connections → Machines');
+  expect(concepts).toContain('Open the Machines page to confirm');
   expect(concepts).toContain('runtime needed by your agent or Team is online');
   expect(getArticle('connect-machine')!.description).not.toMatch(/^Build/);
 });

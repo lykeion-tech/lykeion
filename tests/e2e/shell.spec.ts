@@ -22,7 +22,7 @@ test('the sidebar shows the implemented workspace destinations only', async ({ p
     'Studies',
     'My Studies',
     'Teams',
-    'Workflows',
+    'Machines',
     'Projects',
     'Autoresearch',
     'Agents',
@@ -38,12 +38,12 @@ test('the sidebar shows the implemented workspace destinations only', async ({ p
   // Lykeion and Settings live in the Lab menu at the bottom.
   for (const name of ['Lykeion', 'Settings'])
     await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
-  for (const name of ['Inbox', 'Skills', 'Connectors', 'Machines', 'Updates', 'Search...'])
+  for (const name of ['Inbox', 'Skills', 'Connectors', 'Updates', 'Search...'])
     await expect(nav.getByText(name, { exact: true })).toHaveCount(0);
   const groups = nav.locator('.nav-group:not(.pinned-study-group)');
   await expect(groups.nth(0).getByRole('link')).toHaveText(['Autoresearch', 'My Studies']);
   await expect(groups.nth(1).getByRole('link')).toHaveText(['Studies', 'Projects', 'Colleagues']);
-  await expect(groups.nth(2).getByRole('link')).toHaveText(['Teams', 'Workflows', 'Agents']);
+  await expect(groups.nth(2).getByRole('link')).toHaveText(['Teams', 'Machines', 'Agents']);
   await expect(page.getByRole('button', { name: 'Open Aristotle' })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/ui-lab/task11-shell.png', fullPage: true });
 });
@@ -418,7 +418,7 @@ test('short workspace tab titles remain readable', async ({ page }) => {
   for (const [path, name] of [
     ['studies', 'Studies'],
     ['coresearch', 'Coresearch'],
-    ['workflows', 'Workflows'],
+    ['machines', 'Machines'],
   ]) {
     await page.goto(`/#/${path}`);
     const tab = tabs.getByRole('tab', { selected: true });

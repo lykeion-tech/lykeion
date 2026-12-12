@@ -23,8 +23,6 @@ const props = defineProps<{
   oneAgent?: boolean;
   allowTodo?: boolean;
   singleStage?: boolean;
-  // A Workflow study is worked by one agent over a fixed stage.
-  agentOnly?: boolean;
   lastSet?: Picked | null;
   menuBelow?: boolean;
   buttonLabel?: string;
@@ -36,7 +34,7 @@ const todo = defineModel<boolean>('todo');
 // Bound only where leaving the study to the built-in Teams must be an explicit choice.
 const builtIn = defineModel<boolean>('builtIn');
 const offersBuiltIn = computed(
-  () => builtIn.value !== undefined && !props.agentOnly && !props.singleStage,
+  () => builtIn.value !== undefined && !props.singleStage,
 );
 const emit = defineEmits<{ open: []; picked: [last: boolean] }>();
 
@@ -55,13 +53,13 @@ const setPick = ref<Picked | null>(null);
 const set = computed(() => !!assignee.value && toRaw(assignee.value) === toRaw(setPick.value));
 
 const addedTeams = computed(() =>
-  props.agentOnly ? [] : (store.data.value ?? []).filter((t) => t.added || t.source === 'shipped'),
+  (store.data.value ?? []).filter((t) => t.added || t.source === 'shipped'),
 );
 const stageName = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : '');
 // The owner of the study or Autoresearch is the researcher, so a private agent
 // is offered only to its owner.
 // An agent works one stage, so a one-agent study offers the agents of the
-// stage chosen, and a Workflow those of its fixed stage; an agent with no
+// stage chosen; an agent with no
 // stage is never offered.
 const assignableAgents = computed(() =>
   props.agents || props.oneAgent
@@ -71,12 +69,10 @@ const assignableAgents = computed(() =>
           (props.agents || a.built_in_key !== 'aristotle') &&
           !!a.stage &&
           (a.visibility === 'workspace' || a.owner_id === me.data.value?.id) &&
-          (props.agentOnly
-            ? a.stage === range.value.from
-            : !props.oneAgent ||
-              assignee.value?.type === 'agent' ||
-              range.value.from !== range.value.to ||
-              a.stage === range.value.from),
+          (!props.oneAgent ||
+            assignee.value?.type === 'agent' ||
+            range.value.from !== range.value.to ||
+            a.stage === range.value.from),
       )
     : [],
 );
@@ -163,15 +159,13 @@ const unstaged = computed(() => teamColumns.value.includes(''));
 const fixedStage = computed(
   () =>
     !props.singleStage &&
-    (props.agentOnly ||
-      (props.oneAgent && assignee.value?.type === 'agent') ||
+    ((props.oneAgent && assignee.value?.type === 'agent') ||
       (assignee.value?.type === 'team' && !unstaged.value)),
 );
 const stageChosen = ref(false);
 const implicitRange = computed(
   () =>
     props.oneAgent &&
-    !props.agentOnly &&
     !assignee.value &&
     !stageChosen.value &&
     range.value.from === 'grounding' &&
@@ -203,7 +197,7 @@ const matchingAgents = computed(() =>
   assignableAgents.value.filter((a) => matchesQuery(a.name, query.value)),
 );
 const showSets = computed(
-  () => !props.agentOnly && !props.singleStage && matchesQuery('team sets new set your last set', query.value),
+  () => !props.singleStage && matchesQuery('team sets new set your last set', query.value),
 );
 // A study's stages with no Team in the set get built-in Teams; an
 // Autoresearch's get an agent.

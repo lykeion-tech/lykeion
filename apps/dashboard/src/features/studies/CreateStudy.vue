@@ -24,14 +24,11 @@ import { coversStage, studyNumber, type Picked, type Range } from '../../lib/stu
 import { notify } from '../../state/notice';
 import type { Assignee } from '../../state/study-composer';
 import AssignPicker from '../../ui/AssignPicker.vue';
-import { useWorkflows } from '../../api/workflows';
-import { domainEmoji } from '../../lib/workflows';
 import { startCoresearchStudy, type CoresearchStudyDraft } from '../../api/coresearch-study';
 
 const props = defineProps<{
   assignee?: Assignee;
   projectId?: string;
-  workflow?: string;
   coresearchDraft?: CoresearchStudyDraft;
   question?: string;
 }>();
@@ -112,38 +109,11 @@ function initialRange(): Range {
     ? { from: columns[0]!, to: columns[0]! }
     : { from: 'grounding', to: 'validation' };
 }
-const workflowSlug = ref(props.workflow ?? '');
-const workflows = useWorkflows();
-const workflowInfo = computed(() =>
-  workflows.data.value?.workflows.find((w) => w.slug === workflowSlug.value),
-);
-const workflowRange: Range = { from: 'experimentation', to: 'experimentation' };
-const range = ref<Range>(workflowSlug.value ? { ...workflowRange } : initialRange());
-// Picking an agent resets the range; a Workflow keeps it on Experimentation.
-watch(range, (r) => {
-  if (workflowSlug.value && (r.from !== workflowRange.from || r.to !== workflowRange.to))
-    range.value = { ...workflowRange };
-});
-// The Workflow needs one agent, so a Team picked before it is dropped.
-if (workflowSlug.value && assignee.value?.type !== 'agent') assignee.value = null;
-// A Workflow runs on Experimentation, so an agent of another stage is dropped.
-watch(
-  [assignee, () => agents.data.value],
-  ([a, list]) => {
-    if (!workflowSlug.value || a?.type !== 'agent') return;
-    const stage = list?.find((x) => x.id === a.id)?.stage;
-    if (stage !== undefined && stage !== workflowRange.from) assignee.value = null;
-  },
-  { immediate: true },
-);
-function dropWorkflow() {
-  workflowSlug.value = '';
-  range.value = initialRange();
-}
+const range = ref<Range>(initialRange());
 const todo = ref(false);
-// Whether the finished study writes its report; To-do, Workflow and Coresearch drafts don't carry the choice.
+// Whether the finished study writes its report; To-do and Coresearch drafts don't carry the choice.
 const writesReport = ref(true);
-const showsReport = computed(() => !props.coresearchDraft && !todo.value && !workflowSlug.value);
+const showsReport = computed(() => !props.coresearchDraft && !todo.value);
 const reportOptions = [
   {
     value: true,
@@ -280,10 +250,6 @@ const aristotleAssignee = computed(() => {
   const id = mode.value === 'agent' ? draftingAgent.value : assignee.value?.type === 'agent' ? assignee.value.id : '';
   return !!id && !!agents.data.value?.some((agent) => agent.id === id && agent.built_in_key === 'aristotle');
 });
-// A Workflow runs its method on the researcher's data.
-const needsData = computed(
-  () => mode.value === 'manual' && !!workflowSlug.value && files.ids.value.length === 0,
-);
 const blocked = computed(
   () =>
     busy.value ||
@@ -297,9 +263,7 @@ const blocked = computed(
         (!assignee.value && !builtIn.value) ||
         unstaged.value ||
         !!todoIssue.value ||
-        ((todo.value || props.coresearchDraft) && !proposalAssignee.value) ||
-        (!!workflowSlug.value && assignee.value?.type !== 'agent') ||
-        needsData.value),
+        !!((todo.value || props.coresearchDraft) && !proposalAssignee.value)),
 );
 async function submit() {
   if (blocked.value) return;
@@ -396,8 +360,7 @@ async function submit() {
     priority: priority.value,
     ...(files.ids.value.length ? { attachment_ids: files.ids.value } : {}),
     ...(assignee.value ? { assignee: assignee.value } : {}),
-    ...(workflowSlug.value ? { workflow: workflowSlug.value } : {}),
-    ...(sendsRange.value || workflowSlug.value ? { scope: range.value } : {}),
+    ...(sendsRange.value ? { scope: range.value } : {}),
     ...sendsReport.value,
   };
   try {
@@ -409,7 +372,7 @@ async function submit() {
       });
     await client.invalidateQueries({ queryKey: keys.cards(workspace) });
     if (!current()) return;
-    notify(fields.workflow ? 'Workflow created.' : 'Study created.');
+    notify('Study created.');
     emit('close');
   } catch (e) {
     if (!current()) return;
@@ -594,26 +557,13 @@ onUnmounted(() => {
             one-agent
             :single-stage="!!coresearchDraft"
             default-label="Assignees"
-            :agent-only="!!workflowSlug"
-            :allow-todo="!workflowSlug && !coresearchDraft"
+            :allow-todo="!coresearchDraft"
             :last-set="lastSet"
             menu-below
             @open="closeMenu"
             @picked="(last) => (usedLastSet = last)"
           >
           </AssignPicker>
-          <span v-if="mode === 'manual' && workflowSlug" class="property-pill workflow-chip">
-            {{ workflowInfo ? domainEmoji(workflowInfo.domain) : '🧪' }} Workflow:
-            {{ workflowInfo?.name ?? workflowSlug }}
-            <button
-              type="button"
-              class="text-button"
-              aria-label="Remove workflow"
-              @click="dropWorkflow"
-            >
-              <Icon name="close" :size="12" />
-            </button>
-          </span>
           <div v-if="showsReport" class="property-anchor">
             <button
               type="button"
@@ -744,12 +694,6 @@ onUnmounted(() => {
       </p>
       <p v-if="mode === 'agent' && files.items.value.length" class="composer-warning" role="status">
         Attachments are kept in manual mode. Remove them there before sending a request to an agent.
-      </p>
-      <p v-if="mode === 'agent' && workflowSlug" class="composer-warning" role="status">
-        The selected workflow is kept in manual mode and will not be included in the agent request.
-      </p>
-      <p v-if="needsData" class="composer-warning" role="status">
-        A Workflow runs its method on your data: attach at least one file.
       </p>
       <p v-if="todoIssue" class="composer-warning" role="status">{{ todoIssue }}</p>
       <div v-if="files.items.value.length || files.error.value" class="composer-files">

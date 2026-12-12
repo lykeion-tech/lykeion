@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useRouter } from 'vue-router';
+import { machinesPath } from '../../lib/machines-link';
 import Icon from '../../ui/Icon.vue';
 import CliIcon from '../coresearch/CliIcon.vue';
 import Modal from '../../ui/Modal.vue';
@@ -26,7 +27,7 @@ import {
 import type { DaemonSnapshot } from '../../../../desktop/src/daemon-types';
 import { timeAgo } from '../../lib/studies';
 
-const props = defineProps<{ machineId?: string; embedded?: boolean }>();
+const props = defineProps<{ machineId?: string }>();
 const router = useRouter();
 const client = useQueryClient();
 const runtimes = useRuntimes();
@@ -87,13 +88,8 @@ watch(
   ([local, selected]) => {
     if (local && selected)
       void router.replace({
-        path: '/settings',
-        query: {
-          ...router.currentRoute.value.query,
-          tab: 'machines',
-          machine: local.id,
-          desktopProfile: undefined,
-        },
+        path: machinesPath(local.id),
+        query: { ...router.currentRoute.value.query, desktopProfile: undefined },
       });
   },
   { immediate: true },
@@ -112,7 +108,8 @@ const sandboxFailure = computed(() => {
 });
 // The daemon's reason follows this prefix: either what to install on this
 // machine, or that this version cannot set up new environments.
-const unavailablePrefix = 'failed: bounded scientific environment setup is unavailable on this machine';
+const unavailablePrefix =
+  'failed: bounded scientific environment setup is unavailable on this machine';
 const unavailableReason = (state: string | undefined) => {
   if (!state?.startsWith(unavailablePrefix)) return undefined;
   const rest = state.slice(unavailablePrefix.length);
@@ -144,11 +141,6 @@ const daemonSettings = ref<InstanceType<typeof DaemonSettings>>();
 const sharingDetails = ref(false);
 const sharingForm = ref<InstanceType<typeof MachineSharing>>();
 const dialog = ref<'' | 'add' | 'rename'>('');
-defineExpose({
-  openAdd: () => {
-    dialog.value = 'add';
-  },
-});
 const renaming = ref<Daemon | null>(null);
 const draft = ref('');
 const error = ref('');
@@ -263,8 +255,7 @@ async function remove(d: Daemon) {
     }
     if (!own.current()) return;
     await refresh(own.workspace);
-    if (own.current() && props.machineId === own.id)
-      await router.push({ path: '/settings', query: { tab: 'machines' } });
+    if (own.current() && props.machineId === own.id) await router.push(machinesPath());
   } catch (e) {
     if (!own.current()) return;
     removalError.value = { id: own.id, message: message(e, 'remove') };
@@ -275,11 +266,8 @@ async function remove(d: Daemon) {
 }
 </script>
 <template>
-  <section
-    class="resources resource-machines"
-    :class="{ 'machine-detail': machineId, 'settings-machines': embedded }"
-  >
-    <div v-if="!machineId && !embedded" class="resource-header-actions">
+  <section class="resources resource-machines" :class="{ 'machine-detail': machineId }">
+    <div v-if="!machineId" class="resource-header-actions">
       <button class="button primary" @click="dialog = 'add'">
         <Icon name="plus" />Add a machine
       </button>
@@ -320,11 +308,7 @@ async function remove(d: Daemon) {
                 <button
                   class="button"
                   :disabled="!daemonSettings?.canControl"
-                  :title="
-                    daemonSettings?.canControl
-                      ? undefined
-                      : 'Restart on the computer'
-                  "
+                  :title="daemonSettings?.canControl ? undefined : 'Restart on the computer'"
                   @click="
                     machine.localProfile && daemonSettings?.stopped
                       ? daemonSettings?.start()
@@ -339,11 +323,7 @@ async function remove(d: Daemon) {
                 <button
                   class="button stop-machine"
                   :disabled="!daemonSettings?.canControl || daemonSettings?.stopped"
-                  :title="
-                    daemonSettings?.canControl
-                      ? undefined
-                      : 'Stop on the computer'
-                  "
+                  :title="daemonSettings?.canControl ? undefined : 'Stop on the computer'"
                   @click="daemonSettings?.stop()"
                 >
                   <Icon name="archive" :size="14" />Stop
@@ -396,8 +376,7 @@ async function remove(d: Daemon) {
                   <td>
                     <span class="runtime-name"
                       ><i class="harness-icon" :class="r.harness" aria-hidden="true"
-                        ><CliIcon :cli="r.harness"
-                        /></i
+                        ><CliIcon :cli="r.harness" /></i
                       >{{ cliName(r.harness) }}</span
                     >
                   </td>
@@ -450,9 +429,7 @@ async function remove(d: Daemon) {
       <div v-else class="small-empty">
         <Icon name="monitor" :size="28" />
         <p>{{ runtimes.isPending.value ? 'Loading computer…' : 'Computer not found' }}</p>
-        <RouterLink class="button" :to="{ path: '/settings', query: { tab: 'machines' } }"
-          >Back to Machines</RouterLink
-        >
+        <RouterLink class="button" :to="machinesPath()">Back to Machines</RouterLink>
       </div>
     </template>
     <div v-else class="inset-content">
@@ -479,12 +456,8 @@ async function remove(d: Daemon) {
           <RouterLink
             class="machine-link"
             :to="{
-              path: '/settings',
-              query: {
-                tab: 'machines',
-                machine: d.id,
-                ...(d.localProfile ? { desktopProfile: '1' } : {}),
-              },
+              path: machinesPath(d.id),
+              query: d.localProfile ? { desktopProfile: '1' } : {},
             }"
           >
             <span class="square-icon"><Icon name="monitor" /></span>
@@ -505,10 +478,8 @@ async function remove(d: Daemon) {
                 :key="r.id"
                 :class="r.harness"
                 :title="cliName(r.harness) + (r.cli_version ? ' ' + r.cli_version : '')"
-                ><CliIcon :cli="r.harness"
-                /></i
-              ></span
-            >
+                ><CliIcon :cli="r.harness" /></i
+            ></span>
             <small class="runs">{{
               !d.online
                 ? '—'

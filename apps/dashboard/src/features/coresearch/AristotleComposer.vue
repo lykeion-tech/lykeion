@@ -237,7 +237,7 @@ const inline = (text?: string) =>
         class="composer-blocker"
         role="status"
       >
-        {{ blocker }} <RouterLink to="/settings?tab=machines">Settings</RouterLink>
+        {{ blocker }} <RouterLink to="/machines">Machines</RouterLink>
       </div>
       <div v-if="attachments.length" class="composer-attachments">
         <span v-for="file in attachments" :key="file.upload_id" class="composer-attachment"
