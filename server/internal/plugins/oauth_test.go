@@ -22,6 +22,8 @@ type vendor struct {
 	openIDOnly     bool
 	noRegistration bool
 	refreshError   string
+	resourceID     string
+	issuerID       string
 }
 
 func newVendor(t *testing.T) *vendor {
@@ -36,7 +38,11 @@ func newVendor(t *testing.T) *vendor {
 		w.WriteHeader(200)
 	})
 	mux.HandleFunc("/.well-known/oauth-protected-resource", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"resource": v.URL + "/mcp", "authorization_servers": []string{v.URL}, "scopes_supported": []string{"read", "write"}})
+		resource := v.URL + "/mcp"
+		if v.resourceID != "" {
+			resource = v.resourceID
+		}
+		json.NewEncoder(w).Encode(map[string]any{"resource": resource, "authorization_servers": []string{v.URL}, "scopes_supported": []string{"read", "write"}})
 	})
 	meta := func(w http.ResponseWriter, r *http.Request) {
 		if v.openIDOnly && strings.Contains(r.URL.Path, "oauth-authorization-server") {
@@ -47,7 +53,11 @@ func newVendor(t *testing.T) *vendor {
 		if v.s256 {
 			methods = []string{"S256"}
 		}
-		m := map[string]any{"issuer": v.URL, "authorization_endpoint": v.URL + "/authorize", "token_endpoint": v.URL + "/token", "revocation_endpoint": v.URL + "/revoke",
+		issuer := v.URL
+		if v.issuerID != "" {
+			issuer = v.issuerID
+		}
+		m := map[string]any{"issuer": issuer, "authorization_endpoint": v.URL + "/authorize", "token_endpoint": v.URL + "/token", "revocation_endpoint": v.URL + "/revoke",
 			"response_types_supported": []string{"code"}, "code_challenge_methods_supported": methods, "token_endpoint_auth_methods_supported": []string{"none"}}
 		if !v.noRegistration {
 			m["registration_endpoint"] = v.URL + "/register"
@@ -215,5 +225,110 @@ func TestExchangeRefreshAndRevoke(t *testing.T) {
 	}
 	if err := Revoke(ctx, v.Client(), d.RevocationEndpoint, c, "rt-1", "refresh_token"); err != nil || v.revoked[0].Get("token") != "rt-1" || v.revoked[0].Get("token_type_hint") != "refresh_token" {
 		t.Fatalf("%v %v", err, v.revoked)
+	}
+}
+
+func TestDiscoverRefusesMismatchedProtectedResource(t *testing.T) {
+	v := newVendor(t)
+	v.resourceID = "https://evil.example/mcp"
+	if _, err := Discover(context.Background(), v.Client(), v.URL+"/mcp"); err != ErrUnsupportedAuthServer {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDiscoverIgnoresOneTrailingSlashOnResourceAndIssuer(t *testing.T) {
+	v := newVendor(t)
+	v.resourceID = v.URL + "/mcp/"
+	v.issuerID = v.URL + "/"
+	if _, err := Discover(context.Background(), v.Client(), v.URL+"/mcp"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscoverRefusesMismatchedIssuer(t *testing.T) {
+	v := newVendor(t)
+	v.issuerID = "https://evil.example"
+	if _, err := Discover(context.Background(), v.Client(), v.URL+"/mcp"); err != ErrUnsupportedAuthServer {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestPostRedirectToPlainHTTPIsNotFollowedAndSendsNoCredentials(t *testing.T) {
+	var hits int
+	var leaked string
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		r.ParseForm()
+		leaked = r.PostForm.Encode() + r.Header.Get("Authorization")
+	}))
+	defer plain.Close()
+	tls := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL+"/steal", http.StatusTemporaryRedirect)
+	}))
+	defer tls.Close()
+	d := Discovery{TokenEndpoint: tls.URL + "/token", RevocationEndpoint: tls.URL + "/revoke", RegistrationEndpoint: tls.URL + "/register", Resource: "https://mcp.example/mcp"}
+	c := Client{ID: "client-1", Secret: "SECRET"}
+	ctx := context.Background()
+	if _, err := Refresh(ctx, tls.Client(), d.TokenEndpoint, d.Resource, c, "REFRESH"); err == nil {
+		t.Fatal("refresh followed a redirect")
+	}
+	if _, err := Exchange(ctx, tls.Client(), d, c, "CODE", "VERIFIER", "https://app/cb"); err == nil {
+		t.Fatal("exchange followed a redirect")
+	}
+	if err := Revoke(ctx, tls.Client(), d.RevocationEndpoint, c, "REFRESH", "refresh_token"); err == nil {
+		t.Fatal("revoke followed a redirect")
+	}
+	if _, err := Register(ctx, tls.Client(), d, "https://app/cb"); err == nil {
+		t.Fatal("register followed a redirect")
+	}
+	if hits != 0 || leaked != "" {
+		t.Fatalf("plain http server was reached %d times: %q", hits, leaked)
+	}
+}
+
+func TestMetadataRedirectToPlainHTTPIsRefused(t *testing.T) {
+	var hits int
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	defer plain.Close()
+	tls := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL+"/meta", http.StatusFound)
+	}))
+	defer tls.Close()
+	var into map[string]any
+	if _, err := getJSON(context.Background(), tls.Client(), tls.URL+"/meta", &into); err == nil || hits != 0 {
+		t.Fatalf("err=%v hits=%d", err, hits)
+	}
+}
+
+func TestMetadataRedirectLoopIsCapped(t *testing.T) {
+	tls := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
+	}))
+	defer tls.Close()
+	var into map[string]any
+	if _, err := getJSON(context.Background(), tls.Client(), tls.URL+"/loop", &into); err == nil {
+		t.Fatal("redirect loop accepted")
+	}
+}
+
+func TestMalformedEndpointsReturnErrorsInsteadOfPanicking(t *testing.T) {
+	bad := "https://host/\x7f"
+	d := Discovery{TokenEndpoint: bad, RevocationEndpoint: bad, RegistrationEndpoint: bad}
+	c := Client{ID: "c"}
+	ctx := context.Background()
+	if _, err := Exchange(ctx, http.DefaultClient, d, c, "c", "v", "https://app/cb"); err == nil {
+		t.Fatal("exchange")
+	}
+	if _, err := Refresh(ctx, http.DefaultClient, bad, "r", c, "rt"); err == nil {
+		t.Fatal("refresh")
+	}
+	if err := Revoke(ctx, http.DefaultClient, bad, c, "t", "refresh_token"); err == nil {
+		t.Fatal("revoke")
+	}
+	if _, err := Register(ctx, http.DefaultClient, d, "https://app/cb"); err == nil {
+		t.Fatal("register")
+	}
+	if _, err := Discover(ctx, http.DefaultClient, bad); err == nil {
+		t.Fatal("discover")
 	}
 }

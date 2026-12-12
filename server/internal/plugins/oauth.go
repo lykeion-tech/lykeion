@@ -49,10 +49,29 @@ type Discovery struct {
 	AuthMethods           []string `json:"token_endpoint_auth_methods_supported,omitempty"`
 }
 
+const maxRedirects = 5
+
+// safeRedirects never follows a redirect of a non-GET/HEAD request, so a 307 or 308 cannot resend a body that
+// carries tokens or client secrets. Metadata GETs follow at most maxRedirects hops and only to https URLs.
+func safeRedirects(req *http.Request, via []*http.Request) error {
+	if m := via[0].Method; m != http.MethodGet && m != http.MethodHead {
+		return http.ErrUseLastResponse
+	}
+	if req.URL.Scheme != "https" {
+		return fmt.Errorf("refusing redirect to non-https URL %q", req.URL.Redacted())
+	}
+	if len(via) > maxRedirects {
+		return errors.New("too many redirects")
+	}
+	return nil
+}
+
 func do(ctx context.Context, hc *http.Client, req *http.Request) (*http.Response, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	res, err := hc.Do(req.WithContext(ctx))
+	guarded := *hc
+	guarded.CheckRedirect = safeRedirects
+	res, err := guarded.Do(req.WithContext(ctx))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -62,7 +81,7 @@ func do(ctx context.Context, hc *http.Client, req *http.Request) (*http.Response
 }
 
 func getJSON(ctx context.Context, hc *http.Client, target string, into any) (int, error) {
-	req, err := http.NewRequest(http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -75,6 +94,11 @@ func getJSON(ctx context.Context, hc *http.Client, target string, into any) (int
 		return res.StatusCode, fmt.Errorf("GET %s: status %d", target, res.StatusCode)
 	}
 	return res.StatusCode, json.Unmarshal(body, into)
+}
+
+// sameURL compares two URLs, ignoring one trailing slash.
+func sameURL(a, b string) bool {
+	return a != "" && strings.TrimSuffix(a, "/") == strings.TrimSuffix(b, "/")
 }
 
 func httpsURL(raw string) (*url.URL, error) {
@@ -104,7 +128,10 @@ func Discover(ctx context.Context, hc *http.Client, serverURL string) (Discovery
 		return d, err
 	}
 	init := bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"lykeion","version":"1"}}}`)
-	req, _ := http.NewRequest(http.MethodPost, serverURL, init)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, serverURL, init)
+	if err != nil {
+		return d, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	res, _, err := do(ctx, hc, req)
@@ -129,7 +156,8 @@ func Discover(ctx context.Context, hc *http.Client, serverURL string) (Discovery
 	if _, err := getJSON(ctx, hc, metaURL, &resource); err != nil {
 		return d, err
 	}
-	if len(resource.AuthorizationServers) == 0 {
+	// RFC 9728 section 3.3: the metadata must describe the resource it was fetched for.
+	if !sameURL(resource.Resource, serverURL) || len(resource.AuthorizationServers) == 0 {
 		return d, ErrUnsupportedAuthServer
 	}
 	issuer, err := httpsURL(resource.AuthorizationServers[0])
@@ -144,6 +172,10 @@ func Discover(ctx context.Context, hc *http.Client, serverURL string) (Discovery
 		if _, err := getJSON(ctx, hc, base+path+"/.well-known/openid-configuration", &meta); err != nil {
 			return d, err
 		}
+	}
+	// RFC 8414 section 3.3: the issuer must equal the authorization server URL the metadata was fetched for.
+	if !sameURL(meta.Issuer, resource.AuthorizationServers[0]) {
+		return d, ErrUnsupportedAuthServer
 	}
 	if !slices.Contains(meta.CodeChallengeMethods, "S256") || !slices.Contains(meta.ResponseTypes, "code") {
 		return d, ErrUnsupportedAuthServer
@@ -184,7 +216,10 @@ func Register(ctx context.Context, hc *http.Client, d Discovery, redirectURI str
 		"client_name": "Lykeion", "redirect_uris": []string{redirectURI}, "grant_types": []string{"authorization_code", "refresh_token"},
 		"response_types": []string{"code"}, "token_endpoint_auth_method": method,
 	})
-	req, _ := http.NewRequest(http.MethodPost, d.RegistrationEndpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.RegistrationEndpoint, bytes.NewReader(body))
+	if err != nil {
+		return c, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	res, raw, err := do(ctx, hc, req)
 	if err != nil {
@@ -301,7 +336,10 @@ func form(ctx context.Context, hc *http.Client, endpoint string, c Client, v url
 	if c.Secret == "" {
 		v.Set("client_id", c.ID)
 	}
-	req, _ := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(v.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(v.Encode()))
+	if err != nil {
+		return nil, nil, err
+	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	if c.Secret != "" {
