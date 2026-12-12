@@ -129,6 +129,13 @@ const fail = (e: unknown) => {
     ? messageFor(app.value, errorCode(e), e instanceof ApiError ? e.status : 0)
     : '';
 };
+const isHttps = (url: string) => {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
 async function connect() {
   const a = app.value;
   if (!a || busy.value) return;
@@ -143,6 +150,12 @@ async function connect() {
       a.slug,
       needsTenant.value ? tenant.value : undefined,
     );
+    // Leave only for an https authorize URL: never javascript:, data: or plain http.
+    if (!isHttps(authorize_url)) {
+      error.value = messageFor(a, '');
+      busy.value = false;
+      return;
+    }
     window.location.href = authorize_url;
   } catch (e) {
     fail(e);

@@ -28,6 +28,7 @@ let google = true;
 let state: Record<string, unknown>[] = [];
 let servers: Record<string, unknown>[] = [];
 let refuse: { status: number; code: string } | null = null;
+let authorize = 'https://vendor.example/authorize?x=1';
 async function settle() {
   for (let i = 0; i < 6; i++) {
     await nextTick();
@@ -50,6 +51,7 @@ beforeEach(async () => {
   state = [];
   servers = [];
   refuse = null;
+  authorize = 'https://vendor.example/authorize?x=1';
   const { ApiError } = await import('../../../../api/client');
   call.mockReset().mockImplementation(async (method: string, path: string) => {
     if (method === 'GET' && path === '/api/workspaces') return [{ id: 'w', role }];
@@ -57,7 +59,7 @@ beforeEach(async () => {
       return { google_configured: google, plugins: state };
     if (method === 'GET' && path === '/api/mcp-servers') return servers;
     if (method === 'POST' && path.endsWith('/oauth/start') && !refuse)
-      return { authorize_url: 'https://vendor.example/authorize?x=1' };
+      return { authorize_url: authorize };
     if (method !== 'GET' && refuse)
       throw new (ApiError as new (s: number, m: string, b: object) => Error)(
         refuse.status,
@@ -333,3 +335,14 @@ it('explains a missing required field', async () => {
   expect(textOf(root)).toContain('Enter a value for each required field.');
   expect(notify).not.toHaveBeenCalled();
 });
+it.each(['javascript:alert(1)', 'http://example.com/auth', 'not a url'])(
+  'refuses to leave for a non-https authorize URL: %s',
+  async (url) => {
+    authorize = url;
+    const { root } = await mount('notion');
+    await click(button(root, 'Connect Notion'));
+    expect(location.href).toBe('');
+    expect(textOf(root)).toContain('Could not reach Notion. Try again.');
+    expect(button(root, 'Connect Notion')!.props.disabled).toBe(false);
+  },
+);
