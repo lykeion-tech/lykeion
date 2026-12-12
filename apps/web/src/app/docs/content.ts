@@ -876,7 +876,41 @@ Ask an appropriately configured agent to perform a narrow source lookup. Inspect
 
 If it fails, check its enabled state and error, the relevant credential and the execution machine's connectivity. Ask an administrator when configuration controls are unavailable. Record inaccessible sources as a research limitation rather than silently substituting invented evidence.
 
+Apps such as Notion or Zotero are connected under Settings → Connections → Plugins; see [plugins](/docs/plugins/). Servers a plugin manages are not listed here.
+
 See [agents](/docs/agents/) for capability selection, [skills](/docs/skills/) for working instructions and [troubleshooting](/docs/troubleshooting/) for diagnosing an unsuccessful lookup.
+`,
+  },
+  {
+    slug: 'plugins',
+    title: 'Plugins',
+    description:
+      'Connect Notion, Google Drive, Zotero and other research apps to a workspace and decide who can use them.',
+    section: 'Data',
+    markdown: `# Plugins
+
+Plugins connect your workspace to the research apps your lab already uses, such as Notion, Google Drive, Zotero, Benchling and Weights & Biases. Once an app is connected, agents can use it in studies. Only workspace owners and admins can connect, change or disconnect a plugin; every member can see what is connected.
+
+## Connect an app
+
+1. Open Settings and select Plugins under Connections.
+2. Search the list or choose a category, then open the app.
+3. Follow the page for its kind of connection. A sign-in app sends you to the vendor to approve access and brings you back. A key app asks for an API key or token. A local app asks for its secrets and runs on the connected machine that claims each run.
+4. Check that the status reads Connected.
+
+Credentials are encrypted when stored and are never shown again; to replace one, enter a new value. Overleaf is set up in your own agent command line, so its page lists the steps and Lykeion never shows it as connected.
+
+## Decide who can use it
+
+An app a plugin connects is available to studies as soon as you turn on its availability switch on the plugin page. Switch it off to stop studies using it without disconnecting. Disconnecting deletes the stored credentials and studies stop using the app immediately.
+
+Every call an agent makes through a plugin is recorded in the study's Activity, so you can review what was read or changed.
+
+## When something goes wrong
+
+If a page says Reconnect needed, the vendor stopped accepting the saved sign-in. Choose Reconnect and approve access again. If a sign-in is refused, read the message on the plugin page; it names the cause, such as a vendor that does not support Lykeion's sign-in yet.
+
+Plugin servers are managed on the Plugins page and do not appear under Connectors. See [connectors](/docs/connectors/) for custom servers and scientific sources, and [troubleshooting](/docs/troubleshooting/) for diagnosing a failed run. The public catalogue lives at /plugins/.
 `,
   },
   {

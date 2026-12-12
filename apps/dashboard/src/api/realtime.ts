@@ -68,6 +68,8 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
       return e.type === 'github.pr.changed' ? own(keys.studyPullRequests) : [];
     case 'slack':
       return [keys.slack(ws)];
+    case 'plugin':
+      return [keys.plugins(ws), keys.workspaceMCP(ws)];
     case 'connector':
       return e.payload.origin === 'custom'
         ? [

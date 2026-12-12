@@ -29,6 +29,7 @@ export default defineConfig({
       '@lykeion/api': fileURLToPath(
         new URL('./src/features/coresearch/cowrite/lib/l2-api.ts', import.meta.url),
       ),
+      '@lykeion/plugins': fileURLToPath(new URL('../../packages/plugins', import.meta.url)),
     },
   },
   server: {

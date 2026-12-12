@@ -2,6 +2,7 @@
 import { computed, h } from 'vue';
 import {
   Plug,
+  Puzzle,
   FolderKanban,
   ListTodo,
   Zap,
@@ -123,6 +124,7 @@ const icons: Record<string, unknown> = {
   calendar: CalendarDays,
   switch: ArrowLeftRight,
   plug: Plug,
+  puzzle: Puzzle,
   users: Users,
   card: CreditCard,
   user: UserRound,

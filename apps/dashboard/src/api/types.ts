@@ -772,6 +772,8 @@ export interface WorkspaceMcpSummary {
   name: string;
   transport: 'url' | 'command';
   keyless?: boolean;
+  // Set when a plugin owns the server; it is managed under Settings, Plugins.
+  plugin_slug?: string;
   revision: number;
   created_by: string;
   created_at: string;

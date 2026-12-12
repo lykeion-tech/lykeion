@@ -10,7 +10,8 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "paths": {
-      "@lykeion/api": ["./apps/dashboard/src/features/coresearch/cowrite/lib/l2-api.ts"]
+      "@lykeion/api": ["./apps/dashboard/src/features/coresearch/cowrite/lib/l2-api.ts"],
+      "@lykeion/plugins/*": ["./packages/plugins/*"]
     }
   },
   "include": [

@@ -1,0 +1,372 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { h, nextTick } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { all, createTreeApp, node, textOf } from '../../../../../../../tests/daemon-tree';
+import PluginDetailSettings from './PluginDetailSettings.vue';
+import { workspaceId } from '../../../../api/session';
+
+const call = vi.fn();
+const notify = vi.fn();
+vi.mock('../../../../api/client', () => {
+  class ApiError extends Error {
+    constructor(
+      readonly status: number,
+      message: string,
+      readonly body: Record<string, unknown> = {},
+    ) {
+      super(message);
+    }
+  }
+  return { api: (...a: unknown[]) => call(...a), ApiError };
+});
+vi.mock('../../../../state/notice', () => ({ notify: (m: string) => notify(m) }));
+
+type Node = ReturnType<typeof node>;
+let role = 'owner';
+let google = true;
+let state: Record<string, unknown>[] = [];
+let servers: Record<string, unknown>[] = [];
+let refuse: { status: number; code: string } | null = null;
+let authorize = 'https://vendor.example/authorize?x=1';
+async function settle() {
+  for (let i = 0; i < 6; i++) {
+    await nextTick();
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+const apps: Array<() => void> = [];
+const location = { href: '' };
+beforeEach(async () => {
+  vi.stubGlobal('document', {
+    activeElement: null,
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  vi.stubGlobal('window', { location, addEventListener() {}, removeEventListener() {} });
+  location.href = '';
+  notify.mockReset();
+  role = 'owner';
+  google = true;
+  state = [];
+  servers = [];
+  refuse = null;
+  authorize = 'https://vendor.example/authorize?x=1';
+  const { ApiError } = await import('../../../../api/client');
+  call.mockReset().mockImplementation(async (method: string, path: string) => {
+    if (method === 'GET' && path === '/api/workspaces') return [{ id: 'w', role }];
+    if (method === 'GET' && path === '/api/plugins')
+      return { google_configured: google, plugins: state };
+    if (method === 'GET' && path === '/api/mcp-servers') return servers;
+    if (method === 'POST' && path.endsWith('/oauth/start') && !refuse)
+      return { authorize_url: authorize };
+    if (method !== 'GET' && refuse)
+      throw new (ApiError as new (s: number, m: string, b: object) => Error)(
+        refuse.status,
+        'refused',
+        {
+          code: refuse.code,
+        },
+      );
+    return undefined;
+  });
+});
+afterEach(() => {
+  apps.splice(0).forEach((unmount) => unmount());
+  workspaceId.value = '';
+  vi.unstubAllGlobals();
+});
+async function mount(slug: string, query = '') {
+  workspaceId.value = 'w';
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:path(.*)*', component: { render: () => null } }],
+  });
+  await router.push('/settings/connections/plugins/' + slug + query);
+  const root = node('root');
+  const app = createTreeApp({ render: () => h(PluginDetailSettings, { slug }) });
+  app.use(VueQueryPlugin, { queryClient: client });
+  app.use(router);
+  app.mount(root);
+  apps.push(() => app.unmount());
+  await settle();
+  return { root, router };
+}
+const button = (root: Node, text: string) =>
+  all(root).find((n) => n.tag === 'button' && textOf(n).trim() === text);
+const byLabel = (root: Node, label: string) =>
+  all(root).find((n) => n.props['aria-label'] === label);
+const click = async (n: Node | undefined) => {
+  (n!.props.onClick as () => void)();
+  await settle();
+};
+const type = async (n: Node | undefined, value: string) => {
+  (n!.props.onInput as (e: unknown) => void)({ target: { value } });
+  await settle();
+};
+const writes = () => call.mock.calls.filter(([m]) => m !== 'GET');
+
+it('starts the vendor sign-in and leaves for its authorize URL', async () => {
+  const { root } = await mount('notion');
+  expect(textOf(root)).toContain('Not connected');
+  await click(button(root, 'Connect Notion'));
+  expect(call).toHaveBeenCalledWith('POST', '/api/plugins/notion/oauth/start', {}, undefined, {
+    workspace: 'w',
+  });
+  expect(location.href).toBe('https://vendor.example/authorize?x=1');
+});
+it('asks Benchling for a valid tenant before it leaves', async () => {
+  const { root } = await mount('benchling');
+  await type(byLabel(root, 'Tenant'), 'Acme.Bio');
+  await click(button(root, 'Connect Benchling'));
+  expect(writes()).toHaveLength(0);
+  expect(textOf(root)).toContain('Enter the part before .benchling.com');
+  await type(byLabel(root, 'Tenant'), 'acme-bio');
+  await click(button(root, 'Connect Benchling'));
+  expect(call).toHaveBeenCalledWith(
+    'POST',
+    '/api/plugins/benchling/oauth/start',
+    { tenant: 'acme-bio' },
+    undefined,
+    { workspace: 'w' },
+  );
+});
+it('connects Benchling with a pasted or capitalized tenant', async () => {
+  for (const raw of [
+    'Acme-Bio',
+    ' acme-bio ',
+    'acme-bio.benchling.com',
+    'https://Acme-Bio.benchling.com/',
+  ]) {
+    const { root } = await mount('benchling');
+    call.mockClear();
+    await type(byLabel(root, 'Tenant'), raw);
+    expect(button(root, 'Connect Benchling')!.props.disabled).toBe(false);
+    await click(button(root, 'Connect Benchling'));
+    expect(writes()).toEqual([
+      [
+        'POST',
+        '/api/plugins/benchling/oauth/start',
+        { tenant: 'acme-bio' },
+        undefined,
+        { workspace: 'w' },
+      ],
+    ]);
+    apps.splice(0).forEach((unmount) => unmount());
+  }
+});
+it('disables a Google plugin when the server has no Google sign-in app', async () => {
+  google = false;
+  const { root } = await mount('google-drive');
+  expect(button(root, 'Connect Google Drive')!.props.disabled).toBe(true);
+  expect(textOf(root)).toContain('This server has no Google sign-in app configured.');
+});
+it('saves a key without prefilling the saved one, then clears the field', async () => {
+  state = [
+    { slug: 'wandb', status: 'connected', revision: 2, auth_kind: 'key', saved_fields: ['apiKey'] },
+  ];
+  const { root } = await mount('wandb');
+  const input = byLabel(root, 'API key')!;
+  expect(input.props.type).toBe('password');
+  expect(input.props.value).toBe('');
+  expect(input.props.placeholder).toBe('Saved — enter a new value to replace');
+  expect(button(root, 'Save')!.props.disabled).toBe(true);
+  await type(input, 'k-123');
+  const form = all(root).find((n) => n.tag === 'form')!;
+  (form.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+  await settle();
+  expect(call).toHaveBeenCalledWith(
+    'PUT',
+    '/api/plugins/wandb/credentials',
+    { expected_revision: 2, fields: { apiKey: 'k-123' } },
+    undefined,
+    { workspace: 'w' },
+  );
+  expect(notify).toHaveBeenCalledWith('Weights & Biases saved.');
+  expect(byLabel(root, 'API key')!.props.value).toBe('');
+});
+it('lets Hugging Face connect without a token', async () => {
+  const { root } = await mount('huggingface');
+  await click(button(root, 'Connect without a token'));
+  expect(call).toHaveBeenCalledWith(
+    'PUT',
+    '/api/plugins/huggingface/credentials',
+    { expected_revision: 0, fields: {} },
+    undefined,
+    { workspace: 'w' },
+  );
+  expect(notify).toHaveBeenCalledWith('Hugging Face connected.');
+});
+it('does not offer a tokenless connect where a key is required', async () => {
+  const { root } = await mount('wandb');
+  expect(button(root, 'Connect without a token')).toBeUndefined();
+});
+it('disconnects behind a confirmation', async () => {
+  state = [
+    { slug: 'notion', status: 'connected', revision: 4, auth_kind: 'oauth', connected_by: 'Ada' },
+  ];
+  const { root } = await mount('notion');
+  expect(textOf(root)).toContain('Ada');
+  await click(button(root, 'Disconnect'));
+  expect(textOf(root)).toContain('Disconnect Notion?');
+  expect(textOf(root)).toContain('the stored credentials are deleted');
+  expect(writes()).toHaveLength(0);
+  await click(
+    all(root)
+      .filter((n) => n.tag === 'button' && textOf(n).trim() === 'Disconnect')
+      .pop(),
+  );
+  expect(call).toHaveBeenCalledWith(
+    'DELETE',
+    '/api/plugins/notion?revision=4',
+    undefined,
+    undefined,
+    { workspace: 'w' },
+  );
+  expect(notify).toHaveBeenCalledWith('Notion disconnected.');
+});
+it('asks to reconnect when the vendor stopped accepting the sign-in', async () => {
+  state = [{ slug: 'linear', status: 'needs_reconnect', revision: 1, auth_kind: 'oauth' }];
+  const { root } = await mount('linear');
+  expect(textOf(root)).toContain('Reconnect needed');
+  expect(textOf(root)).toContain('Reconnect to resume.');
+  expect(button(root, 'Reconnect')).toBeDefined();
+});
+it('turns availability on for the connected server with its policy revision', async () => {
+  state = [{ slug: 'notion', status: 'connected', revision: 4, auth_kind: 'oauth' }];
+  servers = [
+    { id: 's1', name: 'Notion', plugin_slug: 'notion', policy_enabled: false, policy_revision: 7 },
+  ];
+  const { root } = await mount('notion');
+  const toggle = byLabel(root, "Use Notion in this workspace's studies")!;
+  expect(toggle.props.role).toBe('switch');
+  expect(toggle.props['aria-checked']).toBe(false);
+  await click(toggle);
+  expect(call).toHaveBeenCalledWith(
+    'PUT',
+    '/api/availability/mcp/s1',
+    { revision: 7, enabled: true },
+    undefined,
+    expect.anything(),
+  );
+});
+it('keeps availability off until the plugin is connected', async () => {
+  const { root } = await mount('notion');
+  expect(byLabel(root, "Use Notion in this workspace's studies")!.props.disabled).toBe(true);
+});
+it('is read-only for a member', async () => {
+  role = 'member';
+  state = [{ slug: 'notion', status: 'connected', revision: 4, auth_kind: 'oauth' }];
+  servers = [
+    { id: 's1', name: 'Notion', plugin_slug: 'notion', policy_enabled: true, policy_revision: 1 },
+  ];
+  const { root } = await mount('notion');
+  expect(button(root, 'Disconnect')).toBeUndefined();
+  expect(button(root, 'Reconnect')).toBeUndefined();
+  expect(byLabel(root, "Use Notion in this workspace's studies")!.props.disabled).toBe(true);
+  const keyed = await mount('wandb');
+  expect(byLabel(keyed.root, 'API key')).toBeUndefined();
+});
+it('shows Overleaf as a guide with no connect action and no availability box', async () => {
+  const { root } = await mount('overleaf');
+  expect(textOf(root)).toContain('Set up in your own agent CLI');
+  expect(textOf(root)).toContain('Not connected');
+  expect(textOf(root)).not.toContain('Workspace availability');
+  expect(all(root).some((n) => n.tag === 'button' && /^Connect/.test(textOf(n)))).toBe(false);
+});
+it('shows at most three capabilities, the activity note and the policy links', async () => {
+  const { root } = await mount('notion');
+  const items = all(all(root).find((n) => n.props.class === 'setting-box access')!).filter(
+    (n) => n.tag === 'li',
+  );
+  expect(items.length).toBeLessThanOrEqual(3);
+  expect(textOf(root)).toContain("Every call is recorded in the study's Activity.");
+  expect(
+    all(root).filter((n) => n.tag === 'a' && String(n.props.href).startsWith('https://')).length,
+  ).toBeGreaterThanOrEqual(3);
+});
+it('announces a finished sign-in once and drops the parameter', async () => {
+  const { router } = await mount('notion', '?connected=1');
+  expect(notify).toHaveBeenCalledWith('Notion connected.');
+  expect(router.currentRoute.value.query.connected).toBeUndefined();
+});
+it('explains a failed sign-in from the address', async () => {
+  const { root } = await mount('notion', '?error=token_exchange_failed');
+  expect(textOf(root)).toContain('Notion did not complete the sign-in. Try again.');
+});
+it('explains a refused request from its code', async () => {
+  const { root } = await mount('notion');
+  refuse = { status: 422, code: 'registration_unsupported' };
+  await click(button(root, 'Connect Notion'));
+  expect(textOf(root)).toContain("Notion's sign-in does not support Lykeion yet.");
+  expect(location.href).toBe('');
+});
+it('says when the slug is not a plugin', async () => {
+  const { root } = await mount('nope');
+  expect(textOf(root)).toContain('Plugin not found.');
+});
+it('reconnects Benchling with the saved tenant, or a changed one', async () => {
+  state = [
+    {
+      slug: 'benchling',
+      status: 'needs_reconnect',
+      revision: 3,
+      auth_kind: 'oauth',
+      tenant: 'acme',
+    },
+  ];
+  const { root } = await mount('benchling');
+  expect(byLabel(root, 'Tenant')!.props.value).toBe('acme');
+  await click(button(root, 'Reconnect'));
+  expect(call).toHaveBeenCalledWith(
+    'POST',
+    '/api/plugins/benchling/oauth/start',
+    { tenant: 'acme' },
+    undefined,
+    { workspace: 'w' },
+  );
+  // A successful start leaves the page, so the changed tenant is tried on a fresh mount.
+  call.mockClear();
+  const again = await mount('benchling');
+  await type(byLabel(again.root, 'Tenant'), 'acme-two');
+  await click(button(again.root, 'Reconnect'));
+  expect(call).toHaveBeenCalledWith(
+    'POST',
+    '/api/plugins/benchling/oauth/start',
+    { tenant: 'acme-two' },
+    undefined,
+    { workspace: 'w' },
+  );
+});
+it('shows a member the saved Benchling tenant as text', async () => {
+  role = 'member';
+  state = [
+    { slug: 'benchling', status: 'connected', revision: 3, auth_kind: 'oauth', tenant: 'acme' },
+  ];
+  const { root } = await mount('benchling');
+  expect(byLabel(root, 'Tenant')).toBeUndefined();
+  expect(textOf(root)).toContain('acme.benchling.com');
+});
+it('explains a missing required field', async () => {
+  state = [{ slug: 'wandb', status: 'connected', revision: 2, auth_kind: 'key', saved_fields: [] }];
+  const { root } = await mount('wandb');
+  refuse = { status: 422, code: 'missing_field' };
+  await type(byLabel(root, 'API key'), 'k');
+  const form = all(root).find((n) => n.tag === 'form')!;
+  (form.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+  await settle();
+  expect(textOf(root)).toContain('Enter a value for each required field.');
+  expect(notify).not.toHaveBeenCalled();
+});
+it.each(['javascript:alert(1)', 'http://example.com/auth', 'not a url'])(
+  'refuses to leave for a non-https authorize URL: %s',
+  async (url) => {
+    authorize = url;
+    const { root } = await mount('notion');
+    await click(button(root, 'Connect Notion'));
+    expect(location.href).toBe('');
+    expect(textOf(root)).toContain('Could not reach Notion. Try again.');
+    expect(button(root, 'Connect Notion')!.props.disabled).toBe(false);
+  },
+);
