@@ -69,13 +69,14 @@ func (s *brokerSession) close() {
 
 // Broker owns remote credentials and isolates each upstream session to one run.
 type Broker struct {
-	Store       *store.Store
-	Keys        *connectors.Client
-	mu          sync.Mutex
-	sessions    map[sessionKey]*brokerSession
-	closed      bool
-	generation  uint64
-	invalidated map[sessionKey]uint64
+	Store        *store.Store
+	Keys         *connectors.Client
+	mu           sync.Mutex
+	sessions     map[sessionKey]*brokerSession
+	closed       bool
+	generation   uint64
+	invalidated  map[sessionKey]uint64
+	refreshLocks sync.Map // refreshKey -> *sync.Mutex, one per plugin server, shared by every run
 }
 
 func (b *Broker) closeWhere(match func(sessionKey) bool) { b.invalidate(sessionKey{}, match) }
@@ -266,7 +267,9 @@ func (b *Broker) config(row brokerRow) (Config, error) {
 	}
 	return c, nil
 }
-func (b *Broker) connect(ctx context.Context, s *brokerSession, c Config) error {
+
+// connect opens the upstream session. src is the plugin sign-in source, or nil for a server with static headers.
+func (b *Broker) connect(ctx context.Context, s *brokerSession, c Config, src *refresher) error {
 	if s.session != nil {
 		return nil
 	}
@@ -284,6 +287,9 @@ func (b *Broker) connect(ctx context.Context, s *brokerSession, c Config) error 
 		base = http.DefaultTransport
 	}
 	hc.Transport = configuredHeaders{base, c.Headers}
+	if src != nil {
+		hc.Transport = oauthTransport{hc.Transport, src}
+	}
 	hc.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 		if next.URL.Scheme != "https" || next.URL.Host != u.Host || len(via) >= 10 {
 			return ErrBroker
@@ -292,7 +298,7 @@ func (b *Broker) connect(ctx context.Context, s *brokerSession, c Config) error 
 	}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "lykeion_workspace", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: c.URL, HTTPClient: hc, DisableStandaloneSSE: true}, nil)
 	if err != nil {
-		return ErrBroker
+		return src.explain(ErrBroker)
 	}
 	s.session = session
 	return nil
@@ -316,6 +322,9 @@ func scrub[T any](value T, c Config) (T, error) {
 		return zero, ErrBroker
 	}
 	secrets := []string{c.URL}
+	if o := c.OAuth; o != nil {
+		secrets = append(secrets, o.AccessToken, o.RefreshToken, o.ClientSecret)
+	}
 	if u, err := url.Parse(c.URL); err == nil {
 		if u.User != nil {
 			secrets = append(secrets, u.User.Username())
@@ -377,6 +386,10 @@ func (b *Broker) tools(ctx context.Context, run middleware.Role, id uuid.UUID, c
 	if err != nil {
 		return nil, err
 	}
+	src, err := b.pluginSource(run, row, c)
+	if err != nil {
+		return nil, err
+	}
 	stop := context.AfterFunc(ctx, func() { b.drop(s) })
 	defer stop()
 	discard := false
@@ -394,10 +407,13 @@ func (b *Broker) tools(ctx context.Context, run middleware.Role, id uuid.UUID, c
 	defer cancel()
 	stopSession := context.AfterFunc(s.ctx, cancel)
 	defer stopSession()
-	if err := b.connect(ctx, s, c); err != nil {
+	if err := b.connect(ctx, s, c, src); err != nil {
 		return nil, err
 	}
 	out, err := listTools(ctx, s.session)
+	if err != nil {
+		err = src.explain(err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -416,6 +432,10 @@ func (b *Broker) Call(ctx context.Context, run middleware.Role, id uuid.UUID, to
 		return nil, ErrBroker
 	}
 	c, err := b.config(row)
+	if err != nil {
+		return nil, err
+	}
+	src, err := b.pluginSource(run, row, c)
 	if err != nil {
 		return nil, err
 	}
@@ -440,10 +460,13 @@ func (b *Broker) Call(ctx context.Context, run middleware.Role, id uuid.UUID, to
 	defer cancel()
 	stopSession := context.AfterFunc(s.ctx, cancel)
 	defer stopSession()
-	if err := b.connect(ctx, s, c); err != nil {
+	if err := b.connect(ctx, s, c, src); err != nil {
 		return nil, err
 	}
 	tools, err := listTools(ctx, s.session)
+	if err != nil {
+		err = src.explain(err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +479,7 @@ func (b *Broker) Call(ctx context.Context, run middleware.Role, id uuid.UUID, to
 	}
 	result, err := s.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		return nil, ErrBroker
+		return nil, src.explain(ErrBroker)
 	}
 	if err := b.completionFence(ctx, run, row, true); err != nil {
 		discard = true
