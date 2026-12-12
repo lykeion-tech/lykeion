@@ -11,6 +11,16 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.7': [
+    {
+      title: 'Plugins for your research apps',
+      description:
+        'Connect Notion, Google Drive, Zotero, Benchling and other research apps under Settings, Plugins. Owners and admins connect an app once and decide whether studies can use it; every call is recorded in the study.',
+      icon: 'puzzle',
+      color: 'green',
+      details: ['13 research apps', 'Sign in once per workspace', 'Switch off any time'],
+    },
+  ],
   '0.2.6': [
     {
       title: 'Plans for your lab',

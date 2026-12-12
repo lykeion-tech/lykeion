@@ -26,6 +26,7 @@ const required = [
   'coresearch',
   'autoresearch',
   'connectors',
+  'plugins',
   'slack',
   'github',
 ];
