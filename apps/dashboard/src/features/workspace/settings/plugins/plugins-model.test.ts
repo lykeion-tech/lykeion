@@ -56,8 +56,8 @@ it('filters by name, tagline and creator, and by category', () => {
   ]);
 });
 it('accepts tenant names the server accepts', () => {
-  for (const ok of ['acme-bio', 'a', '0x']) expect(validTenant(ok)).toBe(true);
-  for (const bad of ['Acme', 'a.b', 'a/b', '', 'a'.repeat(64)])
+  for (const ok of ['acme-bio', 'a', '0x', 'a'.repeat(63)]) expect(validTenant(ok)).toBe(true);
+  for (const bad of ['Acme', 'a.b', 'a/b', '', '-', '-acme', 'acme-', 'a'.repeat(64)])
     expect(validTenant(bad)).toBe(false);
 });
 it('sends unknown and native slugs elsewhere', () => {
@@ -77,4 +77,10 @@ it('maps every server code to a message', () => {
   expect(messageFor(notion, 'name_conflict')).toContain('named “notion”');
   expect(messageFor(notion, '', 403)).toBe('Only workspace owners and admins can change plugins.');
   expect(messageFor(notion, 'stale_revision')).toBe('This plugin changed. Reload and try again.');
+  expect(messageFor(notion, 'save_failed')).toBe(
+    'Signed in to Notion, but Lykeion could not save the connection. Try again.',
+  );
+  expect(messageFor(notion, 'secret_missing', 503)).toBe(
+    'Plugins are unavailable because this server has no LYK_SECRET_KEY set.',
+  );
 });

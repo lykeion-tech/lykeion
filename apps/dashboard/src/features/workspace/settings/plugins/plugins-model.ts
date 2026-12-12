@@ -64,7 +64,8 @@ export function filterApps(list: readonly App[], q: string, category: string) {
   );
 }
 
-export const validTenant = (t: string) => /^[a-z0-9-]{1,63}$/.test(t);
+// Same RFC 1123 label rule as tenantPattern in server/internal/plugins/plugins.go.
+export const validTenant = (t: string) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(t);
 
 export function authText(app: App) {
   switch (app.connection.kind) {
@@ -117,6 +118,10 @@ export function messageFor(app: App, code: string, status = 0) {
       return 'Only workspace owners and admins can change plugins.';
     case 'stale_revision':
       return 'This plugin changed. Reload and try again.';
+    case 'save_failed':
+      return `Signed in to ${app.name}, but Lykeion could not save the connection. Try again.`;
+    case 'secret_missing':
+      return 'Plugins are unavailable because this server has no LYK_SECRET_KEY set.';
     case 'missing_field':
       return 'Enter a value for each required field.';
     default:
