@@ -129,20 +129,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The plugin catalog shows vendor logos in apps/web/public/plugins/icons/, used unmodified. The logos are trademarks of their owners:
+The plugin catalog shows vendor logos in apps/web/public/plugins/icons/, saved unmodified as fetched. The logos are trademarks of their owners:
 
-Icon: Google Drive logo, https://developers.google.com/workspace/drive/api/guides/branding, used to identify the Google Drive integration under the vendor's brand guidelines.
-Icon: Gmail logo, https://about.google/brand-resource-center/products-and-services/, used to identify the Gmail integration under the vendor's brand guidelines.
-Icon: Google Calendar logo, https://about.google/brand-resource-center/products-and-services/, used to identify the Google Calendar integration under the vendor's brand guidelines.
-Icon: Notion logo, https://www.notion.com/brand, used to identify the Notion integration under the vendor's brand guidelines.
-Icon: Linear logo, https://linear.app/brand, used to identify the Linear integration under the vendor's brand guidelines.
-Icon: Dropbox logo, https://www.dropbox.com/branding, used to identify the Dropbox integration under the vendor's brand guidelines.
-Icon: Hugging Face logo, https://huggingface.co/brand, used to identify the Hugging Face integration under the vendor's brand guidelines.
-Icon: Weights & Biases logo, https://github.com/wandb/assets, used to identify the Weights & Biases integration under the vendor's brand guidelines.
-Icon: Benchling logo, https://www.benchling.com, used to identify the Benchling integration under the vendor's brand guidelines.
-Icon: Obsidian logo, https://obsidian.md/brand, used to identify the Obsidian integration under the vendor's brand guidelines.
-Icon: Zotero logo, https://www.zotero.org/support/brand, used to identify the Zotero integration under the vendor's brand guidelines.
-Icon: Overleaf logo, https://www.overleaf.com/for/partners/logos, used to identify the Overleaf integration under the vendor's brand guidelines.
-Icon: Mendeley logo, https://www.mendeley.com, used to identify the Mendeley integration under the vendor's brand guidelines.
-Icon: Slack logo, https://brandfolder.com/slack, used to identify the Slack integration under the vendor's brand guidelines.
-Icon: GitHub logo, https://brand.github.com/foundations/logo, used to identify the GitHub integration under the vendor's brand guidelines.
+Icon: Google Drive logo, fetched from https://fonts.gstatic.com/s/i/productlogos/drive_2020q4/v10/192px.svg (Google's official product logo, as linked from the Drive API branding guidelines at https://developers.google.com/workspace/drive/api/guides/branding), used to identify the Google Drive integration under the vendor's brand guidelines.
+Icon: Gmail logo, fetched from https://fonts.gstatic.com/s/i/productlogos/gmail_2020q4/v10/192px.svg (Google's official product logo set (same set as the Drive branding guidelines)), used to identify the Gmail integration under the vendor's brand guidelines.
+Icon: Google Calendar logo, fetched from https://fonts.gstatic.com/s/i/productlogos/calendar_2020q4/v13/192px.svg (Google's official product logo set (same set as the Drive branding guidelines)), used to identify the Google Calendar integration under the vendor's brand guidelines.
+Icon: Notion logo, fetched from https://www.notion.com/images/notion-logo-block-main.svg (served by notion.com), used to identify the Notion integration under the vendor's brand guidelines.
+Icon: Linear logo, fetched from https://static.linear.app/design-assets/Linear-Brand-Assets.zip (logo-dark.svg) (Linear brand assets linked from https://linear.app/brand), used to identify the Linear integration under the vendor's brand guidelines.
+Icon: Dropbox logo, fetched from https://fjord.dropboxstatic.com/warp/conversion/dropbox/warp/icons/Dropbox-logo-nav.svg (linked from https://www.dropbox.com/branding), used to identify the Dropbox integration under the vendor's brand guidelines.
+Icon: Hugging Face logo, fetched from https://huggingface.co/front/assets/huggingface_logo-noborder.svg (linked from https://huggingface.co/brand), used to identify the Hugging Face integration under the vendor's brand guidelines.
+Icon: Weights & Biases logo, fetched from https://raw.githubusercontent.com/wandb/assets/main/wandb-dots-logo.svg (from W&B's official assets repository https://github.com/wandb/assets), used to identify the Weights & Biases integration; pending vendor-guideline / Diego sign-off: no brand guidelines page was found for this use.
+Icon: Benchling logo, fetched from https://images.ctfassets.net/kzeezny59h5p/2RtUS7rREAQrQHyUJ1naeO/2f6fbb5a0ff85eb4f93df57b8b85de78/midnight-blue-logo.svg (the logo served in the header of https://www.benchling.com), used to identify the Benchling integration; pending vendor-guideline / Diego sign-off: no brand guidelines page was found for this use.
+Icon: Obsidian logo, fetched from https://obsidian.md/images/obsidian-logo-gradient.svg (linked from https://obsidian.md/brand), used to identify the Obsidian integration under the vendor's brand guidelines.
+Icon: Zotero logo, fetched from https://www.zotero.org/static/images/promote/zotero-logo-512x123.svg (linked from https://www.zotero.org/support/brand), used to identify the Zotero integration under the vendor's brand guidelines.
+Icon: Overleaf logo, fetched from https://images.ctfassets.net/nrgyaltdicpt/451Wbu94Q1X3M5QIk74QLL/08e42061e965fb152a329ded74cdc3ce/overleaf-o-logo-primary.svg (linked from https://www.overleaf.com/for/partners/logos), used to identify the Overleaf integration under the vendor's brand guidelines.
+Icon: Mendeley logo, fetched from https://static.mendeley.com/md-stitch/releases/live/safari-pinned-tab.b060d480.svg (the pinned-tab icon served by https://www.mendeley.com), used to identify the Mendeley integration; pending vendor-guideline / Diego sign-off: no brand guidelines page was found for this use.
+Icon: Slack logo, fetched from https://storage-us-gcs.bfldr.com/logo_image_v3/brandfolder/op6f9hfynpza/20231205212541323604/slack-footer-icon.svg (signed URL; query string omitted) (Slack's official Brandfolder https://brandfolder.com/slack, linked from https://slack.com/media-kit), used to identify the Slack integration under the vendor's brand guidelines.
+Icon: GitHub logo, fetched from https://brand.github.com/GitHub_Logos.zip (GitHub Logos/SVG/GitHub_Invertocat_Black.svg) (linked from https://brand.github.com/foundations/logo), used to identify the GitHub integration under the vendor's brand guidelines.

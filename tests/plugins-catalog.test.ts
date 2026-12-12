@@ -43,7 +43,7 @@ describe('the plugin catalog sources', () => {
       const file = 'apps/web/public/plugins/icons/' + slug + '.svg';
       expect(existsSync(file), file).toBe(true);
       const svg = readFileSync(file, 'utf8');
-      expect(svg.trimStart().startsWith('<svg'), file).toBe(true);
+      expect(/^\s*(<\?xml[^>]*\?>\s*)?<svg/.test(svg), file).toBe(true);
       expect(svg.length, file).toBeLessThan(20000);
       expect(/<script|onload=|javascript:/i.test(svg), file).toBe(false);
     }
