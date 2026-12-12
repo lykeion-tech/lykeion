@@ -35,7 +35,7 @@ export function IndexBody({ tab, items, featured, categories, counts, updatedAt,
   const shown = filterListings(items, q, category);
   const sync = (nextQ: string, nextCategory: string) => {
     const params = new URLSearchParams();
-    if (nextQ.trim()) params.set('q', nextQ);
+    if (nextQ.trim()) params.set('q', nextQ.trim());
     if (nextCategory) params.set('category', nextCategory);
     const query = params.toString();
     window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
@@ -56,7 +56,7 @@ export function IndexBody({ tab, items, featured, categories, counts, updatedAt,
     <label className="plugins-search"><Search size={16} aria-hidden="true"/>
       <input type="search" value={q} placeholder={'Search ' + counts[tab] + ' ' + noun + '…'} aria-label={'Search ' + noun}
         onChange={(e) => { setQ(e.target.value); sync(e.target.value, category); }}/>
-      <span className="plugins-count">Showing {shown.length} of {items.length}</span>
+      <span className="plugins-count" aria-live="polite">Showing {shown.length} of {items.length}</span>
     </label>
     {!filtering && <section className="plugins-featured" aria-label="Featured"><h2>Featured</h2>
       <ul>{featured.map((item) => <li key={item.slug}><Link href={item.path}>

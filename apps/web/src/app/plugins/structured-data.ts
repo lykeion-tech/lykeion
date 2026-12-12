@@ -39,7 +39,7 @@ export function detailGraph(item: Listing) {
     '@context': 'https://schema.org',
     '@graph': [
       { '@type': 'WebPage', '@id': absoluteUrl(item.path) + '#page', name: title, description, url: absoluteUrl(item.path), isPartOf: { '@id': siteUrl + '/#website' }, publisher: organization },
-      breadcrumbs([['Lykeion', '/'], ['Plugins', '/plugins/'], [label, tabPath(item.tab)], [item.name, item.path]]),
+      breadcrumbs([['Lykeion', '/'], ['Plugins', '/plugins/'], ...(item.tab === 'teams' ? [] : [[label, tabPath(item.tab)] as [string, string]]), [item.name, item.path]]),
     ],
   };
 }
