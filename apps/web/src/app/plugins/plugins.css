@@ -47,3 +47,7 @@
 .plugin-links{display:flex;gap:12px;flex-wrap:wrap}.plugin-links a{color:var(--p-accent)}
 .plugin-attribution p{white-space:pre-line;color:var(--p-muted);font-size:13px}
 @media(max-width:520px){.plugins-tabs{display:flex;width:100%}.plugins-tabs a{flex:1 1 auto;justify-content:center;gap:4px;padding:7px 6px;font-size:13px}.plugins-tabs a span{font-size:11px}}@media(max-width:900px){.plugins-featured ul,.plugins-list,.plugin-pair{grid-template-columns:1fr}.plugin-columns{grid-template-columns:1fr}.plugins h1{font-size:36px}}
+.plugin-row:last-child{border-bottom:0}@media(min-width:901px){.plugin-row:nth-last-child(2):nth-child(odd){border-bottom:0}}
+.plugin-crumbs a:first-child{display:inline-flex;align-items:center;gap:3px;vertical-align:top}
+.plugin-icon[data-tab=teams]{--mark:#2374b4}.plugin-icon[data-tab=skills]{--mark:#9a5ccf}.plugin-icon[data-tab=connectors]{--mark:#c98a12}
+.plugin-icon:has(svg){color:var(--mark);background:color-mix(in srgb,var(--mark) 12%,#fff);border-color:color-mix(in srgb,var(--mark) 22%,transparent)}
