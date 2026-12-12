@@ -100,7 +100,7 @@ async function mount(
   const app = createTreeApp({
     render: () =>
       options.machine
-        ? h(MachinesView, { machineId: id.value, embedded: true })
+        ? h(MachinesView, { machineId: id.value })
         : h(DaemonSettings, { machineId: id.value!, isOwner: own.value, accountId: 'owner' }),
   });
   if (options.machine) {

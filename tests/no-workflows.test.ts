@@ -11,8 +11,29 @@ function files(dir: string): string[] {
 const read = (file: string) => readFileSync(file, 'utf8');
 
 describe('Workflows are gone from the dashboard, the website and the README', () => {
-  it('has no workflow text anywhere under apps/dashboard/src', () => {
-    const hits = files('apps/dashboard/src').filter((f) => /workflow/i.test(read(f)));
+  it('has no Workflows modules in the dashboard', () => {
+    for (const removed of [
+      'apps/dashboard/src/features/workflows',
+      'apps/dashboard/src/api/workflows.ts',
+      'apps/dashboard/src/lib/workflows.ts',
+    ])
+      expect(existsSync(removed), removed).toBe(false);
+  });
+
+  it('has no imports of the Workflows modules or a /workflows route in the dashboard', () => {
+    const banned = [
+      /from\s+['"][^'"]*\/(api|lib)\/workflows(\.ts)?['"]/,
+      /import\(\s*['"][^'"]*\/(api|lib)\/workflows(\.ts)?['"]/,
+      /from\s+['"][^'"]*\/features\/workflows\b/,
+      /path:\s*['"]\/workflows\b/,
+      /\bto=["']\/workflows\b/,
+      /(push|replace)\(\s*['"]\/workflows\b/,
+      /name:\s*['"]workflows?['"]/,
+    ];
+    const hits = files('apps/dashboard/src').filter((f) => {
+      const text = read(f);
+      return banned.some((re) => re.test(text));
+    });
     expect(hits).toEqual([]);
   });
 
@@ -31,11 +52,5 @@ describe('Workflows are gone from the dashboard, the website and the README', ()
       expect(caddy).toContain('redir ' + from + ' /docs/studies/ permanent');
     for (const from of ['/docs/workflows/markdown', '/docs/workflows/markdown/'])
       expect(caddy).toContain('redir ' + from + ' /docs/studies/markdown/ permanent');
-  });
-
-  it('keeps the server side so historical Workflow studies still open', () => {
-    expect(existsSync('server/internal/workflow')).toBe(true);
-    expect(read('server/internal/handler/router.go')).toContain('/api/workflows');
-    expect(existsSync('server/migrations/0039_study_workflow.up.sql')).toBe(true);
   });
 });

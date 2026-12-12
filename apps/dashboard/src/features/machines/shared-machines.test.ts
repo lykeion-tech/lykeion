@@ -277,9 +277,9 @@ describe('Shared machines', () => {
       t.unmount();
     }
   });
-  it('renders machines within Settings without row actions or detail idle timestamps', async () => {
+  it('renders a machine detail without row actions or detail idle timestamps', async () => {
     fetching();
-    const t = await mount(MachinesView, () => ({ machineId: 'd1', embedded: true }));
+    const t = await mount(MachinesView, () => ({ machineId: 'd1' }));
     try {
       expect(t.text()).toContain('Bench');
       expect(t.text()).toContain('Runtimes');
@@ -766,17 +766,21 @@ describe('Shared machines', () => {
   });
   it('creates a study without a machine override', async () => {
     const f = fetching();
-    const t = await mount(CreateStudy, () => ({}), '/', (c) =>
-      c.setQueryData(keys.agents('w'), [
-        {
-          id: 'a1',
-          name: 'Solo agent',
-          visibility: 'workspace',
-          owner_id: 'u1',
-          stage: 'grounding',
-          archived_at: null,
-        },
-      ]),
+    const t = await mount(
+      CreateStudy,
+      () => ({}),
+      '/',
+      (c) =>
+        c.setQueryData(keys.agents('w'), [
+          {
+            id: 'a1',
+            name: 'Solo agent',
+            visibility: 'workspace',
+            owner_id: 'u1',
+            stage: 'grounding',
+            archived_at: null,
+          },
+        ]),
     );
     try {
       expect(t.text()).not.toContain('Machines');
