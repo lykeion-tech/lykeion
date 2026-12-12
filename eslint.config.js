@@ -11,6 +11,7 @@ export default tseslint.config(
       'test-results/',
       'playwright-report/',
       'docs/',
+      'packages/plugins/generated/',
       'research/',
       'science/',
       'apps/web/',

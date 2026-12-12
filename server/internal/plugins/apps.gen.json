@@ -1,0 +1,684 @@
+{
+  "apps": [
+    {
+      "slug": "notion",
+      "name": "Notion",
+      "tagline": "Protocols, notebooks and meeting notes",
+      "description": "Lets agents search and read the pages and databases in your Notion workspace, such as lab notebooks, protocols and meeting notes, so a study can build on notes your group already wrote. Access follows your Notion account.",
+      "category": "productivity",
+      "creator": {
+        "name": "Notion",
+        "url": "https://www.notion.com"
+      },
+      "icon": "/plugins/icons/notion.svg",
+      "examplePrompts": [
+        "Find our western blot protocol in Notion and list the antibody dilutions it uses.",
+        "Read last week’s lab meeting notes and list the open action items.",
+        "Search the reading list database for papers tagged CRISPR and summarise the newest three."
+      ],
+      "capabilities": [
+        "Search pages and databases",
+        "Read page content and database rows",
+        "Read page properties such as tags and dates"
+      ],
+      "boundaries": [
+        "Acts with the permissions of the account that connected it",
+        "Reaches only pages shared with that account",
+        "Every call is recorded in the study’s Activity"
+      ],
+      "policyLinks": {
+        "website": "https://www.notion.com",
+        "privacy": "https://www.notion.com/privacy",
+        "terms": "https://www.notion.com/terms",
+        "docs": "https://developers.notion.com/docs/mcp"
+      },
+      "connection": {
+        "kind": "oauth",
+        "url": "https://mcp.notion.com/mcp",
+        "client": "dynamic"
+      }
+    },
+    {
+      "slug": "google-drive",
+      "name": "Google Drive",
+      "tagline": "Papers, datasets and shared lab folders",
+      "description": "Lets agents search and read the files in your Google Drive, such as papers, protocols and shared lab folders, so a study can start from the documents your group already keeps. Access follows your Google account.",
+      "category": "storage",
+      "creator": {
+        "name": "Google",
+        "url": "https://workspace.google.com"
+      },
+      "icon": "/plugins/icons/google-drive.svg",
+      "examplePrompts": [
+        "Find the 2025 pilot dataset in our shared lab folder and summarise its columns.",
+        "Read the draft methods section in Drive and list every reagent that has no catalogue number.",
+        "Search Drive for protocols that mention western blot and compare their incubation times."
+      ],
+      "capabilities": [
+        "Search files and folders you can open",
+        "Read documents, sheets and PDFs as text",
+        "Read file metadata such as owner and edit date"
+      ],
+      "boundaries": [
+        "Acts with the permissions of the account that connected it",
+        "Does not delete or share files",
+        "Cannot read files you cannot open yourself"
+      ],
+      "policyLinks": {
+        "website": "https://workspace.google.com/products/drive/",
+        "privacy": "https://policies.google.com/privacy",
+        "terms": "https://policies.google.com/terms",
+        "docs": "https://developers.google.com/workspace"
+      },
+      "connection": {
+        "kind": "oauth",
+        "url": "https://drivemcp.googleapis.com/mcp/v1",
+        "client": "google"
+      }
+    },
+    {
+      "slug": "wandb",
+      "name": "Weights & Biases",
+      "tagline": "Experiment runs and metrics",
+      "description": "Lets agents read your Weights & Biases projects, runs and metrics, so a study can compare training runs, find the best configuration and cite the run that produced a result.",
+      "category": "lab-data",
+      "creator": {
+        "name": "Weights & Biases",
+        "url": "https://wandb.ai"
+      },
+      "icon": "/plugins/icons/wandb.svg",
+      "examplePrompts": [
+        "Compare the last five runs in the protein-folding project and report the best validation loss.",
+        "Find the run that used the largest learning rate and list its final metrics.",
+        "Summarise how accuracy changed across the sweep and name the best configuration."
+      ],
+      "capabilities": [
+        "List projects and runs",
+        "Read run configurations and metrics",
+        "Read reports and run notes"
+      ],
+      "boundaries": [
+        "Acts with the permissions of the API key you save",
+        "Does not start, stop or delete runs",
+        "Reaches only projects the key can see"
+      ],
+      "policyLinks": {
+        "website": "https://wandb.ai",
+        "privacy": "https://wandb.ai/site/privacy",
+        "terms": "https://wandb.ai/site/terms",
+        "docs": "https://docs.wandb.ai"
+      },
+      "connection": {
+        "kind": "key",
+        "url": "https://mcp.withwandb.com/mcp",
+        "fields": [
+          {
+            "id": "apiKey",
+            "label": "API key",
+            "header": "Authorization",
+            "prefix": "Bearer ",
+            "hint": "Copy your API key from your user settings on wandb.ai.",
+            "docsUrl": "https://docs.wandb.ai/support/find_api_key"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gmail",
+      "name": "Gmail",
+      "tagline": "Find the emails behind a study",
+      "description": "Lets agents search and read the email threads in your Gmail account, such as reviewer comments, collaborator replies and vendor quotes, and cite them in a study. Access follows your Google account.",
+      "category": "productivity",
+      "creator": {
+        "name": "Google",
+        "url": "https://workspace.google.com"
+      },
+      "icon": "/plugins/icons/gmail.svg",
+      "examplePrompts": [
+        "Find the reviewer comments on our manuscript and list the points that need new experiments.",
+        "Search my mail for the vendor quote on the sequencing run and report the price per sample.",
+        "Summarise the thread with our collaborator about the mouse cohort sizes."
+      ],
+      "capabilities": [
+        "Search threads by sender, subject or date",
+        "Read message text and attachment names",
+        "Read labels used to organise threads"
+      ],
+      "boundaries": [
+        "Acts with the permissions of the account that connected it",
+        "Does not send, delete or archive mail",
+        "Reads only the mailbox of the connecting account"
+      ],
+      "policyLinks": {
+        "website": "https://workspace.google.com/products/gmail/",
+        "privacy": "https://policies.google.com/privacy",
+        "terms": "https://policies.google.com/terms",
+        "docs": "https://developers.google.com/workspace"
+      },
+      "connection": {
+        "kind": "oauth",
+        "url": "https://gmailmcp.googleapis.com/mcp/v1",
+        "client": "google"
+      }
+    },
+    {
+      "slug": "google-calendar",
+      "name": "Google Calendar",
+      "tagline": "Lab meetings and instrument bookings",
+      "description": "Lets agents read your Google Calendar events, such as lab meetings, instrument bookings and deadlines, so a study can plan around the dates your group already has. Access follows your Google account.",
+      "category": "productivity",
+      "creator": {
+        "name": "Google",
+        "url": "https://workspace.google.com"
+      },
+      "icon": "/plugins/icons/google-calendar.svg",
+      "examplePrompts": [
+        "List the instrument bookings next week and tell me which days the plate reader is free.",
+        "Find the next lab meeting and draft an agenda from the open study questions.",
+        "Check my calendar for conflicts before the grant deadline on the 15th."
+      ],
+      "capabilities": [
+        "List events in a date range",
+        "Read event titles, times and attendees",
+        "Find free time between events"
+      ],
+      "boundaries": [
+        "Acts with the permissions of the account that connected it",
+        "Does not create, move or delete events",
+        "Reads only calendars the account can see"
+      ],
+      "policyLinks": {
+        "website": "https://workspace.google.com/products/calendar/",
+        "privacy": "https://policies.google.com/privacy",
+        "terms": "https://policies.google.com/terms",
+        "docs": "https://developers.google.com/workspace"
+      },
+      "connection": {
+        "kind": "oauth",
+        "url": "https://calendarmcp.googleapis.com/mcp/v1",
+        "client": "google"
+      }
+    },
+    {
+      "slug": "dropbox",
+      "name": "Dropbox",
+      "tagline": "Raw data and shared folders",
+      "description": "Lets agents search and read the files in your Dropbox, such as raw instrument exports, figures and shared project folders, so a study can start from data your group already stores there.",
+      "category": "storage",
+      "creator": {
+        "name": "Dropbox",
+        "url": "https://www.dropbox.com"
+      },
+      "icon": "/plugins/icons/dropbox.svg",
+      "examplePrompts": [
+        "Find the latest flow cytometry export in the shared folder and describe its channels.",
+        "Search Dropbox for figures that mention the knockout and list their file names.",
+        "Read the README in the sequencing folder and summarise how the files are named."
+      ],
+      "capabilities": [
+        "Search files and folders",
+        "Read text and document files",
+        "Read file names, sizes and modified dates"
+      ],
+      "boundaries": [
+        "Acts with the permissions of the account that connected it",
+        "Does not delete or share files",
+        "Cannot read folders you cannot open yourself"
+      ],
+      "policyLinks": {
+        "website": "https://www.dropbox.com",
+        "privacy": "https://www.dropbox.com/privacy",
+        "terms": "https://www.dropbox.com/terms",
+        "docs": "https://developers.dropbox.com"
+      },
+      "connection": {
+        "kind": "oauth",
+        "url": "https://mcp.dropbox.com/mcp",
+        "client": "dynamic"
+      }
+    },
+    {
+      "slug": "linear",
+      "name": "Linear",
+      "tagline": "Track experiments as issues",
+      "description": "Lets agents search and read the issues and projects in your Linear workspace, so a study can link its findings to the experiments, bugs and analysis tasks your group already tracks there.",
+      "category": "productivity",
+      "creator": {
+        "name": "Linear",
+        "url": "https://linear.app"
+      },
+      "icon": "/plugins/icons/linear.svg",
+      "examplePrompts": [
+        "List the open issues labelled analysis and group them by owner.",
+        "Read the issue about the failed PCR run and summarise what was tried.",
+        "Find every issue that mentions the mass spectrometer and list the dates they were filed."
+      ],
+      "capabilities": [
+        "Search issues and projects",
+        "Read issue descriptions and comments",
+        "Read labels, status and assignees"
+      ],
+      "boundaries": [
+        "Acts with the permissions of the account that connected it",
+        "Reaches only teams that account belongs to",
+        "Every call is recorded in the study’s Activity"
+      ],
+      "policyLinks": {
+        "website": "https://linear.app",
+        "privacy": "https://linear.app/privacy",
+        "terms": "https://linear.app/terms",
+        "docs": "https://linear.app/docs/mcp"
+      },
+      "connection": {
+        "kind": "oauth",
+        "url": "https://mcp.linear.app/mcp",
+        "client": "dynamic"
+      }
+    },
+    {
+      "slug": "huggingface",
+      "name": "Hugging Face",
+      "tagline": "Models, datasets and papers",
+      "description": "Lets agents search Hugging Face for models, datasets, papers and Spaces, so a study can find the pretrained model or benchmark dataset it needs. It works without a token; a token raises limits and reaches your private repositories.",
+      "category": "lab-data",
+      "creator": {
+        "name": "Hugging Face",
+        "url": "https://huggingface.co"
+      },
+      "icon": "/plugins/icons/huggingface.svg",
+      "examplePrompts": [
+        "Find protein language models on Hugging Face and compare their sizes and licences.",
+        "Search for single-cell RNA datasets and list the ones with a CC-BY licence.",
+        "Look up papers that cite the ESM-2 model and summarise the three most recent."
+      ],
+      "capabilities": [
+        "Search models, datasets, papers and Spaces",
+        "Read model and dataset cards",
+        "Read your private repositories when a token is saved"
+      ],
+      "boundaries": [
+        "Works without a token with lower limits",
+        "Does not upload or change repositories",
+        "Does not run models for you"
+      ],
+      "policyLinks": {
+        "website": "https://huggingface.co",
+        "privacy": "https://huggingface.co/privacy",
+        "terms": "https://huggingface.co/terms-of-service",
+        "docs": "https://huggingface.co/docs/hub/hf-mcp-server"
+      },
+      "connection": {
+        "kind": "key",
+        "url": "https://huggingface.co/mcp",
+        "fields": [
+          {
+            "id": "token",
+            "label": "Access token",
+            "header": "Authorization",
+            "prefix": "Bearer ",
+            "hint": "Create a read token under Settings, Access Tokens on huggingface.co.",
+            "docsUrl": "https://huggingface.co/docs/hub/security-tokens",
+            "optional": true
+          }
+        ]
+      }
+    },
+    {
+      "slug": "benchling",
+      "name": "Benchling",
+      "tagline": "Registry, notebook and inventory",
+      "description": "Lets agents search and read your Benchling tenant, such as notebook entries, registered sequences and inventory, so a study can cite the records your lab already keeps. Available to Benchling Enterprise tenants whose admin has enabled the Benchling MCP server.",
+      "category": "lab-data",
+      "creator": {
+        "name": "Benchling",
+        "url": "https://www.benchling.com"
+      },
+      "icon": "/plugins/icons/benchling.svg",
+      "examplePrompts": [
+        "Find the notebook entry for the plasmid cloning run and list the primers it used.",
+        "Search the registry for sequences named pET and report their lengths.",
+        "List the inventory boxes in freezer 4 that contain antibody stocks."
+      ],
+      "capabilities": [
+        "Search notebook entries and registry records",
+        "Read entries, sequences and inventory items",
+        "Read record schemas and fields"
+      ],
+      "boundaries": [
+        "Acts with the permissions of the account that connected it",
+        "Needs Benchling Enterprise with the MCP server enabled",
+        "Does not create or edit records"
+      ],
+      "policyLinks": {
+        "website": "https://www.benchling.com",
+        "privacy": "https://www.benchling.com/privacy",
+        "terms": "https://www.benchling.com/terms-of-service",
+        "docs": "https://help.benchling.com"
+      },
+      "connection": {
+        "kind": "oauth",
+        "url": "https://{tenant}.mcp.benchling.com/mcp",
+        "client": "dynamic",
+        "tenant": {
+          "label": "Tenant",
+          "hint": "The part before .benchling.com in your Benchling address."
+        },
+        "requirements": [
+          "Benchling Enterprise tenant",
+          "Tenant admin has enabled Benchling Chat and the Benchling MCP server"
+        ]
+      }
+    },
+    {
+      "slug": "obsidian",
+      "name": "Obsidian",
+      "tagline": "Your local research notes",
+      "description": "Lets agents read and search the notes in your Obsidian vault on the computer connected to Lykeion, so a study can build on your own literature notes. It runs through a community server and needs Obsidian open with its Local REST API plugin.",
+      "category": "writing-references",
+      "creator": {
+        "name": "Obsidian",
+        "url": "https://obsidian.md"
+      },
+      "icon": "/plugins/icons/obsidian.svg",
+      "examplePrompts": [
+        "Search my vault for notes on CRISPR off-target effects and list the papers they cite.",
+        "Read my note on the Smith 2024 paper and summarise its main limitation.",
+        "List the notes tagged to-read and group them by topic."
+      ],
+      "capabilities": [
+        "Search notes by text and tag",
+        "Read note content and links",
+        "List files and folders in the vault"
+      ],
+      "boundaries": [
+        "Reads the vault on the connected computer only",
+        "Needs Obsidian running with the Local REST API plugin",
+        "Community server, not made by Obsidian"
+      ],
+      "policyLinks": {
+        "website": "https://obsidian.md",
+        "privacy": "https://obsidian.md/privacy",
+        "terms": "https://obsidian.md/terms",
+        "docs": "https://github.com/cyanheads/obsidian-mcp-server"
+      },
+      "connection": {
+        "kind": "local",
+        "command": "npx",
+        "args": [
+          "-y",
+          "obsidian-mcp-server@3.7.2"
+        ],
+        "env": {
+          "OBSIDIAN_BASE_URL": "https://127.0.0.1:27124",
+          "OBSIDIAN_VERIFY_SSL": "false"
+        },
+        "secretFields": [
+          {
+            "id": "apiKey",
+            "label": "Local REST API key",
+            "env": "OBSIDIAN_API_KEY",
+            "hint": "Copy it from the Local REST API plugin settings in Obsidian.",
+            "docsUrl": "https://github.com/coddingtonbear/obsidian-local-rest-api"
+          }
+        ],
+        "requirements": [
+          "Node.js installed on the connected computer",
+          "Obsidian running with the Local REST API community plugin enabled"
+        ]
+      }
+    },
+    {
+      "slug": "zotero",
+      "name": "Zotero",
+      "tagline": "Your reference library",
+      "description": "Lets agents search your Zotero library and read item details, tags and notes, so a study can cite the papers you already collected. It uses the Zotero Web API through a community server, so it works on any connected computer with uv installed.",
+      "category": "writing-references",
+      "creator": {
+        "name": "Zotero",
+        "url": "https://www.zotero.org"
+      },
+      "icon": "/plugins/icons/zotero.svg",
+      "examplePrompts": [
+        "Find papers in my library tagged CRISPR and list their authors and years.",
+        "Read my notes on the Chen 2023 paper and summarise its main claim.",
+        "List the items I added this month and group them by collection."
+      ],
+      "capabilities": [
+        "Search items by title, author and tag",
+        "Read item metadata, notes and collections",
+        "List collections and recent additions"
+      ],
+      "boundaries": [
+        "Reads the library of the key you save",
+        "Uses the Zotero Web API, so it needs internet access",
+        "Community server, not made by Zotero"
+      ],
+      "policyLinks": {
+        "website": "https://www.zotero.org",
+        "privacy": "https://www.zotero.org/support/privacy",
+        "terms": "https://www.zotero.org/support/terms/terms_of_service",
+        "docs": "https://github.com/kujenga/zotero-mcp"
+      },
+      "connection": {
+        "kind": "local",
+        "command": "uvx",
+        "args": [
+          "zotero-mcp@0.3.3"
+        ],
+        "env": {
+          "ZOTERO_LIBRARY_TYPE": "user"
+        },
+        "secretFields": [
+          {
+            "id": "apiKey",
+            "label": "Zotero API key",
+            "env": "ZOTERO_API_KEY",
+            "hint": "Create a key at zotero.org/settings/keys with read access.",
+            "docsUrl": "https://www.zotero.org/settings/keys"
+          },
+          {
+            "id": "libraryId",
+            "label": "Library ID",
+            "env": "ZOTERO_LIBRARY_ID",
+            "hint": "Your numeric user ID, shown on the same keys page.",
+            "docsUrl": "https://www.zotero.org/settings/keys"
+          }
+        ],
+        "requirements": [
+          "uv installed on the connected computer"
+        ]
+      }
+    },
+    {
+      "slug": "overleaf",
+      "name": "Overleaf",
+      "tagline": "LaTeX manuscripts",
+      "description": "Overleaf registers only a short list of MCP clients, so Lykeion cannot connect to it today. This page shows how to use Overleaf’s MCP server from your own agent CLI on your own computer to read and edit your LaTeX projects.",
+      "category": "writing-references",
+      "creator": {
+        "name": "Overleaf",
+        "url": "https://www.overleaf.com"
+      },
+      "icon": "/plugins/icons/overleaf.svg",
+      "examplePrompts": [
+        "List the sections of my thesis project and flag any with missing citations.",
+        "Read the methods section and check every equation is defined before use.",
+        "Find the figures in the paper project that have no caption."
+      ],
+      "capabilities": [
+        "List and read project files",
+        "Read LaTeX sources and bibliographies",
+        "Describe the structure of a manuscript"
+      ],
+      "boundaries": [
+        "Not connected by Lykeion; set up in your own agent CLI",
+        "Needs an Overleaf premium or institutional plan",
+        "Sign-in is OAuth only; API keys are not offered"
+      ],
+      "policyLinks": {
+        "website": "https://www.overleaf.com",
+        "privacy": "https://www.overleaf.com/legal#Privacy",
+        "terms": "https://www.overleaf.com/legal#Terms",
+        "docs": "https://docs.overleaf.com"
+      },
+      "connection": {
+        "kind": "cli-guided",
+        "url": "https://mcp.overleaf.com/mcp",
+        "supportedClients": [
+          "Claude",
+          "Claude Code",
+          "ChatGPT",
+          "Codex",
+          "Antigravity"
+        ],
+        "steps": [
+          "Open one of the supported clients on your own computer.",
+          "Add the Overleaf MCP server at https://mcp.overleaf.com/mcp.",
+          "Sign in with Overleaf and approve access to your projects."
+        ]
+      }
+    },
+    {
+      "slug": "mendeley",
+      "name": "Mendeley",
+      "tagline": "Your reference library",
+      "description": "Lets agents search your Mendeley library and read item details, so a study can cite the papers you already collected. It runs through a community server on the connected computer, and you register your own Mendeley API app to use it.",
+      "category": "writing-references",
+      "creator": {
+        "name": "Mendeley",
+        "url": "https://www.mendeley.com"
+      },
+      "icon": "/plugins/icons/mendeley.svg",
+      "examplePrompts": [
+        "Find papers in my library about protein folding and list their authors and years.",
+        "Read the abstract of the most recently added paper and summarise it.",
+        "List the documents in my thesis folder and group them by year."
+      ],
+      "capabilities": [
+        "Search the library by title and author",
+        "Read document metadata and abstracts",
+        "List folders and recent additions"
+      ],
+      "boundaries": [
+        "Reads the library of the app you register",
+        "Needs a Mendeley API app and a refresh token",
+        "Community server, not made by Mendeley"
+      ],
+      "policyLinks": {
+        "website": "https://www.mendeley.com",
+        "privacy": "https://www.elsevier.com/legal/privacy-policy",
+        "terms": "https://www.mendeley.com/legal/terms/",
+        "docs": "https://github.com/pallaprolus/mendeley-mcp"
+      },
+      "connection": {
+        "kind": "local",
+        "command": "uvx",
+        "args": [
+          "mendeley-mcp@0.8.0"
+        ],
+        "env": {},
+        "secretFields": [
+          {
+            "id": "clientId",
+            "label": "Client ID",
+            "env": "MENDELEY_CLIENT_ID",
+            "hint": "Shown when you register an app at dev.mendeley.com.",
+            "docsUrl": "https://dev.mendeley.com"
+          },
+          {
+            "id": "clientSecret",
+            "label": "Client secret",
+            "env": "MENDELEY_CLIENT_SECRET",
+            "hint": "Shown once when you register the app.",
+            "docsUrl": "https://dev.mendeley.com"
+          },
+          {
+            "id": "refreshToken",
+            "label": "Refresh token",
+            "env": "MENDELEY_REFRESH_TOKEN",
+            "hint": "Follow the project README to obtain one for your app.",
+            "docsUrl": "https://github.com/pallaprolus/mendeley-mcp"
+          }
+        ],
+        "requirements": [
+          "uv installed on the connected computer",
+          "A Mendeley API app registered at dev.mendeley.com"
+        ]
+      }
+    },
+    {
+      "slug": "slack",
+      "name": "Slack",
+      "tagline": "Talk to your agents in Slack",
+      "description": "Connects a Slack app to your workspace so researchers can start and follow studies from Slack channels and direct messages. Lykeion already includes this integration; it is set up with a bot token and an app token in Settings.",
+      "category": "code-comms",
+      "creator": {
+        "name": "Slack",
+        "url": "https://slack.com"
+      },
+      "icon": "/plugins/icons/slack.svg",
+      "examplePrompts": [
+        "Start a study from this thread: why did the assay drift after the buffer change?",
+        "Post the final report of the aging study in this channel when it is done.",
+        "Tell me which of my studies are waiting for a decision."
+      ],
+      "capabilities": [
+        "Start studies from Slack messages",
+        "Follow a study from a channel",
+        "Link Slack members to Lykeion accounts"
+      ],
+      "boundaries": [
+        "Set up by a workspace owner or admin",
+        "Uses your own Slack app and tokens",
+        "Acts only in channels the app was added to"
+      ],
+      "policyLinks": {
+        "website": "https://slack.com",
+        "privacy": "https://slack.com/trust/privacy/privacy-policy",
+        "terms": "https://slack.com/terms-of-service",
+        "docs": "https://api.slack.com"
+      },
+      "connection": {
+        "kind": "native",
+        "settingsTab": "communication"
+      }
+    },
+    {
+      "slug": "github",
+      "name": "GitHub",
+      "tagline": "Code, issues and pull requests",
+      "description": "Connects a GitHub App to your workspace so studies can read repositories, open pull requests and link results to the code that produced them. Lykeion already includes this integration; it is set up in Settings.",
+      "category": "code-comms",
+      "creator": {
+        "name": "GitHub",
+        "url": "https://github.com"
+      },
+      "icon": "/plugins/icons/github.svg",
+      "examplePrompts": [
+        "Open a pull request with the analysis notebook from this study.",
+        "Read the repository README and list the dependencies the pipeline needs.",
+        "Link this study to issue 42 in the lab repository."
+      ],
+      "capabilities": [
+        "Read repositories you grant access to",
+        "Open pull requests from a study",
+        "Link studies to issues and pull requests"
+      ],
+      "boundaries": [
+        "Set up by a workspace owner or admin",
+        "Reaches only repositories the GitHub App is installed on",
+        "Never pushes to protected branches"
+      ],
+      "policyLinks": {
+        "website": "https://github.com",
+        "privacy": "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement",
+        "terms": "https://docs.github.com/site-policy/github-terms/github-terms-of-service",
+        "docs": "https://docs.github.com"
+      },
+      "connection": {
+        "kind": "native",
+        "settingsTab": "code"
+      }
+    }
+  ]
+}

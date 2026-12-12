@@ -1,0 +1,43 @@
+{
+  "slug": "benchling",
+  "name": "Benchling",
+  "tagline": "Registry, notebook and inventory",
+  "description": "Lets agents search and read your Benchling tenant, such as notebook entries, registered sequences and inventory, so a study can cite the records your lab already keeps. Available to Benchling Enterprise tenants whose admin has enabled the Benchling MCP server.",
+  "category": "lab-data",
+  "creator": { "name": "Benchling", "url": "https://www.benchling.com" },
+  "icon": "/plugins/icons/benchling.svg",
+  "examplePrompts": [
+    "Find the notebook entry for the plasmid cloning run and list the primers it used.",
+    "Search the registry for sequences named pET and report their lengths.",
+    "List the inventory boxes in freezer 4 that contain antibody stocks."
+  ],
+  "capabilities": [
+    "Search notebook entries and registry records",
+    "Read entries, sequences and inventory items",
+    "Read record schemas and fields"
+  ],
+  "boundaries": [
+    "Acts with the permissions of the account that connected it",
+    "Needs Benchling Enterprise with the MCP server enabled",
+    "Does not create or edit records"
+  ],
+  "policyLinks": {
+    "website": "https://www.benchling.com",
+    "privacy": "https://www.benchling.com/privacy",
+    "terms": "https://www.benchling.com/terms-of-service",
+    "docs": "https://help.benchling.com"
+  },
+  "connection": {
+    "kind": "oauth",
+    "url": "https://{tenant}.mcp.benchling.com/mcp",
+    "client": "dynamic",
+    "tenant": {
+      "label": "Tenant",
+      "hint": "The part before .benchling.com in your Benchling address."
+    },
+    "requirements": [
+      "Benchling Enterprise tenant",
+      "Tenant admin has enabled Benchling Chat and the Benchling MCP server"
+    ]
+  }
+}

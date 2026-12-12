@@ -1,0 +1,63 @@
+{
+  "slug": "mendeley",
+  "name": "Mendeley",
+  "tagline": "Your reference library",
+  "description": "Lets agents search your Mendeley library and read item details, so a study can cite the papers you already collected. It runs through a community server on the connected computer, and you register your own Mendeley API app to use it.",
+  "category": "writing-references",
+  "creator": { "name": "Mendeley", "url": "https://www.mendeley.com" },
+  "icon": "/plugins/icons/mendeley.svg",
+  "examplePrompts": [
+    "Find papers in my library about protein folding and list their authors and years.",
+    "Read the abstract of the most recently added paper and summarise it.",
+    "List the documents in my thesis folder and group them by year."
+  ],
+  "capabilities": [
+    "Search the library by title and author",
+    "Read document metadata and abstracts",
+    "List folders and recent additions"
+  ],
+  "boundaries": [
+    "Reads the library of the app you register",
+    "Needs a Mendeley API app and a refresh token",
+    "Community server, not made by Mendeley"
+  ],
+  "policyLinks": {
+    "website": "https://www.mendeley.com",
+    "privacy": "https://www.elsevier.com/legal/privacy-policy",
+    "terms": "https://www.mendeley.com/legal/terms/",
+    "docs": "https://github.com/pallaprolus/mendeley-mcp"
+  },
+  "connection": {
+    "kind": "local",
+    "command": "uvx",
+    "args": ["mendeley-mcp@0.8.0"],
+    "env": {},
+    "secretFields": [
+      {
+        "id": "clientId",
+        "label": "Client ID",
+        "env": "MENDELEY_CLIENT_ID",
+        "hint": "Shown when you register an app at dev.mendeley.com.",
+        "docsUrl": "https://dev.mendeley.com"
+      },
+      {
+        "id": "clientSecret",
+        "label": "Client secret",
+        "env": "MENDELEY_CLIENT_SECRET",
+        "hint": "Shown once when you register the app.",
+        "docsUrl": "https://dev.mendeley.com"
+      },
+      {
+        "id": "refreshToken",
+        "label": "Refresh token",
+        "env": "MENDELEY_REFRESH_TOKEN",
+        "hint": "Follow the project README to obtain one for your app.",
+        "docsUrl": "https://github.com/pallaprolus/mendeley-mcp"
+      }
+    ],
+    "requirements": [
+      "uv installed on the connected computer",
+      "A Mendeley API app registered at dev.mendeley.com"
+    ]
+  }
+}

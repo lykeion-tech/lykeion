@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-12",
+  "order": [
+    "notion",
+    "google-drive",
+    "wandb",
+    "gmail",
+    "google-calendar",
+    "dropbox",
+    "linear",
+    "huggingface",
+    "benchling",
+    "obsidian",
+    "zotero",
+    "overleaf",
+    "mendeley",
+    "slack",
+    "github"
+  ],
+  "featured": {
+    "teams": ["grounding-team", "hypotheses-team", "validation-team"],
+    "skills": ["citation-management", "database-lookup", "exploratory-data-analysis"],
+    "connectors": ["pubmed", "uniprot", "alphafold"],
+    "apps": ["notion", "google-drive", "wandb"]
+  }
+}

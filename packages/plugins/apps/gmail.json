@@ -1,0 +1,35 @@
+{
+  "slug": "gmail",
+  "name": "Gmail",
+  "tagline": "Find the emails behind a study",
+  "description": "Lets agents search and read the email threads in your Gmail account, such as reviewer comments, collaborator replies and vendor quotes, and cite them in a study. Access follows your Google account.",
+  "category": "productivity",
+  "creator": { "name": "Google", "url": "https://workspace.google.com" },
+  "icon": "/plugins/icons/gmail.svg",
+  "examplePrompts": [
+    "Find the reviewer comments on our manuscript and list the points that need new experiments.",
+    "Search my mail for the vendor quote on the sequencing run and report the price per sample.",
+    "Summarise the thread with our collaborator about the mouse cohort sizes."
+  ],
+  "capabilities": [
+    "Search threads by sender, subject or date",
+    "Read message text and attachment names",
+    "Read labels used to organise threads"
+  ],
+  "boundaries": [
+    "Acts with the permissions of the account that connected it",
+    "Does not send, delete or archive mail",
+    "Reads only the mailbox of the connecting account"
+  ],
+  "policyLinks": {
+    "website": "https://workspace.google.com/products/gmail/",
+    "privacy": "https://policies.google.com/privacy",
+    "terms": "https://policies.google.com/terms",
+    "docs": "https://developers.google.com/workspace"
+  },
+  "connection": {
+    "kind": "oauth",
+    "url": "https://gmailmcp.googleapis.com/mcp/v1",
+    "client": "google"
+  }
+}

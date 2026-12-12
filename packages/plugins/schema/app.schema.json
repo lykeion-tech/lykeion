@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://app.lykeion.tech/plugins/app.schema.json",
+  "title": "Lykeion plugin app manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "slug",
+    "name",
+    "tagline",
+    "description",
+    "category",
+    "creator",
+    "icon",
+    "examplePrompts",
+    "capabilities",
+    "boundaries",
+    "policyLinks",
+    "connection"
+  ],
+  "properties": {
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,40}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "tagline": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "description": {
+      "type": "string",
+      "minLength": 80,
+      "maxLength": 600
+    },
+    "category": {
+      "enum": ["writing-references", "lab-data", "storage", "productivity", "code-comms"]
+    },
+    "creator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        }
+      }
+    },
+    "icon": {
+      "type": "string",
+      "pattern": "^/plugins/icons/[a-z0-9-]+\\.svg$"
+    },
+    "examplePrompts": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 20,
+        "maxLength": 200
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": {
+        "type": "string",
+        "maxLength": 90
+      }
+    },
+    "boundaries": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": {
+        "type": "string",
+        "maxLength": 90
+      }
+    },
+    "policyLinks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["website", "privacy", "terms", "docs"],
+      "properties": {
+        "website": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "privacy": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "terms": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "docs": {
+          "type": "string",
+          "pattern": "^https://"
+        }
+      }
+    },
+    "connection": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["native", "oauth", "key", "local", "cli-guided"]
+        }
+      }
+    }
+  }
+}
