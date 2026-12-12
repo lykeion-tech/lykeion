@@ -4,6 +4,7 @@ import {
   filterApps,
   findPluginApp,
   messageFor,
+  normalizeTenant,
   pluginApps,
   pluginRedirect,
   statusOf,
@@ -59,6 +60,18 @@ it('accepts tenant names the server accepts', () => {
   for (const ok of ['acme-bio', 'a', '0x', 'a'.repeat(63)]) expect(validTenant(ok)).toBe(true);
   for (const bad of ['Acme', 'a.b', 'a/b', '', '-', '-acme', 'acme-', 'a'.repeat(64)])
     expect(validTenant(bad)).toBe(false);
+});
+it('reduces a pasted Benchling tenant to its label', () => {
+  for (const raw of [
+    'acme-bio',
+    'Acme-Bio',
+    ' acme-bio ',
+    'acme-bio.benchling.com',
+    'https://Acme-Bio.benchling.com/',
+    'http://acme-bio.benchling.com//',
+  ])
+    expect(normalizeTenant(raw)).toBe('acme-bio');
+  expect(validTenant(normalizeTenant('Acme.Bio'))).toBe(false);
 });
 it('sends unknown and native slugs elsewhere', () => {
   expect(pluginRedirect('notion')).toBe(true);

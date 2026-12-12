@@ -1,6 +1,6 @@
-import { apps } from '../../../../../../../packages/plugins/generated/apps';
-import { catalog } from '../../../../../../../packages/plugins/generated/catalog';
-import type { App, AppCategory } from '../../../../../../../packages/plugins/types';
+import { apps } from '@lykeion/plugins/generated/apps';
+import { catalog } from '@lykeion/plugins/generated/catalog';
+import type { App, AppCategory } from '@lykeion/plugins/types';
 import type { PluginState, PluginStatus } from '../../../../api/plugins';
 
 export const categoryLabels: Partial<Record<AppCategory, string>> = {
@@ -66,6 +66,14 @@ export function filterApps(list: readonly App[], q: string, category: string) {
 
 // Same RFC 1123 label rule as tenantPattern in server/internal/plugins/plugins.go.
 export const validTenant = (t: string) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(t);
+// What people paste: " Acme-Bio ", "acme-bio.benchling.com", "https://Acme-Bio.benchling.com/".
+export const normalizeTenant = (raw: string) =>
+  raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/+$/, '')
+    .replace(/\.benchling\.com$/, '');
 
 export function authText(app: App) {
   switch (app.connection.kind) {

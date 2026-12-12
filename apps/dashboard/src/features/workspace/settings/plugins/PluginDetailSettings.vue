@@ -14,6 +14,7 @@ import {
   findPluginApp,
   isManager,
   messageFor,
+  normalizeTenant,
   pluginsPath,
   runsText,
   serverText,
@@ -81,7 +82,8 @@ const confirming = ref(false);
 const filled = computed(() =>
   Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim() !== '')),
 );
-const tenantOk = computed(() => !needsTenant.value || validTenant(tenant.value));
+const tenantName = computed(() => normalizeTenant(tenant.value));
+const tenantOk = computed(() => !needsTenant.value || validTenant(tenantName.value));
 const noToken = computed(
   () =>
     status.value === 'not_connected' &&
@@ -96,16 +98,6 @@ watch(
     if (saved && !tenant.value) tenant.value = saved;
   },
   { immediate: true },
-);
-watch(
-  () => props.slug,
-  () => {
-    for (const k of Object.keys(fields)) delete fields[k];
-    tenant.value = '';
-    error.value = '';
-    confirming.value = false;
-    busy.value = false;
-  },
 );
 // Coming back from the vendor's sign-in: ?connected=1 is announced once and dropped; ?error=<code> stays on screen.
 watch(
@@ -148,7 +140,7 @@ async function connect() {
   try {
     const { authorize_url } = await mutations.startOAuth(
       a.slug,
-      needsTenant.value ? tenant.value : undefined,
+      needsTenant.value ? tenantName.value : undefined,
     );
     // Leave only for an https authorize URL: never javascript:, data: or plain http.
     if (!isHttps(authorize_url)) {

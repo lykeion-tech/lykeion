@@ -132,6 +132,30 @@ it('asks Benchling for a valid tenant before it leaves', async () => {
     { workspace: 'w' },
   );
 });
+it('connects Benchling with a pasted or capitalized tenant', async () => {
+  for (const raw of [
+    'Acme-Bio',
+    ' acme-bio ',
+    'acme-bio.benchling.com',
+    'https://Acme-Bio.benchling.com/',
+  ]) {
+    const { root } = await mount('benchling');
+    call.mockClear();
+    await type(byLabel(root, 'Tenant'), raw);
+    expect(button(root, 'Connect Benchling')!.props.disabled).toBe(false);
+    await click(button(root, 'Connect Benchling'));
+    expect(writes()).toEqual([
+      [
+        'POST',
+        '/api/plugins/benchling/oauth/start',
+        { tenant: 'acme-bio' },
+        undefined,
+        { workspace: 'w' },
+      ],
+    ]);
+    apps.splice(0).forEach((unmount) => unmount());
+  }
+});
 it('disables a Google plugin when the server has no Google sign-in app', async () => {
   google = false;
   const { root } = await mount('google-drive');
