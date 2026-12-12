@@ -1,0 +1,40 @@
+{
+  "slug": "overleaf",
+  "name": "Overleaf",
+  "tagline": "LaTeX manuscripts",
+  "description": "Overleaf registers only a short list of MCP clients, so Lykeion cannot connect to it today. This page shows how to use Overleaf’s MCP server from your own agent CLI on your own computer to read and edit your LaTeX projects.",
+  "category": "writing-references",
+  "creator": { "name": "Overleaf", "url": "https://www.overleaf.com" },
+  "icon": "/plugins/icons/overleaf.svg",
+  "examplePrompts": [
+    "List the sections of my thesis project and flag any with missing citations.",
+    "Read the methods section and check every equation is defined before use.",
+    "Find the figures in the paper project that have no caption."
+  ],
+  "capabilities": [
+    "List and read project files",
+    "Read LaTeX sources and bibliographies",
+    "Describe the structure of a manuscript"
+  ],
+  "boundaries": [
+    "Not connected by Lykeion; set up in your own agent CLI",
+    "Needs an Overleaf premium or institutional plan",
+    "Sign-in is OAuth only; API keys are not offered"
+  ],
+  "policyLinks": {
+    "website": "https://www.overleaf.com",
+    "privacy": "https://www.overleaf.com/legal#Privacy",
+    "terms": "https://www.overleaf.com/legal#Terms",
+    "docs": "https://docs.overleaf.com"
+  },
+  "connection": {
+    "kind": "cli-guided",
+    "url": "https://mcp.overleaf.com/mcp",
+    "supportedClients": ["Claude", "Claude Code", "ChatGPT", "Codex", "Antigravity"],
+    "steps": [
+      "Open one of the supported clients on your own computer.",
+      "Add the Overleaf MCP server at https://mcp.overleaf.com/mcp.",
+      "Sign in with Overleaf and approve access to your projects."
+    ]
+  }
+}

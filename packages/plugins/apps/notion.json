@@ -1,0 +1,31 @@
+{
+  "slug": "notion",
+  "name": "Notion",
+  "tagline": "Protocols, notebooks and meeting notes",
+  "description": "Lets agents search and read the pages and databases in your Notion workspace, such as lab notebooks, protocols and meeting notes, so a study can build on notes your group already wrote. Access follows your Notion account.",
+  "category": "productivity",
+  "creator": { "name": "Notion", "url": "https://www.notion.com" },
+  "icon": "/plugins/icons/notion.svg",
+  "examplePrompts": [
+    "Find our western blot protocol in Notion and list the antibody dilutions it uses.",
+    "Read last week’s lab meeting notes and list the open action items.",
+    "Search the reading list database for papers tagged CRISPR and summarise the newest three."
+  ],
+  "capabilities": [
+    "Search pages and databases",
+    "Read page content and database rows",
+    "Read page properties such as tags and dates"
+  ],
+  "boundaries": [
+    "Acts with the permissions of the account that connected it",
+    "Reaches only pages shared with that account",
+    "Every call is recorded in the study’s Activity"
+  ],
+  "policyLinks": {
+    "website": "https://www.notion.com",
+    "privacy": "https://www.notion.com/privacy",
+    "terms": "https://www.notion.com/terms",
+    "docs": "https://developers.notion.com/docs/mcp"
+  },
+  "connection": { "kind": "oauth", "url": "https://mcp.notion.com/mcp", "client": "dynamic" }
+}

@@ -1,0 +1,31 @@
+{
+  "slug": "slack",
+  "name": "Slack",
+  "tagline": "Talk to your agents in Slack",
+  "description": "Connects a Slack app to your workspace so researchers can start and follow studies from Slack channels and direct messages. Lykeion already includes this integration; it is set up with a bot token and an app token in Settings.",
+  "category": "code-comms",
+  "creator": { "name": "Slack", "url": "https://slack.com" },
+  "icon": "/plugins/icons/slack.svg",
+  "examplePrompts": [
+    "Start a study from this thread: why did the assay drift after the buffer change?",
+    "Post the final report of the aging study in this channel when it is done.",
+    "Tell me which of my studies are waiting for a decision."
+  ],
+  "capabilities": [
+    "Start studies from Slack messages",
+    "Follow a study from a channel",
+    "Link Slack members to Lykeion accounts"
+  ],
+  "boundaries": [
+    "Set up by a workspace owner or admin",
+    "Uses your own Slack app and tokens",
+    "Acts only in channels the app was added to"
+  ],
+  "policyLinks": {
+    "website": "https://slack.com",
+    "privacy": "https://slack.com/trust/privacy/privacy-policy",
+    "terms": "https://slack.com/terms-of-service",
+    "docs": "https://api.slack.com"
+  },
+  "connection": { "kind": "native", "settingsTab": "communication" }
+}

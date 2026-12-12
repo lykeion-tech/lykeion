@@ -1,0 +1,44 @@
+{
+  "slug": "wandb",
+  "name": "Weights & Biases",
+  "tagline": "Experiment runs and metrics",
+  "description": "Lets agents read your Weights & Biases projects, runs and metrics, so a study can compare training runs, find the best configuration and cite the run that produced a result.",
+  "category": "lab-data",
+  "creator": { "name": "Weights & Biases", "url": "https://wandb.ai" },
+  "icon": "/plugins/icons/wandb.svg",
+  "examplePrompts": [
+    "Compare the last five runs in the protein-folding project and report the best validation loss.",
+    "Find the run that used the largest learning rate and list its final metrics.",
+    "Summarise how accuracy changed across the sweep and name the best configuration."
+  ],
+  "capabilities": [
+    "List projects and runs",
+    "Read run configurations and metrics",
+    "Read reports and run notes"
+  ],
+  "boundaries": [
+    "Acts with the permissions of the API key you save",
+    "Does not start, stop or delete runs",
+    "Reaches only projects the key can see"
+  ],
+  "policyLinks": {
+    "website": "https://wandb.ai",
+    "privacy": "https://wandb.ai/site/privacy",
+    "terms": "https://wandb.ai/site/terms",
+    "docs": "https://docs.wandb.ai"
+  },
+  "connection": {
+    "kind": "key",
+    "url": "https://mcp.withwandb.com/mcp",
+    "fields": [
+      {
+        "id": "apiKey",
+        "label": "API key",
+        "header": "Authorization",
+        "prefix": "Bearer ",
+        "hint": "Copy your API key from your user settings on wandb.ai.",
+        "docsUrl": "https://docs.wandb.ai/support/find_api_key"
+      }
+    ]
+  }
+}

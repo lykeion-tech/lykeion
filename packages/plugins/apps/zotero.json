@@ -1,0 +1,53 @@
+{
+  "slug": "zotero",
+  "name": "Zotero",
+  "tagline": "Your reference library",
+  "description": "Lets agents search your Zotero library and read item details, tags and notes, so a study can cite the papers you already collected. It uses the Zotero Web API through a community server, so it works on any connected computer with uv installed.",
+  "category": "writing-references",
+  "creator": { "name": "Zotero", "url": "https://www.zotero.org" },
+  "icon": "/plugins/icons/zotero.svg",
+  "examplePrompts": [
+    "Find papers in my library tagged CRISPR and list their authors and years.",
+    "Read my notes on the Chen 2023 paper and summarise its main claim.",
+    "List the items I added this month and group them by collection."
+  ],
+  "capabilities": [
+    "Search items by title, author and tag",
+    "Read item metadata, notes and collections",
+    "List collections and recent additions"
+  ],
+  "boundaries": [
+    "Reads the library of the key you save",
+    "Uses the Zotero Web API, so it needs internet access",
+    "Community server, not made by Zotero"
+  ],
+  "policyLinks": {
+    "website": "https://www.zotero.org",
+    "privacy": "https://www.zotero.org/support/privacy",
+    "terms": "https://www.zotero.org/support/terms/terms_of_service",
+    "docs": "https://github.com/kujenga/zotero-mcp"
+  },
+  "connection": {
+    "kind": "local",
+    "command": "uvx",
+    "args": ["zotero-mcp@0.3.3"],
+    "env": { "ZOTERO_LIBRARY_TYPE": "user" },
+    "secretFields": [
+      {
+        "id": "apiKey",
+        "label": "Zotero API key",
+        "env": "ZOTERO_API_KEY",
+        "hint": "Create a key at zotero.org/settings/keys with read access.",
+        "docsUrl": "https://www.zotero.org/settings/keys"
+      },
+      {
+        "id": "libraryId",
+        "label": "Library ID",
+        "env": "ZOTERO_LIBRARY_ID",
+        "hint": "Your numeric user ID, shown on the same keys page.",
+        "docsUrl": "https://www.zotero.org/settings/keys"
+      }
+    ],
+    "requirements": ["uv installed on the connected computer"]
+  }
+}

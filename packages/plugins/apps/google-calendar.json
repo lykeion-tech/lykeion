@@ -1,0 +1,35 @@
+{
+  "slug": "google-calendar",
+  "name": "Google Calendar",
+  "tagline": "Lab meetings and instrument bookings",
+  "description": "Lets agents read your Google Calendar events, such as lab meetings, instrument bookings and deadlines, so a study can plan around the dates your group already has. Access follows your Google account.",
+  "category": "productivity",
+  "creator": { "name": "Google", "url": "https://workspace.google.com" },
+  "icon": "/plugins/icons/google-calendar.svg",
+  "examplePrompts": [
+    "List the instrument bookings next week and tell me which days the plate reader is free.",
+    "Find the next lab meeting and draft an agenda from the open study questions.",
+    "Check my calendar for conflicts before the grant deadline on the 15th."
+  ],
+  "capabilities": [
+    "List events in a date range",
+    "Read event titles, times and attendees",
+    "Find free time between events"
+  ],
+  "boundaries": [
+    "Acts with the permissions of the account that connected it",
+    "Does not create, move or delete events",
+    "Reads only calendars the account can see"
+  ],
+  "policyLinks": {
+    "website": "https://workspace.google.com/products/calendar/",
+    "privacy": "https://policies.google.com/privacy",
+    "terms": "https://policies.google.com/terms",
+    "docs": "https://developers.google.com/workspace"
+  },
+  "connection": {
+    "kind": "oauth",
+    "url": "https://calendarmcp.googleapis.com/mcp/v1",
+    "client": "google"
+  }
+}

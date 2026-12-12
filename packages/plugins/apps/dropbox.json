@@ -1,0 +1,31 @@
+{
+  "slug": "dropbox",
+  "name": "Dropbox",
+  "tagline": "Raw data and shared folders",
+  "description": "Lets agents search and read the files in your Dropbox, such as raw instrument exports, figures and shared project folders, so a study can start from data your group already stores there.",
+  "category": "storage",
+  "creator": { "name": "Dropbox", "url": "https://www.dropbox.com" },
+  "icon": "/plugins/icons/dropbox.svg",
+  "examplePrompts": [
+    "Find the latest flow cytometry export in the shared folder and describe its channels.",
+    "Search Dropbox for figures that mention the knockout and list their file names.",
+    "Read the README in the sequencing folder and summarise how the files are named."
+  ],
+  "capabilities": [
+    "Search files and folders",
+    "Read text and document files",
+    "Read file names, sizes and modified dates"
+  ],
+  "boundaries": [
+    "Acts with the permissions of the account that connected it",
+    "Does not delete or share files",
+    "Cannot read folders you cannot open yourself"
+  ],
+  "policyLinks": {
+    "website": "https://www.dropbox.com",
+    "privacy": "https://www.dropbox.com/privacy",
+    "terms": "https://www.dropbox.com/terms",
+    "docs": "https://developers.dropbox.com"
+  },
+  "connection": { "kind": "oauth", "url": "https://mcp.dropbox.com/mcp", "client": "dynamic" }
+}

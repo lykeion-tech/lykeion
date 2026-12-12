@@ -1,0 +1,45 @@
+{
+  "slug": "huggingface",
+  "name": "Hugging Face",
+  "tagline": "Models, datasets and papers",
+  "description": "Lets agents search Hugging Face for models, datasets, papers and Spaces, so a study can find the pretrained model or benchmark dataset it needs. It works without a token; a token raises limits and reaches your private repositories.",
+  "category": "lab-data",
+  "creator": { "name": "Hugging Face", "url": "https://huggingface.co" },
+  "icon": "/plugins/icons/huggingface.svg",
+  "examplePrompts": [
+    "Find protein language models on Hugging Face and compare their sizes and licences.",
+    "Search for single-cell RNA datasets and list the ones with a CC-BY licence.",
+    "Look up papers that cite the ESM-2 model and summarise the three most recent."
+  ],
+  "capabilities": [
+    "Search models, datasets, papers and Spaces",
+    "Read model and dataset cards",
+    "Read your private repositories when a token is saved"
+  ],
+  "boundaries": [
+    "Works without a token with lower limits",
+    "Does not upload or change repositories",
+    "Does not run models for you"
+  ],
+  "policyLinks": {
+    "website": "https://huggingface.co",
+    "privacy": "https://huggingface.co/privacy",
+    "terms": "https://huggingface.co/terms-of-service",
+    "docs": "https://huggingface.co/docs/hub/hf-mcp-server"
+  },
+  "connection": {
+    "kind": "key",
+    "url": "https://huggingface.co/mcp",
+    "fields": [
+      {
+        "id": "token",
+        "label": "Access token",
+        "header": "Authorization",
+        "prefix": "Bearer ",
+        "hint": "Create a read token under Settings, Access Tokens on huggingface.co.",
+        "docsUrl": "https://huggingface.co/docs/hub/security-tokens",
+        "optional": true
+      }
+    ]
+  }
+}
