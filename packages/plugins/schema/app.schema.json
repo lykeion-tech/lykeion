@@ -39,21 +39,12 @@
       "maxLength": 600
     },
     "category": {
-      "enum": [
-        "writing-references",
-        "lab-data",
-        "storage",
-        "productivity",
-        "code-comms"
-      ]
+      "enum": ["writing-references", "lab-data", "storage", "productivity", "code-comms"]
     },
     "creator": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "name",
-        "url"
-      ],
+      "required": ["name", "url"],
       "properties": {
         "name": {
           "type": "string",
@@ -100,12 +91,7 @@
     "policyLinks": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "website",
-        "privacy",
-        "terms",
-        "docs"
-      ],
+      "required": ["website", "privacy", "terms", "docs"],
       "properties": {
         "website": {
           "type": "string",
@@ -127,18 +113,10 @@
     },
     "connection": {
       "type": "object",
-      "required": [
-        "kind"
-      ],
+      "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": [
-            "native",
-            "oauth",
-            "key",
-            "local",
-            "cli-guided"
-          ]
+          "enum": ["native", "oauth", "key", "local", "cli-guided"]
         }
       }
     }

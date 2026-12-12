@@ -8,3 +8,6 @@ science/
 contracts/
 package-lock.json
 apps/dashboard/src/data/emoji-data.ts
+packages/plugins/generated/
+apps/dashboard/public/plugins/icons/
+server/internal/plugins/apps.gen.json

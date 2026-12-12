@@ -1,0 +1,31 @@
+{
+  "slug": "github",
+  "name": "GitHub",
+  "tagline": "Code, issues and pull requests",
+  "description": "Connects a GitHub App to your workspace so studies can read repositories, open pull requests and link results to the code that produced them. Lykeion already includes this integration; it is set up in Settings.",
+  "category": "code-comms",
+  "creator": { "name": "GitHub", "url": "https://github.com" },
+  "icon": "/plugins/icons/github.svg",
+  "examplePrompts": [
+    "Open a pull request with the analysis notebook from this study.",
+    "Read the repository README and list the dependencies the pipeline needs.",
+    "Link this study to issue 42 in the lab repository."
+  ],
+  "capabilities": [
+    "Read repositories you grant access to",
+    "Open pull requests from a study",
+    "Link studies to issues and pull requests"
+  ],
+  "boundaries": [
+    "Set up by a workspace owner or admin",
+    "Reaches only repositories the GitHub App is installed on",
+    "Never pushes to protected branches"
+  ],
+  "policyLinks": {
+    "website": "https://github.com",
+    "privacy": "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement",
+    "terms": "https://docs.github.com/site-policy/github-terms/github-terms-of-service",
+    "docs": "https://docs.github.com"
+  },
+  "connection": { "kind": "native", "settingsTab": "code" }
+}

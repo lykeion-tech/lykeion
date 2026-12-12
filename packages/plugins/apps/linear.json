@@ -1,0 +1,31 @@
+{
+  "slug": "linear",
+  "name": "Linear",
+  "tagline": "Track experiments as issues",
+  "description": "Lets agents search and read the issues and projects in your Linear workspace, so a study can link its findings to the experiments, bugs and analysis tasks your group already tracks there.",
+  "category": "productivity",
+  "creator": { "name": "Linear", "url": "https://linear.app" },
+  "icon": "/plugins/icons/linear.svg",
+  "examplePrompts": [
+    "List the open issues labelled analysis and group them by owner.",
+    "Read the issue about the failed PCR run and summarise what was tried.",
+    "Find every issue that mentions the mass spectrometer and list the dates they were filed."
+  ],
+  "capabilities": [
+    "Search issues and projects",
+    "Read issue descriptions and comments",
+    "Read labels, status and assignees"
+  ],
+  "boundaries": [
+    "Acts with the permissions of the account that connected it",
+    "Reaches only teams that account belongs to",
+    "Every call is recorded in the study’s Activity"
+  ],
+  "policyLinks": {
+    "website": "https://linear.app",
+    "privacy": "https://linear.app/privacy",
+    "terms": "https://linear.app/terms",
+    "docs": "https://linear.app/docs/mcp"
+  },
+  "connection": { "kind": "oauth", "url": "https://mcp.linear.app/mcp", "client": "dynamic" }
+}

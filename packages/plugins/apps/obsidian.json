@@ -1,0 +1,49 @@
+{
+  "slug": "obsidian",
+  "name": "Obsidian",
+  "tagline": "Your local research notes",
+  "description": "Lets agents read and search the notes in your Obsidian vault on the computer connected to Lykeion, so a study can build on your own literature notes. It runs through a community server and needs Obsidian open with its Local REST API plugin.",
+  "category": "writing-references",
+  "creator": { "name": "Obsidian", "url": "https://obsidian.md" },
+  "icon": "/plugins/icons/obsidian.svg",
+  "examplePrompts": [
+    "Search my vault for notes on CRISPR off-target effects and list the papers they cite.",
+    "Read my note on the Smith 2024 paper and summarise its main limitation.",
+    "List the notes tagged to-read and group them by topic."
+  ],
+  "capabilities": [
+    "Search notes by text and tag",
+    "Read note content and links",
+    "List files and folders in the vault"
+  ],
+  "boundaries": [
+    "Reads the vault on the connected computer only",
+    "Needs Obsidian running with the Local REST API plugin",
+    "Community server, not made by Obsidian"
+  ],
+  "policyLinks": {
+    "website": "https://obsidian.md",
+    "privacy": "https://obsidian.md/privacy",
+    "terms": "https://obsidian.md/terms",
+    "docs": "https://github.com/cyanheads/obsidian-mcp-server"
+  },
+  "connection": {
+    "kind": "local",
+    "command": "npx",
+    "args": ["-y", "obsidian-mcp-server@3.7.2"],
+    "env": { "OBSIDIAN_BASE_URL": "https://127.0.0.1:27124", "OBSIDIAN_VERIFY_SSL": "false" },
+    "secretFields": [
+      {
+        "id": "apiKey",
+        "label": "Local REST API key",
+        "env": "OBSIDIAN_API_KEY",
+        "hint": "Copy it from the Local REST API plugin settings in Obsidian.",
+        "docsUrl": "https://github.com/coddingtonbear/obsidian-local-rest-api"
+      }
+    ],
+    "requirements": [
+      "Node.js installed on the connected computer",
+      "Obsidian running with the Local REST API community plugin enabled"
+    ]
+  }
+}

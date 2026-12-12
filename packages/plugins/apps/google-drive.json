@@ -1,0 +1,35 @@
+{
+  "slug": "google-drive",
+  "name": "Google Drive",
+  "tagline": "Papers, datasets and shared lab folders",
+  "description": "Lets agents search and read the files in your Google Drive, such as papers, protocols and shared lab folders, so a study can start from the documents your group already keeps. Access follows your Google account.",
+  "category": "storage",
+  "creator": { "name": "Google", "url": "https://workspace.google.com" },
+  "icon": "/plugins/icons/google-drive.svg",
+  "examplePrompts": [
+    "Find the 2025 pilot dataset in our shared lab folder and summarise its columns.",
+    "Read the draft methods section in Drive and list every reagent that has no catalogue number.",
+    "Search Drive for protocols that mention western blot and compare their incubation times."
+  ],
+  "capabilities": [
+    "Search files and folders you can open",
+    "Read documents, sheets and PDFs as text",
+    "Read file metadata such as owner and edit date"
+  ],
+  "boundaries": [
+    "Acts with the permissions of the account that connected it",
+    "Does not delete or share files",
+    "Cannot read files you cannot open yourself"
+  ],
+  "policyLinks": {
+    "website": "https://workspace.google.com/products/drive/",
+    "privacy": "https://policies.google.com/privacy",
+    "terms": "https://policies.google.com/terms",
+    "docs": "https://developers.google.com/workspace"
+  },
+  "connection": {
+    "kind": "oauth",
+    "url": "https://drivemcp.googleapis.com/mcp/v1",
+    "client": "google"
+  }
+}
