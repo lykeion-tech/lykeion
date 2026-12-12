@@ -1,5 +1,6 @@
 -- name: ListPluginServers :many
-SELECT s.id, s.plugin_slug, s.auth_kind, s.connection_status, s.revision, s.created_by, COALESCE(NULLIF(u.name, ''), u.email) AS connected_by_name, s.updated_at
+SELECT s.id, s.plugin_slug, s.auth_kind, s.connection_status, s.revision, s.created_by, COALESCE(NULLIF(u.name, ''), u.email) AS connected_by_name, s.updated_at,
+       s.config_ciphertext
 FROM workspace_mcp_server s JOIN "user" u ON u.id = s.created_by
 WHERE s.workspace_id = @workspace_id AND s.plugin_slug IS NOT NULL
 ORDER BY s.plugin_slug;

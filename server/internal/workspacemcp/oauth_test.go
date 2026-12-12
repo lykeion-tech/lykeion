@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -314,5 +315,100 @@ func TestValidateRequiresHTTPSOAuthEndpoints(t *testing.T) {
 	c.OAuth.Resource = ""
 	if _, err := Validate("notion", c); err != nil {
 		t.Errorf("an empty resource is allowed: %v", err)
+	}
+}
+
+// rotatingAS accepts each refresh token once: a refresh rotates it and invalidates the one that was sent.
+type rotatingAS struct {
+	mu      sync.Mutex
+	current int
+	calls   atomic.Int32
+	stale   func() // runs before a stale refresh token is refused
+}
+
+func (a *rotatingAS) handler(w http.ResponseWriter, r *http.Request) {
+	a.calls.Add(1)
+	r.ParseForm()
+	a.mu.Lock()
+	want := fmt.Sprintf("refresh-%d", a.current)
+	if r.PostForm.Get("refresh_token") != want {
+		a.mu.Unlock()
+		if a.stale != nil {
+			a.stale()
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+		return
+	}
+	a.current++
+	n := a.current
+	a.mu.Unlock()
+	json.NewEncoder(w).Encode(map[string]any{"access_token": fmt.Sprintf("access-%d", n), "refresh_token": fmt.Sprintf("refresh-%d", n), "expires_in": 3600, "token_type": "Bearer"})
+}
+
+// Two server processes share the stored bundle but not a mutex. A refreshes first and rotates the refresh token;
+// B read the bundle before A saved, so the vendor refuses B's (now old) refresh token. B must pick up A's sign-in
+// instead of marking the plugin as needing a reconnect.
+func TestRefreshLosingARaceWithAnotherProcessUsesItsRotatedToken(t *testing.T) {
+	as := &rotatingAS{current: 1}
+	srv := httptest.NewTLSServer(http.HandlerFunc(as.handler))
+	t.Cleanup(srv.Close)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(10*time.Second)), revision: 2}
+	a, b := f.refresher(srv.Client(), now), f.refresher(srv.Client(), now)
+	if a.mu == b.mu {
+		t.Fatal("the two processes must not share a mutex")
+	}
+	bLoaded, aSaved := make(chan struct{}), make(chan struct{})
+	rotated := make(chan struct{})
+	var once sync.Once
+	baseLoad := b.load
+	b.load = func(ctx context.Context) (Config, int64, bool, error) {
+		c, rev, rc, err := baseLoad(ctx)
+		once.Do(func() { close(bLoaded) })
+		return c, rev, rc, err
+	}
+	baseSave := a.save
+	a.save = func(ctx context.Context, c Config, revision int64) error {
+		close(rotated)
+		<-bLoaded // B read the old bundle before A stored the new one
+		err := baseSave(ctx, c, revision)
+		close(aSaved)
+		return err
+	}
+	as.stale = func() { <-aSaved } // B's stale refresh is refused after A saved
+	var wg sync.WaitGroup
+	var ta, tb string
+	var ea, eb error
+	wg.Add(2)
+	go func() { defer wg.Done(); ta, ea = a.token(t.Context(), "") }()
+	go func() { defer wg.Done(); <-rotated; tb, eb = b.token(t.Context(), "") }()
+	wg.Wait()
+	if ea != nil || eb != nil || ta != "access-2" || tb != "access-2" {
+		t.Fatalf("A %q %v, B %q %v", ta, ea, tb, eb)
+	}
+	if f.expired.Load() != 0 || f.reconnect || as.calls.Load() != 2 || f.config.OAuth.RefreshToken != "refresh-2" {
+		t.Fatalf("expired %d reconnect %v, %d refreshes, stored %+v", f.expired.Load(), f.reconnect, as.calls.Load(), f.config.OAuth)
+	}
+}
+
+// If the bundle the other process stored is itself about to expire, the loser refreshes once with its refresh token.
+func TestRefreshLosingARaceRefreshesOnceWithTheStoredTokenWhenItIsExpiring(t *testing.T) {
+	as := &rotatingAS{current: 2}
+	srv := httptest.NewTLSServer(http.HandlerFunc(as.handler))
+	t.Cleanup(srv.Close)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(10*time.Second)), revision: 2} // holds refresh-1, already rotated away
+	r := f.refresher(srv.Client(), now)
+	as.stale = func() {
+		f.mu.Lock()
+		c := bundle(srv.URL, "access-2", now.Add(30*time.Second))
+		c.OAuth.RefreshToken = "refresh-2"
+		f.config = c
+		f.mu.Unlock()
+	}
+	got, err := r.token(t.Context(), "")
+	if err != nil || got != "access-3" || f.expired.Load() != 0 || as.calls.Load() != 2 || f.config.OAuth.RefreshToken != "refresh-3" {
+		t.Fatalf("%q %v, expired %d, %d refreshes, stored %+v", got, err, f.expired.Load(), as.calls.Load(), f.config.OAuth)
 	}
 }

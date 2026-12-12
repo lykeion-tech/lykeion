@@ -39,8 +39,8 @@ func (b *Broker) pluginSource(run middleware.Role, row brokerRow, c Config) (*re
 	lock, _ := b.refreshLocks.LoadOrStore(refreshKey{row.WorkspaceID, row.ID}, &sync.Mutex{})
 	hc := connectors.Guarded()
 	if b.Keys.HTTP != nil {
-		copy := *b.Keys.HTTP
-		hc = &copy
+		clone := *b.Keys.HTTP
+		hc = &clone
 	}
 	ws, id, actor := row.WorkspaceID, row.ID, run.AgentRunID
 	slug := ""

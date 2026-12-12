@@ -200,6 +200,34 @@ func Discover(ctx context.Context, hc *http.Client, serverURL string) (Discovery
 type Client struct {
 	ID     string `json:"client_id"`
 	Secret string `json:"client_secret,omitempty"`
+	// TokenEndpointAuthMethod is client_secret_basic, client_secret_post or none. Empty means client_secret_basic
+	// when there is a secret and none otherwise.
+	TokenEndpointAuthMethod string `json:"token_endpoint_auth_method,omitempty"`
+}
+
+// authMethod is the token endpoint auth method Lykeion registers with: client_secret_basic, then
+// client_secret_post, then none. RFC 8414 section 2: a server that lists no methods takes client_secret_basic.
+func authMethod(supported []string) (string, bool) {
+	if len(supported) == 0 {
+		return "client_secret_basic", true
+	}
+	for _, m := range []string{"client_secret_basic", "client_secret_post", "none"} {
+		if slices.Contains(supported, m) {
+			return m, true
+		}
+	}
+	return "", false
+}
+
+func (c Client) method() string {
+	switch {
+	case c.TokenEndpointAuthMethod != "":
+		return c.TokenEndpointAuthMethod
+	case c.Secret != "":
+		return "client_secret_basic"
+	default:
+		return "none"
+	}
 }
 
 // Register performs RFC 7591 dynamic client registration for Lykeion's redirect URI.
@@ -208,9 +236,9 @@ func Register(ctx context.Context, hc *http.Client, d Discovery, redirectURI str
 	if d.RegistrationEndpoint == "" {
 		return c, ErrRegistrationUnsupported
 	}
-	method := "client_secret_basic"
-	if len(d.AuthMethods) == 0 || slices.Contains(d.AuthMethods, "none") {
-		method = "none"
+	method, ok := authMethod(d.AuthMethods)
+	if !ok {
+		return c, ErrRegistrationUnsupported
 	}
 	body, _ := json.Marshal(map[string]any{
 		"client_name": "Lykeion", "redirect_uris": []string{redirectURI}, "grant_types": []string{"authorization_code", "refresh_token"},
@@ -230,6 +258,9 @@ func Register(ctx context.Context, hc *http.Client, d Discovery, redirectURI str
 	}
 	if err := json.Unmarshal(raw, &c); err != nil || c.ID == "" {
 		return Client{}, errors.New("registration returned no client_id")
+	}
+	if c.TokenEndpointAuthMethod == "" { // RFC 7591 section 3.2.1: the server echoes the method; fall back to ours
+		c.TokenEndpointAuthMethod = method
 	}
 	return c, nil
 }
@@ -333,8 +364,15 @@ func (t Token) ExpiresAt(now time.Time) time.Time {
 }
 
 func form(ctx context.Context, hc *http.Client, endpoint string, c Client, v url.Values) (*http.Response, []byte, error) {
-	if c.Secret == "" {
+	basic := false
+	switch c.method() {
+	case "client_secret_post":
 		v.Set("client_id", c.ID)
+		v.Set("client_secret", c.Secret)
+	case "none":
+		v.Set("client_id", c.ID)
+	default:
+		basic = true
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(v.Encode()))
 	if err != nil {
@@ -342,7 +380,7 @@ func form(ctx context.Context, hc *http.Client, endpoint string, c Client, v url
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	if c.Secret != "" {
+	if basic { // RFC 6749 section 2.3.1: both parts are form-urlencoded before Basic encoding
 		req.SetBasicAuth(url.QueryEscape(c.ID), url.QueryEscape(c.Secret))
 	}
 	return do(ctx, hc, req)

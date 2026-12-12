@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -24,10 +25,12 @@ type vendor struct {
 	refreshError   string
 	resourceID     string
 	issuerID       string
+	authMethods    []string // token_endpoint_auth_methods_supported; nil leaves the field out
+	tokenAuth      []string // the Authorization header of each token request
 }
 
 func newVendor(t *testing.T) *vendor {
-	v := &vendor{s256: true}
+	v := &vendor{s256: true, authMethods: []string{"none"}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "" {
@@ -58,7 +61,10 @@ func newVendor(t *testing.T) *vendor {
 			issuer = v.issuerID
 		}
 		m := map[string]any{"issuer": issuer, "authorization_endpoint": v.URL + "/authorize", "token_endpoint": v.URL + "/token", "revocation_endpoint": v.URL + "/revoke",
-			"response_types_supported": []string{"code"}, "code_challenge_methods_supported": methods, "token_endpoint_auth_methods_supported": []string{"none"}}
+			"response_types_supported": []string{"code"}, "code_challenge_methods_supported": methods}
+		if v.authMethods != nil {
+			m["token_endpoint_auth_methods_supported"] = v.authMethods
+		}
 		if !v.noRegistration {
 			m["registration_endpoint"] = v.URL + "/register"
 		}
@@ -71,11 +77,16 @@ func newVendor(t *testing.T) *vendor {
 		json.NewDecoder(r.Body).Decode(&body)
 		v.registrations = append(v.registrations, body)
 		w.WriteHeader(201)
-		json.NewEncoder(w).Encode(map[string]any{"client_id": "client-1"})
+		answer := map[string]any{"client_id": "client-1", "token_endpoint_auth_method": body["token_endpoint_auth_method"]}
+		if body["token_endpoint_auth_method"] != "none" {
+			answer["client_secret"] = "secret-1"
+		}
+		json.NewEncoder(w).Encode(answer)
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
 		v.tokenForms = append(v.tokenForms, r.PostForm)
+		v.tokenAuth = append(v.tokenAuth, r.Header.Get("Authorization"))
 		if r.PostForm.Get("grant_type") == "refresh_token" && v.refreshError != "" {
 			w.WriteHeader(400)
 			json.NewEncoder(w).Encode(map[string]any{"error": v.refreshError})
@@ -330,5 +341,96 @@ func TestMalformedEndpointsReturnErrorsInsteadOfPanicking(t *testing.T) {
 	}
 	if _, err := Discover(ctx, http.DefaultClient, bad); err == nil {
 		t.Fatal("discover")
+	}
+}
+
+func TestRegisterPicksTheTokenEndpointAuthMethodTheServerTakes(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		supported []string
+		want      string
+	}{
+		{"absent means client_secret_basic (RFC 8414 section 2)", nil, "client_secret_basic"},
+		{"basic first", []string{"none", "client_secret_post", "client_secret_basic"}, "client_secret_basic"},
+		{"post before none", []string{"none", "client_secret_post"}, "client_secret_post"},
+		{"none when it is the only one", []string{"none"}, "none"},
+	} {
+		v := newVendor(t)
+		v.authMethods = tc.supported
+		d, _ := Discover(context.Background(), v.Client(), v.URL+"/mcp")
+		c, err := Register(context.Background(), v.Client(), d, "https://app/cb")
+		if err != nil || c.TokenEndpointAuthMethod != tc.want || v.registrations[0]["token_endpoint_auth_method"] != tc.want {
+			t.Errorf("%s: %+v %v, registered %v", tc.name, c, err, v.registrations)
+		}
+	}
+	v := newVendor(t)
+	v.authMethods = []string{"private_key_jwt"}
+	d, _ := Discover(context.Background(), v.Client(), v.URL+"/mcp")
+	if _, err := Register(context.Background(), v.Client(), d, "https://app/cb"); err != ErrRegistrationUnsupported || len(v.registrations) != 0 {
+		t.Fatalf("no method Lykeion can use: %v, %d registrations", err, len(v.registrations))
+	}
+}
+
+func TestClientSecretPostSendsCredentialsInTheBodyNotBasic(t *testing.T) {
+	v := newVendor(t)
+	v.authMethods = []string{"client_secret_post"}
+	ctx := context.Background()
+	d, _ := Discover(ctx, v.Client(), v.URL+"/mcp")
+	c, err := Register(ctx, v.Client(), d, "https://app/cb")
+	if err != nil || c.TokenEndpointAuthMethod != "client_secret_post" || c.Secret != "secret-1" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if _, err := Exchange(ctx, v.Client(), d, c, "code-1", "verifier-1", "https://app/cb"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Refresh(ctx, v.Client(), d.TokenEndpoint, d.Resource, c, "rt-1"); err != nil {
+		t.Fatal(err)
+	}
+	for i, f := range v.tokenForms {
+		if v.tokenAuth[i] != "" || f.Get("client_id") != "client-1" || f.Get("client_secret") != "secret-1" {
+			t.Fatalf("request %d: auth %q form %v", i, v.tokenAuth[i], f)
+		}
+	}
+}
+
+func TestClientSecretBasicIsTheDefaultForAServerThatListsNoMethods(t *testing.T) {
+	v := newVendor(t)
+	v.authMethods = nil
+	ctx := context.Background()
+	d, _ := Discover(ctx, v.Client(), v.URL+"/mcp")
+	c, err := Register(ctx, v.Client(), d, "https://app/cb")
+	if err != nil || c.TokenEndpointAuthMethod != "client_secret_basic" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if _, err := Exchange(ctx, v.Client(), d, c, "code-1", "verifier-1", "https://app/cb"); err != nil {
+		t.Fatal(err)
+	}
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("client-1:secret-1"))
+	if f := v.tokenForms[0]; v.tokenAuth[0] != want || f.Has("client_secret") || f.Has("client_id") {
+		t.Fatalf("auth %q form %v", v.tokenAuth[0], f)
+	}
+	// A bundle saved before the method was recorded has a secret and no method: it keeps using Basic.
+	legacy := Client{ID: "client-1", Secret: "secret-1"}
+	if _, err := Refresh(ctx, v.Client(), d.TokenEndpoint, d.Resource, legacy, "rt-1"); err != nil || v.tokenAuth[1] != want {
+		t.Fatalf("legacy client: %v auth %q", err, v.tokenAuth[1])
+	}
+}
+
+func TestNoneMethodSendsNoBasicAuthAndNoSecret(t *testing.T) {
+	v := newVendor(t)
+	ctx := context.Background()
+	d, _ := Discover(ctx, v.Client(), v.URL+"/mcp")
+	c := Client{ID: "client-1", Secret: "issued-anyway", TokenEndpointAuthMethod: "none"}
+	if _, err := Refresh(ctx, v.Client(), d.TokenEndpoint, d.Resource, c, "rt-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Revoke(ctx, v.Client(), d.RevocationEndpoint, c, "rt-1", "refresh_token"); err != nil {
+		t.Fatal(err)
+	}
+	if f := v.tokenForms[0]; v.tokenAuth[0] != "" || f.Get("client_id") != "client-1" || f.Has("client_secret") {
+		t.Fatalf("auth %q form %v", v.tokenAuth[0], f)
+	}
+	if r := v.revoked[0]; r.Get("client_id") != "client-1" || r.Has("client_secret") {
+		t.Fatalf("revoke form %v", r)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,7 +100,7 @@ func TestSavePluginConnectsUpdatesAndRejectsStaleRevisions(t *testing.T) {
 	if !errors.As(err, &stale) || stale.Revision != 3 {
 		t.Fatalf("stale revision: %v", err)
 	}
-	if got, err := f.s.PluginConfig(ctx, f.ws, f.owner, "notion"); err != nil || got.Revision != 3 {
+	if got, _, err := f.s.PluginConfig(ctx, f.ws, f.owner, "notion"); err != nil || got.Revision != 3 {
 		t.Fatalf("a stale save must not change the row: %+v %v", got, err)
 	}
 
@@ -168,21 +170,24 @@ func TestPluginsAndPluginConfig(t *testing.T) {
 	if err != nil || len(rows) != 2 || rows[0].Slug != "benchling" || rows[1].Slug != "notion" {
 		t.Fatalf("plugins sorted by slug, custom connectors excluded: %+v %v", rows, err)
 	}
-	if rows[1].ConnectedByName != "owner@lab.org" || rows[1].Config.OAuth == nil || rows[1].Config.OAuth.AccessToken != "access-secret" || rows[1].Config.Tenant != "acme" || rows[0].Config.Headers["Authorization"] != "Bearer key-1" {
-		t.Fatalf("opened rows: %+v", rows)
+	if rows[1].ConnectedByName != "owner@lab.org" || rows[1].Tenant != "acme" || len(rows[1].SavedHeaders) != 0 || len(rows[0].SavedHeaders) != 1 || rows[0].SavedHeaders[0] != "Authorization" {
+		t.Fatalf("listed rows: %+v", rows)
+	}
+	if listed := fmt.Sprintf("%+v", rows); strings.Contains(listed, "access-secret") || strings.Contains(listed, "refresh-1") || strings.Contains(listed, "key-1") {
+		t.Fatalf("the list carries secrets: %s", listed)
 	}
 	if _, err := f.s.Plugins(ctx, f.ws, uuid.New()); err == nil {
 		t.Fatal("a stranger must not list plugins")
 	}
 
-	got, err := f.s.PluginConfig(ctx, f.ws, f.admin, "notion")
-	if err != nil || got.Config.OAuth == nil || got.Config.OAuth.RefreshToken != "refresh-1" || got.Revision != 1 {
+	got, cfg, err := f.s.PluginConfig(ctx, f.ws, f.admin, "notion")
+	if err != nil || cfg.OAuth == nil || cfg.OAuth.RefreshToken != "refresh-1" || got.Revision != 1 {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if _, err := f.s.PluginConfig(ctx, f.ws, f.member, "notion"); !errors.Is(err, ErrForbidden) {
+	if _, _, err := f.s.PluginConfig(ctx, f.ws, f.member, "notion"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("member config read: %v", err)
 	}
-	if _, err := f.s.PluginConfig(ctx, f.ws, f.owner, "figma"); !errors.Is(err, pgx.ErrNoRows) {
+	if _, _, err := f.s.PluginConfig(ctx, f.ws, f.owner, "figma"); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("not connected: %v", err)
 	}
 	summaries, err := f.s.List(ctx, f.ws, f.member)
@@ -201,27 +206,29 @@ func TestPluginsAndPluginConfig(t *testing.T) {
 func TestDeletePlugin(t *testing.T) {
 	f := newPluginFixture(t)
 	ctx := context.Background()
-	if _, _, err := f.s.SavePlugin(ctx, f.ws, f.owner, "notion", "key", 0, keyConfig()); err != nil {
+	saved, _, err := f.s.SavePlugin(ctx, f.ws, f.owner, "notion", "oauth", 0, oauthConfig("access-1"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.DeletePlugin(ctx, f.ws, f.owner, "notion", 0); !errors.Is(err, ErrInvalid) {
+	if _, err := f.s.DeletePlugin(ctx, f.ws, f.owner, "notion", 0); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("expected 0: %v", err)
 	}
-	if err := f.s.DeletePlugin(ctx, f.ws, f.member, "notion", 1); !errors.Is(err, ErrForbidden) {
+	if _, err := f.s.DeletePlugin(ctx, f.ws, f.member, "notion", 1); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("member delete: %v", err)
 	}
-	err := f.s.DeletePlugin(ctx, f.ws, f.owner, "notion", 9)
+	gone, err := f.s.DeletePlugin(ctx, f.ws, f.owner, "notion", 9)
 	var stale *StaleRevision
-	if !errors.As(err, &stale) || stale.Revision != 1 {
-		t.Fatalf("stale: %v", err)
+	if !errors.As(err, &stale) || stale.Revision != 1 || gone.OAuth != nil {
+		t.Fatalf("stale: %v, returned sign-in %+v", err, gone.OAuth)
 	}
-	if err := f.s.DeletePlugin(ctx, f.ws, f.admin, "notion", 1); err != nil {
-		t.Fatal(err)
+	gone, err = f.s.DeletePlugin(ctx, f.ws, f.admin, "notion", 1)
+	if err != nil || gone.ID != saved.ID || gone.OAuth == nil || gone.OAuth.RefreshToken != "refresh-1" {
+		t.Fatalf("the deleted row's sign-in comes back for revocation: %+v %v", gone, err)
 	}
 	if f.events("plugin.disconnected") != 1 {
 		t.Fatalf("disconnect event: %d", f.events("plugin.disconnected"))
 	}
-	if err := f.s.DeletePlugin(ctx, f.ws, f.owner, "notion", 1); !errors.Is(err, pgx.ErrNoRows) {
+	if _, err := f.s.DeletePlugin(ctx, f.ws, f.owner, "notion", 1); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("already gone: %v", err)
 	}
 	if rows, err := f.s.Plugins(ctx, f.ws, f.owner); err != nil || len(rows) != 0 {
@@ -242,7 +249,7 @@ func TestCustomConnectorCallsRefusePluginOwnedRows(t *testing.T) {
 	if err := f.s.Delete(ctx, f.ws, f.owner, row.ID, 1); !errors.Is(err, ErrManagedByPlugin) {
 		t.Fatalf("delete: %v", err)
 	}
-	if got, err := f.s.PluginConfig(ctx, f.ws, f.owner, "notion"); err != nil || got.Revision != 1 || got.Config.Headers["Authorization"] != "Bearer key-1" {
+	if got, cfg, err := f.s.PluginConfig(ctx, f.ws, f.owner, "notion"); err != nil || got.Revision != 1 || cfg.Headers["Authorization"] != "Bearer key-1" {
 		t.Fatalf("the row must be untouched: %+v %v", got, err)
 	}
 }

@@ -14,16 +14,24 @@ import (
 // OAuthBundle is the sign-in a workspace owner or admin granted to Lykeion for one remote MCP server. It lives
 // inside the sealed Config, so it is encrypted at rest and never leaves the server.
 type OAuthBundle struct {
-	Issuer             string    `json:"issuer,omitempty"`
-	TokenEndpoint      string    `json:"token_endpoint"`
-	RevocationEndpoint string    `json:"revocation_endpoint,omitempty"`
-	ClientID           string    `json:"client_id"`
-	ClientSecret       string    `json:"client_secret,omitempty"`
-	Resource           string    `json:"resource"`
-	Scope              string    `json:"scope,omitempty"`
-	AccessToken        string    `json:"access_token"`
-	RefreshToken       string    `json:"refresh_token,omitempty"`
-	ExpiresAt          time.Time `json:"expires_at"`
+	Issuer             string `json:"issuer,omitempty"`
+	TokenEndpoint      string `json:"token_endpoint"`
+	RevocationEndpoint string `json:"revocation_endpoint,omitempty"`
+	ClientID           string `json:"client_id"`
+	ClientSecret       string `json:"client_secret,omitempty"`
+	// TokenEndpointAuthMethod is how the client authenticates at the token endpoint. Bundles saved before it was
+	// recorded leave it empty, which means client_secret_basic with a secret and none without one.
+	TokenEndpointAuthMethod string    `json:"token_endpoint_auth_method,omitempty"`
+	Resource                string    `json:"resource"`
+	Scope                   string    `json:"scope,omitempty"`
+	AccessToken             string    `json:"access_token"`
+	RefreshToken            string    `json:"refresh_token,omitempty"`
+	ExpiresAt               time.Time `json:"expires_at"`
+}
+
+// Client is the OAuth client the bundle signs in with.
+func (o *OAuthBundle) Client() plugins.Client {
+	return plugins.Client{ID: o.ClientID, Secret: o.ClientSecret, TokenEndpointAuthMethod: o.TokenEndpointAuthMethod}
 }
 
 // refreshWindow is how long before expiry the broker already refreshes.
@@ -94,9 +102,37 @@ func (r *refresher) token(ctx context.Context, rejected string) (string, error) 
 	if o.RefreshToken == "" {
 		return "", r.fail(ctx)
 	}
-	t, err := plugins.Refresh(ctx, r.hc, o.TokenEndpoint, o.Resource, plugins.Client{ID: o.ClientID, Secret: o.ClientSecret}, o.RefreshToken)
+	token, err := r.refresh(ctx, c, revision)
+	if errors.Is(err, plugins.ErrInvalidGrant) {
+		// Another server process may have refreshed first: the vendor rotated the refresh token we sent and that
+		// process stored the new one. Use its sign-in, refreshing once more if it is already expiring, before
+		// calling the sign-in dead.
+		if cur, rev, reconnect, lerr := r.load(ctx); lerr == nil && !reconnect && cur.OAuth != nil && cur.OAuth.RefreshToken != o.RefreshToken {
+			n := cur.OAuth
+			switch {
+			case n.ExpiresAt.Sub(r.now()) > refreshWindow && n.AccessToken != rejected:
+				return r.issue(n.AccessToken)
+			case n.RefreshToken != "":
+				token, err = r.refresh(ctx, cur, rev)
+			}
+		}
+	}
 	if errors.Is(err, plugins.ErrInvalidGrant) {
 		return "", r.fail(ctx)
+	}
+	if err != nil {
+		return "", err
+	}
+	return r.issue(token)
+}
+
+// refresh redeems c's refresh token and stores the new bundle at revision. It returns plugins.ErrInvalidGrant when
+// the vendor refused the refresh token and ErrBroker for any other failure.
+func (r *refresher) refresh(ctx context.Context, c Config, revision int64) (string, error) {
+	o := *c.OAuth
+	t, err := plugins.Refresh(ctx, r.hc, o.TokenEndpoint, o.Resource, o.Client(), o.RefreshToken)
+	if errors.Is(err, plugins.ErrInvalidGrant) {
+		return "", err
 	}
 	if err != nil {
 		return "", ErrBroker
@@ -114,11 +150,11 @@ func (r *refresher) token(ctx context.Context, rejected string) (string, error) 
 		// The vendor may already have rotated the refresh token. If an owner reconnected meanwhile, their fresh
 		// sign-in supersedes ours; use it. Otherwise report the failure.
 		if cur, rev, reconnect, lerr := r.load(ctx); lerr == nil && !reconnect && rev != revision && cur.OAuth != nil && cur.OAuth.ExpiresAt.Sub(r.now()) > refreshWindow {
-			return r.issue(cur.OAuth.AccessToken)
+			return cur.OAuth.AccessToken, nil
 		}
 		return "", ErrBroker
 	}
-	return r.issue(o.AccessToken)
+	return o.AccessToken, nil
 }
 
 // oauthTransport sends the current bearer token with every request. A 401 refreshes once and retries once; a second

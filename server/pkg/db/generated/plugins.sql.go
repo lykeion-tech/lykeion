@@ -158,7 +158,8 @@ func (q *Queries) InsertPluginServer(ctx context.Context, arg InsertPluginServer
 }
 
 const listPluginServers = `-- name: ListPluginServers :many
-SELECT s.id, s.plugin_slug, s.auth_kind, s.connection_status, s.revision, s.created_by, COALESCE(NULLIF(u.name, ''), u.email) AS connected_by_name, s.updated_at
+SELECT s.id, s.plugin_slug, s.auth_kind, s.connection_status, s.revision, s.created_by, COALESCE(NULLIF(u.name, ''), u.email) AS connected_by_name, s.updated_at,
+       s.config_ciphertext
 FROM workspace_mcp_server s JOIN "user" u ON u.id = s.created_by
 WHERE s.workspace_id = $1 AND s.plugin_slug IS NOT NULL
 ORDER BY s.plugin_slug
@@ -173,6 +174,7 @@ type ListPluginServersRow struct {
 	CreatedBy        uuid.UUID `json:"created_by"`
 	ConnectedByName  string    `json:"connected_by_name"`
 	UpdatedAt        time.Time `json:"updated_at"`
+	ConfigCiphertext []byte    `json:"config_ciphertext"`
 }
 
 func (q *Queries) ListPluginServers(ctx context.Context, workspaceID uuid.UUID) ([]ListPluginServersRow, error) {
@@ -193,6 +195,7 @@ func (q *Queries) ListPluginServers(ctx context.Context, workspaceID uuid.UUID) 
 			&i.CreatedBy,
 			&i.ConnectedByName,
 			&i.UpdatedAt,
+			&i.ConfigCiphertext,
 		); err != nil {
 			return nil, err
 		}

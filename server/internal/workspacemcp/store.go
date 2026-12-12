@@ -55,8 +55,6 @@ var (
 	ErrConflict  = errors.New("an MCP server with this name already exists")
 	// ErrReservedName is a name runs' calls could not be recorded under.
 	ErrReservedName = errors.New(`the name "attachments" is reserved for a study's attached files`)
-	// ErrOAuthShape rejects an OAuth bundle with a command transport, an Authorization header or missing endpoints.
-	ErrOAuthShape = ErrInvalid
 )
 
 type StaleRevision struct{ Revision int64 }
@@ -75,13 +73,14 @@ func Validate(name string, c Config) (string, error) {
 			return "", ErrInvalid
 		}
 	}
+	// An OAuth bundle needs a URL transport, no Authorization header of its own and https endpoints.
 	if c.OAuth != nil {
 		o := c.OAuth
 		if c.URL == "" || c.Command != "" || hasHeader(c.Headers, "Authorization") || o.TokenEndpoint == "" || o.ClientID == "" || o.AccessToken == "" {
-			return "", ErrOAuthShape
+			return "", ErrInvalid
 		}
 		if !httpsEndpoint(o.TokenEndpoint) || (o.Resource != "" && !httpsEndpoint(o.Resource)) {
-			return "", ErrOAuthShape
+			return "", ErrInvalid
 		}
 	}
 	pc := pack.Connector{URL: c.URL, Env: c.Env}

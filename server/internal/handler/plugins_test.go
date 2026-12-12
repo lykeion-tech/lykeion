@@ -17,9 +17,10 @@ import (
 
 // vendor is one TLS server that plays an MCP server and its authorization server whatever host name is asked for.
 type vendor struct {
-	mu      sync.Mutex
-	revoked []string
-	client  *http.Client
+	mu       sync.Mutex
+	revoked  []string
+	client   *http.Client
+	onRevoke func() // runs as each revocation arrives
 }
 
 func newVendor(t *testing.T) *vendor { return newVendorWith(t, []string{"S256"}) }
@@ -54,7 +55,11 @@ func newVendorWith(t *testing.T, challengeMethods []string) *vendor {
 		r.ParseForm()
 		v.mu.Lock()
 		v.revoked = append(v.revoked, r.Form.Get("token_type_hint"))
+		hook := v.onRevoke
 		v.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -146,14 +151,20 @@ func TestPluginOAuthConnectsReplaysSafelyAndDisconnects(t *testing.T) {
 	if c := s.call(t, "DELETE", "/api/mcp-servers/"+id, owner, ws.ID, map[string]any{"revision": 1}, &conflict); c != 409 || conflict.Code != "managed_by_plugin" {
 		t.Fatalf("custom delete of a plugin server: %d %+v", c, conflict)
 	}
-	if c := s.call(t, "DELETE", "/api/plugins/notion?revision=9", owner, ws.ID, nil, &conflict); c != 409 || conflict.Code != "stale_revision" {
-		t.Fatalf("stale disconnect: %d %+v", c, conflict)
+	if c := s.call(t, "DELETE", "/api/plugins/notion?revision=9", owner, ws.ID, nil, &conflict); c != 409 || conflict.Code != "stale_revision" || len(vendor.revoked) != 0 {
+		t.Fatalf("stale disconnect: %d %+v, revoked %v", c, conflict, vendor.revoked)
 	}
+	// Revocation happens only once the row is gone, so a disconnect that loses to a concurrent change revokes nothing.
+	rowsAtRevoke := []int{}
+	vendor.onRevoke = func() { rowsAtRevoke = append(rowsAtRevoke, s.count(t, "SELECT count(*) FROM workspace_mcp_server")) }
 	if c := s.call(t, "DELETE", "/api/plugins/notion?revision=1", owner, ws.ID, nil, nil); c != 204 {
 		t.Fatalf("disconnect: %d", c)
 	}
 	if got := strings.Join(vendor.revoked, ","); got != "refresh_token,access_token" || s.count(t, `SELECT count(*) FROM workspace_mcp_server`) != 0 {
 		t.Fatalf("revoked %q, rows %d", got, s.count(t, `SELECT count(*) FROM workspace_mcp_server`))
+	}
+	if len(rowsAtRevoke) != 2 || rowsAtRevoke[0] != 0 || rowsAtRevoke[1] != 0 {
+		t.Fatalf("tokens were revoked while the plugin was still stored: %v", rowsAtRevoke)
 	}
 }
 
@@ -284,5 +295,27 @@ func TestBrokerCallOnAMarkedPluginAsksToReconnect(t *testing.T) {
 	json.NewDecoder(w.Body).Decode(&got)
 	if w.Code != 409 || got.Code != "needs_reconnect" {
 		t.Fatalf("%d %+v", w.Code, got)
+	}
+}
+
+func TestPluginCredentialsForANewTenantNeedEveryFieldAgain(t *testing.T) {
+	s := newServer(t)
+	owner := s.signIn(t, "owner@lab.org")
+	ws := s.workspace(t, owner, "lab")
+	var raw json.RawMessage
+	if c := s.call(t, "PUT", "/api/plugins/wandb/credentials", owner, ws.ID, map[string]any{"tenant": "", "fields": map[string]string{"apiKey": "first-tenant-key"}}, &raw); c != 201 {
+		t.Fatalf("create: %d %s", c, raw)
+	}
+	var missing struct{ Code, Field string }
+	moved := map[string]any{"expected_revision": 1, "tenant": "other", "fields": map[string]string{}}
+	if c := s.call(t, "PUT", "/api/plugins/wandb/credentials", owner, ws.ID, moved, &missing); c != 400 || missing.Code != "missing_field" || missing.Field != "apiKey" {
+		t.Fatalf("a new tenant does not inherit the saved key: %d %+v", c, missing)
+	}
+	if n := s.count(t, `SELECT revision FROM workspace_mcp_server WHERE plugin_slug = 'wandb'`); n != 1 {
+		t.Fatalf("the refused update changed the row: revision %d", n)
+	}
+	moved["fields"] = map[string]string{"apiKey": "second-tenant-key"}
+	if c := s.call(t, "PUT", "/api/plugins/wandb/credentials", owner, ws.ID, moved, &raw); c != 200 || !strings.Contains(string(raw), `"tenant":"other"`) || strings.Contains(string(raw), "tenant-key") {
+		t.Fatalf("new tenant with its own key: %d %s", c, raw)
 	}
 }

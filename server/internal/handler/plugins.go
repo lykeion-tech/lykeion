@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -74,14 +75,14 @@ func headerValue(headers map[string]string, name string) string {
 
 func pluginView(app plugins.App, row workspacemcp.PluginRow) pluginOut {
 	at := row.ConnectedAt
-	out := pluginOut{Slug: row.Slug, ServerID: row.ID.String(), Status: row.Status, AuthKind: row.AuthKind, Revision: row.Revision, ConnectedBy: row.ConnectedByName, ConnectedAt: &at, Tenant: row.Config.Tenant}
+	out := pluginOut{Slug: row.Slug, ServerID: row.ID.String(), Status: row.Status, AuthKind: row.AuthKind, Revision: row.Revision, ConnectedBy: row.ConnectedByName, ConnectedAt: &at, Tenant: row.Tenant}
 	for _, f := range app.Connection.Fields {
-		if headerValue(row.Config.Headers, f.Header) != "" {
+		if slices.ContainsFunc(row.SavedHeaders, func(h string) bool { return strings.EqualFold(h, f.Header) }) {
 			out.SavedFields = append(out.SavedFields, f.ID)
 		}
 	}
 	for _, f := range app.Connection.SecretFields {
-		if row.Config.Env[f.Env] != "" {
+		if slices.Contains(row.SavedEnv, f.Env) {
 			out.SavedFields = append(out.SavedFields, f.ID)
 		}
 	}
@@ -279,7 +280,7 @@ func (h *H) pluginOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := workspacemcp.Config{URL: p.Discovery.Resource, Tenant: p.Tenant, OAuth: &workspacemcp.OAuthBundle{
 		Issuer: p.Discovery.Issuer, TokenEndpoint: p.Discovery.TokenEndpoint, RevocationEndpoint: revocation,
-		ClientID: p.Client.ID, ClientSecret: p.Client.Secret, Resource: p.Discovery.Resource, Scope: token.Scope,
+		ClientID: p.Client.ID, ClientSecret: p.Client.Secret, TokenEndpointAuthMethod: p.Client.TokenEndpointAuthMethod, Resource: p.Discovery.Resource, Scope: token.Scope,
 		AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: token.ExpiresAt(now)}}
 	row, _, err := h.workspaceMCPService().SavePlugin(ctx, ws, user(r), slug, "oauth", workspacemcp.AnyRevision, cfg)
 	switch {
@@ -296,7 +297,8 @@ func (h *H) pluginOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// savePluginCredentials stores the keys of a key plugin or the secrets of a local one. A field left out keeps its saved value.
+// savePluginCredentials stores the keys of a key plugin or the secrets of a local one. A field left out keeps its saved
+// value, unless the tenant changes: a key belongs to its tenant, so a new tenant needs every required field again.
 func (h *H) savePluginCredentials(w http.ResponseWriter, r *http.Request) {
 	ws, ok := h.workspaceMCPScope(w, r, true)
 	if !ok || !h.pluginSecret(w) {
@@ -323,8 +325,10 @@ func (h *H) savePluginCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	svc := h.workspaceMCPService()
 	saved := workspacemcp.Config{}
-	if existing, err := svc.PluginConfig(r.Context(), ws, user(r), app.Slug); err == nil {
-		saved = existing.Config
+	if _, existing, err := svc.PluginConfig(r.Context(), ws, user(r), app.Slug); err == nil {
+		if existing.Tenant == in.Tenant {
+			saved = existing
+		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		pluginAnswer(w, r, err)
 		return
@@ -378,7 +382,6 @@ func (h *H) savePluginCredentials(w http.ResponseWriter, r *http.Request) {
 	if created {
 		status = 201
 	}
-	row.Config = cfg
 	writeJSON(w, status, pluginView(app, row))
 }
 
@@ -395,18 +398,15 @@ func (h *H) deletePlugin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "revision is required")
 		return
 	}
-	svc := h.workspaceMCPService()
-	row, err := svc.PluginConfig(r.Context(), ws, user(r), slug)
+	// Delete first: only a plugin that is really gone has its tokens revoked, never one a concurrent change kept.
+	gone, err := h.workspaceMCPService().DeletePlugin(r.Context(), ws, user(r), slug, revision)
 	if !pluginAnswer(w, r, err) {
 		return
 	}
-	if row.Revision != revision {
-		pluginAnswer(w, r, &workspacemcp.StaleRevision{Revision: row.Revision})
-		return
-	}
-	if b := row.Config.OAuth; b != nil && b.RevocationEndpoint != "" {
+	h.MCPBroker.CloseConnector(ws, gone.ID)
+	if b := gone.OAuth; b != nil && b.RevocationEndpoint != "" {
 		ctx, cancel := context.WithTimeout(r.Context(), revokeBudget)
-		client := plugins.Client{ID: b.ClientID, Secret: b.ClientSecret}
+		client := b.Client()
 		for _, t := range []struct{ token, hint string }{{b.RefreshToken, "refresh_token"}, {b.AccessToken, "access_token"}} {
 			if t.token == "" {
 				continue
@@ -417,8 +417,5 @@ func (h *H) deletePlugin(w http.ResponseWriter, r *http.Request) {
 		}
 		cancel()
 	}
-	if pluginAnswer(w, r, svc.DeletePlugin(r.Context(), ws, user(r), slug, revision)) {
-		h.MCPBroker.CloseConnector(ws, row.ID)
-		w.WriteHeader(204)
-	}
+	w.WriteHeader(204)
 }

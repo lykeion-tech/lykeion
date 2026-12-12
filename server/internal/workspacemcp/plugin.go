@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"lykeion/server/internal/availability"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -20,7 +20,8 @@ const AnyRevision int64 = -1
 // ErrManagedByPlugin is returned when a custom-connector call targets a server a plugin owns.
 var ErrManagedByPlugin = errors.New("this connector is managed from Plugins")
 
-// PluginRow is one connected plugin as the plugins API reports it. Config stays on the server.
+// PluginRow is one connected plugin as the plugins API reports it: metadata only. Secret values (keys, tokens)
+// never leave this package through it; SavedHeaders and SavedEnv name the fields that hold one.
 type PluginRow struct {
 	ID              uuid.UUID
 	Slug            string
@@ -30,7 +31,32 @@ type PluginRow struct {
 	ConnectedBy     uuid.UUID
 	ConnectedByName string
 	ConnectedAt     time.Time
-	Config          Config
+	Tenant          string
+	SavedHeaders    []string // header names with a saved value
+	SavedEnv        []string // env names with a saved value
+}
+
+// describe fills the non-secret parts of c into the row.
+func (row *PluginRow) describe(c Config) {
+	row.Tenant, row.SavedHeaders, row.SavedEnv = c.Tenant, nil, nil
+	for k, v := range c.Headers {
+		if v != "" {
+			row.SavedHeaders = append(row.SavedHeaders, k)
+		}
+	}
+	for k, v := range c.Env {
+		if v != "" {
+			row.SavedEnv = append(row.SavedEnv, k)
+		}
+	}
+	slices.Sort(row.SavedHeaders)
+	slices.Sort(row.SavedEnv)
+}
+
+// DeletedPlugin is what DeletePlugin removed: the row id and, for an OAuth plugin, the sign-in to revoke.
+type DeletedPlugin struct {
+	ID    uuid.UUID
+	OAuth *OAuthBundle
 }
 
 func pluginRow(id uuid.UUID, slug *string, authKind, status string, revision int64, by uuid.UUID, at time.Time) PluginRow {
@@ -45,7 +71,8 @@ func emitPlugin(ctx context.Context, tx *store.Tx, typ string, user uuid.UUID, s
 	return tx.Emit(ctx, typ, nil, store.User(user), map[string]any{"slug": slug, "server_id": id})
 }
 
-// Plugins lists the workspace's connected plugins with their opened configuration; any member may read.
+// Plugins lists the workspace's connected plugins; any member may read. Configs are opened here only to describe
+// them, in one query.
 func (s *Service) Plugins(ctx context.Context, ws, user uuid.UUID) ([]PluginRow, error) {
 	out := []PluginRow{}
 	err := s.Store.InWorkspace(ctx, ws, user, func(tx *store.Tx) error {
@@ -59,13 +86,11 @@ func (s *Service) Plugins(ctx context.Context, ws, user uuid.UUID) ([]PluginRow,
 		for _, r := range rows {
 			row := pluginRow(r.ID, r.PluginSlug, r.AuthKind, r.ConnectionStatus, r.Revision, r.CreatedBy, r.UpdatedAt)
 			row.ConnectedByName = r.ConnectedByName
-			sealed, err := tx.Q.GetWorkspaceMCPServerConfig(ctx, db.GetWorkspaceMCPServerConfigParams{WorkspaceID: ws, ID: r.ID})
+			c, err := s.open(ws, r.ID, r.ConfigCiphertext)
 			if err != nil {
 				return err
 			}
-			if row.Config, err = s.open(ws, r.ID, sealed); err != nil {
-				return err
-			}
+			row.describe(c)
 			out = append(out, row)
 		}
 		return nil
@@ -73,9 +98,11 @@ func (s *Service) Plugins(ctx context.Context, ws, user uuid.UUID) ([]PluginRow,
 	return out, safeError(err)
 }
 
-// PluginConfig returns one plugin's stored configuration for an owner or admin; pgx.ErrNoRows when not connected.
-func (s *Service) PluginConfig(ctx context.Context, ws, user uuid.UUID, slug string) (PluginRow, error) {
+// PluginConfig returns one plugin's row and stored configuration for an owner or admin; pgx.ErrNoRows when not
+// connected. The credentials form uses it to keep fields the caller left out.
+func (s *Service) PluginConfig(ctx context.Context, ws, user uuid.UUID, slug string) (PluginRow, Config, error) {
 	var out PluginRow
+	var c Config
 	err := s.Store.InWorkspace(ctx, ws, user, func(tx *store.Tx) error {
 		if err := member(ctx, tx, user, true); err != nil {
 			return err
@@ -85,10 +112,13 @@ func (s *Service) PluginConfig(ctx context.Context, ws, user uuid.UUID, slug str
 			return err
 		}
 		out = pluginRow(r.ID, r.PluginSlug, r.AuthKind, r.ConnectionStatus, r.Revision, r.CreatedBy, r.UpdatedAt)
-		out.Config, err = s.open(ws, r.ID, r.ConfigCiphertext)
-		return err
+		if c, err = s.open(ws, r.ID, r.ConfigCiphertext); err != nil {
+			return err
+		}
+		out.describe(c)
+		return nil
 	})
-	return out, safeError(err)
+	return out, c, safeError(err)
 }
 
 func (s *Service) open(ws, id uuid.UUID, sealed []byte) (Config, error) {
@@ -144,6 +174,7 @@ func (s *Service) SavePlugin(ctx context.Context, ws, user uuid.UUID, slug, auth
 			}
 			created = true
 			out = pluginRow(r.ID, r.PluginSlug, r.AuthKind, r.ConnectionStatus, r.Revision, r.CreatedBy, r.UpdatedAt)
+			out.describe(c)
 			return emitPlugin(ctx, tx, "plugin.connected", user, slug, r.ID)
 		}
 		sealed, err := s.seal(ws, locked.ID, c)
@@ -155,6 +186,7 @@ func (s *Service) SavePlugin(ctx context.Context, ws, user uuid.UUID, slug, auth
 			return err
 		}
 		out = pluginRow(r.ID, r.PluginSlug, r.AuthKind, r.ConnectionStatus, r.Revision, r.CreatedBy, r.UpdatedAt)
+		out.describe(c)
 		event := "plugin.updated"
 		if locked.ConnectionStatus == "needs_reconnect" || authKind == "oauth" {
 			event = "plugin.connected"
@@ -168,10 +200,13 @@ func (s *Service) SavePlugin(ctx context.Context, ws, user uuid.UUID, slug, auth
 	return out, created, safeError(err)
 }
 
-// DeletePlugin removes a plugin's server row at the revision the caller saw.
-func (s *Service) DeletePlugin(ctx context.Context, ws, user uuid.UUID, slug string, expected int64) error {
+// DeletePlugin removes a plugin's server row at the revision the caller saw. Only once the row is deleted does it
+// return the row's OAuth sign-in, so the caller revokes tokens of a plugin that is really gone and never of one a
+// concurrent change kept.
+func (s *Service) DeletePlugin(ctx context.Context, ws, user uuid.UUID, slug string, expected int64) (DeletedPlugin, error) {
+	var out DeletedPlugin
 	if expected < 1 {
-		return ErrInvalid
+		return out, ErrInvalid
 	}
 	err := s.Store.InWorkspace(ctx, ws, user, func(tx *store.Tx) error {
 		if err := member(ctx, tx, user, true); err != nil {
@@ -187,18 +222,24 @@ func (s *Service) DeletePlugin(ctx context.Context, ws, user uuid.UUID, slug str
 		if _, err := tx.Q.DeleteWorkspaceMCPServer(ctx, db.DeleteWorkspaceMCPServerParams{WorkspaceID: ws, ID: locked.ID, ExpectedRevision: expected}); err != nil {
 			return err
 		}
-		return emitPlugin(ctx, tx, "plugin.disconnected", user, slug, locked.ID)
+		if err := emitPlugin(ctx, tx, "plugin.disconnected", user, slug, locked.ID); err != nil {
+			return err
+		}
+		out.ID = locked.ID
+		// Revocation is best effort, so a config that does not open must not keep the plugin connected.
+		if c, err := s.open(ws, locked.ID, locked.ConfigCiphertext); err == nil {
+			out.OAuth = c.OAuth
+		}
+		return nil
 	})
 	var stale *StaleRevision
 	if errors.As(err, &stale) {
-		return err
+		return DeletedPlugin{}, err
 	}
-	return safeError(err)
-}
-
-// Availability reads the availability policy of a plugin's server (used by the plugins list).
-func Availability(ctx context.Context, tx *store.Tx, id uuid.UUID) (availability.Policy, error) {
-	return availability.Get(ctx, tx, "mcp", id.String())
+	if err != nil {
+		return DeletedPlugin{}, safeError(err)
+	}
+	return out, nil
 }
 
 // hasHeader reports whether the headers carry name, ignoring case.
