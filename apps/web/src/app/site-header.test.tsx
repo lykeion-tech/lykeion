@@ -2,21 +2,45 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { comparisons } from './compare/content';
 import { guides } from './guides/content';
+import { count, listings } from './plugins/content';
+import { pluginNav } from './plugins/nav';
 import SiteHeader from './site-header';
 
 const nav = () => renderToStaticMarkup(<SiteHeader />).match(/<nav[\s\S]*<\/nav>/)?.[0] ?? '';
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map(match => match[1].replace(/\/?$/, '/'));
 
-it('links the Guides, Compare and Pricing tabs and leaves Plugins as a label', () => {
+it('links the Guides, Compare, Plugins and Pricing tabs', () => {
   const html = nav();
   expect(hrefs(html)).toEqual([
     ...Object.keys(guides).map(slug => `/guides/${slug}/`), '/guides/',
     ...Object.keys(comparisons).map(slug => `/compare/${slug}/`), '/compare/',
+    ...pluginNav.map(row => row.href), '/plugins/',
     '/#pricing/',
   ]);
-  expect(html.match(/<button/g)).toHaveLength(2);
-  expect(html).toContain('<li class="site-nav-static">Plugins</li>');
-  expect(html).not.toContain('<li class="site-nav-static">Guides</li>');
+  expect(html.match(/<button/g)).toHaveLength(3);
+  expect(html).not.toContain('site-nav-static');
+});
+
+it('opens the Plugins panel onto Teams, Skills, Connectors and Apps with their counts', () => {
+  const panel = nav().match(/<div class="site-nav-panel" id="site-nav-plugins"[\s\S]*?<\/div><\/div>/)?.[0] ?? '';
+  const rows = panel.match(/<a class="site-nav-row"[\s\S]*?<\/a>/g) ?? [];
+  expect(rows).toHaveLength(4);
+  pluginNav.forEach((row, i) => {
+    expect(rows[i]).toMatch(new RegExp('href="' + row.href.replace(/\/$/, '') + '/?"'));
+    expect(rows[i]).toContain('<strong>' + row.name + '</strong><small>' + row.small + '</small>');
+  });
+  expect(panel).toContain('Everything your agents can use.');
+  expect(panel).toMatch(/<a href="\/plugins\/?">All plugins/);
+});
+
+it('keeps the header counts equal to the catalog', () => {
+  expect(pluginNav.map(row => row.small)).toEqual([
+    'Ready-made stage Teams',
+    count('skills') + ' scientific methods',
+    count('connectors') + ' scientific databases',
+    count('apps') + ' research apps',
+  ]);
+  expect(listings('teams')).toHaveLength(4);
 });
 
 it('opens the Guides panel onto one row per guide, with its kind, an icon and the footer link', () => {
