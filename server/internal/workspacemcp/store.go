@@ -25,6 +25,10 @@ type Config struct {
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 	Keyless bool              `json:"keyless,omitempty"`
+	// Tenant is the workspace subdomain of a plugin whose URL has one (Benchling); the dashboard shows it back.
+	Tenant string `json:"tenant,omitempty"`
+	// OAuth is the sign-in a plugin holds; it is valid only with URL and never next to an Authorization header.
+	OAuth *OAuthBundle `json:"oauth,omitempty"`
 }
 type Summary struct {
 	availability.Policy
@@ -36,6 +40,8 @@ type Summary struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Keyless   bool      `json:"keyless,omitempty"`
+	// PluginSlug is set on servers a plugin owns; they are managed from Plugins, not Connectors.
+	PluginSlug string `json:"plugin_slug,omitempty"`
 }
 type Service struct {
 	Store   *store.Store
@@ -48,6 +54,8 @@ var (
 	ErrConflict  = errors.New("an MCP server with this name already exists")
 	// ErrReservedName is a name runs' calls could not be recorded under.
 	ErrReservedName = errors.New(`the name "attachments" is reserved for a study's attached files`)
+	// ErrOAuthShape rejects an OAuth bundle with a command transport, an Authorization header or missing endpoints.
+	ErrOAuthShape = ErrInvalid
 )
 
 type StaleRevision struct{ Revision int64 }
@@ -64,6 +72,12 @@ func Validate(name string, c Config) (string, error) {
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
 			return "", ErrInvalid
+		}
+	}
+	if c.OAuth != nil {
+		o := c.OAuth
+		if c.URL == "" || c.Command != "" || hasHeader(c.Headers, "Authorization") || o.TokenEndpoint == "" || o.ClientID == "" || o.AccessToken == "" {
+			return "", ErrOAuthShape
 		}
 	}
 	pc := pack.Connector{URL: c.URL, Env: c.Env}
@@ -107,7 +121,7 @@ func member(ctx context.Context, tx *store.Tx, user uuid.UUID, write bool) error
 	return nil
 }
 func safeError(err error) error {
-	if err == nil || errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrForbidden) {
+	if err == nil || errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrForbidden) || errors.Is(err, ErrManagedByPlugin) {
 		return err
 	}
 	var p *pgconn.PgError
@@ -148,7 +162,11 @@ func (s *Service) List(ctx context.Context, ws, user uuid.UUID) ([]Summary, erro
 				}
 				keyless = config.Keyless
 			}
-			out = append(out, Summary{policy, r.ID, r.Name, r.Transport, r.Revision, r.CreatedBy, r.CreatedAt, r.UpdatedAt, keyless})
+			sum := Summary{policy, r.ID, r.Name, r.Transport, r.Revision, r.CreatedBy, r.CreatedAt, r.UpdatedAt, keyless, ""}
+			if r.PluginSlug != nil {
+				sum.PluginSlug = *r.PluginSlug
+			}
+			out = append(out, sum)
 		}
 		return nil
 	})
@@ -174,7 +192,7 @@ func (s *Service) Create(ctx context.Context, ws, user uuid.UUID, name string, c
 		if err != nil {
 			return err
 		}
-		out = Summary{availability.Policy{Enabled: true}, r.ID, r.Name, r.Transport, r.Revision, r.CreatedBy, r.CreatedAt, r.UpdatedAt, c.Command != "" && c.Keyless}
+		out = Summary{availability.Policy{Enabled: true}, r.ID, r.Name, r.Transport, r.Revision, r.CreatedBy, r.CreatedAt, r.UpdatedAt, c.Command != "" && c.Keyless, ""}
 		return emit(ctx, tx, "connector.created", user, out)
 	})
 	return out, safeError(err)
@@ -201,6 +219,9 @@ func (s *Service) Update(ctx context.Context, ws, user, id uuid.UUID, expected i
 		if err != nil {
 			return err
 		}
+		if locked.PluginSlug != nil {
+			return ErrManagedByPlugin
+		}
 		if locked.Revision != expected {
 			return &StaleRevision{locked.Revision}
 		}
@@ -208,7 +229,7 @@ func (s *Service) Update(ctx context.Context, ws, user, id uuid.UUID, expected i
 		if err != nil {
 			return err
 		}
-		out = Summary{availability.Policy{Enabled: true}, r.ID, r.Name, r.Transport, r.Revision, r.CreatedBy, r.CreatedAt, r.UpdatedAt, c.Command != "" && c.Keyless}
+		out = Summary{availability.Policy{Enabled: true}, r.ID, r.Name, r.Transport, r.Revision, r.CreatedBy, r.CreatedAt, r.UpdatedAt, c.Command != "" && c.Keyless, ""}
 		out.Policy, err = availability.Get(ctx, tx, "mcp", id.String())
 		if err != nil {
 			return err
@@ -233,6 +254,9 @@ func (s *Service) Delete(ctx context.Context, ws, user, id uuid.UUID, expected i
 		if err != nil {
 			return err
 		}
+		if locked.PluginSlug != nil {
+			return ErrManagedByPlugin
+		}
 		if locked.Revision != expected {
 			return &StaleRevision{locked.Revision}
 		}
@@ -240,7 +264,7 @@ func (s *Service) Delete(ctx context.Context, ws, user, id uuid.UUID, expected i
 		if err != nil {
 			return err
 		}
-		return emit(ctx, tx, "connector.deleted", user, Summary{availability.Policy{Enabled: true}, r.ID, r.Name, r.Transport, r.Revision, r.CreatedBy, r.CreatedAt, r.UpdatedAt, false})
+		return emit(ctx, tx, "connector.deleted", user, Summary{availability.Policy{Enabled: true}, r.ID, r.Name, r.Transport, r.Revision, r.CreatedBy, r.CreatedAt, r.UpdatedAt, false, ""})
 	})
 	var stale *StaleRevision
 	if errors.As(err, &stale) {

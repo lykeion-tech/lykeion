@@ -1,0 +1,157 @@
+package workspacemcp
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"lykeion/server/internal/plugins"
+)
+
+// OAuthBundle is the sign-in a workspace owner or admin granted to Lykeion for one remote MCP server. It lives
+// inside the sealed Config, so it is encrypted at rest and never leaves the server.
+type OAuthBundle struct {
+	Issuer             string    `json:"issuer,omitempty"`
+	TokenEndpoint      string    `json:"token_endpoint"`
+	RevocationEndpoint string    `json:"revocation_endpoint,omitempty"`
+	ClientID           string    `json:"client_id"`
+	ClientSecret       string    `json:"client_secret,omitempty"`
+	Resource           string    `json:"resource"`
+	Scope              string    `json:"scope,omitempty"`
+	AccessToken        string    `json:"access_token"`
+	RefreshToken       string    `json:"refresh_token,omitempty"`
+	ExpiresAt          time.Time `json:"expires_at"`
+}
+
+// refreshWindow is how long before expiry the broker already refreshes.
+const refreshWindow = 60 * time.Second
+
+// NeedsReconnect is the tool error for a plugin whose sign-in no longer works.
+type NeedsReconnect struct{ Name string }
+
+func (e *NeedsReconnect) Error() string {
+	return e.Name + " needs to be reconnected by a workspace owner or admin."
+}
+
+// refresher renews one server's access token. mu is shared by every run that uses the server, so concurrent runs
+// refresh once: a waiter re-reads the stored bundle after it gets the lock and finds the new token.
+type refresher struct {
+	mu     *sync.Mutex
+	hc     *http.Client
+	now    func() time.Time
+	name   string
+	load   func(ctx context.Context) (c Config, revision int64, needsReconnect bool, err error)
+	save   func(ctx context.Context, c Config, revision int64) error
+	expire func(ctx context.Context) error
+	failed atomic.Pointer[NeedsReconnect]
+}
+
+func (r *refresher) fail(ctx context.Context) error {
+	_ = r.expire(ctx)
+	e := &NeedsReconnect{r.name}
+	r.failed.Store(e)
+	return e
+}
+
+// token returns a bearer token. rejected is the token the server just answered 401 to, or "".
+func (r *refresher) token(ctx context.Context, rejected string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, revision, reconnect, err := r.load(ctx)
+	if err != nil {
+		return "", ErrBroker
+	}
+	if reconnect || c.OAuth == nil {
+		e := &NeedsReconnect{r.name}
+		r.failed.Store(e)
+		return "", e
+	}
+	o := *c.OAuth
+	valid := o.ExpiresAt.Sub(r.now()) > refreshWindow
+	if valid && (rejected == "" || o.AccessToken != rejected) {
+		return o.AccessToken, nil
+	}
+	if o.RefreshToken == "" {
+		return "", r.fail(ctx)
+	}
+	t, err := plugins.Refresh(ctx, r.hc, o.TokenEndpoint, o.Resource, plugins.Client{ID: o.ClientID, Secret: o.ClientSecret}, o.RefreshToken)
+	if errors.Is(err, plugins.ErrInvalidGrant) {
+		return "", r.fail(ctx)
+	}
+	if err != nil {
+		return "", ErrBroker
+	}
+	o.AccessToken = t.AccessToken
+	if t.RefreshToken != "" {
+		o.RefreshToken = t.RefreshToken
+	}
+	if t.Scope != "" {
+		o.Scope = t.Scope
+	}
+	o.ExpiresAt = t.ExpiresAt(r.now())
+	c.OAuth = &o
+	if err := r.save(ctx, c, revision); err != nil {
+		return "", ErrBroker
+	}
+	return o.AccessToken, nil
+}
+
+// oauthTransport sends the current bearer token with every request. A 401 refreshes once and retries once; a second
+// 401 means the vendor no longer accepts the sign-in.
+type oauthTransport struct {
+	base http.RoundTripper
+	src  *refresher
+}
+
+func (t oauthTransport) send(r *http.Request, token string) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+token)
+	return t.base.RoundTrip(r)
+}
+
+func (t oauthTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	token, err := t.src.token(r.Context(), "")
+	if err != nil {
+		return nil, err
+	}
+	res, err := t.send(r, token)
+	if err != nil || res.StatusCode != http.StatusUnauthorized {
+		return res, err
+	}
+	retry := r
+	if r.Body != nil && r.Body != http.NoBody {
+		if r.GetBody == nil {
+			return res, nil
+		}
+		body, err := r.GetBody()
+		if err != nil {
+			return res, nil
+		}
+		retry = r.Clone(r.Context())
+		retry.Body = body
+	}
+	res.Body.Close()
+	fresh, err := t.src.token(r.Context(), token)
+	if err != nil {
+		return nil, err
+	}
+	res, err = t.send(retry, fresh)
+	if err == nil && res.StatusCode == http.StatusUnauthorized {
+		res.Body.Close()
+		return nil, t.src.fail(r.Context())
+	}
+	return res, err
+}
+
+// explain turns a transport failure into NeedsReconnect when the sign-in is what failed; src may be nil.
+func (r *refresher) explain(err error) error {
+	if r != nil {
+		if e := r.failed.Load(); e != nil {
+			return e
+		}
+	}
+	return err
+}

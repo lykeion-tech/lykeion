@@ -1,0 +1,239 @@
+package workspacemcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"lykeion/server/internal/connectors"
+)
+
+// fakeStore keeps the sealed bundle of one plugin server in memory, with the revision rule of the real query.
+type fakeStore struct {
+	mu        sync.Mutex
+	config    Config
+	revision  int64
+	reconnect bool
+	expired   atomic.Int32
+}
+
+func (f *fakeStore) refresher(hc *http.Client, now time.Time) *refresher {
+	return &refresher{
+		mu: &sync.Mutex{}, hc: hc, now: func() time.Time { return now }, name: "Notion",
+		load: func(context.Context) (Config, int64, bool, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.config, f.revision, f.reconnect, nil
+		},
+		save: func(_ context.Context, c Config, revision int64) error {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if revision == f.revision {
+				f.config = c
+			}
+			return nil
+		},
+		expire: func(context.Context) error {
+			f.expired.Add(1)
+			f.mu.Lock()
+			f.reconnect = true
+			f.mu.Unlock()
+			return nil
+		},
+	}
+}
+
+func bundle(server string, access string, expires time.Time) Config {
+	return Config{URL: "https://mcp.example.org/mcp", OAuth: &OAuthBundle{
+		TokenEndpoint: server + "/token", ClientID: "client", Resource: "https://mcp.example.org/mcp",
+		AccessToken: access, RefreshToken: "refresh-1", ExpiresAt: expires,
+	}}
+}
+
+func tokenServer(t *testing.T, calls *atomic.Int32, status int) *httptest.Server {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if status == http.StatusOK {
+			json.NewEncoder(w).Encode(map[string]any{"access_token": "access-2", "refresh_token": "refresh-2", "expires_in": 3600, "token_type": "Bearer"})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestTokenIsReusedUntilSixtySecondsBeforeExpiry(t *testing.T) {
+	var calls atomic.Int32
+	srv := tokenServer(t, &calls, 200)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(5*time.Minute)), revision: 3}
+	r := f.refresher(srv.Client(), now)
+	got, err := r.token(t.Context(), "")
+	if err != nil || got != "access-1" || calls.Load() != 0 {
+		t.Fatalf("valid token: %q %v, %d refreshes", got, err, calls.Load())
+	}
+	f.config = bundle(srv.URL, "access-1", now.Add(59*time.Second))
+	if got, err = r.token(t.Context(), ""); err != nil || got != "access-2" || calls.Load() != 1 {
+		t.Fatalf("expiring token: %q %v, %d refreshes", got, err, calls.Load())
+	}
+	if f.config.OAuth.RefreshToken != "refresh-2" || f.revision != 3 {
+		t.Fatalf("the rotated refresh token is stored without a revision bump: %+v rev %d", f.config.OAuth, f.revision)
+	}
+}
+
+func TestTwentyConcurrentRunsRefreshExactlyOnce(t *testing.T) {
+	var calls atomic.Int32
+	srv := tokenServer(t, &calls, 200)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(10*time.Second)), revision: 1}
+	r := f.refresher(srv.Client(), now)
+	var wg sync.WaitGroup
+	tokens := make([]string, 20)
+	for i := range tokens {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tokens[i], _ = r.token(t.Context(), "")
+		}()
+	}
+	wg.Wait()
+	for _, tok := range tokens {
+		if tok != "access-2" {
+			t.Fatalf("token %q", tok)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("%d refreshes, want 1", calls.Load())
+	}
+}
+
+func TestRefreshWriteIsConditionalOnTheRevisionItRead(t *testing.T) {
+	var calls atomic.Int32
+	srv := tokenServer(t, &calls, 200)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(10*time.Second)), revision: 4}
+	r := f.refresher(srv.Client(), now)
+	r.save = func(_ context.Context, c Config, revision int64) error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if revision != 4 {
+			t.Errorf("saved at revision %d, read 4", revision)
+		}
+		f.revision = 5 // the owner reconnected while the refresh was in flight
+		return nil
+	}
+	if _, err := r.token(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInvalidGrantMarksNeedsReconnect(t *testing.T) {
+	var calls atomic.Int32
+	srv := tokenServer(t, &calls, 400)
+	now := time.Now()
+	f := &fakeStore{config: bundle(srv.URL, "access-1", now.Add(-time.Minute)), revision: 1}
+	r := f.refresher(srv.Client(), now)
+	_, err := r.token(t.Context(), "")
+	var nr *NeedsReconnect
+	if !errors.As(err, &nr) || nr.Error() != "Notion needs to be reconnected by a workspace owner or admin." || f.expired.Load() != 1 {
+		t.Fatalf("%v, expired %d", err, f.expired.Load())
+	}
+	if _, err = r.token(t.Context(), ""); !errors.As(err, &nr) || calls.Load() != 1 {
+		t.Fatalf("a marked server is not refreshed again: %v, %d refreshes", err, calls.Load())
+	}
+}
+
+func TestExpiredTokenWithoutRefreshTokenNeedsReconnect(t *testing.T) {
+	now := time.Now()
+	c := bundle("https://as.example.org", "access-1", now.Add(-time.Minute))
+	c.OAuth.RefreshToken = ""
+	f := &fakeStore{config: c, revision: 1}
+	if _, err := f.refresher(http.DefaultClient, now).token(t.Context(), ""); err == nil || f.expired.Load() != 1 {
+		t.Fatalf("%v, expired %d", err, f.expired.Load())
+	}
+}
+
+func TestTransportAddsTheBearerAndRetriesOneUnauthorizedRequest(t *testing.T) {
+	var calls atomic.Int32
+	as := tokenServer(t, &calls, 200)
+	var seen []string
+	var mu sync.Mutex
+	mcp := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Authorization"))
+		mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer access-2" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(mcp.Close)
+	now := time.Now()
+	f := &fakeStore{config: bundle(as.URL, "access-1", now.Add(time.Hour)), revision: 1}
+	client := &http.Client{Transport: oauthTransport{mcp.Client().Transport, f.refresher(as.Client(), now)}}
+	res, err := client.Post(mcp.URL, "application/json", bytes.NewReader([]byte("{}")))
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("%v %v", res, err)
+	}
+	if len(seen) != 2 || seen[0] != "Bearer access-1" || seen[1] != "Bearer access-2" || calls.Load() != 1 {
+		t.Fatalf("requests %v, %d refreshes", seen, calls.Load())
+	}
+}
+
+func TestSecondUnauthorizedAnswerNeedsReconnect(t *testing.T) {
+	var calls atomic.Int32
+	as := tokenServer(t, &calls, 200)
+	mcp := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	t.Cleanup(mcp.Close)
+	now := time.Now()
+	f := &fakeStore{config: bundle(as.URL, "access-1", now.Add(time.Hour)), revision: 1}
+	r := f.refresher(as.Client(), now)
+	client := &http.Client{Transport: oauthTransport{mcp.Client().Transport, r}}
+	_, err := client.Post(mcp.URL, "application/json", bytes.NewReader([]byte("{}")))
+	var nr *NeedsReconnect
+	if !errors.As(err, &nr) || f.expired.Load() != 1 || calls.Load() != 1 || r.explain(ErrBroker) == ErrBroker {
+		t.Fatalf("%v, expired %d, %d refreshes", err, f.expired.Load(), calls.Load())
+	}
+}
+
+func TestValidateAcceptsOAuthOnlyForAURLWithoutAnAuthorizationHeader(t *testing.T) {
+	ok := bundle("https://as.example.org", "a", time.Now())
+	if transport, err := Validate("notion", ok); err != nil || transport != "url" {
+		t.Fatalf("%q %v", transport, err)
+	}
+	withHeader := ok
+	withHeader.Headers = map[string]string{"authorization": "Bearer x"}
+	command := Config{Command: "npx", Args: []string{"-y", "server"}, OAuth: ok.OAuth}
+	missing := bundle("https://as.example.org", "", time.Now())
+	for name, c := range map[string]Config{"header": withHeader, "command": command, "no token": missing} {
+		if _, err := Validate("notion", c); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestSealedOAuthBundleRoundTripsWithoutPlaintext(t *testing.T) {
+	ws, id := uuid.New(), uuid.New()
+	s := Service{Secrets: &connectors.Client{Secret: bytes.Repeat([]byte{7}, 32)}}
+	c := bundle("https://as.example.org", "access-secret", time.Now().Add(time.Hour))
+	sealed, err := s.seal(ws, id, c)
+	if err != nil || bytes.Contains(sealed, []byte("access-secret")) || bytes.Contains(sealed, []byte("refresh-1")) {
+		t.Fatalf("plaintext in storage: %v", err)
+	}
+	got, err := s.open(ws, id, sealed)
+	if err != nil || got.OAuth == nil || got.OAuth.AccessToken != "access-secret" || got.OAuth.RefreshToken != "refresh-1" {
+		t.Fatalf("round trip: %+v %v", got, err)
+	}
+}
