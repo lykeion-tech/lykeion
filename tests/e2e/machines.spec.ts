@@ -567,10 +567,7 @@ test('computer setup offers supported platform commands, real clipboard, and det
     );
     await dialog.getByRole('link', { name: 'View computer' }).click();
     await expect(page).toHaveURL(new RegExp('#/machines/' + records[0]!.daemon_id + '$'));
-    await page
-      .getByRole('navigation', { name: 'Settings', exact: true })
-      .getByRole('button', { name: 'Machines', exact: true })
-      .click();
+    await page.goto('/#/machines');
     await trigger.click();
     await expect(dialog.locator('.connection-status')).toHaveText('Waiting for your computer');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -636,10 +633,7 @@ test('machine detail uses actual versions, canonical rename, keyboard links and 
     ).toBe(204);
     await expect(table.getByRole('row')).toHaveCount(2);
     await expect(table).not.toContainText('1.2.3');
-    await page
-      .getByRole('navigation', { name: 'Settings', exact: true })
-      .getByRole('button', { name: 'Machines', exact: true })
-      .click();
+    await page.goto('/#/machines');
     await expect(
       page.getByRole('listitem').filter({ hasText: 'Renamed detail computer' }),
     ).toContainText('1 runtime');

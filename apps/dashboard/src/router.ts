@@ -27,13 +27,13 @@ import TeamDetail from './features/teams/TeamDetail.vue';
 import TeamForm from './features/teams/TeamForm.vue';
 import MachinesView from './features/machines/MachinesView.vue';
 import WorkflowsView from './features/workflows/WorkflowsView.vue';
-import { legacyMachinesTarget } from './lib/machines-link';
 import WorkflowDetail from './features/workflows/WorkflowDetail.vue';
 import SettingsView from './features/workspace/SettingsView.vue';
 import SignInView from './features/workspace/SignInView.vue';
 import AcceptInvite from './features/workspace/AcceptInvite.vue';
 import SlackLinkView from './features/workspace/SlackLinkView.vue';
 import OnboardingView from './features/workspace/OnboardingView.vue';
+import { legacyMachinesTarget } from './lib/machines-link';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -227,7 +227,6 @@ const routes: RouteRecordRaw[] = [
     path: '/settings/:section?',
     component: SettingsView,
     meta: { page: 'settings', title: 'Settings' },
-    beforeEnter: (to) => legacyMachinesTarget(param(to, 'section'), to.query) ?? true,
     props: (route) => ({
       section: String(route.query.tab || param(route, 'section') || 'profile'),
     }),
@@ -237,6 +236,13 @@ const routes: RouteRecordRaw[] = [
 
 // Case-sensitive so a miscased path is an unknown path.
 export const router = createRouter({ history: createWebHashHistory(), routes, sensitive: true });
+
+// Old Settings → Machines links, including same-route query changes that skip beforeEnter.
+router.beforeEach((to) =>
+  to.meta.page === 'settings'
+    ? (legacyMachinesTarget(param(to, 'section'), to.query) ?? true)
+    : true,
+);
 
 registerDraftNavigation(router);
 registerLastPage(router);

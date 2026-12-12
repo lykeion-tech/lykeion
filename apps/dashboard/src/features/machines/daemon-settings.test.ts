@@ -268,7 +268,7 @@ describe('Daemon settings mounted section', () => {
     expect(t.text()).not.toContain('0 runtimes');
     await t.router!.replace({
       path: machinesPath('local:placeholder'),
-        query: { desktopProfile: '1' },
+      query: { desktopProfile: '1' },
     });
     t.id.value = 'local:placeholder';
     await nextTick();
@@ -369,7 +369,7 @@ describe('Daemon settings mounted section', () => {
     expect(t.text()).toContain('This machine');
     await t.router!.replace({
       path: machinesPath('local:placeholder'),
-        query: { desktopProfile: '1' },
+      query: { desktopProfile: '1' },
     });
     t.id.value = 'local:placeholder';
     await nextTick();
