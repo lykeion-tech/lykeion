@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { ArrowRight, Search } from 'lucide-react';
 import PluginIcon from './plugin-icon';
-import { filterListings, tabs, type Listing, type Tab } from './content';
+import { filterListings, tabs, type Listing, type Tab } from './listing';
 
 export type IndexProps = {
   tab: Tab;

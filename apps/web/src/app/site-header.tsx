@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { AppWindow, ArrowRight, ChevronDown, Database, Sparkles, Users } from 'lucide-react';
+import { AppWindow, ArrowRight, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { comparisons } from './compare/content';
 import { guides } from './guides/content';
 import { guideIcons } from './guides/icons';
+import { glyphs } from './plugins/icons';
 import { pluginNav } from './plugins/nav';
 
 type NavRow = { href: string; mark: React.ReactNode; name: string; small: string };
@@ -68,7 +69,7 @@ const compareRows: NavRow[] = Object.entries(comparisons).map(([slug, comparison
   href: `/compare/${slug}/`, mark: <img src={comparison.icon} width="20" height="20" alt=""/>, name: comparison.name, small: 'vs. Lykeion',
 }));
 
-const pluginMarks = { teams: Users, skills: Sparkles, connectors: Database, apps: AppWindow };
+const pluginMarks = { ...glyphs, apps: AppWindow };
 const pluginRows: NavRow[] = pluginNav.map((row) => {
   const Icon = pluginMarks[row.id];
   return { href: row.href, mark: <Icon size={20} aria-hidden="true"/>, name: row.name, small: row.small };

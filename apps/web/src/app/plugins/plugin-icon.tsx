@@ -1,5 +1,5 @@
 import { glyphs } from './icons';
-import type { Listing } from './content';
+import type { Listing } from './listing';
 
 export default function PluginIcon({ item, size }: { item: Pick<Listing, 'icon' | 'tab' | 'name'>; size: number }) {
   const Glyph = item.tab === 'apps' ? null : glyphs[item.tab];

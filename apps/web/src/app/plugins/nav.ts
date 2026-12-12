@@ -1,7 +1,7 @@
 // What the header dropdown and the footer show for Plugins. The counts are written out here, not computed, so the
 // header (a client component on every page) does not pull the whole catalog into the page bundle; site-header.test.tsx
 // asserts they equal the catalog.
-import type { Tab } from './content';
+import type { Tab } from './listing';
 
 export const pluginNav = [
   { id: 'teams', name: 'Teams', small: 'Ready-made stage Teams', href: '/plugins/' },

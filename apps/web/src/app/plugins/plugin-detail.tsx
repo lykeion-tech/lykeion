@@ -39,6 +39,7 @@ function Body({ tab, slug }: { tab: Tab; slug: string }) {
     const app = getApp(slug)!;
     const how = connectSteps(app);
     const server = serverLine(app);
+    const related = relatedApps(app);
     return <>
       <Header item={item} line={'by ' + app.creator.name + ' · ' + connectionText(app)} tagline={app.tagline} docs={{ name: app.name, url: app.policyLinks.docs }}/>
       <div className="plugin-columns"><div>
@@ -54,7 +55,7 @@ function Body({ tab, slug }: { tab: Tab; slug: string }) {
         ['Connection', connectionText(app)],
         ...(server ? [[server.label, <code key="s">{server.value}</code>] as [string, React.ReactNode]] : []),
         ['Vendor', <span key="v" className="plugin-links"><a href={app.policyLinks.website}>Website</a> <a href={app.policyLinks.privacy}>Privacy policy</a> <a href={app.policyLinks.terms}>Terms</a></span>],
-        ...(relatedApps(app).length ? [['Related', <span key="r" className="plugin-links">{relatedApps(app).map((r) => <Link key={r.slug} href={r.path}>{r.name}</Link>)}</span>] as [string, React.ReactNode]] : []),
+        ...(related.length ? [['Related', <span key="r" className="plugin-links">{related.map((r) => <Link key={r.slug} href={r.path}>{r.name}</Link>)}</span>] as [string, React.ReactNode]] : []),
       ]}/></aside></div>
     </>;
   }
@@ -95,7 +96,7 @@ export default function PluginDetail({ tab, slug }: { tab: Tab; slug: string }) 
   const tabInfo = tabs.find((t) => t.id === tab)!;
   return <PluginsShell><JsonLdScript data={detailGraph(item)}/>
     <article className="plugins wrap plugin-detail">
-      <nav className="plugin-crumbs" aria-label="Breadcrumb"><Link href="/plugins/"><ArrowLeft size={13} aria-hidden="true"/> Plugins</Link> / <Link href={tabInfo.path}>{tabInfo.label}</Link> / <span>{item.name}</span></nav>
+      <nav className="plugin-crumbs" aria-label="Breadcrumb"><Link href="/plugins/"><ArrowLeft size={13} aria-hidden="true"/> Plugins</Link> / {tab !== 'teams' && <><Link href={tabInfo.path}>{tabInfo.label}</Link> / </>}<span>{item.name}</span></nav>
       <Body tab={tab} slug={slug}/>
     </article></PluginsShell>;
 }

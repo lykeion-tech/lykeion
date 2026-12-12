@@ -4,31 +4,13 @@ import { catalog, skillsNotice } from '../../../../../packages/plugins/generated
 import { connectors } from '../../../../../packages/plugins/generated/connectors';
 import { skills } from '../../../../../packages/plugins/generated/skills';
 import { teams } from '../../../../../packages/plugins/generated/teams';
+import type { Listing, Tab } from './listing';
 
-export type Tab = 'teams' | 'skills' | 'connectors' | 'apps';
+export { filterListings, tabs, type Listing, type Tab } from './listing';
 
-export const tabs: { id: Tab; label: string; noun: string; path: string }[] = [
-  { id: 'teams', label: 'Teams', noun: 'Teams', path: '/plugins/' },
-  { id: 'skills', label: 'Skills', noun: 'skills', path: '/plugins/skills/' },
-  { id: 'connectors', label: 'Connectors', noun: 'connectors', path: '/plugins/connectors/' },
-  { id: 'apps', label: 'Apps', noun: 'research apps', path: '/plugins/apps/' },
-];
 export const updatedAt = catalog.updatedAt;
 // The credit and licence text of the NOTICE, without the list of bundled skills (each skill page shows its own licence).
 export const skillsAttribution = skillsNotice.slice(0, skillsNotice.indexOf('Bundled skills (')).trimEnd();
-
-export type Listing = {
-  tab: Tab;
-  slug: string;
-  name: string;
-  creator: string;
-  summary: string;
-  category: string;
-  path: string;
-  addHref: string;
-  ctaLabel: string;
-  icon: string | null;
-};
 
 const appCategories: Record<AppCategory, string> = {
   'writing-references': 'Writing & References',
@@ -126,15 +108,6 @@ export function categories(tab: Tab): string[] {
   const present = new Set(all[tab].map((l) => l.category));
   if (tab === 'apps') return appCategoryOrder.map((c) => appCategories[c]).filter((c) => present.has(c));
   return [...present].sort((a, b) => a.localeCompare(b));
-}
-
-export function filterListings(items: Listing[], q: string, category: string): Listing[] {
-  const needle = q.trim().toLowerCase();
-  return items.filter(
-    (l) =>
-      (!category || l.category === category) &&
-      (!needle || (l.name + ' ' + l.summary + ' ' + l.creator).toLowerCase().includes(needle)),
-  );
 }
 
 export const connectionText = (app: App): string =>

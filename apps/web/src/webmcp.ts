@@ -181,7 +181,7 @@ export const webMcpTools: WebMcpTool[] = [
       properties: {
         tab: { type: 'string', enum: [...pluginTabs], description: 'Which list to read.' },
         category: { type: 'string', description: 'Only entries in this category, for example "Storage".' },
-        q: { type: 'string', description: 'Only entries whose name, summary or creator contains these words.' },
+        q: { type: 'string', description: 'Only entries whose name, summary or creator contains this text.' },
       },
       required: ['tab'],
     },
@@ -189,7 +189,7 @@ export const webMcpTools: WebMcpTool[] = [
     async execute(input) {
       const tab = pluginTabs.find(t => t === input.tab);
       if (!tab) throw new Error('tab must be one of ' + pluginTabs.join(', ') + '.');
-      const { filterListings, listings } = await import('./app/plugins/content');
+      const [{ listings }, { filterListings }] = await Promise.all([import('./app/plugins/content'), import('./app/plugins/listing')]);
       const category = typeof input.category === 'string' ? input.category : '';
       const q = typeof input.q === 'string' ? input.q : '';
       const matches = filterListings(listings(tab), q, category);

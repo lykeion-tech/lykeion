@@ -33,6 +33,17 @@ describe('detail pages', () => {
     expect(detail('skills', 'citation-management')).toContain('href="/app/#/settings/skills"');
     expect(detail('connectors', 'pubmed')).toContain('href="/app/#/settings/connectors"');
   });
+  it('shows the same breadcrumb trail as the JSON-LD, with no Teams crumb because the Teams tab is /plugins/', () => {
+    const crumbs = (tab: Tab, slug: string) => {
+      const html = detail(tab, slug);
+      const start = html.indexOf('plugin-crumbs');
+      const nav = html.slice(start, html.indexOf('</nav>', start));
+      return texts(nav).filter((x) => x !== '/');
+    };
+    const team = listings('teams')[0];
+    expect(crumbs('teams', team.slug)).toEqual(['Plugins', team.name]);
+    expect(crumbs('skills', 'citation-management')).toEqual(['Plugins', 'Skills', 'Citation management']);
+  });
   it('carries the K-Dense attribution on every skill page', () => {
     expect(skillsAttribution).toContain('K-Dense-AI scientific-agent-skills');
     expect(skillsAttribution).toContain('MIT License');
