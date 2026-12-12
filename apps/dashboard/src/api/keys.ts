@@ -105,6 +105,7 @@ export const keys = {
   connectors: (ws: string) => ['ws', ws, 'connectors'] as const,
   openAlex: (ws: string) => ['ws', ws, 'connectors', 'openalex'] as const,
   workspaceMCP: (ws: string) => ['ws', ws, 'mcp-servers'] as const,
+  plugins: (ws: string) => ['ws', ws, 'plugins'] as const,
   workspaceMCPItem: (ws: string, id: string) => ['ws', ws, 'mcp-server', id] as const,
   runtimeSkillRequest: (ws: string, runtime: string, id: string) =>
     ['ws', ws, 'runtime', runtime, 'skill-request', id] as const,
