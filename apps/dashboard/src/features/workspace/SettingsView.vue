@@ -12,6 +12,8 @@ import AnalyticsPanel from './settings/AnalyticsPanel.vue';
 import ResearchProfilePanel from './settings/ResearchProfilePanel.vue';
 import SkillPanel from './settings/library/SkillPanel.vue';
 import ConnectorPanel from './settings/library/ConnectorPanel.vue';
+import PluginsPanel from './settings/plugins/PluginsPanel.vue';
+import PluginDetailSettings from './settings/plugins/PluginDetailSettings.vue';
 import CodePanel from './settings/CodePanel.vue';
 import PlanPanel from './settings/PlanPanel.vue';
 import CommunicationPanel from './settings/CommunicationPanel.vue';
@@ -28,7 +30,7 @@ import { notify } from '../../state/notice';
 import { usePreferences } from '../../state/preferences';
 
 const router = useRouter();
-const props = defineProps<{ section: string }>();
+const props = defineProps<{ section: string; pluginSlug?: string }>();
 const client = useQueryClient();
 const me = useMe();
 const workspace = useWorkspace();
@@ -87,6 +89,7 @@ const groups = computed(() =>
       id: 'connections',
       title: 'Connections',
       items: [
+        { id: 'plugins', label: 'Plugins', icon: 'puzzle' },
         { id: 'communication', label: 'Communication', icon: 'chat' },
         { id: 'code', label: 'Code', icon: 'code' },
       ],
@@ -106,6 +109,7 @@ const titles: Record<string, string> = {
   plan: 'Billing',
   skills: 'Skills',
   connectors: 'Connectors',
+  plugins: 'Plugins',
   communication: 'Communication',
   code: 'Code',
 };
@@ -425,7 +429,14 @@ async function copySlug() {
         class="settings-body"
         :class="{ wide: section === 'preferences', 'table-layout': section === 'tokens' }"
       >
-        <header v-if="section !== 'skills' && section !== 'connectors'" class="settings-heading">
+        <header
+          v-if="
+            section !== 'skills' &&
+            section !== 'connectors' &&
+            !(section === 'plugins' && pluginSlug)
+          "
+          class="settings-heading"
+        >
           <h2>{{ titles[section] ?? 'Settings' }}</h2>
           <span
             v-if="['general', 'plan', 'communication', 'code'].includes(section)"
@@ -440,6 +451,12 @@ async function copySlug() {
         <UpdatesView v-else-if="section === 'updates'" />
         <SkillPanel v-else-if="section === 'skills'" />
         <ConnectorPanel v-else-if="section === 'connectors'" />
+        <PluginDetailSettings
+          v-else-if="section === 'plugins' && pluginSlug"
+          :key="pluginSlug"
+          :slug="pluginSlug"
+        />
+        <PluginsPanel v-else-if="section === 'plugins'" />
         <CommunicationPanel v-else-if="section === 'communication'" />
         <PlanPanel v-else-if="section === 'plan'" :key="workspaceId" />
         <CodePanel v-else-if="section === 'code'" :key="workspaceId" />

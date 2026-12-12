@@ -27,6 +27,7 @@ import TeamDetail from './features/teams/TeamDetail.vue';
 import TeamForm from './features/teams/TeamForm.vue';
 import MachinesView from './features/machines/MachinesView.vue';
 import SettingsView from './features/workspace/SettingsView.vue';
+import { pluginRedirect } from './features/workspace/settings/plugins/plugins-model';
 import SignInView from './features/workspace/SignInView.vue';
 import AcceptInvite from './features/workspace/AcceptInvite.vue';
 import SlackLinkView from './features/workspace/SlackLinkView.vue';
@@ -209,6 +210,13 @@ const routes: RouteRecordRaw[] = [
     component: MachinesView,
     props: (route) => ({ machineId: param(route, 'machineId') }),
     meta: { page: 'machines', title: 'Machines' },
+  },
+  {
+    path: '/settings/connections/plugins/:slug',
+    component: SettingsView,
+    meta: { page: 'settings', title: 'Settings' },
+    beforeEnter: (to) => pluginRedirect(param(to, 'slug')),
+    props: (route) => ({ section: 'plugins', pluginSlug: param(route, 'slug') }),
   },
   {
     path: '/settings/:section?',

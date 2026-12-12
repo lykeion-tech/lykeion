@@ -102,7 +102,7 @@ it('keeps the narrow-screen selector within Settings without a Colleagues option
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(router.currentRoute.value.fullPath).toBe('/settings?tab=skills');
 });
-it('groups Communication and Code under Connections on desktop and mobile', async () => {
+it('groups Plugins, Communication and Code under Connections on desktop and mobile', async () => {
   const { root } = await mount();
   const nav = all(root).find((n) => n.tag === 'nav' && n.props['aria-label'] === 'Settings')!;
   const groups = all(nav).filter((n) => n.tag === 'section');
@@ -110,7 +110,7 @@ it('groups Communication and Code under Connections on desktop and mobile', asyn
     all(group).some((n) => n.tag === 'strong' && textOf(n) === 'Connections'),
   );
   expect(connections).toBeDefined();
-  const labels = ['Communication', 'Code'];
+  const labels = ['Plugins', 'Communication', 'Code'];
   expect(
     all(connections!)
       .filter((n) => n.tag === 'button')

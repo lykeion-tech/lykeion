@@ -49,6 +49,7 @@ vi.mock('../../api/library', () => {
           transport: 'url',
           headers: { Authorization: 'secret-fixture' },
         },
+        { id: 'p', name: 'Notion', transport: 'url', plugin_slug: 'notion', headers: {} },
       ]),
     useOpenAlexConnector: () => ({
       data: ref({ key_set: false, revision: 0, policy_enabled: true }),
@@ -112,6 +113,14 @@ it('distinguishes scientific connectors from custom MCP servers', () => {
   );
 });
 
+it('leaves servers a plugin manages to the Plugins page', () => {
+  const root = mount(ConnectorPanel);
+  const names = all(root)
+    .filter((n) => n.tag === 'button' && n.props['aria-label'])
+    .map((n) => n.props['aria-label']);
+  expect(names).toContain('my connector');
+  expect(names).not.toContain('Notion');
+});
 it('does not offer an offline runtime for skill import', () => {
   const root = mount(RuntimeSkillImport as typeof SkillPanel);
   const option = all(root).find(

@@ -12,6 +12,8 @@ import OpenAlexDialog from './OpenAlexDialog.vue';
 const catalogue = useConnectorLibrary(),
   custom = useWorkspaceMCPServers(),
   workspaces = useWorkspaces();
+// A server a plugin manages is edited under Plugins, not here.
+const owned = computed(() => (custom.data.value ?? []).filter((c) => !c.plugin_slug));
 const query = ref(''),
   field = ref(''),
   selected = ref(''),
@@ -30,7 +32,7 @@ const fields = computed(() =>
     ...new Set([
       'Literature',
       ...(catalogue.data.value ?? []).map((c) => c.domain).filter(Boolean),
-      ...((custom.data.value ?? []).length ? ['Workspace'] : []),
+      ...(owned.value.length ? ['Workspace'] : []),
     ]),
   ].sort(),
 );
@@ -48,7 +50,7 @@ const literature = computed(
     matchesQuery('OpenAlex Literature papers preprints abstracts', query.value),
 );
 const own = computed(() =>
-  (custom.data.value ?? []).filter(
+  owned.value.filter(
     (c) =>
       (!field.value || field.value === 'Workspace') &&
       matchesQuery(`${c.name} ${c.transport}`, query.value),
