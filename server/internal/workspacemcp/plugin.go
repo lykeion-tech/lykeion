@@ -106,9 +106,16 @@ func (s *Service) open(ws, id uuid.UUID, sealed []byte) (Config, error) {
 func (s *Service) SavePlugin(ctx context.Context, ws, user uuid.UUID, slug, authKind string, expected int64, c Config) (PluginRow, bool, error) {
 	var out PluginRow
 	created := false
-	transport, err := Validate(slug, c)
+	// A local plugin's secret fields travel in Env, sealed like the rest of the config. The pack rule that keeps
+	// secret-looking env names out of shared manifests does not apply here, so Env is left out of that check.
+	probe := c
+	probe.Env = nil
+	transport, err := Validate(slug, probe)
 	if err != nil {
 		return out, false, err
+	}
+	if c.URL != "" && len(c.Env) > 0 {
+		return out, false, ErrInvalid
 	}
 	err = s.Store.InWorkspace(ctx, ws, user, func(tx *store.Tx) error {
 		if err := member(ctx, tx, user, true); err != nil {

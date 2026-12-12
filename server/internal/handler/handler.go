@@ -26,6 +26,7 @@ import (
 	"lykeion/server/internal/github"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/plan"
+	"lykeion/server/internal/plugins"
 	"lykeion/server/internal/realtime"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/slack"
@@ -42,6 +43,8 @@ type H struct {
 	Mail         auth.Mailer
 	Limit        auth.Limiter
 	Google       auth.Google
+	// GoogleMCP is the OAuth client for Google's remote MCP servers (LYK_GOOGLE_MCP_CLIENT_ID and _SECRET). Unset: the Google plugins cannot connect.
+	GoogleMCP plugins.Client
 	// Native phone sign-in: Google and Apple identity tokens, and the apps
 	// allowed to open the sign-in return link.
 	GoogleIDTokens *auth.IDTokens

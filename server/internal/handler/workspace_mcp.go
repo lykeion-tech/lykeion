@@ -27,6 +27,8 @@ func workspaceMCPAnswer(w http.ResponseWriter, r *http.Request, err error) bool 
 	switch {
 	case errors.As(err, &stale):
 		writeJSON(w, 409, map[string]any{"error": stale.Error(), "code": "stale_revision", "revision": stale.Revision})
+	case errors.Is(err, workspacemcp.ErrManagedByPlugin):
+		writeJSON(w, 409, map[string]string{"error": err.Error(), "code": "managed_by_plugin"})
 	case errors.Is(err, workspacemcp.ErrReservedName):
 		writeErr(w, 400, err.Error())
 	case errors.Is(err, workspacemcp.ErrInvalid):
@@ -250,6 +252,8 @@ func (h *H) brokerError(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, 401, "invalid or finished agent run")
 	case errors.Is(err, pgx.ErrNoRows):
 		writeErr(w, 404, "MCP server not found")
+	case errors.As(err, new(*workspacemcp.NeedsReconnect)):
+		writeJSON(w, 409, map[string]string{"error": err.Error(), "code": "needs_reconnect"})
 	case errors.Is(err, workspacemcp.ErrTool):
 		writeErr(w, 400, err.Error())
 	default:
