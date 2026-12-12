@@ -963,6 +963,17 @@ type PlanCheckout struct {
 	CreatedAt   time.Time       `json:"created_at"`
 }
 
+type PluginOauthState struct {
+	WorkspaceID       uuid.UUID  `json:"workspace_id"`
+	ID                uuid.UUID  `json:"id"`
+	UserID            uuid.UUID  `json:"user_id"`
+	PluginSlug        string     `json:"plugin_slug"`
+	PendingCiphertext []byte     `json:"pending_ciphertext"`
+	ExpiresAt         time.Time  `json:"expires_at"`
+	ConsumedAt        *time.Time `json:"consumed_at"`
+	CreatedAt         time.Time  `json:"created_at"`
+}
+
 type Record struct {
 	ID                   uuid.UUID       `json:"id"`
 	WorkspaceID          uuid.UUID       `json:"workspace_id"`
@@ -1369,6 +1380,9 @@ type WorkspaceMcpServer struct {
 	CreatedBy        uuid.UUID `json:"created_by"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+	PluginSlug       *string   `json:"plugin_slug"`
+	AuthKind         string    `json:"auth_kind"`
+	ConnectionStatus string    `json:"connection_status"`
 }
 
 type WorkspacePlan struct {

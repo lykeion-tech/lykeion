@@ -648,7 +648,7 @@ func (q *Queries) ListPendingRuntimeSkillRequests(ctx context.Context, arg ListP
 }
 
 const listWorkspaceMCPServers = `-- name: ListWorkspaceMCPServers :many
-SELECT workspace_id, id, name, transport, revision, created_by, created_at, updated_at
+SELECT workspace_id, id, name, transport, revision, created_by, created_at, updated_at, plugin_slug
 FROM workspace_mcp_server WHERE workspace_id = $1 ORDER BY name, id
 `
 
@@ -661,6 +661,7 @@ type ListWorkspaceMCPServersRow struct {
 	CreatedBy   uuid.UUID `json:"created_by"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	PluginSlug  *string   `json:"plugin_slug"`
 }
 
 func (q *Queries) ListWorkspaceMCPServers(ctx context.Context, workspaceID uuid.UUID) ([]ListWorkspaceMCPServersRow, error) {
@@ -681,6 +682,7 @@ func (q *Queries) ListWorkspaceMCPServers(ctx context.Context, workspaceID uuid.
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PluginSlug,
 		); err != nil {
 			return nil, err
 		}
@@ -837,7 +839,7 @@ func (q *Queries) LockRuntimeSkillRequest(ctx context.Context, arg LockRuntimeSk
 }
 
 const lockWorkspaceMCPServer = `-- name: LockWorkspaceMCPServer :one
-SELECT workspace_id, id, name, transport, config_ciphertext, revision, created_by, created_at, updated_at FROM workspace_mcp_server WHERE workspace_id = $1 AND id = $2 FOR UPDATE
+SELECT workspace_id, id, name, transport, config_ciphertext, revision, created_by, created_at, updated_at, plugin_slug, auth_kind, connection_status FROM workspace_mcp_server WHERE workspace_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockWorkspaceMCPServerParams struct {
@@ -858,6 +860,9 @@ func (q *Queries) LockWorkspaceMCPServer(ctx context.Context, arg LockWorkspaceM
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PluginSlug,
+		&i.AuthKind,
+		&i.ConnectionStatus,
 	)
 	return i, err
 }
