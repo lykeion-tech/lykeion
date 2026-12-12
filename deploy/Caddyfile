@@ -22,6 +22,10 @@
 		redir /app /app/
 		redir /privacy /privacy/
 		redir /terms /terms/
+		redir /docs/workflows /docs/studies/ permanent
+		redir /docs/workflows/ /docs/studies/ permanent
+		redir /docs/workflows/markdown /docs/studies/markdown/ permanent
+		redir /docs/workflows/markdown/ /docs/studies/markdown/ permanent
 		file_server
 	}
 }
