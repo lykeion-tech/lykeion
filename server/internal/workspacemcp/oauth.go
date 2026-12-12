@@ -47,6 +47,23 @@ type refresher struct {
 	save   func(ctx context.Context, c Config, revision int64) error
 	expire func(ctx context.Context) error
 	failed atomic.Pointer[NeedsReconnect]
+	last   atomic.Pointer[string] // the access token token() handed out most recently, for scrub
+}
+
+// lastToken is the access token most recently handed to the transport, or "". r may be nil.
+func (r *refresher) lastToken() string {
+	if r == nil {
+		return ""
+	}
+	if t := r.last.Load(); t != nil {
+		return *t
+	}
+	return ""
+}
+
+func (r *refresher) issue(token string) (string, error) {
+	r.last.Store(&token)
+	return token, nil
 }
 
 func (r *refresher) fail(ctx context.Context) error {
@@ -72,7 +89,7 @@ func (r *refresher) token(ctx context.Context, rejected string) (string, error) 
 	o := *c.OAuth
 	valid := o.ExpiresAt.Sub(r.now()) > refreshWindow
 	if valid && (rejected == "" || o.AccessToken != rejected) {
-		return o.AccessToken, nil
+		return r.issue(o.AccessToken)
 	}
 	if o.RefreshToken == "" {
 		return "", r.fail(ctx)
@@ -97,11 +114,11 @@ func (r *refresher) token(ctx context.Context, rejected string) (string, error) 
 		// The vendor may already have rotated the refresh token. If an owner reconnected meanwhile, their fresh
 		// sign-in supersedes ours; use it. Otherwise report the failure.
 		if cur, rev, reconnect, lerr := r.load(ctx); lerr == nil && !reconnect && rev != revision && cur.OAuth != nil && cur.OAuth.ExpiresAt.Sub(r.now()) > refreshWindow {
-			return cur.OAuth.AccessToken, nil
+			return r.issue(cur.OAuth.AccessToken)
 		}
 		return "", ErrBroker
 	}
-	return o.AccessToken, nil
+	return r.issue(o.AccessToken)
 }
 
 // oauthTransport sends the current bearer token with every request. A 401 refreshes once and retries once; a second

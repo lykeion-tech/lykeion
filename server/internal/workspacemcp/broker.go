@@ -52,6 +52,7 @@ type brokerSession struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	session *mcp.ClientSession
+	src     *refresher // the sign-in source session's transport uses; nil without OAuth
 	closed  bool
 	tools   []toolroute.Tool
 }
@@ -65,6 +66,7 @@ func (s *brokerSession) close() {
 		s.session.Close()
 		s.session = nil
 	}
+	s.src = nil
 }
 
 // Broker owns remote credentials and isolates each upstream session to one run.
@@ -301,6 +303,7 @@ func (b *Broker) connect(ctx context.Context, s *brokerSession, c Config, src *r
 		return src.explain(ErrBroker)
 	}
 	s.session = session
+	s.src = src
 	return nil
 }
 func listTools(ctx context.Context, s *mcp.ClientSession) ([]toolroute.Tool, error) {
@@ -314,14 +317,15 @@ func listTools(ctx context.Context, s *mcp.ClientSession) ([]toolroute.Tool, err
 	return tools, nil
 }
 
-// scrub removes saved credential material even if an upstream echoes it.
-func scrub[T any](value T, c Config) (T, error) {
+// scrub removes saved credential material even if an upstream echoes it. extra holds further secrets, such as an
+// access token refreshed during the call.
+func scrub[T any](value T, c Config, extra ...string) (T, error) {
 	var zero T
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return zero, ErrBroker
 	}
-	secrets := []string{c.URL}
+	secrets := append([]string{c.URL}, extra...)
 	if o := c.OAuth; o != nil {
 		secrets = append(secrets, o.AccessToken, o.RefreshToken, o.ClientSecret)
 	}
@@ -410,9 +414,11 @@ func (b *Broker) tools(ctx context.Context, run middleware.Role, id uuid.UUID, c
 	if err := b.connect(ctx, s, c, src); err != nil {
 		return nil, err
 	}
+	// A reused session keeps the source of the call that opened it; that is the one its transport refreshes.
+	active := s.src
 	out, err := listTools(ctx, s.session)
 	if err != nil {
-		err = src.explain(err)
+		err = active.explain(err)
 	}
 	if err != nil {
 		return nil, err
@@ -421,7 +427,7 @@ func (b *Broker) tools(ctx context.Context, run middleware.Role, id uuid.UUID, c
 		discard = true
 		return nil, err
 	}
-	return scrub(out, c)
+	return scrub(out, c, active.lastToken())
 }
 func (b *Broker) Call(ctx context.Context, run middleware.Role, id uuid.UUID, tool string, args map[string]any) (*mcp.CallToolResult, error) {
 	row, err := b.row(ctx, run, id, true)
@@ -463,9 +469,11 @@ func (b *Broker) Call(ctx context.Context, run middleware.Role, id uuid.UUID, to
 	if err := b.connect(ctx, s, c, src); err != nil {
 		return nil, err
 	}
+	// A reused session keeps the source of the call that opened it; that is the one its transport refreshes.
+	active := s.src
 	tools, err := listTools(ctx, s.session)
 	if err != nil {
-		err = src.explain(err)
+		err = active.explain(err)
 	}
 	if err != nil {
 		return nil, err
@@ -479,13 +487,13 @@ func (b *Broker) Call(ctx context.Context, run middleware.Role, id uuid.UUID, to
 	}
 	result, err := s.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		return nil, src.explain(ErrBroker)
+		return nil, active.explain(ErrBroker)
 	}
 	if err := b.completionFence(ctx, run, row, true); err != nil {
 		discard = true
 		return nil, err
 	}
-	cleaned, err := scrub(result, c)
+	cleaned, err := scrub(result, c, active.lastToken())
 	if err != nil {
 		return nil, err
 	}

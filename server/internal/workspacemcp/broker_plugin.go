@@ -101,7 +101,8 @@ func (b *Broker) pluginSource(run middleware.Role, row brokerRow, c Config) (*re
 				}
 				return tx.Emit(ctx, "plugin.needs_reconnect", nil, store.System, map[string]any{"slug": slug, "server_id": id})
 			})
-			// The caller holds its own session's lock, so the sessions close from another goroutine.
+			// The caller holds its own session's lock, so the sessions close from another goroutine. They close even if
+			// the mark failed: the vendor has refused the sign-in either way.
 			go b.CloseConnector(ws, id)
 			return err
 		},
