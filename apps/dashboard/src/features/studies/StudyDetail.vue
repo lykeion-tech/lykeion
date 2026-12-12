@@ -36,7 +36,6 @@ import AgentRunCard from '../runs/AgentRunCard.vue';
 import TeamName from '../teams/TeamName.vue';
 import ExecutionLog from '../runs/ExecutionLog.vue';
 import { api } from '../../api/client';
-import { useWorkflows } from '../../api/workflows';
 import { formatSize } from '../../lib/attachments';
 import { studyDisplayTitle } from '../../lib/studies';
 import { agentDisplayName } from '../../lib/agent-name';
@@ -122,7 +121,6 @@ const review = useCardReview(() => props.id);
 const runs = useRuns(() => props.id);
 const members = useMembers();
 const agents = useAgents();
-const workflows = useWorkflows();
 const researches = useResearches();
 const studyElement = ref<HTMLElement>();
 const studyWidth = ref(0);
@@ -901,22 +899,6 @@ function pin() {
               </ul>
               <span v-else>{{ assigneeName }}</span>
             </div>
-          </div>
-          <div v-if="c.workflow" class="property-row">
-            <small>Workflow</small>
-            <span class="v">
-              <RouterLink
-                v-if="workflows.data.value?.workflows.some((w) => w.slug === c?.workflow)"
-                :to="`/workflows/${c.workflow}`"
-                >{{ workflows.data.value.workflows.find((w) => w.slug === c?.workflow)!.name
-                }}<template v-if="c.workflow_release">
-                  · {{ c.workflow_release }}</template
-                ></RouterLink
-              >
-              <template v-else-if="workflows.data.value"
-                >This workflow is no longer available</template
-              >
-            </span>
           </div>
           <div class="property-row property-project">
             <label for="study-research">Project</label>
