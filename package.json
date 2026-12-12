@@ -21,7 +21,9 @@
     "desktop:build": "node scripts/desktop-dev.mjs --build-only",
     "test:desktop:electron": "npm run build && node tests/desktop-electron-runner-check.mjs && node scripts/test-desktop-electron.mjs && node tests/desktop-google-manual-main-check.mjs",
     "dev:stack": "node scripts/dev-stack.mjs",
-    "desktop:package": "node scripts/desktop-package.mjs"
+    "desktop:package": "node scripts/desktop-package.mjs",
+    "plugins:sync": "node scripts/sync-plugins-catalog.mjs",
+    "plugins:check": "node scripts/sync-plugins-catalog.mjs --check"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",

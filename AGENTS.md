@@ -24,7 +24,8 @@ Lykeion is a research lab where agents carry out scientific work and people stee
 | `apps/dashboard/` | Vue 3, Vite and TypeScript application |
 | `apps/desktop/` | Electron shell, local daemon management and desktop integration |
 | `apps/web/` | Next.js landing page and public documentation |
-| `packages/contracts/`, `packages/cli-icons.ts` | Shared contracts and CLI icon paths |
+| `packages/cli-icons.ts`, `packages/providers.ts` | CLI icon paths and provider metadata, imported by relative path |
+| `packages/plugins/` | The plugin catalog: app manifests, `catalog.json` and generated typed files. Edit `apps/*.json`, then run `npm run plugins:sync` |
 | `tests/`, `scripts/`, `deploy/` | Cross-cutting tests, development tooling and deployment |
 
 Use `README.md`, `server/README.md`, `apps/desktop/README.md` and the relevant package scripts for setup and current commands. Some historical documentation can lag the implementation; verify consequential claims against the owning code and tests.
