@@ -5,7 +5,7 @@ import SiteHeader from '../site-header';
 import './about.css';
 import { pageMetadata } from '../../seo';
 
-export const metadata: Metadata = pageMetadata({ title: 'About · Lykeion', description: 'The thinking and the person behind Lykeion.', path: '/about/' });
+export const metadata: Metadata = pageMetadata({ title: 'About Lykeion: an open-source AI co-scientist built in Denmark', description: 'Lykeion is an open-source AI co-scientist where agents do the research work and people steer it. Read why it was built and who builds it.', path: '/about/' });
 
 export default function AboutPage() {
   return <>

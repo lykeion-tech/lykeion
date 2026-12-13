@@ -146,7 +146,7 @@ export default function DashboardPreview() {
     </div>
     <dialog className="dashboard-notice" ref={notice} aria-labelledby="dashboard-notice-title">
       <form method="dialog"><button className="dashboard-notice-close" aria-label="Close">×</button></form>
-      <h2 id="dashboard-notice-title">Sign in to continue</h2>
+      <p className="dashboard-notice-title" id="dashboard-notice-title">Sign in to continue</p>
       <p>This is a preview of a sample workspace. Sign in to use this feature in your own lab.</p>
       <a className="pill primary" href="/app/#/signin">Log in</a>
     </dialog>
