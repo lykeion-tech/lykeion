@@ -67,19 +67,22 @@ it('keeps the Compare panel as it was', () => {
   expect(panel).toContain('How Lykeion differs from other research tools.');
 });
 
-it('links a Star button to the repository, without a count until one is known', () => {
-  const html = renderToStaticMarkup(<SiteHeader />);
-  const star = html.match(/<a class="nav-star"[\s\S]*?<\/a>/)?.[0] ?? '';
+const starLink = (html: string) => html.match(/<a class="nav-star"[\s\S]*?<\/a>/)?.[0] ?? '';
+
+it('links the GitHub icon to the repository, without a count until one is known', () => {
+  const star = starLink(renderToStaticMarkup(<SiteHeader />));
   expect(star).toContain('href="https://github.com/lykeion-tech/lykeion"');
   expect(star).toContain('aria-label="Star Lykeion on GitHub"');
-  expect(star).toContain('★ Star</span>');
-  expect(star).not.toMatch(/·|\b0\b/);
+  expect(star).toMatch(/<svg[^>]*aria-hidden="true"/);
+  expect(star).not.toContain('<span');
+  expect(star.replace(/<[^>]*>/g, '')).toBe('');
 });
 
-it('shows the build-time star count when there is one', () => {
-  const star = renderToStaticMarkup(<SiteHeader starCount={1234}/>).match(/<a class="nav-star"[\s\S]*?<\/a>/)?.[0] ?? '';
+it('shows the build-time star count beside the GitHub icon', () => {
+  const star = starLink(renderToStaticMarkup(<SiteHeader starCount={1234}/>));
   expect(star).toContain('aria-label="Star Lykeion on GitHub, 1,234 stars"');
-  expect(star).toContain('★ Star · 1.2k</span>');
+  expect(star).toMatch(/<\/svg><span aria-hidden="true">1.2k<\/span><\/a>$/);
+  expect(star).not.toMatch(/★|Star<|·/);
 });
 
 it('abbreviates large star counts without rolling over to 1000k', () => {
