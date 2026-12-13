@@ -5,6 +5,7 @@ import { guides } from './guides/content';
 import { count, listings } from './plugins/content';
 import { pluginNav } from './plugins/nav';
 import SiteHeader from './site-header';
+import { formatStars } from './star-count';
 
 const nav = () => renderToStaticMarkup(<SiteHeader />).match(/<nav[\s\S]*<\/nav>/)?.[0] ?? '';
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map(match => match[1].replace(/\/?$/, '/'));
@@ -64,4 +65,27 @@ it('keeps the Compare panel as it was', () => {
   expect(panel.match(/<a class="site-nav-row"/g)).toHaveLength(Object.keys(comparisons).length);
   expect(panel).toContain('<small>vs. Lykeion</small>');
   expect(panel).toContain('How Lykeion differs from other research tools.');
+});
+
+const starLink = (html: string) => html.match(/<a class="nav-star"[\s\S]*?<\/a>/)?.[0] ?? '';
+
+it('links the GitHub icon to the repository, without a count until one is known', () => {
+  const star = starLink(renderToStaticMarkup(<SiteHeader />));
+  expect(star).toContain('href="https://github.com/lykeion-tech/lykeion"');
+  expect(star).toContain('aria-label="Star Lykeion on GitHub"');
+  expect(star).toMatch(/<svg[^>]*aria-hidden="true"/);
+  expect(star).not.toContain('<span');
+  expect(star.replace(/<[^>]*>/g, '')).toBe('');
+});
+
+it('shows the build-time star count beside the GitHub icon', () => {
+  const star = starLink(renderToStaticMarkup(<SiteHeader starCount={1234}/>));
+  expect(star).toContain('aria-label="Star Lykeion on GitHub, 1,234 stars"');
+  expect(star).toMatch(/<\/svg><span aria-hidden="true">1.2k<\/span><\/a>$/);
+  expect(star).not.toMatch(/★|Star<|·/);
+});
+
+it('abbreviates large star counts without rolling over to 1000k', () => {
+  expect([7, 999, 1000, 1234, 9949, 9950, 9999, 12345, 999_499, 999_500, 999_949, 999_950, 1_000_000, 1_234_567, 1_250_000, 9_999_999, 12_345_678].map(formatStars))
+    .toEqual(['7', '999', '1k', '1.2k', '9.9k', '10k', '10k', '12k', '999k', '1M', '1M', '1M', '1M', '1.2M', '1.3M', '10M', '12M']);
 });
