@@ -5,6 +5,7 @@ import { guides } from './guides/content';
 import { count, listings } from './plugins/content';
 import { pluginNav } from './plugins/nav';
 import SiteHeader from './site-header';
+import { formatStars } from './star-count';
 
 const nav = () => renderToStaticMarkup(<SiteHeader />).match(/<nav[\s\S]*<\/nav>/)?.[0] ?? '';
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map(match => match[1].replace(/\/?$/, '/'));
@@ -64,4 +65,17 @@ it('keeps the Compare panel as it was', () => {
   expect(panel.match(/<a class="site-nav-row"/g)).toHaveLength(Object.keys(comparisons).length);
   expect(panel).toContain('<small>vs. Lykeion</small>');
   expect(panel).toContain('How Lykeion differs from other research tools.');
+});
+
+it('links a Star button to the repository, without a count until one is known', () => {
+  const html = renderToStaticMarkup(<SiteHeader />);
+  const star = html.match(/<a class="nav-star"[\s\S]*?<\/a>/)?.[0] ?? '';
+  expect(star).toContain('href="https://github.com/lykeion-tech/lykeion"');
+  expect(star).toContain('aria-label="Star Lykeion on GitHub"');
+  expect(star).toContain('★ Star</span>');
+  expect(star).not.toMatch(/·|\b0\b/);
+});
+
+it('abbreviates large star counts', () => {
+  expect([7, 999, 1000, 1234, 9999, 12345].map(formatStars)).toEqual(['7', '999', '1k', '1.2k', '10k', '12k']);
 });

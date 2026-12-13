@@ -8,6 +8,7 @@ import { guides } from './guides/content';
 import { guideIcons } from './guides/icons';
 import { glyphs } from './plugins/icons';
 import { pluginNav } from './plugins/nav';
+import { formatStars, useStarCount } from './star-count';
 
 type NavRow = { href: string; mark: React.ReactNode; name: string; small: string };
 
@@ -77,6 +78,7 @@ const pluginRows: NavRow[] = pluginNav.map((row) => {
 
 export default function SiteHeader({ cta = '/app/#/signin' }: { cta?: string }) {
   const [stuck, setStuck] = useState(false);
+  const stars = useStarCount();
   useEffect(() => {
     const sync = () => setStuck(window.scrollY > 8);
     sync();
@@ -93,7 +95,7 @@ export default function SiteHeader({ cta = '/app/#/signin' }: { cta?: string }) 
         <NavDropdown id="plugins" label="Plugins" rows={pluginRows} note="Everything your agents can use." all={{ href: '/plugins/', text: 'All plugins' }}/>
         <li className="site-nav-link"><Link className="site-nav-trigger" href="/#pricing">Pricing</Link></li>
       </ul></nav>
-      <div className="nav-actions"><a className="nav-github" href="https://github.com/lykeion-tech/lykeion" aria-label="Lykeion on GitHub"><img src="/github.svg" width="28" height="28" alt=""/></a><a className="nav-download" href="/download/">Download</a><a className="pill primary" href={cta}>Get started</a></div>
+      <div className="nav-actions"><a className="nav-star" href="https://github.com/lykeion-tech/lykeion" aria-label={stars === null ? 'Star Lykeion on GitHub' : `Star Lykeion on GitHub, ${stars.toLocaleString('en-US')} stars`}><span aria-hidden="true">★ Star{stars !== null && ` · ${formatStars(stars)}`}</span></a><a className="nav-download" href="/download/">Download</a><a className="pill primary" href={cta}>Get started</a></div>
     </header>
   </>;
 }

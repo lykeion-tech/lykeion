@@ -28,6 +28,10 @@
   <a href="https://github.com/lykeion-tech/lykeion/releases/latest">Latest release</a>
 </p>
 
+<p align="center">
+  <sub>If Lykeion helps your lab, a <a href="https://github.com/lykeion-tech/lykeion">⭐ on GitHub</a> helps other researchers find it.</sub>
+</p>
+
 ![Lykeion’s study board showing a demo research question](apps/web/public/demo-use-cases/01-board.webp)
 
 ## Why Lykeion
