@@ -76,9 +76,10 @@ const pluginRows: NavRow[] = pluginNav.map((row) => {
   return { href: row.href, mark: <Icon size={20} aria-hidden="true"/>, name: row.name, small: row.small };
 });
 
-export default function SiteHeader({ cta = '/app/#/signin' }: { cta?: string }) {
+export default function SiteHeader({ cta = '/app/#/signin', starCount }: { cta?: string; starCount?: number | null }) {
   const [stuck, setStuck] = useState(false);
-  const stars = useStarCount();
+  const built = useStarCount();
+  const stars = starCount === undefined ? built : starCount;
   useEffect(() => {
     const sync = () => setStuck(window.scrollY > 8);
     sync();

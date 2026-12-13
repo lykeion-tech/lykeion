@@ -76,6 +76,13 @@ it('links a Star button to the repository, without a count until one is known', 
   expect(star).not.toMatch(/·|\b0\b/);
 });
 
-it('abbreviates large star counts', () => {
-  expect([7, 999, 1000, 1234, 9999, 12345].map(formatStars)).toEqual(['7', '999', '1k', '1.2k', '10k', '12k']);
+it('shows the build-time star count when there is one', () => {
+  const star = renderToStaticMarkup(<SiteHeader starCount={1234}/>).match(/<a class="nav-star"[\s\S]*?<\/a>/)?.[0] ?? '';
+  expect(star).toContain('aria-label="Star Lykeion on GitHub, 1,234 stars"');
+  expect(star).toContain('★ Star · 1.2k</span>');
+});
+
+it('abbreviates large star counts without rolling over to 1000k', () => {
+  expect([7, 999, 1000, 1234, 9949, 9950, 9999, 12345, 999_499, 999_500, 999_949, 999_950, 1_000_000, 1_234_567, 1_250_000, 9_999_999, 12_345_678].map(formatStars))
+    .toEqual(['7', '999', '1k', '1.2k', '9.9k', '10k', '10k', '12k', '999k', '1M', '1M', '1M', '1M', '1.2M', '1.3M', '10M', '12M']);
 });
