@@ -3,8 +3,8 @@ import type { Metadata } from 'next';
 export const siteUrl = 'https://app.lykeion.tech';
 export const siteName = 'Lykeion';
 export const githubUrl = 'https://github.com/lykeion-tech/lykeion';
-export const siteTitle = 'Lykeion: AI agents do the research, you steer it';
-export const siteDescription = 'An open-source research lab where AI agents carry out scientific work and people steer it. Every claim an agent keeps cites a recorded source.';
+export const siteTitle = 'Lykeion: the open-source AI co-scientist for research labs';
+export const siteDescription = 'Open-source AI co-scientist: a research lab where agents carry out scientific work and people steer it. Every claim an agent keeps cites a recorded source.';
 
 // Placeholder 1200x630 card. Replace public/og-image.png with designed artwork; the path and size can stay.
 const ogImage = { url: '/og-image.png', width: 1200, height: 630, alt: 'Lykeion: Research, better together.' };
