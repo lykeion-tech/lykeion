@@ -1385,6 +1385,7 @@ type WorkspaceMcpServer struct {
 	ConnectionStatus string    `json:"connection_status"`
 }
 
+// What each workspace pays for. No row means the Researcher plan. Only the server writes these: from Stripe, Apple or the Enterprise command.
 type WorkspacePlan struct {
 	WorkspaceID        uuid.UUID  `json:"workspace_id"`
 	Plan               string     `json:"plan"`
@@ -1399,6 +1400,7 @@ type WorkspacePlan struct {
 	OverNotice         int16      `json:"over_notice"`
 	JevOnAt            *time.Time `json:"jev_on_at"`
 	JevOnBy            *uuid.UUID `json:"jev_on_by"`
+	AppleSubscription  string     `json:"apple_subscription"`
 }
 
 type WorkspaceSkill struct {

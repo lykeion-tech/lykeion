@@ -38,8 +38,22 @@ type State struct {
 	Plan, Period, Status                    string
 	Seats, Members, Pending                 int
 	PeriodEnd, CancelAt, OverSince, JevOnAt *time.Time
-	JevOnBy, Customer, Subscription         string
+	JevOnBy, Customer, Subscription, Apple  string
 }
+
+// Seller is who bills the workspace: "apple", "stripe" or "".
+func (s State) Seller() string {
+	switch {
+	case s.Apple != "":
+		return "apple"
+	case s.Subscription != "":
+		return "stripe"
+	}
+	return ""
+}
+
+// Subscribed reports whether a seller currently gives the plan.
+func (s State) Subscribed() bool { return s.Seller() != "" && Live(s.Status) }
 
 // ReadOnlyAt is when the workspace becomes, or became, read-only.
 func (s State) ReadOnlyAt() *time.Time {
@@ -91,7 +105,7 @@ func (s *Service) State(ctx context.Context, tx *store.Tx) (State, error) {
 	return State{On: true, Plan: r.Plan, Period: r.Period, Status: r.Status,
 		Seats: int(r.Seats), Members: int(r.Members), Pending: int(r.Pending),
 		PeriodEnd: r.PeriodEnd, CancelAt: r.CancelAt, OverSince: r.OverSince, JevOnAt: r.JevOnAt, JevOnBy: r.JevOnBy,
-		Customer: r.Customer, Subscription: r.Subscription}, nil
+		Customer: r.Customer, Subscription: r.Subscription, Apple: r.Apple}, nil
 }
 
 // Sync starts or ends the 14 days after the people or the plan changed, and
@@ -157,6 +171,9 @@ func (s *Service) Save(ctx context.Context, tx *store.Tx, p db.SavePlanParams) e
 // ErrLiveSubscription means Stripe decides this workspace's plan.
 var ErrLiveSubscription = errors.New("this workspace has a live Stripe subscription; cancel it in Stripe first")
 
+// ErrLiveApple means Apple decides this workspace's plan.
+var ErrLiveApple = errors.New("this workspace has a live Apple subscription; its owner must cancel it in their Apple Account first")
+
 // ErrOpenCheckout means an owner could still pay on a page opened in the last day.
 var ErrOpenCheckout = errors.New("an owner has a payment page open for this workspace; it expires 24 hours after it was opened")
 
@@ -180,7 +197,10 @@ func (s *Service) SetEnterprise(ctx context.Context, ws uuid.UUID, seats int) er
 		if err != nil {
 			return err
 		}
-		if st.Subscription != "" && Live(st.Status) {
+		if st.Subscribed() {
+			if st.Seller() == "apple" {
+				return ErrLiveApple
+			}
 			return ErrLiveSubscription
 		}
 		if seats > 0 {

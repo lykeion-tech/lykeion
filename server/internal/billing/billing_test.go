@@ -106,12 +106,51 @@ func (l *lab) event(id, typ, object string) {
 	}
 }
 
+// applePlan gives the workspace a Lab plan bought through Apple.
+func (l *lab) applePlan(ws uuid.UUID, original, status string) {
+	l.t.Helper()
+	l.exec(`INSERT INTO workspace_plan (workspace_id, plan, seats, apple_subscription, status, period, period_end)
+		VALUES ($1, 'lab', 10, $2, $3, 'month', now() + interval '30 days')
+		ON CONFLICT (workspace_id) DO UPDATE SET plan = 'lab', seats = 10, stripe_subscription = '',
+		  apple_subscription = excluded.apple_subscription, status = excluded.status, period = 'month', period_end = excluded.period_end`,
+		ws, original, status)
+}
+
 func (l *lab) count(sql string, args ...any) (n int) {
 	l.t.Helper()
 	if err := l.env.Owner.QueryRow(l.t.Context(), sql, args...).Scan(&n); err != nil {
 		l.t.Fatal(err)
 	}
 	return n
+}
+
+func TestStripeLeavesAnApplePlanAlone(t *testing.T) {
+	l := setup(t)
+	old := l.buy(plan.Group, "month")
+	l.fake.Change(old, func(s *billingtest.Subscription) { s.Status = "canceled" })
+	l.event("evt_1", "customer.subscription.deleted", old)
+	l.applePlan(l.ws, "1000", "active")
+	l.event("evt_2", "customer.subscription.updated", old) // a late message
+	l.want(plan.Lab, "active", 10)
+	if st := l.state(l.ws); st.Apple != "1000" || st.Seller() != "apple" {
+		t.Errorf("%+v", st)
+	}
+	if _, err := l.Checkout(t.Context(), l.ws, uuid.New(), plan.Lab, "month"); !errors.Is(err, ErrSubscribed) {
+		t.Errorf("sold twice: %v", err)
+	}
+	if err := l.Plan.SetEnterprise(t.Context(), l.ws, 25); !errors.Is(err, plan.ErrLiveApple) {
+		t.Errorf("enterprise: %v", err)
+	}
+}
+
+func TestStripeAfterAnApplePlanEnded(t *testing.T) {
+	l := setup(t)
+	l.applePlan(l.ws, "1000", "canceled")
+	l.buy(plan.Group, "month")
+	l.want(plan.Group, "active", 5)
+	if st := l.state(l.ws); st.Apple != "" || st.Seller() != "stripe" {
+		t.Errorf("%+v", st)
+	}
 }
 
 func TestSignature(t *testing.T) {

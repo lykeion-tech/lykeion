@@ -158,7 +158,7 @@ func (s *Service) start(ctx context.Context, conn *pgxpool.Conn, ws, request uui
 	if st.Plan == plan.Enterprise {
 		return c, ErrEnterprise
 	}
-	if st.Subscription != "" && plan.Live(st.Status) {
+	if st.Subscribed() {
 		return c, ErrSubscribed
 	}
 	page := s.PublicURL + "/app/#/settings?tab=plan"
@@ -476,6 +476,14 @@ func (s *Service) saveSubscription(ctx context.Context, conn *pgxpool.Conn, ws u
 				return refuse("the workspace is on Enterprise")
 			}
 			return nil
+		}
+		if st.Apple != "" {
+			if !live {
+				return nil // an old one that ended
+			}
+			if plan.Live(st.Status) {
+				return refuse("the workspace has a live Apple plan")
+			}
 		}
 		if st.Subscription != "" && st.Subscription != sub.ID {
 			if !live {
