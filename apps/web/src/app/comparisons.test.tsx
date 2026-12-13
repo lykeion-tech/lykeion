@@ -186,10 +186,11 @@ it('lists the index and every comparison in llms.txt', async () => {
   for (const slug of slugs) expect(body).toContain(`(https://app.lykeion.tech/compare/${slug}/)`);
 });
 
-it('says open source (AGPL-3.0) and self-hostable on the homepage and links the comparisons from its header and footer', () => {
+it('shows the open-source AI co-scientist tagline under the homepage hero and links the comparisons from its header and footer', () => {
   const html = renderToStaticMarkup(<Home />);
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-  expect(main).toMatch(/Open source \(AGPL-3\.0\)<\/a> and self-hostable/);
+  expect(main).toContain('<h1>Research, better together.</h1>');
+  expect(main).toContain('<p class="hero-tagline">The open-source AI co-scientist for research labs</p>');
   for (const part of [html.slice(0, html.indexOf('<main')), html.slice(html.indexOf('</main>'))]) {
     expect(part).toMatch(/href="\/compare\/?"/);
     for (const slug of slugs) expect(part).toMatch(new RegExp(`href="/compare/${slug}/?"`));
