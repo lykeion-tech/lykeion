@@ -24,6 +24,11 @@ const banner = computed(() => {
       link: 'See plans',
     };
   }
+  if (owner.value && p.status === 'past_due' && p.seller === 'apple')
+    return {
+      text: 'The last payment failed. Update your payment method with Apple to keep your plan.',
+      link: 'See plan',
+    };
   if (owner.value && p.status === 'past_due')
     return {
       text: 'The last payment failed. Update the card to keep your plan.',

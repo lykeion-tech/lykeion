@@ -396,6 +396,43 @@ it.each([
   },
 );
 
+const apple: Plan = { ...lab, seller: 'apple' };
+const appleSentence =
+  "Apple bills this plan and keeps charging until you cancel it in your Apple Account's subscriptions.";
+
+it('shows a plan billed by Apple with a link to Apple', async () => {
+  const { root } = await mount(PlanPanel, apple);
+  expect(textOf(root)).toContain('Lab · Billed by Apple');
+  expect(textOf(root)).not.toContain('$79');
+  expect(buttons(root)).toEqual([]);
+  expect(links(root)).toEqual([['Manage with Apple', 'https://apps.apple.com/account/subscriptions']]);
+  const a = all(root).find((n) => n.tag === 'a')!;
+  expect(a.props.target).toBe('_blank');
+  expect(a.props.rel).toBe('noopener noreferrer');
+});
+
+it.each([
+  ['an Apple plan that renews', apple, true],
+  ['an Apple plan that ends', { ...apple, cancel_at: '2027-01-10T12:00:00Z' }, false],
+] as [string, Plan, boolean][])('warns before deleting %s', async (_n, plan, warns) => {
+  const { root } = await mount(SettingsView, plan, { props: { section: 'general' } });
+  const confirm = vi.fn((_text: string) => true);
+  vi.stubGlobal('confirm', confirm);
+  await click(root, 'Delete workspace');
+  const text = confirm.mock.calls[0]![0];
+  expect(text.includes(appleSentence)).toBe(warns);
+  expect(text).not.toContain('This cancels the plan at once');
+  const del = calls.find((c) => c.method === 'DELETE')!;
+  expect(del.path).toBe(warns ? '/api/workspaces/w?apple=keep' : '/api/workspaces/w');
+});
+
+it('does not send the Apple flag for a Stripe plan', async () => {
+  const { root } = await mount(SettingsView, lab, { props: { section: 'general' } });
+  vi.stubGlobal('confirm', () => true);
+  await click(root, 'Delete workspace');
+  expect(calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/workspaces/w');
+});
+
 const over = {
   ...base,
   plan: 'group',
@@ -423,6 +460,12 @@ it.each([
     { ...lab, status: 'past_due' },
     'The last payment failed. Update the card to keep your plan.',
     'Manage billing',
+  ],
+  [
+    'owner',
+    { ...apple, status: 'past_due' },
+    'The last payment failed. Update your payment method with Apple to keep your plan.',
+    'See plan',
   ],
   ['owner', lab, '', ''],
   ['member', base, '', ''],
