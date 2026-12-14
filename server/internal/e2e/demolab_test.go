@@ -4,6 +4,10 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/google/uuid"
@@ -94,4 +98,49 @@ func demoStageCounts(t *testing.T, ctx context.Context, tx *store.Tx, f demoFixt
 		}
 	}
 	return runs, outputs
+}
+
+// TestDemoLabRoutes checks the recorder's two lab routes: only the lab owner
+// reads the fixture or plays a beat, and a beat past the last one is refused.
+func TestDemoLabRoutes(t *testing.T) {
+	env := testutil.Setup(t)
+	lab := newDemoLab(t, env, "http://127.0.0.1:0")
+	srv := httptest.NewServer(lab.mux)
+	t.Cleanup(srv.Close)
+	call := func(method, path string, signedIn bool) *http.Response {
+		req, err := http.NewRequest(method, srv.URL+path, nil)
+		must(t, err)
+		if signedIn {
+			jwt, err := lab.iss.Issue(lab.fixture.OwnerID, labEmail)
+			must(t, err)
+			req.AddCookie(&http.Cookie{Name: "lyk_session", Value: jwt})
+		}
+		res, err := http.DefaultClient.Do(req)
+		must(t, err)
+		t.Cleanup(func() { res.Body.Close() })
+		return res
+	}
+	if res := call("GET", "/lab/demo-fixture", false); res.StatusCode != 401 {
+		t.Fatalf("fixture without a session: %d, want 401", res.StatusCode)
+	}
+	if res := call("POST", "/lab/demo/step?beat=0", false); res.StatusCode != 401 {
+		t.Fatalf("beat without a session: %d, want 401", res.StatusCode)
+	}
+	res := call("GET", "/lab/demo-fixture", true)
+	var got demoFixture
+	must(t, json.NewDecoder(res.Body).Decode(&got))
+	if res.StatusCode != 200 || got.StudyID != lab.fixture.StudyID {
+		t.Fatalf("fixture: %d %+v", res.StatusCode, got)
+	}
+	for beat := range demoBeats() {
+		if res := call("POST", fmt.Sprintf("/lab/demo/step?beat=%d", beat), true); res.StatusCode != 204 {
+			t.Fatalf("beat %d: %d, want 204", beat, res.StatusCode)
+		}
+	}
+	if res := call("POST", fmt.Sprintf("/lab/demo/step?beat=%d", len(demoBeats())), true); res.StatusCode != 400 {
+		t.Fatalf("beat past the end: %d, want 400", res.StatusCode)
+	}
+	if res := call("GET", "/health", false); res.StatusCode/100 != 2 {
+		t.Fatalf("health: %d", res.StatusCode)
+	}
 }
