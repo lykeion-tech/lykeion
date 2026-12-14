@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,8 +18,9 @@ import (
 )
 
 var (
-	ErrAppleOther   = errors.New("Your Apple Account already pays for another lab.")                                                                                   //nolint:staticcheck // shown to people
-	ErrAppleRefused = errors.New("This lab already has a plan that Apple doesn't bill. Cancel the new subscription in your Apple Account and ask Apple for a refund.") //nolint:staticcheck // shown to people
+	ErrAppleOther   = errors.New("Your Apple Account already pays for another lab.")                                                                                            //nolint:staticcheck // shown to people
+	ErrAppleRenews  = errors.New("Apple bills this workspace's plan. Cancel it in your Apple Account's subscriptions, or Apple keeps charging after the workspace is deleted.") //nolint:staticcheck // shown to people
+	ErrAppleRefused = errors.New("This lab already has a plan that Apple doesn't bill. Cancel the new subscription in your Apple Account and ask Apple for a refund.")          //nolint:staticcheck // shown to people
 
 	// ErrAppleTwice is an ErrAppleRefused.
 	ErrAppleTwice error = refused("Another Apple Account already pays for this lab's plan. Cancel the new subscription in your Apple Account and ask Apple for a refund.")
@@ -189,6 +192,33 @@ func (s *Service) syncApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUI
 		return s.releaseApple(ctx, conn, ws, original) // the other lab takes it when it is submitted or notified
 	}
 	return s.saveApple(ctx, conn, ws, sub)
+}
+
+// SweepApple reads Apple again for plans whose period ended an hour ago, in
+// case a notification never came. One lab failing doesn't stop the others.
+func (s *Service) SweepApple(ctx context.Context) error {
+	if s == nil || s.Apple == nil {
+		return nil
+	}
+	ids, err := s.Store.Global().ApplePlansDue(ctx, time.Now())
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, ws := range ids {
+		// One lab's lock at a time.
+		err := s.locked(ctx, ws, func(conn *pgxpool.Conn) error {
+			st, _, err := s.state(ctx, conn, ws)
+			if err != nil || st.Apple == "" {
+				return err
+			}
+			return s.syncApple(ctx, conn, ws, st.Apple)
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("workspace %s: %w", ws, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func appleHolder(ctx context.Context, q *db.Queries, original string) (uuid.UUID, error) {

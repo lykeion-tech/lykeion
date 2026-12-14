@@ -446,3 +446,71 @@ func TestAppleOff(t *testing.T) {
 		t.Errorf("webhook: %d", code)
 	}
 }
+
+func TestDeleteAnAppleLab(t *testing.T) {
+	// start is a fresh server whose lab Apple bills.
+	start := func(t *testing.T) (s *server, tok, ws, original string, fake *billingtest.Fake, apple *billingtest.Apple) {
+		s = newServer(t)
+		tok, ws = s.planLab(t)
+		fake, apple = s.sellsApple(t)
+		original = apple.Subscribe(labMonthly, ws)
+		if code := s.call(t, "POST", "/api/workspaces/"+ws+"/plan/apple", tok, "", map[string]string{"transaction_id": original}, nil); code != 200 {
+			t.Fatal(code)
+		}
+		return
+	}
+	del := func(t *testing.T, s *server, tok, ws, query string) int {
+		return s.call(t, "DELETE", "/api/workspaces/"+ws+query, tok, "", nil, nil)
+	}
+	t.Run("renewing", func(t *testing.T) {
+		s, tok, ws, original, _, apple := start(t)
+		admin := s.member(t, tok, ws, "admin@lab.test", "admin")
+		for _, q := range []string{"", "?apple=keep"} {
+			if code := del(t, s, admin, ws, q); code != 403 {
+				t.Errorf("admin%s: %d", q, code)
+			}
+		}
+		want := "Apple bills this workspace's plan. Cancel it in your Apple Account's subscriptions, or Apple keeps charging after the workspace is deleted."
+		var out refusal
+		if code := s.call(t, "DELETE", "/api/workspaces/"+ws, tok, "", nil, &out); code != 409 || out.Code != "plan_apple" || out.Error != want {
+			t.Errorf("renewing: %d %+v", code, out)
+		}
+		if code := s.call(t, "GET", "/api/workspaces/"+ws, tok, "", nil, nil); code != 200 {
+			t.Fatalf("gone: %d", code)
+		}
+		apple.SetDown(true)
+		if code := del(t, s, tok, ws, ""); code != 503 {
+			t.Errorf("Apple down: %d", code)
+		}
+		apple.SetDown(false)
+		apple.Change(original, func(s *billingtest.AppleSub) { s.AutoRenew = false }) // no notification yet
+		if code := del(t, s, tok, ws, ""); code != 204 {
+			t.Errorf("not renewing: %d", code)
+		}
+	})
+	t.Run("keep", func(t *testing.T) {
+		s, tok, ws, _, _, apple := start(t)
+		apple.SetDown(true)
+		if code := del(t, s, tok, ws, "?apple=keep"); code != 204 {
+			t.Errorf("keep with Apple down: %d", code)
+		}
+	})
+	t.Run("keep on renewing", func(t *testing.T) {
+		s, tok, ws, _, _, _ := start(t)
+		if code := del(t, s, tok, ws, "?apple=keep"); code != 204 {
+			t.Errorf("keep: %d", code)
+		}
+	})
+	t.Run("Stripe", func(t *testing.T) {
+		s := newServer(t)
+		tok, ws := s.planLab(t)
+		fake, _ := s.sellsApple(t)
+		sub := s.buy(t, fake, tok, ws, "lab", "month")
+		if code := del(t, s, tok, ws, "?apple=keep"); code != 204 {
+			t.Errorf("Stripe: %d", code)
+		}
+		if got := fake.Subscription(sub).Status; got != "canceled" {
+			t.Errorf("still paying: %s", got)
+		}
+	})
+}

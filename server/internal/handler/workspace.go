@@ -235,7 +235,7 @@ func (h *H) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	if h.Billing == nil {
 		err = remove(r.Context())
 	} else {
-		err = h.Billing.Cancel(r.Context(), ws, remove)
+		err = h.Billing.Cancel(r.Context(), ws, r.URL.Query().Get("apple") == "keep", remove)
 	}
 	switch {
 	case errors.Is(err, billing.ErrUnavailable):

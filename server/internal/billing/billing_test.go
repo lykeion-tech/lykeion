@@ -521,7 +521,7 @@ func TestCancel(t *testing.T) {
 	ran := 0
 	then := func(context.Context) error { ran++; return nil }
 	cs := l.checkout(plan.Lab, "month")
-	if err := l.Cancel(t.Context(), l.ws, then); err != nil || ran != 1 {
+	if err := l.Cancel(t.Context(), l.ws, false, then); err != nil || ran != 1 {
 		t.Fatalf("%v, ran %d", err, ran)
 	}
 	if open := l.fake.Sessions("open"); len(open) != 0 {
@@ -529,12 +529,12 @@ func TestCancel(t *testing.T) {
 	}
 	sub := l.buy(plan.Lab, "month")
 	l.fake.SetDown(true)
-	if err := l.Cancel(t.Context(), l.ws, then); !errors.Is(err, ErrUnavailable) || ran != 1 {
+	if err := l.Cancel(t.Context(), l.ws, false, then); !errors.Is(err, ErrUnavailable) || ran != 1 {
 		t.Errorf("Stripe down: %v, ran %d", err, ran)
 	}
 	l.want(plan.Lab, "active", 10)
 	l.fake.SetDown(false)
-	if err := l.Cancel(t.Context(), l.ws, then); err != nil || ran != 2 || l.fake.Subscription(sub).Status != "canceled" {
+	if err := l.Cancel(t.Context(), l.ws, false, then); err != nil || ran != 2 || l.fake.Subscription(sub).Status != "canceled" {
 		t.Errorf("%v, ran %d, %+v", err, ran, l.fake.Subscription(sub))
 	}
 	l.want(plan.Researcher, "canceled", 1)
@@ -543,7 +543,7 @@ func TestCancel(t *testing.T) {
 func TestCancelWithoutPurchaseNeedsNoStripe(t *testing.T) {
 	l := setup(t)
 	l.fake.SetDown(true)
-	if err := l.Cancel(t.Context(), l.ws, func(context.Context) error { return nil }); err != nil {
+	if err := l.Cancel(t.Context(), l.ws, false, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 }

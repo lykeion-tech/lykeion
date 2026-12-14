@@ -1,12 +1,14 @@
 package billing
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -362,5 +364,74 @@ func TestAppleForADeletedLab(t *testing.T) {
 	l.exec(`DELETE FROM workspace WHERE id = $1`, l.ws)
 	if err := l.AppleEvent(t.Context(), l.apple.Notification(original), yes); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestSweepApple(t *testing.T) {
+	l := setup(t)
+	age := func(ws uuid.UUID, ago string) {
+		l.exec(`UPDATE workspace_plan SET period_end = now() - $2::interval WHERE workspace_id = $1`, ws, ago)
+	}
+	expired, renewed, recent, down := l.workspace(), l.workspace(), l.workspace(), l.workspace()
+	oExpired, oRenewed := l.subscribe(labMonthly, expired), l.subscribe(labMonthly, renewed)
+	oRecent := l.subscribe(labMonthly, recent)
+	oDown := l.subscribe(labMonthly, down)
+	for ws, ago := range map[uuid.UUID]string{expired: "2 hours", renewed: "2 hours", recent: "30 minutes", down: "2 hours"} {
+		age(ws, ago)
+	}
+	l.apple.Change(oExpired, func(s *billingtest.AppleSub) { s.Status = 3 })
+	l.apple.Change(oRenewed, func(s *billingtest.AppleSub) {}) // still active, expires in 30 days
+	l.apple.Requests()
+	if err := l.SweepApple(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	l.wantIn(expired, plan.Researcher, "unpaid", 1)
+	if st := l.wantIn(renewed, plan.Lab, "active", 10); st.PeriodEnd.Before(time.Now()) {
+		t.Errorf("not renewed: %v", st.PeriodEnd)
+	}
+	l.wantIn(recent, plan.Lab, "active", 10)
+	for _, r := range l.apple.Requests() {
+		if strings.HasSuffix(r, "/"+oRecent) {
+			t.Error("asked about a plan that ended 30 minutes ago:", r)
+		}
+	}
+
+	l.apple.SetDown(true)
+	age(down, "2 hours")
+	age(renewed, "2 hours")
+	err := l.SweepApple(t.Context())
+	if !errors.Is(err, ErrAppleUnavailable) {
+		t.Errorf("Apple down: %v", err)
+	}
+	l.wantIn(down, plan.Lab, "active", 10)
+	if n := len(l.apple.Requests()); n < 2 {
+		t.Errorf("stopped after the first failure: %d requests", n)
+	}
+	l.apple.SetDown(false)
+	l.apple.Change(oDown, func(s *billingtest.AppleSub) { s.Status = 5 })
+	if err := l.SweepApple(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	l.wantIn(down, plan.Researcher, "canceled", 1)
+
+	off := &Service{Store: l.Store}
+	if err := off.SweepApple(t.Context()); err != nil {
+		t.Errorf("Apple off: %v", err)
+	}
+}
+
+func TestCancelAppleLab(t *testing.T) {
+	l := setup(t)
+	original := l.subscribe(labMonthly, l.ws)
+	gone := func(context.Context) error { return nil }
+	if err := l.Cancel(t.Context(), l.ws, false, gone); !errors.Is(err, ErrAppleRenews) {
+		t.Errorf("renewing: %v", err)
+	}
+	if err := l.Cancel(t.Context(), l.ws, true, gone); err != nil {
+		t.Errorf("keep: %v", err)
+	}
+	l.apple.Change(original, func(s *billingtest.AppleSub) { s.AutoRenew = false })
+	if err := l.Cancel(t.Context(), l.ws, false, gone); err != nil {
+		t.Errorf("not renewing: %v", err)
 	}
 }

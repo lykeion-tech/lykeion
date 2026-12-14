@@ -269,8 +269,9 @@ func (s *Service) sync(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID) er
 }
 
 // Cancel ends everything the workspace could still pay for, then runs then
-// before anyone can buy again.
-func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, then func(context.Context) error) error {
+// before anyone can buy again. We can't cancel an Apple subscription, so
+// unless keepApple says the owner knows, a plan Apple still renews refuses.
+func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, keepApple bool, then func(context.Context) error) error {
 	return s.locked(ctx, ws, func(conn *pgxpool.Conn) error {
 		if err := s.closeOpen(ctx, conn, ws); err != nil {
 			return err
@@ -278,6 +279,17 @@ func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, then func(context.Co
 		st, _, err := s.state(ctx, conn, ws)
 		if err != nil {
 			return err
+		}
+		if st.Apple != "" && s.Apple != nil && !keepApple && plan.Live(st.Status) {
+			if err := s.syncApple(ctx, conn, ws, st.Apple); err != nil {
+				return err
+			}
+			if st, _, err = s.state(ctx, conn, ws); err != nil {
+				return err
+			}
+			if st.Apple != "" && plan.Live(st.Status) && st.CancelAt == nil {
+				return ErrAppleRenews
+			}
 		}
 		if st.Subscription != "" && !ended(st.Status) {
 			sub, err := s.subscription(ctx, st.Subscription)

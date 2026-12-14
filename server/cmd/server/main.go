@@ -544,6 +544,11 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 			if err := plans.Sweep(attachCtx); err != nil && attachCtx.Err() == nil {
 				slog.Error("plan sweep", "err", err)
 			}
+			if h.Billing != nil {
+				if err := h.Billing.SweepApple(attachCtx); err != nil && attachCtx.Err() == nil {
+					slog.Error("Apple plan sweep", "err", err)
+				}
+			}
 			select {
 			case <-attachCtx.Done():
 				return

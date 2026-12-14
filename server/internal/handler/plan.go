@@ -71,6 +71,8 @@ func planFail(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, 409, err.Error())
 	case errors.Is(err, billing.ErrAppleOther):
 		writePlanCode(w, 409, "apple_other_lab", err)
+	case errors.Is(err, billing.ErrAppleRenews):
+		writePlanCode(w, 409, "plan_apple", err)
 	case errors.Is(err, billing.ErrAppleRefused):
 		writePlanCode(w, 409, "apple_refused", err)
 	case errors.Is(err, billing.ErrAppleUnknown):
