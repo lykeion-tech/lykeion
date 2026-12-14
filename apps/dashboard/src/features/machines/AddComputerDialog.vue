@@ -92,7 +92,7 @@ onUnmounted(() => {
           </button>
         </div>
         <p class="hint">
-          Requires Go 1.27.4 and a Lykeion source checkout. Run from its
+          Requires Go 1.27.5 and a Lykeion source checkout. Run from its
           <code>server/</code> directory.
         </p>
         <div
