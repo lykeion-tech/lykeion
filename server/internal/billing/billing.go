@@ -280,14 +280,20 @@ func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, keepApple bool, then
 		if err != nil {
 			return err
 		}
-		if st.Apple != "" && s.Apple != nil && !keepApple && plan.Live(st.Status) {
-			if err := s.syncApple(ctx, conn, ws, st.Apple); err != nil {
+		// Apple keeps renewing in billing retry (unpaid), and the saved row
+		// doesn't say whether auto-renew is on then, so ask Apple.
+		if st.Apple != "" && s.Apple != nil && !keepApple && (plan.Live(st.Status) || st.Status == "unpaid") {
+			sub, err := s.Apple.subscription(ctx, st.Apple)
+			switch {
+			case errors.Is(err, ErrAppleUnknown):
+				if plan.Live(st.Status) && st.CancelAt == nil {
+					return ErrAppleRenews // can't tell, so trust the saved plan
+				}
+			case err != nil:
 				return err
-			}
-			if st, _, err = s.state(ctx, conn, ws); err != nil {
-				return err
-			}
-			if st.Apple != "" && plan.Live(st.Status) && st.CancelAt == nil {
+			case sub.Workspace != uuid.Nil && sub.Workspace != ws:
+				// it pays for another lab now
+			case sub.AutoRenew && (appleLive(sub) || sub.Status == "unpaid"):
 				return ErrAppleRenews
 			}
 		}

@@ -226,9 +226,9 @@ func appleBetter(a, b appleSubscription) bool {
 }
 
 // appleDecode reads a signed part (header.payload.signature) without checking
-// its signature or certificate chain. That is safe only because every part
-// comes straight from Apple's API over TLS, in answer to our own request; never
-// use it on anything a phone or a webhook sent.
+// its signature or certificate chain. Only what Apple's API sent over TLS, in
+// answer to our own request, may decide a plan. From a webhook body, take
+// nothing beyond the transaction id, which is then read again from Apple.
 func appleDecode(signed string, into any) error {
 	parts := strings.Split(signed, ".")
 	if len(parts) != 3 {

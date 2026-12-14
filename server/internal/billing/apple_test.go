@@ -414,9 +414,43 @@ func TestSweepApple(t *testing.T) {
 	}
 	l.wantIn(down, plan.Researcher, "canceled", 1)
 
+	// A renewal after billing retry whose notification was lost.
+	l.apple.Change(oExpired, func(s *billingtest.AppleSub) { s.Status, s.Expires = 1, time.Now().Add(30*24*time.Hour) })
+	if err := l.SweepApple(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	l.wantIn(expired, plan.Lab, "active", 10)
+
 	off := &Service{Store: l.Store}
 	if err := off.SweepApple(t.Context()); err != nil {
 		t.Errorf("Apple off: %v", err)
+	}
+}
+
+// A subscription Apple no longer knows, like a sandbox tester's cleared
+// history, stops paying for the lab an hour after its period ends.
+func TestSweepAppleForgotten(t *testing.T) {
+	l := setup(t)
+	forgotten, recent := l.workspace(), l.workspace()
+	oForgotten, oRecent := l.subscribe(labMonthly, forgotten), l.subscribe(labMonthly, recent)
+	l.exec(`UPDATE workspace_plan SET period_end = now() - interval '2 hours' WHERE workspace_id = $1`, forgotten)
+	l.exec(`UPDATE workspace_plan SET period_end = now() - interval '30 minutes' WHERE workspace_id = $1`, recent)
+	l.apple.Forget(oForgotten)
+	l.apple.Forget(oRecent)
+	if err := l.SweepApple(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if st := l.wantIn(forgotten, plan.Researcher, "canceled", 1); st.Apple != "" {
+		t.Errorf("still holds %q", st.Apple)
+	}
+	if err := l.Sync(t.Context(), recent); err != nil {
+		t.Fatal(err)
+	}
+	if st := l.wantIn(recent, plan.Lab, "active", 10); st.Apple != oRecent {
+		t.Errorf("released too soon: %+v", st)
+	}
+	if err := l.Cancel(t.Context(), forgotten, false, func(context.Context) error { return nil }); err != nil {
+		t.Errorf("delete: %v", err)
 	}
 }
 
@@ -430,6 +464,30 @@ func TestCancelAppleLab(t *testing.T) {
 	if err := l.Cancel(t.Context(), l.ws, true, gone); err != nil {
 		t.Errorf("keep: %v", err)
 	}
+	l.apple.Change(original, func(s *billingtest.AppleSub) { s.AutoRenew = false })
+	if err := l.Cancel(t.Context(), l.ws, false, gone); err != nil {
+		t.Errorf("not renewing: %v", err)
+	}
+}
+
+// In billing retry the saved plan is closed, but Apple still renews it.
+func TestCancelAppleLabInBillingRetry(t *testing.T) {
+	l := setup(t)
+	original := l.subscribe(labMonthly, l.ws)
+	l.apple.Change(original, func(s *billingtest.AppleSub) { s.Status = 3 })
+	if err := l.Sync(t.Context(), l.ws); err != nil {
+		t.Fatal(err)
+	}
+	l.want(plan.Researcher, "unpaid", 1)
+	gone := func(context.Context) error { return nil }
+	if err := l.Cancel(t.Context(), l.ws, false, gone); !errors.Is(err, ErrAppleRenews) {
+		t.Errorf("renewing: %v", err)
+	}
+	l.apple.SetDown(true)
+	if err := l.Cancel(t.Context(), l.ws, false, gone); !errors.Is(err, ErrAppleUnavailable) {
+		t.Errorf("Apple down: %v", err)
+	}
+	l.apple.SetDown(false)
 	l.apple.Change(original, func(s *billingtest.AppleSub) { s.AutoRenew = false })
 	if err := l.Cancel(t.Context(), l.ws, false, gone); err != nil {
 		t.Errorf("not renewing: %v", err)

@@ -157,7 +157,9 @@ func (s *Service) applyApple(ctx context.Context, sub appleSubscription, submitt
 		return ErrAppleOther
 	}
 	if holder != uuid.Nil && holder != lab {
-		if err := s.locked(ctx, holder, func(conn *pgxpool.Conn) error { return s.releaseApple(ctx, conn, holder, sub.Original) }); err != nil {
+		if err := s.locked(ctx, holder, func(conn *pgxpool.Conn) error {
+			return s.releaseApple(ctx, conn, holder, sub.Original, "moved to another lab")
+		}); err != nil {
 			return err
 		}
 	}
@@ -182,14 +184,23 @@ func (s *Service) applyApple(ctx context.Context, sub appleSubscription, submitt
 func (s *Service) syncApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID, original string) error {
 	sub, err := s.Apple.subscription(ctx, original)
 	if errors.Is(err, ErrAppleUnknown) {
-		slog.Error("Apple doesn't know a subscription a lab holds", "workspace", ws, "original", original)
-		return nil
+		// It can't be renewed. An hour past the period end, so a brief 404
+		// from Apple changes nothing, the lab stops holding it.
+		st, _, err := s.state(ctx, conn, ws)
+		if err != nil {
+			return err
+		}
+		if st.PeriodEnd == nil || time.Since(*st.PeriodEnd) <= time.Hour {
+			slog.Error("Apple doesn't know a subscription a lab holds", "workspace", ws, "original", original)
+			return nil
+		}
+		return s.releaseApple(ctx, conn, ws, original, "Apple doesn't know it")
 	}
 	if err != nil {
 		return err
 	}
 	if sub.Workspace != uuid.Nil && sub.Workspace != ws {
-		return s.releaseApple(ctx, conn, ws, original) // the other lab takes it when it is submitted or notified
+		return s.releaseApple(ctx, conn, ws, original, "moved to another lab") // the other lab takes it when it is submitted or notified
 	}
 	return s.saveApple(ctx, conn, ws, sub)
 }
@@ -230,8 +241,8 @@ func appleHolder(ctx context.Context, q *db.Queries, original string) (uuid.UUID
 }
 
 // releaseApple puts a lab back on Researcher when the subscription it holds
-// now pays for another. The caller holds this lab's plan lock.
-func (s *Service) releaseApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID, original string) error {
+// no longer pays for it. The caller holds this lab's plan lock.
+func (s *Service) releaseApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID, original, why string) error {
 	return s.Store.InWorkspaceOn(ctx, conn, ws, uuid.Nil, func(tx *store.Tx) error {
 		if _, err := tx.Q.LockWorkspaceForMutation(ctx, ws); err != nil {
 			return err
@@ -243,7 +254,7 @@ func (s *Service) releaseApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.
 		if err != nil {
 			return err
 		}
-		slog.Info("Apple subscription moved to another lab", "workspace", ws, "original", original)
+		slog.Info("Apple subscription released", "why", why, "workspace", ws, "original", original)
 		return s.Plan.Save(ctx, tx, db.SavePlanParams{WorkspaceID: ws, Plan: plan.Researcher, Seats: 1, Status: "canceled"})
 	})
 }

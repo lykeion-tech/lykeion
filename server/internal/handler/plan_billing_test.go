@@ -488,6 +488,21 @@ func TestDeleteAnAppleLab(t *testing.T) {
 			t.Errorf("not renewing: %d", code)
 		}
 	})
+	t.Run("billing retry", func(t *testing.T) {
+		s, tok, ws, original, _, apple := start(t)
+		apple.Change(original, func(s *billingtest.AppleSub) { s.Status = 3 })
+		if code := s.call(t, "POST", "/api/workspaces/"+ws+"/plan/apple", tok, "", map[string]string{"transaction_id": original}, nil); code != 200 {
+			t.Fatal(code)
+		}
+		var out refusal
+		if code := s.call(t, "DELETE", "/api/workspaces/"+ws, tok, "", nil, &out); code != 409 || out.Code != "plan_apple" {
+			t.Errorf("billing retry: %d %+v", code, out)
+		}
+		apple.Change(original, func(s *billingtest.AppleSub) { s.AutoRenew = false })
+		if code := del(t, s, tok, ws, ""); code != 204 {
+			t.Errorf("not renewing: %d", code)
+		}
+	})
 	t.Run("keep", func(t *testing.T) {
 		s, tok, ws, _, _, apple := start(t)
 		apple.SetDown(true)

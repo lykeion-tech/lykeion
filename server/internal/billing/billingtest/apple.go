@@ -79,6 +79,13 @@ func (f *Apple) Change(original string, fn func(*AppleSub)) {
 	fn(f.subs[original])
 }
 
+// Forget makes Apple answer that it doesn't know the subscription.
+func (f *Apple) Forget(original string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.subs, original)
+}
+
 func (f *Apple) SetDown(down bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

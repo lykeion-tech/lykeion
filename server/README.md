@@ -152,7 +152,9 @@ Notifications (version 2) to `PUBLIC_URL` plus `/api/webhooks/apple`. A
 notification only names a subscription: the server asks Apple about it before
 changing anything, trying production first and then the sandbox. Sandbox
 purchases count as real plans, so TestFlight testers can buy without paying, and
-nobody should get a public TestFlight link.
+nobody should get a public TestFlight link. With the three Apple settings
+emptied again, deleting a workspace no longer warns that Apple still bills it,
+so keep that state brief.
 
 Enterprise is set by hand, where the server runs:
 
