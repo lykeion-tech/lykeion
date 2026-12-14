@@ -1,9 +1,21 @@
 package handler
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
+
+	"lykeion/server/internal/auth"
 	"lykeion/server/internal/middleware"
 )
 
@@ -183,5 +195,52 @@ func TestDeleteAccountFromAReadOnlyLab(t *testing.T) {
 	tok, ws := s.readOnlyLab(t)
 	if code := s.call(t, "DELETE", "/api/me", tok, ws, nil, nil); code != 204 {
 		t.Fatalf("read-only: %d", code)
+	}
+}
+
+// Deleting an account revokes the Sign in with Apple token its sign-in kept.
+func TestDeleteAccountRevokesAppleSignIn(t *testing.T) {
+	s := newServer(t)
+	keys := newProviderKeys(t)
+	s.H.AppleIDTokens = &auth.IDTokens{JWKSURL: keys.url, Issuers: auth.AppleIssuers, Audiences: []string{"tech.lykeion.mobile"}}
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	var mu sync.Mutex
+	var calls []string
+	apple := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mu.Lock()
+		calls = append(calls, r.URL.Path+" "+r.PostForm.Get("client_id")+" "+r.PostForm.Get("code")+r.PostForm.Get("token"))
+		mu.Unlock()
+		if r.URL.Path == "/auth/token" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"refresh_token": "refresh-" + r.PostForm.Get("code")})
+		}
+	}))
+	t.Cleanup(apple.Close)
+	s.H.SignInWithApple = &auth.SignInWithApple{Key: key, KeyID: "KEY1234567", TeamID: "TEAM123456", Base: apple.URL}
+
+	const nonce = "a-random-nonce-of-enough-length"
+	sum := sha256.Sum256([]byte(nonce))
+	var out struct{ Token string }
+	claims := jwt.MapClaims{"iss": "https://appleid.apple.com", "aud": "tech.lykeion.mobile", "sub": "apple-7", "nonce": hex.EncodeToString(sum[:]), "email": "ada@lab.test"}
+	if code := s.call(t, "POST", "/auth/mobile/apple", "", "", map[string]string{"identity_token": keys.token(t, claims), "nonce": nonce, "authorization_code": "c1"}, &out); code != 200 {
+		t.Fatal("sign in:", code)
+	}
+	var stored []byte
+	if err := s.Env.Owner.QueryRow(t.Context(), `SELECT ciphertext FROM user_apple_token`).Scan(&stored); err != nil || strings.Contains(string(stored), "refresh-c1") {
+		t.Fatalf("token not kept sealed: %v", err)
+	}
+	if code := s.call(t, "DELETE", "/api/me", out.Token, "", nil, nil); code != 204 {
+		t.Fatal("delete:", code)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"/auth/token tech.lykeion.mobile c1", "/auth/revoke tech.lykeion.mobile refresh-c1"}
+	if strings.Join(calls, "|") != strings.Join(want, "|") {
+		t.Errorf("Apple was asked %q", calls)
+	}
+	var n int
+	_ = s.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM user_apple_token`).Scan(&n)
+	if n != 0 {
+		t.Error("token row left")
 	}
 }

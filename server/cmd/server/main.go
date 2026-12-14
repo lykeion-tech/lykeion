@@ -185,6 +185,32 @@ func reviewLogin(getenv func(string) string) (email, code string, err error) {
 	return email, code, nil
 }
 
+// signInWithApple reads the Sign in with Apple key that lets deleting an
+// account revoke its Apple sign-in. All three settings or none; the tokens are
+// sealed, so LYK_SECRET_KEY is needed too.
+func signInWithApple(getenv func(string) string) (*auth.SignInWithApple, error) {
+	keys := []string{"APPLE_SIGNIN_KEY", "APPLE_SIGNIN_KEY_ID", "APPLE_TEAM_ID"}
+	var missing []string
+	for _, key := range keys {
+		if getenv(key) == "" {
+			missing = append(missing, key)
+		}
+	}
+	switch {
+	case len(missing) == len(keys):
+		return nil, nil
+	case len(missing) > 0:
+		return nil, fmt.Errorf("Sign in with Apple revocation also needs %s", strings.Join(missing, ", "))
+	case getenv("LYK_SECRET_KEY") == "":
+		return nil, errors.New("APPLE_SIGNIN_KEY also needs LYK_SECRET_KEY, because the tokens are sealed")
+	}
+	key, err := billing.ParseAppleKey(getenv("APPLE_SIGNIN_KEY"))
+	if err != nil {
+		return nil, fmt.Errorf("APPLE_SIGNIN_KEY: %w", err)
+	}
+	return &auth.SignInWithApple{Key: key, KeyID: getenv("APPLE_SIGNIN_KEY_ID"), TeamID: getenv("APPLE_TEAM_ID")}, nil
+}
+
 // jevLimit is how many requests a workspace may make on TYPESAFE_API_KEY in a month.
 func jevLimit(getenv func(string) string) (int, error) {
 	n, err := strconv.ParseInt(cmp.Or(getenv("JEV_MONTHLY_LIMIT"), "5000"), 10, 32)
@@ -208,6 +234,10 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		return err
 	}
 	monthly, err := jevLimit(getenv)
+	if err != nil {
+		return err
+	}
+	siwa, err := signInWithApple(getenv)
 	if err != nil {
 		return err
 	}
@@ -451,6 +481,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		appleAudiences = []string{"tech.lykeion.mobile"}
 	}
 	h.AppleIDTokens = &auth.IDTokens{JWKSURL: auth.AppleJWKS, Issuers: auth.AppleIssuers, Audiences: appleAudiences}
+	h.SignInWithApple = siwa
 	androidPackages := envList(getenv("ANDROID_APP_PACKAGES"))
 	if len(androidPackages) == 0 {
 		androidPackages = []string{"tech.lykeion.mobile"}

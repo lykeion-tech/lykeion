@@ -4,4 +4,5 @@
 -- ordinary users named "Deleted user" that nobody can sign in to.
 DROP FUNCTION delete_account(uuid);
 DROP FUNCTION coresearch_hand_over(uuid);
+DROP TABLE user_apple_token;
 ALTER TABLE "user" DROP COLUMN deleted_at;

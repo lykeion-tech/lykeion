@@ -182,6 +182,29 @@ func TestServerRefusesHalfAReviewLogin(t *testing.T) {
 	}
 }
 
+func TestSignInWithAppleSettings(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(key)
+	p8 := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	full := map[string]string{"APPLE_SIGNIN_KEY": p8, "APPLE_SIGNIN_KEY_ID": "KEY1234567", "APPLE_TEAM_ID": "TEAM123456", "LYK_SECRET_KEY": "x"}
+	if a, err := signInWithApple(func(k string) string { return full[k] }); err != nil || a == nil || a.TeamID != "TEAM123456" {
+		t.Errorf("all set: %v %v", a, err)
+	}
+	if a, err := signInWithApple(func(string) string { return "" }); err != nil || a != nil {
+		t.Errorf("none set: %v %v", a, err)
+	}
+	for drop, want := range map[string]string{"APPLE_TEAM_ID": "APPLE_TEAM_ID", "LYK_SECRET_KEY": "LYK_SECRET_KEY"} {
+		if _, err := signInWithApple(func(k string) string {
+			if k == drop {
+				return ""
+			}
+			return full[k]
+		}); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), p8) {
+			t.Errorf("without %s: %v", drop, err)
+		}
+	}
+}
+
 func TestExternalMigrationsServeWithoutOwnerCredential(t *testing.T) {
 	env := testutil.Setup(t)
 	values := config(t, env)

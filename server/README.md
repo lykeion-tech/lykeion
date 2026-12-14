@@ -108,6 +108,14 @@ server refuses to start otherwise. Use an account holding no real data, keep the
 address private (anyone knowing it can use up its sends), and clear both once
 the review is over.
 
+Sign in with Apple must be revoked when an account is deleted. Set
+`APPLE_SIGNIN_KEY` (base64 of a Sign in with Apple `.p8` key),
+`APPLE_SIGNIN_KEY_ID` and `APPLE_TEAM_ID`, all three or none, with
+`LYK_SECRET_KEY`. The phone then sends Apple's authorization code with each
+Apple sign-in; the server exchanges it for a refresh token, keeps it sealed, and
+revokes it when the account is deleted. People who last signed in with Apple
+before this was set have no kept token until they sign in again.
+
 People delete their account with `DELETE /api/me`. Workspaces they are alone in
 are deleted, refusing with `409 plan_apple` while one has an Apple plan that
 renews unless `?apple=keep`; they leave the others, whose longest-standing

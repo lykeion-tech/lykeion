@@ -2,6 +2,17 @@
 -- wrote there, credited to a tombstone user row named "Deleted user".
 ALTER TABLE "user" ADD COLUMN deleted_at timestamptz;
 
+-- The Sign in with Apple refresh token, sealed under LYK_SECRET_KEY, kept so
+-- deleting the account can revoke it as Apple requires. client is the app's
+-- bundle id the token was issued to.
+CREATE TABLE user_apple_token (
+  user_id uuid PRIMARY KEY REFERENCES "user" ON DELETE CASCADE,
+  client text NOT NULL,
+  ciphertext bytea NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON user_apple_token TO lykeion_app;
+
 -- coresearch_hand_over makes the lab's longest-standing other owner the owner
 -- of every shared Coresearch project the departing caller alone owns, so the
 -- departure that follows never refuses. Private Aristotle projects are left to

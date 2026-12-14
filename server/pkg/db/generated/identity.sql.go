@@ -143,6 +143,22 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
 	return i, err
 }
 
+const getUserAppleToken = `-- name: GetUserAppleToken :one
+SELECT client, ciphertext FROM user_apple_token WHERE user_id = $1
+`
+
+type GetUserAppleTokenRow struct {
+	Client     string `json:"client"`
+	Ciphertext []byte `json:"ciphertext"`
+}
+
+func (q *Queries) GetUserAppleToken(ctx context.Context, userID uuid.UUID) (GetUserAppleTokenRow, error) {
+	row := q.db.QueryRow(ctx, getUserAppleToken, userID)
+	var i GetUserAppleTokenRow
+	err := row.Scan(&i.Client, &i.Ciphertext)
+	return i, err
+}
+
 const getUserTypesafeKey = `-- name: GetUserTypesafeKey :one
 SELECT ciphertext FROM user_typesafe_key WHERE user_id = $1
 `
@@ -211,6 +227,22 @@ func (q *Queries) RevokeToken(ctx context.Context, arg RevokeTokenParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setUserAppleToken = `-- name: SetUserAppleToken :exec
+INSERT INTO user_apple_token (user_id, client, ciphertext) VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET client = EXCLUDED.client, ciphertext = EXCLUDED.ciphertext, updated_at = now()
+`
+
+type SetUserAppleTokenParams struct {
+	UserID     uuid.UUID `json:"user_id"`
+	Client     string    `json:"client"`
+	Ciphertext []byte    `json:"ciphertext"`
+}
+
+func (q *Queries) SetUserAppleToken(ctx context.Context, arg SetUserAppleTokenParams) error {
+	_, err := q.db.Exec(ctx, setUserAppleToken, arg.UserID, arg.Client, arg.Ciphertext)
+	return err
 }
 
 const setUserTypesafeKey = `-- name: SetUserTypesafeKey :exec

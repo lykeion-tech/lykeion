@@ -97,10 +97,7 @@ func (h *H) deleteAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// ponytail: Sign in with Apple tokens are not revoked. That needs the
-	// refresh token from exchanging Apple's authorization code at sign-in
-	// (stored per user) and a client secret JWT signed with a Sign in with
-	// Apple key, sent to https://appleid.apple.com/auth/revoke here.
+	h.revokeAppleToken(ctx, me) // before delete_account drops the kept token
 	err = h.Store.AsUser(ctx, me, id.Email, func(tx *store.Tx) error { return tx.Q.DeleteAccount(ctx, me) })
 	var pg *pgconn.PgError
 	switch {

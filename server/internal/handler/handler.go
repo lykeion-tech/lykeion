@@ -49,20 +49,23 @@ type H struct {
 	// allowed to open the sign-in return link.
 	GoogleIDTokens *auth.IDTokens
 	AppleIDTokens  *auth.IDTokens
-	AppLinks       AppLinks
-	Secure         bool // cookies only over HTTPS
-	Hub            *realtime.Hub
-	Connectors     *connectors.Client // seals connector keys; Contact decides whether contact-bound connectors are ready
-	Engine         *flow.Engine
-	GitHub         *github.Service
-	Slack          *slack.Service
-	AgentRuns      *service.AgentRuns
-	Plan           *plan.Service    // nil: no plans, no limits
-	Billing        *billing.Service // nil: plans are not sold
-	Blobs          storage.Storage
-	Sources        http.Handler
-	Lab            http.Handler
-	PublicURL      string // where people reach the dashboard, without a trailing slash
+	// SignInWithApple, when set, keeps each Apple sign-in's refresh token so
+	// deleting the account revokes it.
+	SignInWithApple *auth.SignInWithApple
+	AppLinks        AppLinks
+	Secure          bool // cookies only over HTTPS
+	Hub             *realtime.Hub
+	Connectors      *connectors.Client // seals connector keys; Contact decides whether contact-bound connectors are ready
+	Engine          *flow.Engine
+	GitHub          *github.Service
+	Slack           *slack.Service
+	AgentRuns       *service.AgentRuns
+	Plan            *plan.Service    // nil: no plans, no limits
+	Billing         *billing.Service // nil: plans are not sold
+	Blobs           storage.Storage
+	Sources         http.Handler
+	Lab             http.Handler
+	PublicURL       string // where people reach the dashboard, without a trailing slash
 	// TrustedProxies may forward the client address in X-Forwarded-For or
 	// X-Real-IP; with none, rate limits key on the peer address.
 	TrustedProxies []netip.Prefix

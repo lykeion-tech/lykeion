@@ -1290,6 +1290,13 @@ type User struct {
 	DeletedAt   *time.Time `json:"-"`
 }
 
+type UserAppleToken struct {
+	UserID     uuid.UUID `json:"user_id"`
+	Client     string    `json:"client"`
+	Ciphertext []byte    `json:"ciphertext"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 type UserTypesafeKey struct {
 	UserID     uuid.UUID `json:"user_id"`
 	Ciphertext []byte    `json:"ciphertext"`
