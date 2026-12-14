@@ -139,6 +139,33 @@ func stripePrices(getenv func(string) string) (map[string]billing.Price, error) 
 	return prices, nil
 }
 
+// appleIAP reads what the server needs to ask Apple about purchases. With none
+// of the three settings nothing is sold through Apple; with some, the rest are
+// needed, and so is Stripe's key, because plans are off without it.
+func appleIAP(getenv func(string) string) (*billing.Apple, error) {
+	keys := []string{"APPLE_IAP_KEY", "APPLE_IAP_KEY_ID", "APPLE_IAP_ISSUER_ID"}
+	var missing []string
+	for _, key := range keys {
+		if getenv(key) == "" {
+			missing = append(missing, key)
+		}
+	}
+	switch {
+	case len(missing) == len(keys):
+		return nil, nil
+	case len(missing) > 0:
+		return nil, fmt.Errorf("Apple in-app purchases also need %s", strings.Join(missing, ", "))
+	case getenv("STRIPE_SECRET_KEY") == "":
+		return nil, errors.New("APPLE_IAP_KEY also needs STRIPE_SECRET_KEY, because plans are off without it")
+	}
+	key, err := billing.ParseAppleKey(getenv("APPLE_IAP_KEY"))
+	if err != nil {
+		return nil, fmt.Errorf("APPLE_IAP_KEY: %w", err)
+	}
+	return &billing.Apple{Key: key, KeyID: getenv("APPLE_IAP_KEY_ID"), IssuerID: getenv("APPLE_IAP_ISSUER_ID"),
+		AllowSandbox: getenv("APPLE_IAP_SANDBOX") == "allow"}, nil
+}
+
 // jevLimit is how many requests a workspace may make on TYPESAFE_API_KEY in a month.
 func jevLimit(getenv func(string) string) (int, error) {
 	n, err := strconv.ParseInt(cmp.Or(getenv("JEV_MONTHLY_LIMIT"), "5000"), 10, 32)
@@ -154,6 +181,10 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		return errors.New("JWT_SECRET must be at least 32 bytes")
 	}
 	prices, err := stripePrices(getenv)
+	if err != nil {
+		return err
+	}
+	apple, err := appleIAP(getenv)
 	if err != nil {
 		return err
 	}
@@ -386,7 +417,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		TrustedProxies: handler.ParseTrustedProxies(getenv("TRUSTED_PROXIES"))}
 	if plans.On {
 		h.Billing = &billing.Service{Store: st, Plan: plans, Key: getenv("STRIPE_SECRET_KEY"), WebhookSecret: getenv("STRIPE_WEBHOOK_SECRET"),
-			PublicURL: plans.PublicURL, Prices: prices}
+			PublicURL: plans.PublicURL, Prices: prices, Apple: apple}
 	}
 	// Native phone sign-in. Google ID tokens name the web client (Android) or
 	// an iOS client as audience; Apple tokens name the app's bundle.
@@ -513,6 +544,11 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 			}
 			if err := plans.Sweep(attachCtx); err != nil && attachCtx.Err() == nil {
 				slog.Error("plan sweep", "err", err)
+			}
+			if h.Billing != nil {
+				if err := h.Billing.SweepApple(attachCtx); err != nil && attachCtx.Err() == nil {
+					slog.Error("Apple plan sweep", "err", err)
+				}
 			}
 			select {
 			case <-attachCtx.Done():

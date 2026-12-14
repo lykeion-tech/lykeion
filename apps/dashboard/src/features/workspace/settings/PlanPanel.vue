@@ -165,6 +165,7 @@ const until = computed(() => {
   });
   return ` · ${plan.value?.cancel_at ? 'ends' : 'renews'} ${day}`;
 });
+const apple = computed(() => plan.value?.seller === 'apple');
 const paid = computed(() => {
   const id = plan.value?.plan;
   return id === 'group' || id === 'lab' ? id : undefined;
@@ -184,13 +185,22 @@ const paid = computed(() => {
         <div class="setting-row">
           <span
             >{{ names[plan.plan]
-            }}<template v-if="owner && paid && plan.period">
+            }}<template v-if="owner && apple && paid"> · Billed by Apple</template
+            ><template v-else-if="owner && paid && plan.period">
               · {{ amount(paid, plan.period) }}</template
             ><small>{{ people }}{{ owner ? until : '' }}</small
             ><small v-if="!owner">An owner can change the plan.</small></span
           >
+          <a
+            v-if="owner && apple && paid"
+            class="button"
+            href="https://apps.apple.com/account/subscriptions"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Manage with Apple</a
+          >
           <button
-            v-if="owner && paid"
+            v-else-if="owner && paid"
             type="button"
             class="button"
             :disabled="busy"

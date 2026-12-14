@@ -14,6 +14,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const applePlanWorkspace = `-- name: ApplePlanWorkspace :one
+SELECT apple_plan_workspace($1::text)::uuid AS workspace_id
+`
+
+func (q *Queries) ApplePlanWorkspace(ctx context.Context, original string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, applePlanWorkspace, original)
+	var workspace_id uuid.UUID
+	err := row.Scan(&workspace_id)
+	return workspace_id, err
+}
+
+const applePlansDue = `-- name: ApplePlansDue :many
+SELECT apple_plans_due($1::timestamptz)::uuid AS workspace_id
+`
+
+func (q *Queries) ApplePlansDue(ctx context.Context, at time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, applePlansDue, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var workspace_id uuid.UUID
+		if err := rows.Scan(&workspace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, workspace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimPlanNotice = `-- name: ClaimPlanNotice :execrows
 UPDATE workspace_plan SET over_notice = $1 WHERE workspace_id = $2 AND over_notice < $1
 `
@@ -239,7 +274,7 @@ const planState = `-- name: PlanState :one
 SELECT COALESCE(p.plan, 'researcher')::text AS plan, COALESCE(p.seats, 1)::int AS seats,
   COALESCE(p.status, '')::text AS status, COALESCE(p.period, '')::text AS period,
   p.period_end, p.cancel_at, p.over_since, p.jev_on_at, COALESCE(NULLIF(u.name, ''), u.email, '')::text AS jev_on_by,
-  COALESCE(p.stripe_customer, '')::text AS customer, COALESCE(p.stripe_subscription, '')::text AS subscription,
+  COALESCE(p.stripe_customer, '')::text AS customer, COALESCE(p.stripe_subscription, '')::text AS subscription, COALESCE(p.apple_subscription, '')::text AS apple,
   (SELECT count(*) FROM member m WHERE m.workspace_id = w.id)::int AS members,
   (SELECT count(DISTINCT i.email) FROM workspace_invitation i
     WHERE i.workspace_id = w.id AND i.accepted_at IS NULL AND i.expires_at > now()
@@ -261,6 +296,7 @@ type PlanStateRow struct {
 	JevOnBy      string     `json:"jev_on_by"`
 	Customer     string     `json:"customer"`
 	Subscription string     `json:"subscription"`
+	Apple        string     `json:"apple"`
 	Members      int32      `json:"members"`
 	Pending      int32      `json:"pending"`
 }
@@ -280,6 +316,7 @@ func (q *Queries) PlanState(ctx context.Context, workspaceID uuid.UUID) (PlanSta
 		&i.JevOnBy,
 		&i.Customer,
 		&i.Subscription,
+		&i.Apple,
 		&i.Members,
 		&i.Pending,
 	)
@@ -325,11 +362,11 @@ func (q *Queries) RefundJevRequest(ctx context.Context, arg RefundJevRequestPara
 }
 
 const savePlan = `-- name: SavePlan :exec
-INSERT INTO workspace_plan (workspace_id, plan, seats, stripe_customer, stripe_subscription, status, period, period_end, cancel_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO workspace_plan (workspace_id, plan, seats, stripe_customer, stripe_subscription, apple_subscription, status, period, period_end, cancel_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (workspace_id) DO UPDATE SET plan = excluded.plan, seats = excluded.seats,
   stripe_customer = COALESCE(NULLIF(excluded.stripe_customer, ''), workspace_plan.stripe_customer),
-  stripe_subscription = excluded.stripe_subscription,
+  stripe_subscription = excluded.stripe_subscription, apple_subscription = excluded.apple_subscription,
   status = excluded.status, period = excluded.period, period_end = excluded.period_end, cancel_at = excluded.cancel_at
 `
 
@@ -339,6 +376,7 @@ type SavePlanParams struct {
 	Seats              int32      `json:"seats"`
 	StripeCustomer     string     `json:"stripe_customer"`
 	StripeSubscription string     `json:"stripe_subscription"`
+	AppleSubscription  string     `json:"apple_subscription"`
 	Status             string     `json:"status"`
 	Period             string     `json:"period"`
 	PeriodEnd          *time.Time `json:"period_end"`
@@ -353,6 +391,7 @@ func (q *Queries) SavePlan(ctx context.Context, arg SavePlanParams) error {
 		arg.Seats,
 		arg.StripeCustomer,
 		arg.StripeSubscription,
+		arg.AppleSubscription,
 		arg.Status,
 		arg.Period,
 		arg.PeriodEnd,

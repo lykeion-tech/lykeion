@@ -1012,4 +1012,6 @@ export interface Plan {
   period?: 'month' | 'year';
   period_end?: string;
   cancel_at?: string;
+  // Who bills the plan. Owners only; absent (older servers) means Stripe.
+  seller?: 'stripe' | 'apple';
 }

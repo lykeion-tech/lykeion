@@ -351,18 +351,30 @@ async function leaveOrDelete(kind: 'leave' | 'delete') {
   const paying =
     plan.data.value?.on &&
     ['active', 'trialing', 'past_due'].includes(plan.data.value.status ?? '');
+  // Apple keeps charging after a deletion unless the plan was already cancelled there.
+  const apple =
+    kind === 'delete' &&
+    paying &&
+    plan.data.value?.on &&
+    plan.data.value.seller === 'apple' &&
+    !plan.data.value.cancel_at;
+  const billing = apple
+    ? " Apple bills this plan and keeps charging until you cancel it in your Apple Account's subscriptions."
+    : paying && plan.data.value?.on && plan.data.value.seller !== 'apple'
+      ? ' This cancels the plan at once, and the time left is not refunded.'
+      : '';
   if (
     !confirm(
       kind === 'leave'
         ? `Leave ${label}? You lose access until someone invites you again.`
-        : `Delete ${label} and every study in it? This cannot be undone.${paying ? ' This cancels the plan at once, and the time left is not refunded.' : ''}`,
+        : `Delete ${label} and every study in it? This cannot be undone.${billing}`,
     )
   )
     return;
   await save(async (own) => {
     await api(
       kind === 'leave' ? 'POST' : 'DELETE',
-      `/api/workspaces/${own.workspace}${kind === 'leave' ? '/leave' : ''}`,
+      `/api/workspaces/${own.workspace}${kind === 'leave' ? '/leave' : apple ? '?apple=keep' : ''}`,
     );
     if (!own.current()) return;
     await client.cancelQueries({ queryKey: keys.ws(own.workspace) });

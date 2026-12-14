@@ -2,7 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"maps"
 	"net"
 	"net/http"
@@ -17,6 +23,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
 	"lykeion/server/internal/auth"
+	"lykeion/server/internal/billing"
 	"lykeion/server/internal/migrate"
 	"lykeion/server/internal/storage"
 	"lykeion/server/internal/testutil"
@@ -598,6 +605,45 @@ func TestServerCancellationDuringSMTPReleasesPoolAndRollsBack(t *testing.T) {
 		}
 		if n != 0 {
 			t.Fatalf("%s committed during SMTP cancellation: %d", table, n)
+		}
+	}
+}
+
+func TestAppleSettings(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(key)
+	good := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	all := map[string]string{"APPLE_IAP_KEY": good, "APPLE_IAP_KEY_ID": "KEYID12345", "APPLE_IAP_ISSUER_ID": "issuer", "STRIPE_SECRET_KEY": "sk_test_x"}
+	read := func(change func(map[string]string)) (*billing.Apple, error) {
+		values := maps.Clone(all)
+		change(values)
+		return appleIAP(func(k string) string { return values[k] })
+	}
+	if a, err := read(func(v map[string]string) { clear(v) }); a != nil || err != nil {
+		t.Errorf("none: %v %v", a, err)
+	}
+	if a, err := read(func(map[string]string) {}); err != nil || a == nil || a.Key == nil || a.KeyID != "KEYID12345" || a.IssuerID != "issuer" {
+		t.Errorf("all: %+v %v", a, err)
+	}
+	names := []string{"APPLE_IAP_KEY", "APPLE_IAP_KEY_ID", "APPLE_IAP_ISSUER_ID"}
+	for i, name := range names {
+		_, err := read(func(v map[string]string) { delete(v, name) })
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("without %s: %v", name, err)
+		}
+		other := names[(i+1)%3]
+		_, err = read(func(v map[string]string) { delete(v, name); delete(v, other) })
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), other) {
+			t.Errorf("without %s and %s: %v", name, other, err)
+		}
+	}
+	if _, err := read(func(v map[string]string) { delete(v, "STRIPE_SECRET_KEY") }); err == nil || !strings.Contains(err.Error(), "STRIPE_SECRET_KEY") {
+		t.Errorf("without Stripe: %v", err)
+	}
+	for _, bad := range []string{"not-a-key-never-log-this", base64.StdEncoding.EncodeToString([]byte("never log this"))} {
+		_, err := read(func(v map[string]string) { v["APPLE_IAP_KEY"] = bad })
+		if err == nil || strings.Contains(err.Error(), bad) || strings.Contains(err.Error(), "never") {
+			t.Errorf("bad key: %v", err)
 		}
 	}
 }

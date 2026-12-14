@@ -143,6 +143,21 @@ The server reads each subscription again from Stripe before applying it, so a
 repeated, late or out-of-order notification is harmless. Test mode has its own
 key, webhook secret and price ids; never mix them with the live ones.
 
+Group and Lab can also be bought through Apple in the phone app. Set
+`APPLE_IAP_KEY` (the base64 of the in-app purchase `.p8` file), `APPLE_IAP_KEY_ID`
+and `APPLE_IAP_ISSUER_ID`: all three or none, and with them `STRIPE_SECRET_KEY`.
+The server refuses to start otherwise, names what is missing, and never prints
+the key. In App Store Connect, send production and sandbox App Store Server
+Notifications (version 2) to `PUBLIC_URL` plus `/api/webhooks/apple`. A
+notification counts only when Apple signed it (its certificate chain leads to
+Apple Root CA - G3, built into the server), and it only names a subscription:
+the server asks Apple about it before changing anything. After a deploy, ask
+App Store Connect for a test notification and check the log has no "not signed
+by Apple". Sandbox purchases (TestFlight, App Review) count as real plans only
+with `APPLE_IAP_SANDBOX=allow`; set it while testers or App Review buy, then
+empty it again. With the three Apple settings emptied, plans Apple billed go
+back to Researcher an hour after their paid period ends.
+
 Enterprise is set by hand, where the server runs:
 
 ```sh

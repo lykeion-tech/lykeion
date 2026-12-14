@@ -1,6 +1,6 @@
-// Package billing sells the Group and Lab plans through Stripe. What a
-// workspace paid for always comes from Stripe's own object, read again by the
-// id saved here; a notification only says when to look.
+// Package billing sells the Group and Lab plans through Stripe and Apple. What
+// a workspace paid for always comes from the seller's own answer, read again by
+// the id saved here; a notification only says when to look.
 package billing
 
 import (
@@ -33,6 +33,7 @@ type Service struct {
 	Plan                                   *plan.Service
 	Key, WebhookSecret, BaseURL, PublicURL string
 	Prices                                 map[string]Price // by Stripe price id
+	Apple                                  *Apple           // nil: nothing is sold through Apple
 
 	once   sync.Once
 	stripe *stripe.Client
@@ -158,7 +159,7 @@ func (s *Service) start(ctx context.Context, conn *pgxpool.Conn, ws, request uui
 	if st.Plan == plan.Enterprise {
 		return c, ErrEnterprise
 	}
-	if st.Subscription != "" && plan.Live(st.Status) {
+	if st.Subscribed() {
 		return c, ErrSubscribed
 	}
 	page := s.PublicURL + "/app/#/settings?tab=plan"
@@ -254,6 +255,9 @@ func (s *Service) sync(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID) er
 			return err
 		}
 	}
+	if st.Apple != "" && s.Apple != nil {
+		return s.syncApple(ctx, conn, ws, st.Apple)
+	}
 	if st.Subscription == "" || ended(st.Status) {
 		return nil
 	}
@@ -265,8 +269,9 @@ func (s *Service) sync(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID) er
 }
 
 // Cancel ends everything the workspace could still pay for, then runs then
-// before anyone can buy again.
-func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, then func(context.Context) error) error {
+// before anyone can buy again. We can't cancel an Apple subscription, so
+// unless keepApple says the owner knows, a plan Apple still renews refuses.
+func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, keepApple bool, then func(context.Context) error) error {
 	return s.locked(ctx, ws, func(conn *pgxpool.Conn) error {
 		if err := s.closeOpen(ctx, conn, ws); err != nil {
 			return err
@@ -274,6 +279,22 @@ func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, then func(context.Co
 		st, _, err := s.state(ctx, conn, ws)
 		if err != nil {
 			return err
+		}
+		// The saved row may be stale about auto-renew, so ask Apple.
+		if st.Apple != "" && s.Apple != nil && !keepApple && plan.Live(st.Status) {
+			sub, err := s.Apple.subscription(ctx, st.Apple)
+			switch {
+			case errors.Is(err, ErrAppleUnknown):
+				if st.CancelAt == nil {
+					return ErrAppleRenews // can't tell, so trust the saved plan
+				}
+			case err != nil:
+				return err
+			case sub.Workspace != uuid.Nil && sub.Workspace != ws:
+				// it pays for another lab now
+			case sub.AutoRenew && appleLive(sub):
+				return ErrAppleRenews
+			}
 		}
 		if st.Subscription != "" && !ended(st.Status) {
 			sub, err := s.subscription(ctx, st.Subscription)
@@ -476,6 +497,14 @@ func (s *Service) saveSubscription(ctx context.Context, conn *pgxpool.Conn, ws u
 				return refuse("the workspace is on Enterprise")
 			}
 			return nil
+		}
+		if st.Apple != "" {
+			if !live {
+				return nil // an old one that ended
+			}
+			if plan.Live(st.Status) {
+				return refuse("the workspace has a live Apple plan")
+			}
 		}
 		if st.Subscription != "" && st.Subscription != sub.ID {
 			if !live {
