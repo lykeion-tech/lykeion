@@ -48,6 +48,7 @@ type Fake struct {
 	keys     map[string][2]string // idempotency key: form, session id
 	requests []Request
 	down     bool
+	noFlows  bool
 	lose     int
 	n        int
 }
@@ -74,6 +75,10 @@ func New(t *testing.T) *Fake {
 		f.sub(w, r.PathValue("id"))
 	})
 	mux.HandleFunc("POST /v1/billing_portal/sessions", func(w http.ResponseWriter, r *http.Request) {
+		if f.noFlows && r.PostForm.Get("flow_data[type]") != "" {
+			refuse(w, 400, "resource_missing")
+			return
+		}
 		answer(w, map[string]any{"id": "bps_1", "object": "billing_portal.session", "url": "https://billing.stripe.test/" + r.PostForm.Get("customer")})
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +207,10 @@ func (f *Fake) Expire(session string) {
 
 // SetDown makes every request fail, or work again.
 func (f *Fake) SetDown(down bool) { f.mu.Lock(); f.down = down; f.mu.Unlock() }
+
+// RefuseFlows makes the billing page refuse deep links, as a portal
+// configuration without that feature does.
+func (f *Fake) RefuseFlows(refuse bool) { f.mu.Lock(); f.noFlows = refuse; f.mu.Unlock() }
 
 // LoseAnswers drops the connection after the next n sessions are created.
 func (f *Fake) LoseAnswers(n int) { f.mu.Lock(); f.lose = n; f.mu.Unlock() }

@@ -274,28 +274,41 @@ it.each([
   'shows an owner their plan: %s',
   async (_name, plan, shown, hidden) => {
     const { root } = await mount(PlanPanel, plan);
-    expect(buttons(root)).toEqual(['Manage billing']);
+    expect(buttons(root)).toEqual(
+      plan.cancel_at
+        ? ['Adjust plan', 'Update', 'View invoices']
+        : ['Adjust plan', 'Update', 'View invoices', 'Cancel plan'],
+    );
     for (const t of shown) expect(textOf(root)).toContain(t);
-    for (const t of [...hidden, 'An owner can change the plan.'])
+    for (const t of [...hidden, 'Only owners can change the plan'])
       expect(textOf(root)).not.toContain(t);
   },
 );
 
-it('opens Stripe billing for an owner', async () => {
+it.each([
+  ['Adjust plan', { flow: 'plan' }],
+  ['Update', { flow: 'payment' }],
+  ['View invoices', undefined],
+  ['Cancel plan', { flow: 'cancel' }],
+])('opens Stripe billing for an owner: %s', async (label, body) => {
   const { root } = await mount(PlanPanel, lab);
   respond = (c) =>
     c.method === 'POST' ? Response.json({ url: 'https://billing.stripe.com/p/1' }) : undefined;
-  await click(root, 'Manage billing');
-  expect(posts()).toEqual([
-    { method: 'POST', path: '/api/workspaces/w/plan/portal', body: undefined },
-  ]);
+  await click(root, label);
+  expect(posts()).toEqual([{ method: 'POST', path: '/api/workspaces/w/plan/portal', body }]);
   expect(visited).toEqual(['https://billing.stripe.com/p/1']);
 });
 
-it('shows Enterprise people and no buttons', async () => {
+it('tells an owner how long the plan lasts after cancelling', async () => {
+  const { root } = await mount(PlanPanel, lab);
+  expect(textOf(root)).toContain('keeps Lab until 10 January 2027, then moves to Researcher');
+});
+
+it('shows Enterprise people and a way to reach us', async () => {
   const { root } = await mount(PlanPanel, { ...base, plan: 'enterprise', seats: 25, members: 12 });
   expect(textOf(root)).toContain('Enterprise');
   expect(textOf(root)).toContain('12 of 25 people');
+  expect(textOf(root)).toContain('Contact us');
   expect(textOf(root)).not.toContain('$');
   expect(buttons(root)).toEqual([]);
 });
@@ -305,8 +318,21 @@ it.each(['admin', 'member'])('shows an %s the plan without prices or buttons', a
     base,
     { ...lab, status: undefined, period: undefined, period_end: undefined },
   ]) {
-    const { root } = await mount(PlanPanel, plan, { role });
-    expect(textOf(root)).toContain('An owner can change the plan.');
+    const { root } = await mount(PlanPanel, plan, {
+      role,
+      respond: (c) =>
+        c.path.endsWith('/members')
+          ? Response.json([
+              { user_id: 'o', name: 'Ada Lovelace', email: 'ada@lab.test', role: 'owner' },
+              { user_id: 'm', name: 'Bo', email: 'bo@lab.test', role: 'member' },
+            ])
+          : undefined,
+    });
+    await vi.waitFor(() =>
+      expect(textOf(root)).toContain('Only owners can change the plan: Ada Lovelace.'),
+    );
+    expect(textOf(root)).not.toContain('Bo');
+    expect(textOf(root)).not.toContain('renews');
     expect(textOf(root)).not.toContain('$');
     expect(buttons(root)).toEqual([]);
   }
@@ -601,15 +627,13 @@ it('tells a member whether included Jev is on, without a switch', async () => {
   }
 });
 
-it('says on API Tokens that no key is needed while included Jev is on', async () => {
-  const says = 'Jev is on in this workspace.';
+it('hides the TypeSafe key on API Tokens when the plan includes Jev', async () => {
   for (const [plan, shown] of [
-    [jevOn, true],
+    [jevOn, false],
     [withJev, false],
-    [{ on: false } as const, false],
+    [{ on: false } as const, true],
   ] as const) {
     const { root } = await mount(SettingsView, plan, { props: { section: 'tokens' } });
-    expect(textOf(root)).toContain('TypeSafe key');
-    expect(textOf(root).includes(says)).toBe(shown);
+    expect(textOf(root).includes('TypeSafe key')).toBe(shown);
   }
 });

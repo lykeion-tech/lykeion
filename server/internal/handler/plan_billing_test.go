@@ -103,6 +103,15 @@ func TestPlanRoles(t *testing.T) {
 	if code := s.call(t, "POST", page+"/portal", l.jwt, "", nil, &link); code != 200 || link.URL == "" {
 		t.Errorf("portal: %d %+v", code, link)
 	}
+	if code := s.call(t, "POST", page+"/portal", l.jwt, "", map[string]string{"flow": "cancel"}, &link); code != 200 || link.URL == "" {
+		t.Errorf("portal at a step: %d %+v", code, link)
+	}
+	if code := s.call(t, "POST", page+"/portal", l.jwt, "", map[string]any{"flow": 1}, nil); code != 400 {
+		t.Errorf("portal with a bad flow: %d", code)
+	}
+	if code := s.call(t, "POST", page+"/portal", l.jwt, "", map[string]string{"flow": "invoices"}, nil); code != 400 {
+		t.Errorf("portal with an unknown flow: %d", code)
+	}
 }
 
 func TestPlanOff(t *testing.T) {

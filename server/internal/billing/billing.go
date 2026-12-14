@@ -315,8 +315,9 @@ func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, keepApple bool, then
 	})
 }
 
-// Portal returns the address of Stripe's page for managing the plan.
-func (s *Service) Portal(ctx context.Context, ws uuid.UUID) (string, error) {
+// Portal returns the address of Stripe's page for managing the plan, opened
+// at flow's step when Stripe allows it (see portalFlow).
+func (s *Service) Portal(ctx context.Context, ws uuid.UUID, flow string) (string, error) {
 	s.init()
 	var st plan.State
 	if err := s.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) (err error) {
@@ -328,11 +329,46 @@ func (s *Service) Portal(ctx context.Context, ws uuid.UUID) (string, error) {
 	if st.Customer == "" {
 		return "", ErrNoCustomer
 	}
-	url, err := s.portal(ctx, st.Customer, s.PublicURL+"/app/#/settings?tab=plan")
+	back := s.PublicURL + "/app/#/settings?tab=plan"
+	if data := portalFlow(flow, st.Subscription, back); data != nil {
+		url, err := s.portal(ctx, st.Customer, back, data)
+		var refused *stripe.Error
+		if err == nil {
+			return url, nil
+		} else if !errors.As(err, &refused) || refused.HTTPStatusCode != 400 {
+			return "", s.failed(ws, "open billing page at "+flow, err)
+		}
+		// A portal configuration without the feature refuses the step: the
+		// home page still has everything, so the click never dead-ends.
+		slog.Info("Stripe billing page refused a step; opening its home", "flow", flow, "workspace", ws, "code", refused.Code)
+	}
+	url, err := s.portal(ctx, st.Customer, back, nil)
 	if err != nil {
 		return "", s.failed(ws, "open billing page", err)
 	}
 	return url, nil
+}
+
+// portalFlow is the step of Stripe's billing page a settings button opens:
+// "plan", "payment" or "cancel". Anything else, or a step that needs a
+// subscription the workspace has not got, opens the home page.
+func portalFlow(flow, subscription, back string) *stripe.BillingPortalSessionCreateFlowDataParams {
+	done := &stripe.BillingPortalSessionCreateFlowDataAfterCompletionParams{Type: stripe.String("redirect"),
+		Redirect: &stripe.BillingPortalSessionCreateFlowDataAfterCompletionRedirectParams{ReturnURL: &back}}
+	data := &stripe.BillingPortalSessionCreateFlowDataParams{AfterCompletion: done}
+	switch {
+	case flow == "payment":
+		data.Type = stripe.String("payment_method_update")
+	case flow == "plan" && subscription != "":
+		data.Type = stripe.String("subscription_update")
+		data.SubscriptionUpdate = &stripe.BillingPortalSessionCreateFlowDataSubscriptionUpdateParams{Subscription: &subscription}
+	case flow == "cancel" && subscription != "":
+		data.Type = stripe.String("subscription_cancel")
+		data.SubscriptionCancel = &stripe.BillingPortalSessionCreateFlowDataSubscriptionCancelParams{Subscription: &subscription}
+	default:
+		return nil
+	}
+	return data
 }
 
 // Event handles one notification from Stripe. An error asks Stripe to send it

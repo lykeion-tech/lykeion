@@ -83,7 +83,7 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole('region', { name: 'Billing' })).toContainText(
       '8 of 10 people · renews 10 January 2027',
     );
-    await tabTo(page, 'Manage billing');
+    await tabTo(page, 'Adjust plan');
     expect(await fits(page)).toBe(true);
     await page.screenshot({ path: `test-results/plan/lab-${width}.png` });
   });
@@ -143,7 +143,7 @@ for (const width of [1280, 390]) {
       });
     }
     await page.getByRole('link', { name: 'See plans' }).press('Enter');
-    await expect(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Adjust plan' })).toBeVisible();
   });
 
   test(`inviting into a full workspace explains why at ${width}px`, async ({ page }) => {

@@ -550,17 +550,58 @@ func TestCancelWithoutPurchaseNeedsNoStripe(t *testing.T) {
 
 func TestPortal(t *testing.T) {
 	l := setup(t)
-	if _, err := l.Portal(t.Context(), l.ws); !errors.Is(err, ErrNoCustomer) {
+	if _, err := l.Portal(t.Context(), l.ws, ""); !errors.Is(err, ErrNoCustomer) {
 		t.Errorf("before buying: %v", err)
 	}
 	l.buy(plan.Lab, "month")
 	l.fake.Requests()
-	url, err := l.Portal(t.Context(), l.ws)
+	url, err := l.Portal(t.Context(), l.ws, "")
 	if err != nil || url != "https://billing.stripe.test/"+l.state(l.ws).Customer {
 		t.Errorf("%q %v", url, err)
 	}
-	if r := l.fake.Requests()[0]; r.Form.Get("return_url") != "https://lab.test/app/#/settings?tab=plan" {
+	if r := l.fake.Requests()[0]; r.Form.Get("return_url") != "https://lab.test/app/#/settings?tab=plan" || r.Form.Has("flow_data[type]") {
 		t.Errorf("%v", r.Form)
+	}
+}
+
+func TestPortalOpensTheStep(t *testing.T) {
+	l := setup(t)
+	l.buy(plan.Lab, "month")
+	sub := l.state(l.ws).Subscription
+	for flow, want := range map[string]string{"plan": "subscription_update", "payment": "payment_method_update", "cancel": "subscription_cancel", "": ""} {
+		l.fake.Requests()
+		if _, err := l.Portal(t.Context(), l.ws, flow); err != nil {
+			t.Fatal(flow, err)
+		}
+		f := l.fake.Requests()[0].Form
+		if f.Get("flow_data[type]") != want {
+			t.Errorf("%s: %v", flow, f)
+		}
+		if want != "" && f.Get("flow_data[after_completion][redirect][return_url]") != "https://lab.test/app/#/settings?tab=plan" {
+			t.Errorf("%s: %v", flow, f)
+		}
+		if got := f.Get("flow_data[subscription_update][subscription]") + f.Get("flow_data[subscription_cancel][subscription]"); (flow == "plan" || flow == "cancel") && got != sub {
+			t.Errorf("%s: subscription %q", flow, got)
+		}
+	}
+	// A portal without the feature: the home page instead of an error.
+	l.fake.RefuseFlows(true)
+	l.fake.Requests()
+	url, err := l.Portal(t.Context(), l.ws, "cancel")
+	if err != nil || url == "" {
+		t.Fatalf("%q %v", url, err)
+	}
+	if r := l.fake.Requests(); len(r) != 2 || r[1].Form.Has("flow_data[type]") {
+		t.Errorf("%v", r)
+	}
+	// Stripe not answering is a failure, not a reason to try the home page.
+	l.fake.SetDown(true)
+	l.fake.Requests()
+	if _, err := l.Portal(t.Context(), l.ws, "cancel"); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("Stripe down: %v", err)
+	}
+	if r := l.fake.Requests(); len(r) > 1 && r[len(r)-1].Form.Get("flow_data[type]") == "" {
+		t.Errorf("tried the home page after Stripe failed: %v", r)
 	}
 }
 

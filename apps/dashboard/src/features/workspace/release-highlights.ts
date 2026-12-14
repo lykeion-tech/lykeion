@@ -20,6 +20,14 @@ const releases: Record<string, readonly Highlight[]> = {
       color: 'green',
       details: ['13 research apps', 'Sign in once per workspace', 'Switch off any time'],
     },
+    {
+      title: 'Manage billing in Settings',
+      description:
+        'Owners change the plan, update the card, download invoices or cancel under Settings, Billing; each button opens Stripe at that step. Everyone else sees the plan and who its owners are.',
+      icon: 'card',
+      color: 'blue',
+      details: ['Adjust plan', 'Invoices and card', 'Owners named'],
+    },
   ],
   '0.2.6': [
     {

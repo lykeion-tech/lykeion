@@ -10,6 +10,6 @@ const cards: Record<string, string[]> = {
   '0.2.3': ['Run on more agents'],
   '0.2.5': ['Run on Hermes Agent'],
   '0.2.6': ['Plans for your lab', 'Jev in the Lab plan'],
-  '0.2.7': ['Plugins for your research apps'],
+  '0.2.7': ['Plugins for your research apps', 'Manage billing in Settings'],
 };
 export const releaseCards = cards[version];

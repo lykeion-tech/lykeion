@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 import { api, ApiError } from '../../../api/client';
 import { keys } from '../../../api/keys';
-import { usePlan, useWorkspaces } from '../../../api/queries';
+import { useMembers, usePlan, useWorkspaces } from '../../../api/queries';
 import { workspaceId } from '../../../api/session';
 import type { Plan } from '../../../api/types';
 import Modal from '../../../ui/Modal.vue';
@@ -117,8 +117,9 @@ async function buy(id: string) {
     request = { plan: id, period: period.value, request_key: crypto.randomUUID() };
   follow((await act('checkout', request))?.url);
 }
-async function manage() {
-  follow((await act('portal'))?.url);
+// Opens Stripe's billing page at one step; without a step, its home page lists the invoices.
+async function manage(flow?: 'plan' | 'payment' | 'cancel') {
+  follow((await act('portal', flow && { flow }))?.url);
 }
 
 async function setJev(on: boolean) {
@@ -158,14 +159,18 @@ const people = computed(() => {
 const until = computed(() => {
   const at = plan.value?.cancel_at ?? plan.value?.period_end;
   if (!at) return '';
-  const day = new Date(at).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-  return ` · ${plan.value?.cancel_at ? 'ends' : 'renews'} ${day}`;
+  return ` · ${plan.value?.cancel_at ? 'ends' : 'renews'} ${day(at)}`;
 });
 const apple = computed(() => plan.value?.seller === 'apple');
+const members = useMembers();
+const owners = computed(() =>
+  (members.data.value ?? [])
+    .filter((m) => m.role === 'owner')
+    .map((m) => m.name || m.email)
+    .join(', '),
+);
+const day = (at: string) =>
+  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const paid = computed(() => {
   const id = plan.value?.plan;
   return id === 'group' || id === 'lab' ? id : undefined;
@@ -188,8 +193,7 @@ const paid = computed(() => {
             }}<template v-if="owner && apple && paid"> · Billed by Apple</template
             ><template v-else-if="owner && paid && plan.period">
               · {{ amount(paid, plan.period) }}</template
-            ><small>{{ people }}{{ owner ? until : '' }}</small
-            ><small v-if="!owner">An owner can change the plan.</small></span
+            ><small>{{ people }}{{ owner ? until : '' }}</small></span
           >
           <a
             v-if="owner && apple && paid"
@@ -204,10 +208,18 @@ const paid = computed(() => {
             type="button"
             class="button"
             :disabled="busy"
-            @click="manage"
+            @click="manage('plan')"
           >
-            Manage billing
+            Adjust plan
           </button>
+          <a
+            v-else-if="owner && plan.plan === 'enterprise'"
+            class="button"
+            href="https://app.lykeion.tech/contact-sales/"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Contact us</a
+          >
         </div>
         <div v-if="plan.jev.available" class="setting-row">
           <span
@@ -238,6 +250,55 @@ const paid = computed(() => {
           >
         </div>
       </div>
+      <p v-if="!owner" class="plan-note">
+        Only owners can change the plan<template v-if="owners">: {{ owners }}</template
+        >.
+      </p>
+      <template v-if="owner && paid && !apple">
+        <h3 class="plan-heading">Payment</h3>
+        <div class="setting-box">
+          <div class="setting-row">
+            <span
+              >Payment method<small>The card and billing address used for renewals.</small></span
+            >
+            <button type="button" class="button" :disabled="busy" @click="manage('payment')">
+              Update
+            </button>
+          </div>
+          <div class="setting-row">
+            <span>Invoices<small>Download past invoices and receipts.</small></span>
+            <button type="button" class="button" :disabled="busy" @click="manage()">
+              View invoices
+            </button>
+          </div>
+        </div>
+        <template v-if="!plan.cancel_at">
+          <h3 class="plan-heading">Cancellation</h3>
+          <div class="setting-box">
+            <div class="setting-row">
+              <span
+                >Cancel plan<small
+                  >The workspace keeps {{ names[paid] }}
+                  {{
+                    plan.period_end
+                      ? `until ${day(plan.period_end)}`
+                      : 'until the paid period ends'
+                  }}, then moves to Researcher.</small
+                ></span
+              >
+              <button
+                type="button"
+                class="button danger-text"
+                aria-label="Cancel plan"
+                :disabled="busy"
+                @click="manage('cancel')"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </template>
+      </template>
       <template v-if="offered">
         <fieldset class="plan-period">
           <legend>Billing period</legend>
@@ -444,6 +505,15 @@ const paid = computed(() => {
 }
 .plan-offer .button {
   margin-top: 16px;
+}
+.plan-heading {
+  margin: 32px 2px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.danger-text {
+  color: var(--error-text);
 }
 .plan-note {
   margin: 12px 2px;
