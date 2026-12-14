@@ -175,7 +175,8 @@ func (h *H) planPortal(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Flow string `json:"flow"`
 	}
-	if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
+	if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) ||
+		in.Flow != "" && in.Flow != "plan" && in.Flow != "payment" && in.Flow != "cancel" {
 		writeErr(w, 400, "flow must be plan, payment or cancel")
 		return
 	}

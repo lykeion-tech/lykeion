@@ -332,12 +332,15 @@ func (s *Service) Portal(ctx context.Context, ws uuid.UUID, flow string) (string
 	back := s.PublicURL + "/app/#/settings?tab=plan"
 	if data := portalFlow(flow, st.Subscription, back); data != nil {
 		url, err := s.portal(ctx, st.Customer, back, data)
+		var refused *stripe.Error
 		if err == nil {
 			return url, nil
+		} else if !errors.As(err, &refused) || refused.HTTPStatusCode != 400 {
+			return "", s.failed(ws, "open billing page at "+flow, err)
 		}
 		// A portal configuration without the feature refuses the step: the
 		// home page still has everything, so the click never dead-ends.
-		_ = s.failed(ws, "open billing page at "+flow, err)
+		slog.Info("Stripe billing page refused a step; opening its home", "flow", flow, "workspace", ws, "code", refused.Code)
 	}
 	url, err := s.portal(ctx, st.Customer, back, nil)
 	if err != nil {

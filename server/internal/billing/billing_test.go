@@ -568,7 +568,7 @@ func TestPortalOpensTheStep(t *testing.T) {
 	l := setup(t)
 	l.buy(plan.Lab, "month")
 	sub := l.state(l.ws).Subscription
-	for flow, want := range map[string]string{"plan": "subscription_update", "payment": "payment_method_update", "cancel": "subscription_cancel", "invoices": ""} {
+	for flow, want := range map[string]string{"plan": "subscription_update", "payment": "payment_method_update", "cancel": "subscription_cancel", "": ""} {
 		l.fake.Requests()
 		if _, err := l.Portal(t.Context(), l.ws, flow); err != nil {
 			t.Fatal(flow, err)
@@ -593,6 +593,15 @@ func TestPortalOpensTheStep(t *testing.T) {
 	}
 	if r := l.fake.Requests(); len(r) != 2 || r[1].Form.Has("flow_data[type]") {
 		t.Errorf("%v", r)
+	}
+	// Stripe not answering is a failure, not a reason to try the home page.
+	l.fake.SetDown(true)
+	l.fake.Requests()
+	if _, err := l.Portal(t.Context(), l.ws, "cancel"); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("Stripe down: %v", err)
+	}
+	if r := l.fake.Requests(); len(r) > 1 && r[len(r)-1].Form.Get("flow_data[type]") == "" {
+		t.Errorf("tried the home page after Stripe failed: %v", r)
 	}
 }
 
