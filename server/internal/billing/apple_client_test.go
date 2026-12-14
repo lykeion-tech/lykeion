@@ -88,6 +88,20 @@ func TestAppleSandboxWhenProductionRefuses(t *testing.T) {
 	}
 }
 
+// A production 401 says nothing about a production purchase: the sandbox's 404
+// must stay transient, or callers release paying labs' plans.
+func TestAppleProductionRefusedSandboxUnknown(t *testing.T) {
+	a, f := newApple(t)
+	id := f.Subscribe(labYearly, "")
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }))
+	t.Cleanup(refuses.Close)
+	a.Production = refuses.URL
+	_, err := a.subscription(t.Context(), id)
+	if !errors.Is(err, ErrAppleUnavailable) || errors.Is(err, ErrAppleUnknown) {
+		t.Errorf("want unavailable, got %v", err)
+	}
+}
+
 // Notifications must come from Apple's root. The real one is built in.
 func TestAppleRoot(t *testing.T) {
 	a, f := newApple(t)
