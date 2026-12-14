@@ -30,6 +30,8 @@ type demoFixture struct {
 	OwnerID     uuid.UUID `json:"owner_id"`
 	AgentID     uuid.UUID `json:"agent_id"`
 	RuntimeID   uuid.UUID `json:"runtime_id"`
+	// Studies are the board's demo studies in demoStudies order; the first is StudyID.
+	Studies []uuid.UUID `json:"studies"`
 }
 
 type demoStage struct {
@@ -67,22 +69,50 @@ func demoStages() []demoStage {
 	}
 }
 
-// demoBeats are the steps the recorder plays: each stage starts, then finishes.
-func demoBeats() []string {
-	var beats []string
-	for _, s := range demoStages() {
-		beats = append(beats, s.Column+":start", s.Column+":finish")
-	}
-	return beats
+// demoStudy is one study on the demo board and the stages it works through
+// on camera. Only the hero study starts idle; the others are already working
+// in their first stage when the video starts.
+type demoStudy struct {
+	Title, Question string
+	Stages          []demoStage
 }
 
-type demoStatic struct{ title, question, column string }
+func demoStudies() []demoStudy {
+	return []demoStudy{
+		{"How does tree shade change street temperatures?", demoQuestion, demoStages()},
+		{"Which controls matter in urban air quality comparisons?", "Sketch a DEMO evidence map for roadside versus background particulate comparisons.", []demoStage{
+			{Column: board.Grounding, Working: "Listing what a fair roadside comparison has to hold fixed.",
+				Answer: "## Evidence map\n\nHold fixed: distance to the kerb, sampling height, hour and wind direction. DEMO study: no external sources."},
+			{Column: board.Hypotheses, Working: "Framing the comparison as a prediction."}}},
+		{"Does reflective paving cool nearby sidewalks?", "Propose a testable DEMO hypothesis and one competing explanation for a field study.", []demoStage{
+			{Column: board.Hypotheses, Working: "Weighing albedo against shading as the cause.",
+				Answer: "## Hypotheses\n\n**H1.** Reflective paving lowers sidewalk surface temperature by 4–7 °C at 14:00.\n\n**Rival.** Nearby shade, not the coating, explains the drop."},
+			{Column: board.Experimentation, Working: "Running the paired comparison on synthetic readings."}}},
+		{"How sensitive is trail erosion to rainfall intensity?", "Run a DEMO dose-response comparison on synthetic rainfall and soil-loss data.", []demoStage{
+			{Column: board.Experimentation, Working: "Fitting soil loss against rainfall intensity.",
+				Answer: "## Results\n\nSoil loss rises about 1.6× per doubling of intensity on the synthetic plots."},
+			{Column: board.Validation, Working: "Checking the slope on plots the fit never saw."}}},
+		{"Does a cooling estimate survive a held-out block?", "Re-check a DEMO cooling estimate on data the first analysis never saw.", []demoStage{
+			{Column: board.Validation, Working: "Re-running the estimate on the held-out block.",
+				Answer: "## Validation\n\nThe held-out block reproduces the estimate within its interval. Verdict: it holds."}}},
+	}
+}
 
-var demoStatics = []demoStatic{
-	{"Which controls matter in urban air quality comparisons?", "Sketch a DEMO evidence map for roadside versus background particulate comparisons.", board.Grounding},
-	{"Does reflective paving cool nearby sidewalks?", "Propose a testable DEMO hypothesis and one competing explanation for a field study.", board.Hypotheses},
-	{"How sensitive is trail erosion to rainfall intensity?", "Run a DEMO dose-response comparison on synthetic rainfall and soil-loss data.", board.Experimentation},
-	{"Does a cooling estimate survive a held-out block?", "Re-check a DEMO cooling estimate on data the first analysis never saw.", board.Validation},
+// demoBeat starts or finishes one stage of one study.
+type demoBeat struct {
+	Study, Stage int
+	Finish       bool
+}
+
+// demoBeats are the steps the recorder plays, in order: the board stays busy
+// while the hero study (study 0) goes from Grounding to done.
+func demoBeats() []demoBeat {
+	return []demoBeat{
+		{0, 0, false}, {2, 0, true}, {2, 1, false}, {4, 0, true},
+		{0, 0, true}, {0, 1, false}, {1, 0, true}, {1, 1, false},
+		{3, 0, true}, {3, 1, false}, {0, 1, true}, {0, 2, false},
+		{0, 2, true}, {0, 3, false}, {0, 3, true},
+	}
 }
 
 func seedDemoLab(ctx context.Context, st *store.Store) (demoFixture, error) {
@@ -127,19 +157,23 @@ func seedDemoLab(ctx context.Context, st *store.Store) (demoFixture, error) {
 			}
 			return c, tx.Emit(ctx, "card.created", &c.ID, store.User(u.ID), map[string]any{"number": c.Number, "title": c.Title})
 		}
-		for _, s := range demoStatics {
-			c, err := card(s.title, s.question, s.column)
+		// Supporting studies first, so the hero study sits on top of Grounding.
+		studies := demoStudies()
+		ids := make([]uuid.UUID, len(studies))
+		for i := len(studies) - 1; i >= 1; i-- {
+			d := studies[i]
+			c, err := card(d.Title, d.Question, d.Stages[0].Column)
 			if err != nil {
 				return err
 			}
-			b := board.FromCard(c)
-			b.Column, b.State, b.Round = s.column, board.Working, 1
-			if err := tx.Q.SaveCardBoard(ctx, b.Params(c.ID, ws)); err != nil {
+			ids[i] = c.ID
+			if err := demoStart(ctx, tx, f, c, d.Stages[0]); err != nil {
 				return err
 			}
 		}
-		// Created last, so it sits on top of Grounding.
-		c, err := card("How does tree shade change street temperatures?", demoQuestion, board.Grounding)
+		c, err := card(studies[0].Title, studies[0].Question, board.Grounding)
+		ids[0] = c.ID
+		f.Studies = ids
 		f.StudyID = c.ID
 		return err
 	})
@@ -148,21 +182,23 @@ func seedDemoLab(ctx context.Context, st *store.Store) (demoFixture, error) {
 
 // demoStep plays one beat of demoBeats in its own transaction.
 func demoStep(ctx context.Context, st *store.Store, blobs storage.Local, f demoFixture, beat int) error {
-	stages := demoStages()
-	if beat < 0 || beat >= 2*len(stages) {
-		return fmt.Errorf("no beat %d: the demo has %d", beat, 2*len(stages))
+	beats := demoBeats()
+	if beat < 0 || beat >= len(beats) {
+		return fmt.Errorf("no beat %d: the demo has %d", beat, len(beats))
 	}
-	s, finish := stages[beat/2], beat%2 == 1
+	bt := beats[beat]
+	d := demoStudies()[bt.Study]
+	s := d.Stages[bt.Stage]
 	return st.InWorkspace(ctx, f.WorkspaceID, f.OwnerID, func(tx *store.Tx) error {
-		ws := f.WorkspaceID
-		c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: ws, ID: f.StudyID})
+		c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: f.WorkspaceID, ID: f.Studies[bt.Study]})
 		if err != nil {
 			return err
 		}
-		if !finish {
+		if !bt.Finish {
 			return demoStart(ctx, tx, f, c, s)
 		}
-		return demoFinish(ctx, tx, blobs, f, c, s, beat/2 == len(stages)-1)
+		last := bt.Stage == len(d.Stages)-1 && s.Column == board.Validation
+		return demoFinish(ctx, tx, blobs, f, c, s, last)
 	})
 }
 
@@ -173,7 +209,7 @@ func demoStart(ctx context.Context, tx *store.Tx, f demoFixture, c db.Card, s de
 	if err := tx.Q.SaveCardBoard(ctx, b.Params(c.ID, ws)); err != nil {
 		return err
 	}
-	if s.Column == board.Grounding {
+	if c.State != board.Working {
 		if err := tx.Emit(ctx, "card.started", &c.ID, store.User(f.OwnerID), map[string]any{"column": s.Column}); err != nil {
 			return err
 		}
@@ -227,6 +263,9 @@ func demoFinish(ctx context.Context, tx *store.Tx, blobs storage.Local, f demoFi
 		Type: "status", Tool: "lykeion.final_output", Content: final}); err != nil {
 		return err
 	}
+	if s.FileName == "" {
+		return demoSettle(ctx, tx, c, s, runID, last)
+	}
 	key := ws.String() + "/outputs/" + uuid.NewString()
 	if err := blobs.Put(ctx, key, bytes.NewReader([]byte(s.File)), int64(len(s.File))); err != nil {
 		return err
@@ -257,6 +296,12 @@ func demoFinish(ctx context.Context, tx *store.Tx, blobs storage.Local, f demoFi
 	if err := tx.Emit(ctx, "record.created", &c.ID, actor, map[string]any{"record_id": rec.ID, "kind": "output", "key": k, "role": "agent"}); err != nil {
 		return err
 	}
+	return demoSettle(ctx, tx, c, s, runID, last)
+}
+
+// demoSettle completes a stage's run and, after its last stage, the study.
+func demoSettle(ctx context.Context, tx *store.Tx, c db.Card, s demoStage, runID uuid.UUID, last bool) error {
+	ws := c.WorkspaceID
 	if err := tx.Q.FinishAgentRun(ctx, db.FinishAgentRunParams{WorkspaceID: ws, ID: runID, Status: "completed", CostUsd: 0.42, SessionID: "demo"}); err != nil {
 		return err
 	}

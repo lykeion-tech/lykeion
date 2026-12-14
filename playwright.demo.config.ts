@@ -19,6 +19,8 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${rendererPort}`,
     browserName: 'chromium',
+    // Full Chromium in new headless mode: its screencast keeps the 2x device scale.
+    channel: 'chromium',
     viewport: { width: 1440, height: 900 },
     colorScheme: 'light',
   },

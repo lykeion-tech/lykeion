@@ -10,8 +10,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"lykeion/server/internal/board"
 	"lykeion/server/internal/storage"
 	"lykeion/server/internal/store"
@@ -21,7 +19,7 @@ import (
 
 // TestDemoDirectorWalksTheStudy plays every beat of the hero demo and checks
 // the study ends done with one completed run and one output per stage, while
-// the board's other studies never move.
+// each supporting study, already working when the video starts, advances once.
 func TestDemoDirectorWalksTheStudy(t *testing.T) {
 	env := testutil.Setup(t)
 	st := &store.Store{Pool: env.App}
@@ -29,7 +27,10 @@ func TestDemoDirectorWalksTheStudy(t *testing.T) {
 	blobs := storage.Local{Dir: t.TempDir()}
 	f, err := seedDemoLab(ctx, st)
 	must(t, err)
-	before := demoColumns(t, ctx, st, f)
+	running := demoRunning(t, ctx, st, f)
+	if len(running) != 4 {
+		t.Fatalf("%d supporting studies have a running agent at the start, want 4", len(running))
+	}
 	for beat := range demoBeats() {
 		must(t, demoStep(ctx, st, blobs, f, beat))
 	}
@@ -68,10 +69,17 @@ func TestDemoDirectorWalksTheStudy(t *testing.T) {
 		return nil
 	})
 	must(t, err)
-	after := demoColumns(t, ctx, st, f)
-	for id, col := range before {
-		if id != f.StudyID && after[id] != col {
-			t.Errorf("static study %s moved from %s to %s", id, col, after[id])
+	want := map[string]string{
+		"Which controls matter in urban air quality comparisons?": "hypotheses/working",
+		"Does reflective paving cool nearby sidewalks?":           "experimentation/working",
+		"How sensitive is trail erosion to rainfall intensity?":   "validation/working",
+		"Does a cooling estimate survive a held-out block?":       "validation/done",
+		"How does tree shade change street temperatures?":         "validation/done",
+	}
+	got := demoColumns(t, ctx, st, f)
+	for title, end := range want {
+		if got[title] != end {
+			t.Errorf("%q ended %q, want %q", title, got[title], end)
 		}
 	}
 }
@@ -80,20 +88,42 @@ func demoCardParams(f demoFixture) db.GetCardParams {
 	return db.GetCardParams{WorkspaceID: f.WorkspaceID, ID: f.StudyID}
 }
 
-func demoColumns(t *testing.T, ctx context.Context, st *store.Store, f demoFixture) map[uuid.UUID]string {
+func demoColumns(t *testing.T, ctx context.Context, st *store.Store, f demoFixture) map[string]string {
 	t.Helper()
-	cols := map[uuid.UUID]string{}
+	cols := map[string]string{}
 	must(t, st.InWorkspace(ctx, f.WorkspaceID, f.OwnerID, func(tx *store.Tx) error {
 		cards, err := tx.Q.ListCards(ctx, f.WorkspaceID)
 		for _, c := range cards {
-			cols[c.ID] = c.BoardColumn + "/" + c.State
+			cols[c.Title] = c.BoardColumn + "/" + c.State
 		}
 		return err
 	}))
-	if len(cols) < 4 {
-		t.Fatalf("demo board has %d studies, want the hero study and at least 3 others", len(cols))
-	}
 	return cols
+}
+
+// demoRunning names the studies whose agent is running.
+func demoRunning(t *testing.T, ctx context.Context, st *store.Store, f demoFixture) []string {
+	t.Helper()
+	var titles []string
+	must(t, st.InWorkspace(ctx, f.WorkspaceID, f.OwnerID, func(tx *store.Tx) error {
+		cards, err := tx.Q.ListCards(ctx, f.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		for _, c := range cards {
+			runs, err := tx.Q.CardAgentRuns(ctx, db.CardAgentRunsParams{WorkspaceID: f.WorkspaceID, CardID: &c.ID})
+			if err != nil {
+				return err
+			}
+			for _, r := range runs {
+				if r.Status == "running" {
+					titles = append(titles, c.Title)
+				}
+			}
+		}
+		return nil
+	}))
+	return titles
 }
 
 func demoStageCounts(t *testing.T, ctx context.Context, tx *store.Tx, f demoFixture, stage string) (runs, outputs int) {
