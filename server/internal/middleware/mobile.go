@@ -21,6 +21,9 @@ var mobileRoutes = func() chi.Router {
 	for _, path := range []string{"/api/me", "/api/workspaces", "/api/researches", "/api/agents", "/api/teams", "/api/study-proposals", "/api/study-runs", "/api/study-runs/{card}/{stage}/{round}", "/api/study-runs/{card}/{stage}/{round}/outputs/{output}", "/api/mobile/study-suggestions", "/api/decisions/count", "/api/mobile/availability"} {
 		r.Method(http.MethodGet, path, http.NotFoundHandler())
 	}
+	r.Get("/api/workspaces/{id}/plan", http.NotFound)
+	r.Post("/api/workspaces/{id}/plan/apple/prepare", http.NotFound)
+	r.Post("/api/workspaces/{id}/plan/apple", http.NotFound)
 	r.Get("/api/mobile/machines", http.NotFound)
 	r.Patch("/api/mobile/machines/{id}/name", http.NotFound)
 	r.Get("/api/mobile/studies", http.NotFound)

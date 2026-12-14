@@ -46,6 +46,7 @@ func NewRouter(h *H) http.Handler {
 	r.With(hiddenServiceCredential, middleware.Auth(h.Store, h.JWT), personalOnly).Get("/api/daemon/runs/{run}/services/{id}", h.daemonService)
 	r.Post("/api/webhooks/github", h.githubWebhook)
 	r.Post("/api/webhooks/stripe", h.stripeWebhook)
+	r.Post("/api/webhooks/apple", h.appleWebhook)
 	r.Post("/api/webhooks/autoresearch/{token}", h.autoresearchWebhook)
 	r.Get("/api/github/setup", h.setupGitHub)
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
@@ -270,6 +271,8 @@ func NewRouter(h *H) http.Handler {
 			r.Post("/plan/checkout", h.planCheckout)
 			r.Post("/plan/portal", h.planPortal)
 			r.Post("/plan/refresh", h.planRefresh)
+			r.Post("/plan/apple/prepare", h.planApplePrepare)
+			r.Post("/plan/apple", h.planAppleSubmit)
 			r.Put("/plan/jev", h.planSetJev)
 			r.Delete("/", h.deleteWorkspace)
 			r.Group(func(r chi.Router) {

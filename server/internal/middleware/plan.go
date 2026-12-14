@@ -37,9 +37,11 @@ var readOnlyRoutes = routes(
 )
 
 // phoneRoutes are the phone requests that belong to the person, not to the
-// workspace the phone has open.
+// workspace the phone has open, and the plan routes a lab on Researcher needs
+// to buy its first plan.
 var phoneRoutes = routes("GET /api/me", "PATCH /api/me", "GET /api/me/*", "PUT /api/me/*",
-	"GET /api/workspaces", "POST /api/workspaces", "DELETE /api/mobile/devices/{token}")
+	"GET /api/workspaces", "POST /api/workspaces", "DELETE /api/mobile/devices/{token}",
+	"GET /api/workspaces/{id}/plan", "POST /api/workspaces/{id}/plan/apple/prepare", "POST /api/workspaces/{id}/plan/apple")
 
 func routes(list ...string) func(*http.Request) bool {
 	r := chi.NewRouter()

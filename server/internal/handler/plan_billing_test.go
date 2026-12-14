@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -66,7 +69,7 @@ func TestPlanRoles(t *testing.T) {
 	for _, who := range []struct {
 		name, tok  string
 		read, post int
-	}{{"admin", admin, 200, 403}, {"member", member, 200, 403}, {"stranger", stranger, 404, 404}, {"run", run, 401, 401}, {"nobody", "", 401, 401}, {"phone", phone, 403, 403}} {
+	}{{"admin", admin, 200, 403}, {"member", member, 200, 403}, {"stranger", stranger, 404, 404}, {"run", run, 401, 401}, {"nobody", "", 401, 401}, {"phone", phone, 200, 403}} {
 		if code := s.call(t, "GET", page, who.tok, "", nil, nil); code != who.read {
 			t.Errorf("%s reads: %d, want %d", who.name, code, who.read)
 		}
@@ -85,7 +88,7 @@ func TestPlanRoles(t *testing.T) {
 	if code := s.call(t, "POST", page+"/refresh", l.jwt, "", nil, &out); code != 200 || out["plan"] != "lab" {
 		t.Fatalf("owner: %d %+v", code, out)
 	}
-	if out["status"] != "active" || out["period"] != "year" || out["period_end"] == nil {
+	if out["status"] != "active" || out["period"] != "year" || out["period_end"] == nil || out["seller"] != "stripe" {
 		t.Errorf("owner sees %+v", out)
 	}
 	for _, tok := range []string{member, admin} {
@@ -93,7 +96,7 @@ func TestPlanRoles(t *testing.T) {
 		if code := s.call(t, "GET", page, tok, "", nil, &out); code != 200 || out["plan"] != "lab" || out["members"] != 3.0 || out["seats"] != 10.0 {
 			t.Errorf("%d %+v", code, out)
 		}
-		for _, hidden := range []string{"status", "period", "period_end", "cancel_at"} {
+		for _, hidden := range []string{"status", "period", "period_end", "cancel_at", "seller"} {
 			if _, ok := out[hidden]; ok {
 				t.Errorf("%s shown to everyone", hidden)
 			}
@@ -271,5 +274,175 @@ func TestDeleteCancelsFirst(t *testing.T) {
 	}
 	if n := s.count(t, "SELECT count(*) FROM workspace WHERE id = $1", ws); n != 0 {
 		t.Error("the workspace is still there")
+	}
+}
+
+const labMonthly, groupYearly = "tech.lykeion.mobile.lab.monthly", "tech.lykeion.mobile.group.yearly"
+
+// sellsApple sells through a fake Apple as well as the fake Stripe.
+func (s *server) sellsApple(t *testing.T) (*billingtest.Fake, *billingtest.Apple) {
+	t.Helper()
+	fake := s.sells(t)
+	apple := billingtest.NewApple(t)
+	s.H.Billing.Apple = &billing.Apple{Key: apple.Key, KeyID: billingtest.AppleKeyID, IssuerID: billingtest.AppleIssuerID,
+		Production: apple.Production, Sandbox: apple.Sandbox}
+	return fake, apple
+}
+
+func (s *server) appleEvent(t *testing.T, body []byte) int {
+	t.Helper()
+	resp, err := http.Post(s.URL+"/api/webhooks/apple", "application/json", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestApplePlanRoutes(t *testing.T) {
+	l := newTeamLab(t, 0)
+	s, ws := l.s, l.ws
+	admin := s.member(t, l.jwt, ws, "admin@lab.test", "admin")
+	member := s.member(t, l.jwt, ws, "member@lab.test", "member")
+	stranger := s.signIn(t, "stranger@else.test")
+	phone := s.phone(t, "pi@lab.org")
+	_, apple := s.sellsApple(t)
+	page := "/api/workspaces/" + ws + "/plan/apple"
+	original := apple.Subscribe(labMonthly, ws)
+	for _, who := range []struct {
+		name, tok string
+		want      int
+	}{{"owner", l.jwt, 200}, {"phone", phone, 200}, {"admin", admin, 403}, {"member", member, 403}, {"stranger", stranger, 404}, {"nobody", "", 401}} {
+		var out map[string]any
+		if code := s.call(t, "POST", page+"/prepare", who.tok, "", nil, &out); code != who.want {
+			t.Errorf("%s prepares: %d, want %d", who.name, code, who.want)
+		} else if code == 200 && out["account_token"] != ws {
+			t.Errorf("%s: %+v", who.name, out)
+		}
+		out = nil
+		if code := s.call(t, "POST", page, who.tok, "", map[string]string{"transaction_id": original}, &out); code != who.want {
+			t.Errorf("%s submits: %d, want %d", who.name, code, who.want)
+		} else if code == 200 && (out["plan"] != "lab" || out["seller"] != "apple") {
+			t.Errorf("%s: %+v", who.name, out)
+		}
+	}
+	if code := s.call(t, "POST", page, l.jwt, "", map[string]string{}, nil); code != 400 {
+		t.Errorf("no transaction: %d", code)
+	}
+}
+
+func TestApplePlanErrors(t *testing.T) {
+	s := newServer(t)
+	tok, ws := s.planLab(t)
+	other := s.workspace(t, tok, "other-lab").ID
+	fake, apple := s.sellsApple(t)
+	page := "/api/workspaces/" + ws + "/plan/apple"
+	try := func(id string) (int, refusal) {
+		var out refusal
+		return s.call(t, "POST", page, tok, "", map[string]string{"transaction_id": id}, &out), out
+	}
+	if code, out := try(apple.Subscribe(labMonthly, other)); code != 409 || out.Code != "apple_other_lab" {
+		t.Errorf("another lab: %d %+v", code, out)
+	}
+	if code, out := try("424242"); code != 404 || out.Code != "apple_unknown" {
+		t.Errorf("unknown: %d %+v", code, out)
+	}
+	apple.SetDown(true)
+	if code, _ := try(apple.Subscribe(labMonthly, ws)); code != 503 {
+		t.Errorf("Apple down: %d", code)
+	}
+	apple.SetDown(false)
+	s.buy(t, fake, tok, ws, "group", "month")
+	var out refusal
+	if code := s.call(t, "POST", page+"/prepare", tok, "", nil, &out); code != 409 {
+		t.Errorf("prepare on Stripe's plan: %d", code)
+	}
+	s.call(t, "POST", "/api/workspaces/"+ws+"/plan/refresh", tok, "", nil, nil)
+	if code, out := try(apple.Subscribe(groupYearly, ws)); code != 409 || out.Code != "apple_refused" {
+		t.Errorf("Stripe's lab: %d %+v", code, out)
+	}
+}
+
+func TestPhoneOnAFreeLabCanBuy(t *testing.T) {
+	s := newServer(t)
+	_, ws := s.planLab(t)
+	phone := s.phone(t, "owner@lab.test")
+	_, apple := s.sellsApple(t)
+	page := "/api/workspaces/" + ws + "/plan"
+	if code := s.call(t, "GET", "/api/researches", phone, ws, nil, nil); code != 402 {
+		t.Fatalf("researches on Researcher: %d", code)
+	}
+	var out map[string]any
+	if code := s.call(t, "GET", page, phone, "", nil, &out); code != 200 || out["plan"] != "researcher" {
+		t.Fatalf("plan: %d %+v", code, out)
+	}
+	if code := s.call(t, "POST", page+"/apple/prepare", phone, "", nil, nil); code != 200 {
+		t.Fatalf("prepare: %d", code)
+	}
+	if code := s.call(t, "POST", page+"/apple", phone, "", map[string]string{"transaction_id": apple.Subscribe(labMonthly, ws)}, nil); code != 200 {
+		t.Fatalf("submit: %d", code)
+	}
+	if code := s.call(t, "GET", "/api/researches", phone, ws, nil, nil); code != 200 {
+		t.Errorf("researches on Lab: %d", code)
+	}
+	for _, action := range []string{"checkout", "portal", "refresh"} {
+		if code := s.call(t, "POST", page+"/"+action, phone, "", order("lab", "month"), nil); code != 403 {
+			t.Errorf("phone %s: %d", action, code)
+		}
+	}
+}
+
+func TestAppleWebhookRoute(t *testing.T) {
+	s := newServer(t)
+	tok, ws := s.planLab(t)
+	_, apple := s.sellsApple(t)
+	original := apple.Subscribe(labMonthly, ws)
+	if code := s.call(t, "POST", "/api/workspaces/"+ws+"/plan/apple", tok, "", map[string]string{"transaction_id": original}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	if code := s.appleEvent(t, apple.Notification(original)); code != 200 {
+		t.Errorf("good: %d", code)
+	}
+	apple.SetDown(true)
+	if code := s.appleEvent(t, apple.Notification(original)); code < 500 {
+		t.Errorf("Apple down: %d", code)
+	}
+	apple.SetDown(false)
+	if code := s.appleEvent(t, []byte(strings.Repeat("x", 1<<20+1))); code != 413 { // the body limit every POST has answers before the handler's own 400
+		t.Errorf("too big: %d", code)
+	}
+	unknown := func(i int) []byte {
+		part := func(v any) string {
+			raw, _ := json.Marshal(v)
+			return "eyJhbGciOiJFUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(raw) + ".c2ln"
+		}
+		body, _ := json.Marshal(map[string]string{"signedPayload": part(map[string]any{"data": map[string]any{
+			"signedTransactionInfo": part(map[string]any{"originalTransactionId": fmt.Sprint(7000 + i)})}})})
+		return body
+	}
+	for i := range 60 {
+		if code := s.appleEvent(t, unknown(i)); code != 200 {
+			t.Fatalf("unknown %d: %d", i, code)
+		}
+	}
+	if code := s.appleEvent(t, unknown(60)); code != 503 {
+		t.Errorf("61st unknown: %d", code)
+	}
+	if code := s.appleEvent(t, apple.Notification(original)); code != 200 {
+		t.Errorf("known after the limit: %d", code)
+	}
+}
+
+func TestAppleOff(t *testing.T) {
+	s := newServer(t)
+	tok, ws := s.planLab(t)
+	s.sells(t)
+	for _, path := range []string{"/prepare", ""} {
+		if code := s.call(t, "POST", "/api/workspaces/"+ws+"/plan/apple"+path, tok, "", map[string]string{"transaction_id": "1"}, nil); code != 404 {
+			t.Errorf("%q: %d", path, code)
+		}
+	}
+	if code := s.appleEvent(t, []byte("{}")); code != 404 {
+		t.Errorf("webhook: %d", code)
 	}
 }

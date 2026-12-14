@@ -22,9 +22,17 @@ var (
 	// ErrAppleTwice is an ErrAppleRefused.
 	ErrAppleTwice error = refused("Another Apple Account already pays for this lab's plan. Cancel the new subscription in your Apple Account and ask Apple for a refund.")
 
-	errAppleBusy  = errors.New("too many Apple notifications for subscriptions no lab holds")
-	errAppleMoved = errors.New("the Apple subscription moved to another lab meanwhile; try again")
+	errAppleBusy  error = retry("too many Apple notifications for subscriptions no lab holds")
+	errAppleMoved error = retry("the Apple subscription moved to another lab meanwhile; try again")
 )
+
+// retry is a failure that trying again may cure: an ErrAppleUnavailable with
+// its own words.
+type retry string
+
+func (e retry) Error() string { return string(e) }
+
+func (e retry) Is(target error) bool { return target == ErrAppleUnavailable }
 
 // refused is a refusal with its own words that is also ErrAppleRefused.
 type refused string
