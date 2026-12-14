@@ -37,6 +37,17 @@ func (q *Queries) AddMember(ctx context.Context, arg AddMemberParams) error {
 	return err
 }
 
+const countMembers = `-- name: CountMembers :one
+SELECT count(*) FROM member WHERE workspace_id = $1
+`
+
+func (q *Queries) CountMembers(ctx context.Context, workspaceID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countMembers, workspaceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOwners = `-- name: CountOwners :one
 SELECT count(*) FROM member WHERE workspace_id = $1 AND role = 'owner'
 `
@@ -380,6 +391,26 @@ func (q *Queries) LockWorkspaceForMutation(ctx context.Context, id uuid.UUID) (u
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const promoteLongestMember = `-- name: PromoteLongestMember :one
+UPDATE member t SET role = 'owner' WHERE t.workspace_id = $1 AND t.user_id = (
+  SELECT m.user_id FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id <> $2::uuid
+  ORDER BY m.created_at, m.user_id LIMIT 1)
+RETURNING t.user_id
+`
+
+type PromoteLongestMemberParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Departing   uuid.UUID `json:"departing"`
+}
+
+// The longest-standing member other than departing becomes an owner.
+func (q *Queries) PromoteLongestMember(ctx context.Context, arg PromoteLongestMemberParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, promoteLongestMember, arg.WorkspaceID, arg.Departing)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
 }
 
 const removeMember = `-- name: RemoveMember :execrows

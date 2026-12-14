@@ -100,6 +100,13 @@ that link opens the app. Accounts match by provider subject first, so a changed
 Google or Apple email still reaches the same account. Each sign-in logs a
 `sign_in` event with its method, outcome and reason, never tokens or emails.
 
+People delete their account with `DELETE /api/me`. Workspaces they are alone in
+are deleted, refusing with `409 plan_apple` while one has an Apple plan that
+renews unless `?apple=keep`; they leave the others, whose longest-standing
+member becomes owner if needed, and what they wrote there stays, credited to
+"Deleted user". Their sessions, tokens and machines stop at once, and the same
+email, Google or Apple account later signs up afresh.
+
 Optional phone notifications use `PUSH_PROVIDER=expo`. The server then sends
 alerts for gate sign-offs, decisions, blocked or finished studies, machines that
 stop a study, and completed autoresearch runs to phones registered through

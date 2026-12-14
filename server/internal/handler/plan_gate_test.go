@@ -26,7 +26,7 @@ var allowedWhileReadOnly = []string{
 	"POST /api/workspaces/{id}/plan/checkout", "POST /api/workspaces/{id}/plan/portal", "POST /api/workspaces/{id}/plan/refresh",
 	"POST /api/workspaces/{id}/plan/apple/prepare", "POST /api/workspaces/{id}/plan/apple",
 	"PUT /api/workspaces/{id}/plan/jev",
-	"PATCH /api/me", "PUT /api/me/research-profile", "PUT /api/me/research-profile/save", "POST /api/me/research-profile/publish",
+	"PATCH /api/me", "DELETE /api/me", "PUT /api/me/research-profile", "PUT /api/me/research-profile/save", "POST /api/me/research-profile/publish",
 	"PUT /api/me/typesafe-key", "DELETE /api/me/typesafe-key", "POST /api/cli-token", "POST /api/tokens", "DELETE /api/tokens/{id}",
 	"POST /api/feedback", "POST /daemon/storage", "POST /api/workspaces", "POST /api/invitations/{token}/accept",
 	"POST /api/decisions/{id}/read", "PUT /api/mobile/devices", "DELETE /api/mobile/devices/{token}",
@@ -77,6 +77,9 @@ func TestEveryWriteIsDecided(t *testing.T) {
 		seen[name] = true
 		if name == "DELETE /api/workspaces/{id}" {
 			return nil // tried last, below
+		}
+		if name == "DELETE /api/me" {
+			return nil // TestDeleteAccountFromAReadOnlyLab
 		}
 		path := strings.Replace(route, "/api/workspaces/{id}", "/api/workspaces/"+ws, 1)
 		path = param.ReplaceAllString(path, uuid.NewString())

@@ -215,8 +215,28 @@ func (h *H) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
 		planFail(w, r, err)
 		return
 	}
+	err := h.deleteLab(r, ws, r.URL.Query().Get("apple") == "keep", nil)
+	switch {
+	case errors.Is(err, billing.ErrUnavailable):
+		writeErr(w, 503, "The plan could not be cancelled, so the workspace was not deleted. Try again in a few minutes.")
+	case err != nil:
+		planFail(w, r, err)
+	default:
+		w.WriteHeader(204)
+	}
+}
+
+// deleteLab cancels the plan of ws, which the caller owns, then deletes it
+// and, once that commits, its files. keepApple means the owner knows Apple
+// goes on charging. guard, when given, runs first in the deleting transaction.
+func (h *H) deleteLab(r *http.Request, ws uuid.UUID, keepApple bool, guard func(*store.Tx) error) error {
 	remove := func(ctx context.Context) error {
 		return h.ownerTx(r, ws, func(tx *store.Tx) error {
+			if guard != nil {
+				if err := guard(tx); err != nil {
+					return err
+				}
+			}
 			if err := tx.Emit(ctx, "workspace.deleted", nil, store.User(user(r)), nil); err != nil {
 				return err
 			}
@@ -231,20 +251,10 @@ func (h *H) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
-	var err error
 	if h.Billing == nil {
-		err = remove(r.Context())
-	} else {
-		err = h.Billing.Cancel(r.Context(), ws, r.URL.Query().Get("apple") == "keep", remove)
+		return remove(r.Context())
 	}
-	switch {
-	case errors.Is(err, billing.ErrUnavailable):
-		writeErr(w, 503, "The plan could not be cancelled, so the workspace was not deleted. Try again in a few minutes.")
-	case err != nil:
-		planFail(w, r, err)
-	default:
-		w.WriteHeader(204)
-	}
+	return h.Billing.Cancel(r.Context(), ws, keepApple, remove)
 }
 
 func (h *H) listMembers(w http.ResponseWriter, r *http.Request) {
@@ -350,71 +360,95 @@ func (h *H) leave(w http.ResponseWriter, r *http.Request) {
 
 func (h *H) remove(w http.ResponseWriter, r *http.Request, target uuid.UUID) {
 	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
-		if _, err := tx.Q.LockWorkspaceExecution(r.Context(), ws); err != nil {
-			return err
-		}
-		if err := tx.Q.LockWorkspaceEvents(r.Context(), ws); err != nil {
-			return err
-		}
-		if err := keepAnOwner(r.Context(), tx, ws, target); err != nil {
-			return err
-		}
-		allowed, err := tx.Q.CoresearchDepart(r.Context(), target)
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return errProjectOwnerDeparture
-		}
-		if err := h.AgentRuns.RemoveMemberSharing(r.Context(), tx, user, target); err != nil {
-			return err
-		}
-		if _, err := tx.Q.RemoveMember(r.Context(), db.RemoveMemberParams{WorkspaceID: ws, UserID: target}); err != nil {
-			return err
-		}
-		cards, err := tx.Q.ClearDepartedMemberAssignees(r.Context(), db.ClearDepartedMemberAssigneesParams{WorkspaceID: ws, UserID: &target})
-		if err != nil {
-			return err
-		}
-		for _, c := range cards {
-			if err := tx.Emit(r.Context(), "card.properties_updated", &c.ID, store.User(user), map[string]any{
-				"fields": []string{"assignee_type", "assignee_id"}, "research_id": c.ResearchID, "previous_research_id": c.ResearchID,
-				"assignee_type": nil, "assignee_id": nil,
-			}); err != nil {
-				return err
-			}
-		}
-		projects, err := tx.Q.ClearDepartedMemberProjectLeads(r.Context(), db.ClearDepartedMemberProjectLeadsParams{WorkspaceID: ws, UserID: &target})
-		if err != nil {
-			return err
-		}
-		for _, p := range projects {
-			if err := tx.Emit(r.Context(), "research.updated", nil, store.User(user), map[string]any{"research_id": p.ID}); err != nil {
-				return err
-			}
-		}
-		if err := service.KeepLaboratoryOwned(r.Context(), tx); err != nil {
-			return err
-		}
-		agents, err := tx.Q.ArchiveOwnedAgents(r.Context(), db.ArchiveOwnedAgentsParams{WorkspaceID: ws, OwnerID: target})
-		if err != nil {
-			return err
-		}
-		for _, a := range agents {
-			if err := tx.Emit(r.Context(), "agent.archived", nil, store.User(user), map[string]any{"agent_id": a.ID}); err != nil {
-				return err
-			}
-		}
-		if err := h.Plan.Sync(r.Context(), tx); err != nil {
-			return err
-		}
-		return tx.Emit(r.Context(), "member.removed", nil, store.User(user), map[string]string{"user_id": target.String()})
+		return h.depart(r.Context(), tx, ws, user, target, false)
 	})
 	if err != nil {
 		memberFail(w, r, err)
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// depart removes target from ws on by's behalf: their sharing, assignments,
+// project leads and agents go, and the plan follows the smaller membership.
+// A last owner may not leave, nor may a member leave Coresearch projects
+// without another owner, unless account is set: then the person is deleting
+// their account, so the longest-standing other member becomes owner and the
+// lab's owner takes over their projects.
+func (h *H) depart(ctx context.Context, tx *store.Tx, ws, by, target uuid.UUID, account bool) error {
+	if _, err := tx.Q.LockWorkspaceExecution(ctx, ws); err != nil {
+		return err
+	}
+	if err := tx.Q.LockWorkspaceEvents(ctx, ws); err != nil {
+		return err
+	}
+	err := keepAnOwner(ctx, tx, ws, target)
+	if account && errors.Is(err, errLastOwner) {
+		var heir uuid.UUID
+		if heir, err = tx.Q.PromoteLongestMember(ctx, db.PromoteLongestMemberParams{WorkspaceID: ws, Departing: target}); errors.Is(err, pgx.ErrNoRows) {
+			err = errLastOwner // nobody else is left to own it
+		} else if err == nil {
+			err = tx.Emit(ctx, "member.role_changed", nil, store.User(by), map[string]string{"user_id": heir.String(), "role": "owner"})
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if account {
+		if err := tx.Q.CoresearchHandOver(ctx, target); err != nil {
+			return err
+		}
+	}
+	allowed, err := tx.Q.CoresearchDepart(ctx, target)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return errProjectOwnerDeparture
+	}
+	if err := h.AgentRuns.RemoveMemberSharing(ctx, tx, by, target); err != nil {
+		return err
+	}
+	if _, err := tx.Q.RemoveMember(ctx, db.RemoveMemberParams{WorkspaceID: ws, UserID: target}); err != nil {
+		return err
+	}
+	cards, err := tx.Q.ClearDepartedMemberAssignees(ctx, db.ClearDepartedMemberAssigneesParams{WorkspaceID: ws, UserID: &target})
+	if err != nil {
+		return err
+	}
+	for _, c := range cards {
+		if err := tx.Emit(ctx, "card.properties_updated", &c.ID, store.User(by), map[string]any{
+			"fields": []string{"assignee_type", "assignee_id"}, "research_id": c.ResearchID, "previous_research_id": c.ResearchID,
+			"assignee_type": nil, "assignee_id": nil,
+		}); err != nil {
+			return err
+		}
+	}
+	projects, err := tx.Q.ClearDepartedMemberProjectLeads(ctx, db.ClearDepartedMemberProjectLeadsParams{WorkspaceID: ws, UserID: &target})
+	if err != nil {
+		return err
+	}
+	for _, p := range projects {
+		if err := tx.Emit(ctx, "research.updated", nil, store.User(by), map[string]any{"research_id": p.ID}); err != nil {
+			return err
+		}
+	}
+	if err := service.KeepLaboratoryOwned(ctx, tx); err != nil {
+		return err
+	}
+	agents, err := tx.Q.ArchiveOwnedAgents(ctx, db.ArchiveOwnedAgentsParams{WorkspaceID: ws, OwnerID: target})
+	if err != nil {
+		return err
+	}
+	for _, a := range agents {
+		if err := tx.Emit(ctx, "agent.archived", nil, store.User(by), map[string]any{"agent_id": a.ID}); err != nil {
+			return err
+		}
+	}
+	if err := h.Plan.Sync(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Emit(ctx, "member.removed", nil, store.User(by), map[string]string{"user_id": target.String()})
 }
 
 func (h *H) createInvitation(w http.ResponseWriter, r *http.Request) {
