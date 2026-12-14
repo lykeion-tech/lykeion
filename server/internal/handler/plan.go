@@ -171,7 +171,15 @@ func (h *H) planPortal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	url, err := h.Billing.Portal(r.Context(), ws)
+	// Older desktop apps send no body: they get the billing page's home.
+	var in struct {
+		Flow string `json:"flow"`
+	}
+	if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, 400, "flow must be plan, payment or cancel")
+		return
+	}
+	url, err := h.Billing.Portal(r.Context(), ws, in.Flow)
 	if err != nil {
 		planFail(w, r, err)
 		return

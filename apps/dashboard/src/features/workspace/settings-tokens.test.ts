@@ -157,3 +157,19 @@ it('saves a TypeSafe key once and then only says it is saved', async () => {
   expect(textOf(root)).not.toContain('ts-fixture-key');
   expect(all(root).some((n) => n.props['aria-label'] === 'TypeSafe key')).toBe(false);
 });
+it('hides the TypeSafe key when the plan includes Jev, unless a key is saved', async () => {
+  const { root, client } = await mount('tokens');
+  const lab = { on: true, plan: 'lab', jev: { available: true, on: false } };
+  client.setQueryData(keys.plan('w'), lab);
+  await nextTick();
+  expect(textOf(root)).not.toContain('TypeSafe key');
+  expect(textOf(root)).toContain('Personal tokens');
+  client.setQueryData(keys.me, {
+    id: 'u',
+    name: 'R',
+    email: 'r@example.test',
+    typesafe_key_set: true,
+  });
+  await nextTick();
+  expect(textOf(root)).toContain('Key saved');
+});

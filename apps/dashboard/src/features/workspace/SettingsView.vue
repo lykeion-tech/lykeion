@@ -562,65 +562,68 @@ async function copySlug() {
         </template>
 
         <template v-else-if="section === 'tokens'">
-          <h3>TypeSafe key</h3>
-          <p class="table-description typesafe-description">
-            <template v-if="plan.data.value?.on && plan.data.value.jev.on"
-              >Jev is on in this workspace. Your studies are reviewed without a key. If you save
-              your own, yours is used instead.</template
-            ><template v-else
-              >Jev reviews the studies you own with your own TypeSafe key. Without one, you review
-              each stage yourself.</template
-            >
-            The key is encrypted on the server and sent only to TypeSafe.
-          </p>
-          <form class="setting-box typesafe-key" @submit.prevent="saveTypesafeKey">
-            <div class="setting-row">
-              <div class="inline-setting">
-                <template v-if="keySaved && !replacingKey"
-                  ><span class="muted">Key saved</span
-                  ><button
-                    type="button"
-                    class="button compact"
-                    :disabled="busy"
-                    @click="replacingKey = true"
+          <!-- A plan that includes Jev needs no key; a saved one stays visible so it can be removed. -->
+          <template v-if="keySaved || !(plan.data.value?.on && plan.data.value.jev.available)">
+            <h3>TypeSafe key</h3>
+            <p class="table-description typesafe-description">
+              <template v-if="plan.data.value?.on && plan.data.value.jev.on"
+                >Jev is on in this workspace. Your studies are reviewed without a key. If you save
+                your own, yours is used instead.</template
+              ><template v-else
+                >Jev reviews the studies you own with your own TypeSafe key. Without one, you review
+                each stage yourself.</template
+              >
+              The key is encrypted on the server and sent only to TypeSafe.
+            </p>
+            <form class="setting-box typesafe-key" @submit.prevent="saveTypesafeKey">
+              <div class="setting-row">
+                <div class="inline-setting">
+                  <template v-if="keySaved && !replacingKey"
+                    ><span class="muted">Key saved</span
+                    ><button
+                      type="button"
+                      class="button compact"
+                      :disabled="busy"
+                      @click="replacingKey = true"
+                    >
+                      Replace</button
+                    ><button
+                      type="button"
+                      class="text-button danger-text"
+                      :disabled="busy"
+                      @click="removeTypesafeKey"
+                    >
+                      Remove
+                    </button></template
+                  ><template v-else
+                    ><input
+                      v-model="typesafeKey"
+                      type="password"
+                      autocomplete="off"
+                      aria-label="TypeSafe key"
+                      placeholder="TypeSafe API key"
+                    /><button
+                      type="submit"
+                      class="button compact"
+                      :disabled="busy || !typesafeKey.trim()"
+                    >
+                      Save key</button
+                    ><button
+                      v-if="replacingKey"
+                      type="button"
+                      class="text-button"
+                      @click="
+                        replacingKey = false;
+                        typesafeKey = '';
+                      "
+                    >
+                      Cancel
+                    </button></template
                   >
-                    Replace</button
-                  ><button
-                    type="button"
-                    class="text-button danger-text"
-                    :disabled="busy"
-                    @click="removeTypesafeKey"
-                  >
-                    Remove
-                  </button></template
-                ><template v-else
-                  ><input
-                    v-model="typesafeKey"
-                    type="password"
-                    autocomplete="off"
-                    aria-label="TypeSafe key"
-                    placeholder="TypeSafe API key"
-                  /><button
-                    type="submit"
-                    class="button compact"
-                    :disabled="busy || !typesafeKey.trim()"
-                  >
-                    Save key</button
-                  ><button
-                    v-if="replacingKey"
-                    type="button"
-                    class="text-button"
-                    @click="
-                      replacingKey = false;
-                      typesafeKey = '';
-                    "
-                  >
-                    Cancel
-                  </button></template
-                >
+                </div>
               </div>
-            </div>
-          </form>
+            </form>
+          </template>
           <h3 class="tokens-section-heading">Personal tokens</h3>
           <p class="table-description">
             Personal <code>lyk_</code> tokens let scripts access your account. Keep them private.

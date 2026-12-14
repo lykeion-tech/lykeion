@@ -72,8 +72,9 @@ func (s *Service) cancelSubscription(ctx context.Context, id string) (*stripe.Su
 	return s.stripe.V1Subscriptions.Cancel(ctx, id, nil)
 }
 
-func (s *Service) portal(ctx context.Context, customer, back string) (string, error) {
-	p, err := s.stripe.V1BillingPortalSessions.Create(ctx, &stripe.BillingPortalSessionCreateParams{Customer: &customer, ReturnURL: &back})
+func (s *Service) portal(ctx context.Context, customer, back string, flow *stripe.BillingPortalSessionCreateFlowDataParams) (string, error) {
+	params := &stripe.BillingPortalSessionCreateParams{Customer: &customer, ReturnURL: &back, FlowData: flow}
+	p, err := s.stripe.V1BillingPortalSessions.Create(ctx, params)
 	if err != nil {
 		return "", err
 	}
