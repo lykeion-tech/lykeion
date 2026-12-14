@@ -33,6 +33,8 @@ const (
 var (
 	ErrAppleUnknown     = errors.New("Apple does not know this purchase")                //nolint:staticcheck // shown to people
 	ErrAppleUnavailable = errors.New("Apple did not answer; try again in a few minutes") //nolint:staticcheck // shown to people
+	// errAppleRefused is a 401: still unavailable to callers.
+	errAppleRefused = fmt.Errorf("%w", ErrAppleUnavailable)
 )
 
 // appleProducts is what the app sells, by App Store product id.
@@ -144,6 +146,7 @@ func (a *Apple) subscription(ctx context.Context, transaction string) (appleSubs
 	if !appleTransaction.MatchString(transaction) {
 		return appleSubscription{}, ErrAppleUnknown
 	}
+	refused := false
 	for i, base := range []struct{ url, fallback string }{{a.Production, appleProduction}, {a.Sandbox, appleSandbox}} {
 		if i == 1 && !a.AllowSandbox {
 			break
@@ -152,13 +155,28 @@ func (a *Apple) subscription(ctx context.Context, transaction string) (appleSubs
 			base.url = base.fallback
 		}
 		body, err := a.get(ctx, base.url+"/inApps/v1/subscriptions/"+transaction)
-		if errors.Is(err, ErrAppleUnknown) {
+		switch {
+		case errors.Is(err, ErrAppleUnknown):
 			continue
-		}
-		if err != nil {
+		case (i == 0 && a.AllowSandbox && errors.Is(err, errAppleRefused)):
+			// Until the app is first on the App Store, Apple's production API
+			// refuses our key with 401, while its sandbox answers TestFlight
+			// and App Review purchases.
+			slog.Warn("Apple production refused our key; asking the sandbox")
+			refused = true
+			continue
+		case errors.Is(err, errAppleRefused):
+			slog.Error("Apple refused", "status", http.StatusUnauthorized)
+			return appleSubscription{}, err
+		case err != nil:
 			return appleSubscription{}, err
 		}
 		return a.pick(body)
+	}
+	if refused {
+		// Production never looked, so a sandbox miss says nothing about a
+		// production purchase. Unknown is final to callers; stay transient.
+		return appleSubscription{}, ErrAppleUnavailable
 	}
 	return appleSubscription{}, ErrAppleUnknown
 }
@@ -191,6 +209,9 @@ func (a *Apple) get(ctx context.Context, url string) ([]byte, error) {
 	switch {
 	case res.StatusCode == http.StatusNotFound, res.StatusCode == http.StatusBadRequest:
 		return nil, ErrAppleUnknown
+	case res.StatusCode == http.StatusUnauthorized:
+		// subscription logs it: a Warn before launch, an Error otherwise.
+		return nil, errAppleRefused
 	case res.StatusCode != http.StatusOK || err != nil:
 		slog.Error("Apple refused", "status", res.StatusCode)
 		return nil, ErrAppleUnavailable

@@ -7,6 +7,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +68,37 @@ func TestAppleFallsBackToSandbox(t *testing.T) {
 	}
 	if r := f.Requests(); len(r) != 1 || !strings.HasPrefix(r[0], "production ") {
 		t.Errorf("requests %v", r)
+	}
+}
+
+// Before launch Apple's production API answers 401; the sandbox still counts.
+func TestAppleSandboxWhenProductionRefuses(t *testing.T) {
+	a, f := newApple(t)
+	id := f.Subscribe(labYearly, "")
+	f.Change(id, func(s *billingtest.AppleSub) { s.Sandbox = true })
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }))
+	t.Cleanup(refuses.Close)
+	a.Production = refuses.URL
+	if got, err := a.subscription(t.Context(), id); err != nil || !got.Sandbox {
+		t.Fatalf("%+v %v", got, err)
+	}
+	a.AllowSandbox = false
+	if _, err := a.subscription(t.Context(), id); !errors.Is(err, ErrAppleUnavailable) {
+		t.Errorf("sandbox not allowed: %v", err)
+	}
+}
+
+// A production 401 says nothing about a production purchase: the sandbox's 404
+// must stay transient, or callers release paying labs' plans.
+func TestAppleProductionRefusedSandboxUnknown(t *testing.T) {
+	a, f := newApple(t)
+	id := f.Subscribe(labYearly, "")
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }))
+	t.Cleanup(refuses.Close)
+	a.Production = refuses.URL
+	_, err := a.subscription(t.Context(), id)
+	if !errors.Is(err, ErrAppleUnavailable) || errors.Is(err, ErrAppleUnknown) {
+		t.Errorf("want unavailable, got %v", err)
 	}
 }
 
