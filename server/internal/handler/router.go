@@ -245,6 +245,7 @@ func NewRouter(h *H) http.Handler {
 		r.Post("/api/feedback", h.sendFeedback)
 		r.Get("/api/me", h.me)
 		r.Patch("/api/me", h.updateMe)
+		r.Delete("/api/me", h.deleteAccount)
 		r.Get("/api/me/research-profile", h.getAccountResearchProfile)
 		r.Put("/api/me/research-profile", h.saveResearchProfileDraft)
 		r.Put("/api/me/research-profile/save", h.saveResearchProfile)

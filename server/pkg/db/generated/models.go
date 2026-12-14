@@ -1287,6 +1287,14 @@ type User struct {
 	OnboardedAt *time.Time `json:"onboarded_at"`
 	AvatarUrl   string     `json:"avatar_url"`
 	AppleSub    *string    `json:"apple_sub"`
+	DeletedAt   *time.Time `json:"-"`
+}
+
+type UserAppleToken struct {
+	UserID     uuid.UUID `json:"user_id"`
+	Client     string    `json:"client"`
+	Ciphertext []byte    `json:"ciphertext"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type UserTypesafeKey struct {

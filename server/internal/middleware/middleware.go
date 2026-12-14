@@ -90,6 +90,18 @@ func Auth(st *store.Store, iss auth.Issuer) func(http.Handler) http.Handler {
 					deny(w, 401, "invalid session")
 					return
 				}
+				// Sessions are stateless, so one outlives a deleted account
+				// unless the account is checked here.
+				active, err := st.Global().UserActive(r.Context(), u)
+				if err != nil {
+					slog.Error("session user lookup failed", "err", err)
+					deny(w, 503, "authentication unavailable")
+					return
+				}
+				if !active {
+					deny(w, 401, "invalid session")
+					return
+				}
 				id = Identity{UserID: u, Email: email}
 			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey, id)))

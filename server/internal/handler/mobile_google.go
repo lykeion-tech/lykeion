@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -9,14 +10,18 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
 	"lykeion/server/internal/auth"
+	"lykeion/server/internal/seal"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -210,6 +215,9 @@ func (h *H) mobileApple(w http.ResponseWriter, r *http.Request) {
 		IdentityToken string `json:"identity_token"`
 		Nonce         string `json:"nonce"`
 		Name          string `json:"name"`
+		// AuthorizationCode is Apple's one-time code, exchanged for the refresh
+		// token that deleting the account revokes.
+		AuthorizationCode string `json:"authorization_code"`
 	}
 	if err := readJSON(r, &in); err != nil || in.IdentityToken == "" || len(in.Nonce) < 16 {
 		writeErr(w, http.StatusBadRequest, "identity_token and nonce required")
@@ -247,7 +255,59 @@ func (h *H) mobileApple(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
+	if in.AuthorizationCode != "" {
+		aud, _ := claims.GetAudience()
+		if len(aud) > 0 {
+			h.keepAppleToken(r.Context(), u.ID, aud[0], in.AuthorizationCode)
+		}
+	}
 	h.issueMobileSession(w, r, u, "apple")
+}
+
+// keepAppleToken exchanges Apple's authorization code and keeps the refresh
+// token sealed. Sign-in goes on without it: only revocation would miss it.
+func (h *H) keepAppleToken(ctx context.Context, user uuid.UUID, client, code string) {
+	if h.SignInWithApple == nil || h.Connectors == nil || len(h.Connectors.Secret) == 0 {
+		return
+	}
+	refresh, err := h.SignInWithApple.Exchange(ctx, client, code)
+	if err != nil {
+		slog.Error("Apple sign-in token not kept", "user", user, "err", err)
+		return
+	}
+	sealed, err := seal.Seal(h.Connectors.Secret, []byte(refresh), appleTokenAD(user))
+	if err == nil {
+		err = h.Store.Global().SetUserAppleToken(ctx, db.SetUserAppleTokenParams{UserID: user, Client: client, Ciphertext: sealed})
+	}
+	if err != nil {
+		slog.Error("Apple sign-in token not kept", "user", user, "err", err)
+	}
+}
+
+func appleTokenAD(user uuid.UUID) []byte { return []byte("apple-token/" + user.String()) }
+
+// revokeAppleToken revokes the person's Sign in with Apple token, if one was
+// kept. A failure is logged and doesn't stop the deletion: the person's right
+// to delete comes first, and the token dies with the account's data anyway.
+func (h *H) revokeAppleToken(ctx context.Context, user uuid.UUID) {
+	row, err := h.Store.Global().GetUserAppleToken(ctx, user)
+	if errors.Is(err, pgx.ErrNoRows) || h.SignInWithApple == nil {
+		return
+	}
+	var refresh []byte
+	if err == nil {
+		if h.Connectors == nil {
+			err = seal.ErrNoKey
+		} else {
+			refresh, err = seal.Open(h.Connectors.Secret, row.Ciphertext, appleTokenAD(user))
+		}
+	}
+	if err == nil {
+		err = h.SignInWithApple.Revoke(ctx, row.Client, string(refresh))
+	}
+	if err != nil {
+		slog.Error("Apple sign-in token not revoked", "user", user, "err", err)
+	}
 }
 
 var appReturnPage = template.Must(template.New("return").Parse(`<!doctype html>

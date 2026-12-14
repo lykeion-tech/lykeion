@@ -280,20 +280,9 @@ func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, keepApple bool, then
 		if err != nil {
 			return err
 		}
-		// The saved row may be stale about auto-renew, so ask Apple.
-		if st.Apple != "" && s.Apple != nil && !keepApple && plan.Live(st.Status) {
-			sub, err := s.Apple.subscription(ctx, st.Apple)
-			switch {
-			case errors.Is(err, ErrAppleUnknown):
-				if st.CancelAt == nil {
-					return ErrAppleRenews // can't tell, so trust the saved plan
-				}
-			case err != nil:
+		if !keepApple {
+			if err := s.appleRenews(ctx, ws, st); err != nil {
 				return err
-			case sub.Workspace != uuid.Nil && sub.Workspace != ws:
-				// it pays for another lab now
-			case sub.AutoRenew && appleLive(sub):
-				return ErrAppleRenews
 			}
 		}
 		if st.Subscription != "" && !ended(st.Status) {
@@ -313,6 +302,39 @@ func (s *Service) Cancel(ctx context.Context, ws uuid.UUID, keepApple bool, then
 		}
 		return then(ctx)
 	})
+}
+
+// CheckApple changes nothing: it returns ErrAppleRenews when Apple still
+// renews the workspace's plan, as Cancel without keepApple would refuse.
+func (s *Service) CheckApple(ctx context.Context, ws uuid.UUID) error {
+	return s.locked(ctx, ws, func(conn *pgxpool.Conn) error {
+		st, _, err := s.state(ctx, conn, ws)
+		if err != nil {
+			return err
+		}
+		return s.appleRenews(ctx, ws, st)
+	})
+}
+
+// appleRenews asks Apple, because the saved row may be stale about auto-renew.
+func (s *Service) appleRenews(ctx context.Context, ws uuid.UUID, st plan.State) error {
+	if st.Apple == "" || s.Apple == nil || !plan.Live(st.Status) {
+		return nil
+	}
+	sub, err := s.Apple.subscription(ctx, st.Apple)
+	switch {
+	case errors.Is(err, ErrAppleUnknown):
+		if st.CancelAt == nil {
+			return ErrAppleRenews // can't tell, so trust the saved plan
+		}
+	case err != nil:
+		return err
+	case sub.Workspace != uuid.Nil && sub.Workspace != ws:
+		// it pays for another lab now
+	case sub.AutoRenew && appleLive(sub):
+		return ErrAppleRenews
+	}
+	return nil
 }
 
 // Portal returns the address of Stripe's page for managing the plan, opened

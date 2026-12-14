@@ -192,6 +192,15 @@ func (q *Queries) CoresearchFileVersion(ctx context.Context, arg CoresearchFileV
 	return i, err
 }
 
+const coresearchHandOver = `-- name: CoresearchHandOver :exec
+SELECT public.coresearch_hand_over($1::uuid)
+`
+
+func (q *Queries) CoresearchHandOver(ctx context.Context, target uuid.UUID) error {
+	_, err := q.db.Exec(ctx, coresearchHandOver, target)
+	return err
+}
+
 const coresearchHistory = `-- name: CoresearchHistory :many
 SELECT id, workspace_id, chat_id, kind, author_user_id, agent_run_id, body, created_at FROM (SELECT id, workspace_id, chat_id, kind, author_user_id, agent_run_id, body, created_at FROM coresearch_message WHERE workspace_id= $1 AND chat_id= $2 ORDER BY created_at DESC,id DESC LIMIT 20) history ORDER BY created_at,id
 `

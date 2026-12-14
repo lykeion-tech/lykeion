@@ -166,6 +166,51 @@ func appleIAP(getenv func(string) string) (*billing.Apple, error) {
 		AllowSandbox: getenv("APPLE_IAP_SANDBOX") == "allow"}, nil
 }
 
+// reviewLogin reads the App Review demo sign-in: an address that signs in
+// with a fixed code instead of an emailed one. Both settings or neither.
+func reviewLogin(getenv func(string) string) (email, code string, err error) {
+	email, code = strings.ToLower(strings.TrimSpace(getenv("REVIEW_LOGIN_EMAIL"))), strings.TrimSpace(getenv("REVIEW_LOGIN_CODE"))
+	switch {
+	case email == "" && code == "":
+		return "", "", nil
+	case code == "":
+		return "", "", errors.New("REVIEW_LOGIN_EMAIL also needs REVIEW_LOGIN_CODE")
+	case email == "":
+		return "", "", errors.New("REVIEW_LOGIN_CODE also needs REVIEW_LOGIN_EMAIL")
+	case !strings.Contains(email, "@"):
+		return "", "", errors.New("REVIEW_LOGIN_EMAIL must be an email address")
+	case len(code) != 6 || strings.Trim(code, "0123456789") != "":
+		return "", "", errors.New("REVIEW_LOGIN_CODE must be 6 digits")
+	}
+	return email, code, nil
+}
+
+// signInWithApple reads the Sign in with Apple key that lets deleting an
+// account revoke its Apple sign-in. All three settings or none; the tokens are
+// sealed, so LYK_SECRET_KEY is needed too.
+func signInWithApple(getenv func(string) string) (*auth.SignInWithApple, error) {
+	keys := []string{"APPLE_SIGNIN_KEY", "APPLE_SIGNIN_KEY_ID", "APPLE_TEAM_ID"}
+	var missing []string
+	for _, key := range keys {
+		if getenv(key) == "" {
+			missing = append(missing, key)
+		}
+	}
+	switch {
+	case len(missing) == len(keys):
+		return nil, nil
+	case len(missing) > 0:
+		return nil, fmt.Errorf("Sign in with Apple revocation also needs %s", strings.Join(missing, ", "))
+	case getenv("LYK_SECRET_KEY") == "":
+		return nil, errors.New("APPLE_SIGNIN_KEY also needs LYK_SECRET_KEY, because the tokens are sealed")
+	}
+	key, err := billing.ParseAppleKey(getenv("APPLE_SIGNIN_KEY"))
+	if err != nil {
+		return nil, fmt.Errorf("APPLE_SIGNIN_KEY: %w", err)
+	}
+	return &auth.SignInWithApple{Key: key, KeyID: getenv("APPLE_SIGNIN_KEY_ID"), TeamID: getenv("APPLE_TEAM_ID")}, nil
+}
+
 // jevLimit is how many requests a workspace may make on TYPESAFE_API_KEY in a month.
 func jevLimit(getenv func(string) string) (int, error) {
 	n, err := strconv.ParseInt(cmp.Or(getenv("JEV_MONTHLY_LIMIT"), "5000"), 10, 32)
@@ -189,6 +234,14 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		return err
 	}
 	monthly, err := jevLimit(getenv)
+	if err != nil {
+		return err
+	}
+	siwa, err := signInWithApple(getenv)
+	if err != nil {
+		return err
+	}
+	reviewEmail, reviewCode, err := reviewLogin(getenv)
 	if err != nil {
 		return err
 	}
@@ -414,7 +467,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		GoogleMCP: plugins.Client{ID: getenv("LYK_GOOGLE_MCP_CLIENT_ID"), Secret: getenv("LYK_GOOGLE_MCP_CLIENT_SECRET")},
 		Google:    auth.GoogleDefaults(getenv("GOOGLE_CLIENT_ID"), getenv("GOOGLE_CLIENT_SECRET"), getenv("PUBLIC_URL")+"/auth/google/callback"),
 		PublicURL: strings.TrimRight(getenv("PUBLIC_URL"), "/"), Shipped: pack.Shipped(),
-		TrustedProxies: handler.ParseTrustedProxies(getenv("TRUSTED_PROXIES"))}
+		TrustedProxies: handler.ParseTrustedProxies(getenv("TRUSTED_PROXIES")), ReviewEmail: reviewEmail, ReviewCode: reviewCode}
 	if plans.On {
 		h.Billing = &billing.Service{Store: st, Plan: plans, Key: getenv("STRIPE_SECRET_KEY"), WebhookSecret: getenv("STRIPE_WEBHOOK_SECRET"),
 			PublicURL: plans.PublicURL, Prices: prices, Apple: apple}
@@ -428,6 +481,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		appleAudiences = []string{"tech.lykeion.mobile"}
 	}
 	h.AppleIDTokens = &auth.IDTokens{JWKSURL: auth.AppleJWKS, Issuers: auth.AppleIssuers, Audiences: appleAudiences}
+	h.SignInWithApple = siwa
 	androidPackages := envList(getenv("ANDROID_APP_PACKAGES"))
 	if len(androidPackages) == 0 {
 		androidPackages = []string{"tech.lykeion.mobile"}

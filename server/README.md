@@ -100,6 +100,29 @@ that link opens the app. Accounts match by provider subject first, so a changed
 Google or Apple email still reaches the same account. Each sign-in logs a
 `sign_in` event with its method, outcome and reason, never tokens or emails.
 
+App Review cannot read a sign-in email, so `REVIEW_LOGIN_EMAIL` and
+`REVIEW_LOGIN_CODE` (6 digits) give it a demo account: a code requested for
+that address (any case) sends no email, and the fixed code signs in on the web
+and the phone with the usual attempt and rate limits. Set both or neither; the
+server refuses to start otherwise. Use an account holding no real data, keep the
+address private (anyone knowing it can use up its sends), and clear both once
+the review is over.
+
+Sign in with Apple must be revoked when an account is deleted. Set
+`APPLE_SIGNIN_KEY` (base64 of a Sign in with Apple `.p8` key),
+`APPLE_SIGNIN_KEY_ID` and `APPLE_TEAM_ID`, all three or none, with
+`LYK_SECRET_KEY`. The phone then sends Apple's authorization code with each
+Apple sign-in; the server exchanges it for a refresh token, keeps it sealed, and
+revokes it when the account is deleted. People who last signed in with Apple
+before this was set have no kept token until they sign in again.
+
+People delete their account with `DELETE /api/me`. Workspaces they are alone in
+are deleted, refusing with `409 plan_apple` while one has an Apple plan that
+renews unless `?apple=keep`; they leave the others, whose longest-standing
+member becomes owner if needed, and what they wrote there stays, credited to
+"Deleted user". Their sessions, tokens and machines stop at once, and the same
+email, Google or Apple account later signs up afresh.
+
 Optional phone notifications use `PUSH_PROVIDER=expo`. The server then sends
 alerts for gate sign-offs, decisions, blocked or finished studies, machines that
 stop a study, and completed autoresearch runs to phones registered through

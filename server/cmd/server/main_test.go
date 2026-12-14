@@ -160,6 +160,51 @@ func TestServerRefusesWeakSecret(t *testing.T) {
 	}
 }
 
+func TestServerRefusesHalfAReviewLogin(t *testing.T) {
+	for _, c := range []struct{ email, code, want string }{
+		{"review@lab.test", "", "REVIEW_LOGIN_CODE"},
+		{"", "123456", "REVIEW_LOGIN_EMAIL"},
+		{"review@lab.test", "12345", "REVIEW_LOGIN_CODE must be 6 digits"},
+		{"review@lab.test", "12345a", "REVIEW_LOGIN_CODE must be 6 digits"},
+		{"review", "123456", "REVIEW_LOGIN_EMAIL"},
+	} {
+		err := run(context.Background(), func(k string) string {
+			return map[string]string{"JWT_SECRET": "0123456789abcdef0123456789abcdef", "REVIEW_LOGIN_EMAIL": c.email, "REVIEW_LOGIN_CODE": c.code}[k]
+		}, nil)
+		if err == nil || !strings.Contains(err.Error(), c.want) || (c.code != "" && strings.Contains(err.Error(), c.code)) {
+			t.Errorf("%q %q: %v", c.email, c.code, err)
+		}
+	}
+	if email, code, err := reviewLogin(func(k string) string {
+		return map[string]string{"REVIEW_LOGIN_EMAIL": " Review@Lab.test ", "REVIEW_LOGIN_CODE": "012345"}[k]
+	}); err != nil || email != "review@lab.test" || code != "012345" {
+		t.Errorf("good: %q %q %v", email, code, err)
+	}
+}
+
+func TestSignInWithAppleSettings(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(key)
+	p8 := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	full := map[string]string{"APPLE_SIGNIN_KEY": p8, "APPLE_SIGNIN_KEY_ID": "KEY1234567", "APPLE_TEAM_ID": "TEAM123456", "LYK_SECRET_KEY": "x"}
+	if a, err := signInWithApple(func(k string) string { return full[k] }); err != nil || a == nil || a.TeamID != "TEAM123456" {
+		t.Errorf("all set: %v %v", a, err)
+	}
+	if a, err := signInWithApple(func(string) string { return "" }); err != nil || a != nil {
+		t.Errorf("none set: %v %v", a, err)
+	}
+	for drop, want := range map[string]string{"APPLE_TEAM_ID": "APPLE_TEAM_ID", "LYK_SECRET_KEY": "LYK_SECRET_KEY"} {
+		if _, err := signInWithApple(func(k string) string {
+			if k == drop {
+				return ""
+			}
+			return full[k]
+		}); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), p8) {
+			t.Errorf("without %s: %v", drop, err)
+		}
+	}
+}
+
 func TestExternalMigrationsServeWithoutOwnerCredential(t *testing.T) {
 	env := testutil.Setup(t)
 	values := config(t, env)

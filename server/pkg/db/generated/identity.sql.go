@@ -71,6 +71,15 @@ func (q *Queries) CreateToken(ctx context.Context, arg CreateTokenParams) (Creat
 	return i, err
 }
 
+const deleteAccount = `-- name: DeleteAccount :exec
+SELECT public.delete_account($1::uuid)
+`
+
+func (q *Queries) DeleteAccount(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAccount, id)
+	return err
+}
+
 const deleteVerificationCode = `-- name: DeleteVerificationCode :exec
 DELETE FROM verification_code WHERE email = $1
 `
@@ -83,7 +92,7 @@ func (q *Queries) DeleteVerificationCode(ctx context.Context, email string) erro
 const followUserEmail = `-- name: FollowUserEmail :one
 UPDATE "user" AS target SET email = $1
 WHERE target.id = $2 AND target.email <> $1 AND NOT EXISTS (SELECT 1 FROM "user" other WHERE other.email = $1 AND other.id <> $2)
-RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub, deleted_at
 `
 
 type FollowUserEmailParams struct {
@@ -106,12 +115,13 @@ func (q *Queries) FollowUserEmail(ctx context.Context, arg FollowUserEmailParams
 		&i.OnboardedAt,
 		&i.AvatarUrl,
 		&i.AppleSub,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub FROM "user" WHERE id = $1
+SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub, deleted_at FROM "user" WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
@@ -128,7 +138,24 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.OnboardedAt,
 		&i.AvatarUrl,
 		&i.AppleSub,
+		&i.DeletedAt,
 	)
+	return i, err
+}
+
+const getUserAppleToken = `-- name: GetUserAppleToken :one
+SELECT client, ciphertext FROM user_apple_token WHERE user_id = $1
+`
+
+type GetUserAppleTokenRow struct {
+	Client     string `json:"client"`
+	Ciphertext []byte `json:"ciphertext"`
+}
+
+func (q *Queries) GetUserAppleToken(ctx context.Context, userID uuid.UUID) (GetUserAppleTokenRow, error) {
+	row := q.db.QueryRow(ctx, getUserAppleToken, userID)
+	var i GetUserAppleTokenRow
+	err := row.Scan(&i.Client, &i.Ciphertext)
 	return i, err
 }
 
@@ -202,6 +229,22 @@ func (q *Queries) RevokeToken(ctx context.Context, arg RevokeTokenParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const setUserAppleToken = `-- name: SetUserAppleToken :exec
+INSERT INTO user_apple_token (user_id, client, ciphertext) VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET client = EXCLUDED.client, ciphertext = EXCLUDED.ciphertext, updated_at = now()
+`
+
+type SetUserAppleTokenParams struct {
+	UserID     uuid.UUID `json:"user_id"`
+	Client     string    `json:"client"`
+	Ciphertext []byte    `json:"ciphertext"`
+}
+
+func (q *Queries) SetUserAppleToken(ctx context.Context, arg SetUserAppleTokenParams) error {
+	_, err := q.db.Exec(ctx, setUserAppleToken, arg.UserID, arg.Client, arg.Ciphertext)
+	return err
+}
+
 const setUserTypesafeKey = `-- name: SetUserTypesafeKey :exec
 INSERT INTO user_typesafe_key (user_id, ciphertext) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_at = now()
@@ -255,7 +298,7 @@ UPDATE "user" SET name = COALESCE($1, name), timezone = COALESCE($2, timezone),
   career_stage = COALESCE($3, career_stage), avatar_url = COALESCE($4, avatar_url),
   onboarded_at = CASE WHEN $5::boolean THEN COALESCE(onboarded_at, now()) ELSE onboarded_at END
 WHERE id = $6
-RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub, deleted_at
 `
 
 type UpdateMeParams struct {
@@ -289,6 +332,7 @@ func (q *Queries) UpdateMe(ctx context.Context, arg UpdateMeParams) (User, error
 		&i.OnboardedAt,
 		&i.AvatarUrl,
 		&i.AppleSub,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -297,7 +341,7 @@ const upsertUserByApple = `-- name: UpsertUserByApple :one
 INSERT INTO "user" (email, name, apple_sub) VALUES ($1, $2, $3)
 ON CONFLICT (email) DO UPDATE SET apple_sub = EXCLUDED.apple_sub,
   name = CASE WHEN "user".name = '' THEN EXCLUDED.name ELSE "user".name END
-RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub, deleted_at
 `
 
 type UpsertUserByAppleParams struct {
@@ -320,6 +364,7 @@ func (q *Queries) UpsertUserByApple(ctx context.Context, arg UpsertUserByApplePa
 		&i.OnboardedAt,
 		&i.AvatarUrl,
 		&i.AppleSub,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -327,7 +372,7 @@ func (q *Queries) UpsertUserByApple(ctx context.Context, arg UpsertUserByApplePa
 const upsertUserByEmail = `-- name: UpsertUserByEmail :one
 INSERT INTO "user" (email) VALUES ($1)
 ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub, deleted_at
 `
 
 func (q *Queries) UpsertUserByEmail(ctx context.Context, email string) (User, error) {
@@ -344,6 +389,7 @@ func (q *Queries) UpsertUserByEmail(ctx context.Context, email string) (User, er
 		&i.OnboardedAt,
 		&i.AvatarUrl,
 		&i.AppleSub,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -352,7 +398,7 @@ const upsertUserByGoogle = `-- name: UpsertUserByGoogle :one
 INSERT INTO "user" (email, name, google_sub) VALUES ($1, $2, $3)
 ON CONFLICT (email) DO UPDATE SET google_sub = EXCLUDED.google_sub,
   name = CASE WHEN "user".name = '' THEN EXCLUDED.name ELSE "user".name END
-RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub
+RETURNING id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub, deleted_at
 `
 
 type UpsertUserByGoogleParams struct {
@@ -375,12 +421,24 @@ func (q *Queries) UpsertUserByGoogle(ctx context.Context, arg UpsertUserByGoogle
 		&i.OnboardedAt,
 		&i.AvatarUrl,
 		&i.AppleSub,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
+const userActive = `-- name: UserActive :one
+SELECT EXISTS(SELECT 1 FROM "user" WHERE id = $1 AND deleted_at IS NULL)::boolean
+`
+
+func (q *Queries) UserActive(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, userActive, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const userByAppleSub = `-- name: UserByAppleSub :one
-SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub FROM "user" WHERE apple_sub = $1
+SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub, deleted_at FROM "user" WHERE apple_sub = $1
 `
 
 func (q *Queries) UserByAppleSub(ctx context.Context, appleSub *string) (User, error) {
@@ -397,12 +455,13 @@ func (q *Queries) UserByAppleSub(ctx context.Context, appleSub *string) (User, e
 		&i.OnboardedAt,
 		&i.AvatarUrl,
 		&i.AppleSub,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const userByGoogleSub = `-- name: UserByGoogleSub :one
-SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub FROM "user" WHERE google_sub = $1
+SELECT id, email, name, google_sub, timezone, created_at, career_stage, onboarded_at, avatar_url, apple_sub, deleted_at FROM "user" WHERE google_sub = $1
 `
 
 func (q *Queries) UserByGoogleSub(ctx context.Context, googleSub *string) (User, error) {
@@ -419,6 +478,7 @@ func (q *Queries) UserByGoogleSub(ctx context.Context, googleSub *string) (User,
 		&i.OnboardedAt,
 		&i.AvatarUrl,
 		&i.AppleSub,
+		&i.DeletedAt,
 	)
 	return i, err
 }

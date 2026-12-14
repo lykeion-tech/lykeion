@@ -128,6 +128,9 @@ SELECT (EXISTS(SELECT 1 FROM coresearch_chat c WHERE c.workspace_id= @workspace_
 -- name: CoresearchDepart :one
 SELECT public.coresearch_depart(@target::uuid)::boolean;
 
+-- name: CoresearchHandOver :exec
+SELECT public.coresearch_hand_over(@target::uuid);
+
 -- name: SetCoresearchProjectMode :exec
 UPDATE coresearch_project SET mode= @mode WHERE workspace_id=app_workspace() AND id= @id;
 

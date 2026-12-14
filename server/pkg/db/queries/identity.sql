@@ -74,3 +74,16 @@ RETURNING *;
 UPDATE "user" AS target SET email = @email
 WHERE target.id = @id AND target.email <> @email AND NOT EXISTS (SELECT 1 FROM "user" other WHERE other.email = @email AND other.id <> @id)
 RETURNING *;
+
+-- name: UserActive :one
+SELECT EXISTS(SELECT 1 FROM "user" WHERE id = @id AND deleted_at IS NULL)::boolean;
+
+-- name: DeleteAccount :exec
+SELECT public.delete_account(@id::uuid);
+
+-- name: SetUserAppleToken :exec
+INSERT INTO user_apple_token (user_id, client, ciphertext) VALUES (@user_id, @client, @ciphertext)
+ON CONFLICT (user_id) DO UPDATE SET client = EXCLUDED.client, ciphertext = EXCLUDED.ciphertext, updated_at = now();
+
+-- name: GetUserAppleToken :one
+SELECT client, ciphertext FROM user_apple_token WHERE user_id = @user_id;

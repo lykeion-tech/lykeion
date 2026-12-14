@@ -74,3 +74,13 @@ SELECT set_config('app.workspace_id', @workspace_id::text, true);
 -- name: LockInvitationByToken :one
 SELECT * FROM workspace_invitation
 WHERE token_hash = @token_hash AND accepted_at IS NULL AND expires_at > now() FOR UPDATE;
+
+-- name: CountMembers :one
+SELECT count(*) FROM member WHERE workspace_id = @workspace_id;
+
+-- The longest-standing member other than departing becomes an owner.
+-- name: PromoteLongestMember :one
+UPDATE member t SET role = 'owner' WHERE t.workspace_id = @workspace_id AND t.user_id = (
+  SELECT m.user_id FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id <> @departing::uuid
+  ORDER BY m.created_at, m.user_id LIMIT 1)
+RETURNING t.user_id;

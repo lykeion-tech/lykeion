@@ -24,7 +24,7 @@ var readOnlyRoutes = routes(
 	"DELETE /api/workspaces/{id}/invitations/{inv}", "DELETE /api/workspaces/{id}/research-profile",
 	"POST /api/workspaces/{id}/plan/*", "PUT /api/workspaces/{id}/plan/*",
 
-	"PATCH /api/me", "PUT /api/me/*", "POST /api/me/*", "DELETE /api/me/*", "POST /api/cli-token", "POST /api/tokens", "DELETE /api/tokens/{id}",
+	"PATCH /api/me", "DELETE /api/me", "PUT /api/me/*", "POST /api/me/*", "DELETE /api/me/*", "POST /api/cli-token", "POST /api/tokens", "DELETE /api/tokens/{id}",
 	"POST /api/feedback", "POST /daemon/storage", "POST /api/workspaces", "POST /api/invitations/{token}/accept",
 	"POST /api/decisions/{id}/read", "PUT /api/mobile/devices", "DELETE /api/mobile/devices/{token}",
 	"POST /api/coresearch/projects/{project}/docs/{file}/cursor", "POST /api/coresearch/bootstrap",
@@ -39,7 +39,7 @@ var readOnlyRoutes = routes(
 // phoneRoutes are the phone requests that belong to the person, not to the
 // workspace the phone has open, and the plan routes a lab on Researcher needs
 // to buy its first plan.
-var phoneRoutes = routes("GET /api/me", "PATCH /api/me", "GET /api/me/*", "PUT /api/me/*",
+var phoneRoutes = routes("GET /api/me", "PATCH /api/me", "DELETE /api/me", "GET /api/me/*", "PUT /api/me/*",
 	"GET /api/workspaces", "POST /api/workspaces", "DELETE /api/mobile/devices/{token}",
 	"GET /api/workspaces/{id}/plan", "POST /api/workspaces/{id}/plan/apple/prepare", "POST /api/workspaces/{id}/plan/apple")
 
