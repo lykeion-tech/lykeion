@@ -16,7 +16,7 @@ export default function SiteFooter() {
           <div><h2>Company</h2><Link href="/about/">About</Link><Link href="/#pricing">Pricing</Link><a href="/contact-sales/">Contact</a></div>
         </nav>
       </div>
-      <div className="footer-bottom"><div className="wrap footer-bottom-inner"><div className="footer-copyright"><img src="/lykeion.svg" alt=""/><span className="footer-slashes" aria-hidden="true"><span>/</span><span>/</span></span><p>Copyright © 2026 Lykeion.<br/>All rights reserved.</p></div><div className="footer-bottom-links"><div><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></div></div></div></div>
+      <div className="footer-bottom"><div className="wrap footer-bottom-inner"><div className="footer-copyright"><img src="/lykeion.svg" alt=""/><span className="footer-slashes" aria-hidden="true"><span>/</span><span>/</span></span><p>Copyright © 2026 Lykeion.<br/>All rights reserved.</p></div><div className="footer-bottom-links"><div><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></div></div></div></div>
       <GreekWordmark/>
     </footer>;
 }

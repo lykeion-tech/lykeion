@@ -7,7 +7,7 @@ import { absoluteUrl } from '../seo';
 
 export const dynamic = 'force-static';
 
-const pages = ['/', '/about/', '/download/', '/contact-sales/', '/privacy/', '/terms/', '/docs/'];
+const pages = ['/', '/about/', '/download/', '/contact-sales/', '/support/', '/privacy/', '/terms/', '/docs/'];
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const paths = [
