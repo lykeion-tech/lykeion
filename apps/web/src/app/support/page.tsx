@@ -38,9 +38,9 @@ export default function SupportPage() {
         <p>{"An owner can change or cancel the plan in the lab's Settings, under Plan."}</p>
         <h2>{'Delete your account'}</h2>
         <p>
-          {'In the iPhone app, open Profile and tap Delete account. You can also write to '}
+          {'Write to '}
           <a href={'mailto:' + email}>{email}</a>
-          {'. The '}
+          {' from the email you sign in with, and we delete your account. The '}
           <Link href="/privacy/">{'Privacy Policy'}</Link>
           {' says what happens to your data.'}
         </p>
