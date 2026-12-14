@@ -39,7 +39,9 @@ WITH RECURSIVE gone(rel) AS (
 SELECT k.conname FROM gone g JOIN pg_constraint k ON k.confrelid=g.rel AND k.contype='f' AND k.confdeltype IN ('a','r')
 UNION ALL
 SELECT c.conname FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
-WHERE c.contype='f' AND c.confrelid='public."user"'::regclass AND c.confdeltype='n' AND a.attnotnull`)
+WHERE c.contype='f' AND c.confrelid='public."user"'::regclass AND c.confdeltype='n' AND a.attnotnull
+UNION ALL
+SELECT c.conname FROM pg_constraint c WHERE c.contype='f' AND c.confrelid='public."user"'::regclass AND array_length(c.conkey, 1)>1`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ WHERE c.contype='f' AND c.confrelid='public."user"'::regclass AND c.confdeltype=
 		t.Fatal(err)
 	}
 	if len(names) > 0 {
-		t.Errorf("these constraints would stop delete_account: %v", names)
+		t.Errorf("delete_account can't handle these constraints (restricting, NOT NULL set-null, or composite): %v", names)
 	}
 }
 

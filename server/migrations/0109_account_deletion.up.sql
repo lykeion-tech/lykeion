@@ -46,7 +46,7 @@ BEGIN
  END IF;
  FOR fk IN SELECT c.conrelid::regclass AS tbl, a.attname AS col, c.confdeltype AS action
   FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
-  WHERE c.contype='f' AND c.confrelid='public."user"'::regclass
+  WHERE c.contype='f' AND c.confrelid='public."user"'::regclass AND array_length(c.conkey, 1)=1 -- a test refuses composite keys
   ORDER BY c.confdeltype, c.conrelid::regclass::text, a.attname
  LOOP
   CASE fk.action

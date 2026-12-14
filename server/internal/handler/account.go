@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"lykeion/server/internal/billing"
 	"lykeion/server/internal/middleware"
@@ -100,7 +101,16 @@ func (h *H) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	// refresh token from exchanging Apple's authorization code at sign-in
 	// (stored per user) and a client secret JWT signed with a Sign in with
 	// Apple key, sent to https://appleid.apple.com/auth/revoke here.
-	if err := h.Store.AsUser(ctx, me, id.Email, func(tx *store.Tx) error { return tx.Q.DeleteAccount(ctx, me) }); err != nil {
+	err = h.Store.AsUser(ctx, me, id.Email, func(tx *store.Tx) error { return tx.Q.DeleteAccount(ctx, me) })
+	var pg *pgconn.PgError
+	switch {
+	case errors.As(err, &pg) && pg.Code == "55000": // added to a lab meanwhile
+		writeErr(w, 409, "You were added to a workspace meanwhile, so your account was not deleted. Try again.")
+		return
+	case errors.As(err, &pg) && pg.Code == "P0002": // a second request already deleted it
+		w.WriteHeader(204)
+		return
+	case err != nil:
 		fail(w, r, err)
 		return
 	}

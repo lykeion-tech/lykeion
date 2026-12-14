@@ -104,7 +104,9 @@ App Review cannot read a sign-in email, so `REVIEW_LOGIN_EMAIL` and
 `REVIEW_LOGIN_CODE` (6 digits) give it a demo account: a code requested for
 that address (any case) sends no email, and the fixed code signs in on the web
 and the phone with the usual attempt and rate limits. Set both or neither; the
-server refuses to start otherwise. Clear them once the review is over.
+server refuses to start otherwise. Use an account holding no real data, keep the
+address private (anyone knowing it can use up its sends), and clear both once
+the review is over.
 
 People delete their account with `DELETE /api/me`. Workspaces they are alone in
 are deleted, refusing with `409 plan_apple` while one has an Apple plan that
