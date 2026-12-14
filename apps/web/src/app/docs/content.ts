@@ -255,6 +255,8 @@ On the hosted service, a workspace's plan sets how many people it holds:
 | Lab | up to 10 |
 | Enterprise | as agreed |
 
+An owner can buy Group or Lab on the website or in the iPhone app. Each is managed where it was bought.
+
 Open invitations count when you invite someone. Once the plan is full, remove a person or an invitation, or change the plan, before inviting again.
 
 When a workspace has more people than its plan allows, its owners get an email and have 14 days to change the plan or the people. After that the workspace is **read-only**: everyone can open and read everything, but nobody can start or change work, and queued and scheduled work waits. Nothing is deleted. The workspace opens again as soon as it fits its plan.

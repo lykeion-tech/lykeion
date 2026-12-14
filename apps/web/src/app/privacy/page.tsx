@@ -12,7 +12,7 @@ export default function PrivacyPage() {
           {'Lykeion'}
         </Link>
         <h1>{'Privacy Policy'}</h1>
-        <p className="updated">{'Last updated: 10 December 2026'}</p>
+        <p className="updated">{'Last updated: 14 December 2026'}</p>
         <h2>{'Who is responsible'}</h2>
         <p>
           {
@@ -34,13 +34,13 @@ export default function PrivacyPage() {
           <li>
             <strong>{'Account:'}</strong>
             {
-              ' your email address, the name you give, your time zone and, if you sign in with\n          Google, your Google account ID, name and email. We never receive your Google password. If you save a\n          TypeSafe key, we store it encrypted and use it only to ask Jev about studies you own.\n        '
+              ' your email address, the name you give, your time zone and, if you sign in with\n          Google or Apple, your Google or Apple account ID, name and email. We never receive your Google or Apple password. If you save a\n          TypeSafe key, we store it encrypted and use it only to ask Jev about studies you own.\n        '
             }
           </li>
           <li>
             <strong>{'Paid plans:'}</strong>
             {
-              ' which plan a workspace has, its billing period and status, and the IDs Stripe gives the customer and the\n          subscription. We never receive your full card number. If an owner turns on Jev for a workspace, we keep who\n          did it, when, and how many requests were sent each month.\n        '
+              ' which plan a workspace has, its billing period and status, and the IDs Stripe gives the customer and the\n          subscription, or the ID Apple gives the subscription. We never receive your full card number. If an owner turns on Jev for a workspace, we keep who\n          did it, when, and how many requests were sent each month.\n        '
             }
           </li>
           <li>
@@ -109,6 +109,18 @@ export default function PrivacyPage() {
             <strong>{'Google LLC'}</strong>
             {
               " handles Google sign-in, only if you choose it, under Google's own privacy policy.\n        "
+            }
+          </li>
+          <li>
+            <strong>{'Apple'}</strong>
+            {
+              ' sells our plans in the iPhone app and handles the payment, tax and refunds, under its own privacy policy. We send it the ID of your workspace with the purchase, never your research. It also handles Sign in with Apple, only if you choose it.\n        '
+            }
+          </li>
+          <li>
+            <strong>{'650 Industries, Inc. (Expo)'}</strong>
+            {
+              ' delivers notifications to your phone through Apple or Google, if you turn them on. It receives your phone\'s notification address and the text of the notification.\n        '
             }
           </li>
           <li>
