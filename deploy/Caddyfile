@@ -26,6 +26,10 @@
 		redir /docs/workflows/ /docs/studies/ permanent
 		redir /docs/workflows/markdown /docs/studies/markdown/ permanent
 		redir /docs/workflows/markdown/ /docs/studies/markdown/ permanent
+		redir /compare/openscience /compare/ permanent
+		redir /compare/openscience/ /compare/ permanent
+		redir /compare/multica /compare/ permanent
+		redir /compare/multica/ /compare/ permanent
 		file_server
 	}
 }

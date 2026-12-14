@@ -33,7 +33,7 @@ After an update, Lykeion shows the new features when you return to your workspac
 
 Follow the [quickstart](/docs/quickstart/) for a short first study, or the [complete tutorial](/docs/complete-tutorial/) for a more deliberate walkthrough. [Core concepts](/docs/core-concepts/) explains the difference between a study, an agent and a run.
 
-Weighing Lykeion against another tool? [Compare AI research tools](/compare/) shows where it fits next to Claude Science, Google Co-Scientist, OpenScience, K-Dense BYOK, Elicit and Multica.
+Weighing Lykeion against another tool? [Compare AI research tools](/compare/) shows where it fits next to Claude Science, Google Co-Scientist, K-Dense BYOK and Elicit.
 
 ## Check the outcome
 
@@ -618,7 +618,7 @@ If no model is available, inspect [machine connection](/docs/connect-machine/) a
 
 A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS or Linux execution machine and install and sign in to a supported agent CLI there: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent. Native Windows agent execution is not supported: the daemon has no Windows sandbox. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
 
-Driving agent CLIs you already use is what sets Lykeion apart from hosted workbenches. See how this compares with [Claude Science](/compare/claude-science/) and with [Multica](/compare/multica/), a team board for coding agents.
+Driving agent CLIs you already use is what sets Lykeion apart from hosted workbenches. See how this compares with [Claude Science](/compare/claude-science/).
 
 Hermes Agent must be installed with its standard installer (the \`~/.hermes/hermes-agent\` checkout); other install methods show as missing. It loads your own Hermes setup (the active profile's config, skills and memory), but a study can't call its tools, MCP servers or memory, and besides its file, search and terminal tools only its todo list and session search are available; each run starts its own Hermes gateway, in studies-only mode with no messaging platforms or scheduled jobs.
 
