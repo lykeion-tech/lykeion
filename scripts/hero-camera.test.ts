@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraAt, fit, pointerAt } from '../scripts/hero-camera.mjs';
+import { cameraAt, fit, pointerAt } from './hero-camera.mjs';
 
 const view = { width: 1440, height: 900 };
 

@@ -41,7 +41,7 @@ describe('Workflows are gone from the dashboard, the website and the README', ()
     expect(read('apps/web/src/app/docs/content.ts')).not.toMatch(
       /slug: 'workflows'|\/docs\/workflows\//,
     );
-    expect(read('apps/web/src/app/dashboard-preview.tsx')).not.toMatch(/orkflow/);
+    expect(read('apps/web/src/app/hero-video.tsx')).not.toMatch(/orkflow/);
     expect(existsSync('apps/web/public/demo-preview/demo-workflows.webp')).toBe(false);
     expect(read('README.md')).not.toMatch(/docs\/workflows|\[Workflows\]/);
   });
