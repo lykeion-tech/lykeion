@@ -25,7 +25,7 @@ const page = async (slug: string) => renderToStaticMarkup(await ComparisonPage({
 
 it('links to each competitor comparison and the index from the footer', () => {
   const html = renderToStaticMarkup(<SiteFooter />);
-  for (const slug of ['claude-science', 'google-co-scientist', 'openscience', 'k-dense-byok', 'elicit', 'multica', 'uncountable', 'sapio-sciences']) {
+  for (const slug of ['claude-science', 'google-co-scientist', 'k-dense-byok', 'elicit', 'uncountable', 'sapio-sciences']) {
     expect(html).toMatch(new RegExp(`href="/compare/${slug}/?"`));
   }
   expect(html).toMatch(/href="\/compare\/?"/);
@@ -55,10 +55,8 @@ describe('comparison content', () => {
     const rows = (slug: ComparisonSlug) => comparisons[slug].rows.map(([aspect]) => aspect);
     expect(rows('claude-science')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Price', 'Platforms', 'Maturity']));
     expect(rows('google-co-scientist')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Access', 'Price', 'Maturity']));
-    expect(rows('openscience')).toEqual(expect.arrayContaining(['Licence', 'Hosting']));
     expect(rows('k-dense-byok')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Collaboration', 'Review and provenance', 'Compute']));
     expect(rows('elicit')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Price']));
-    expect(rows('multica')).toEqual(expect.arrayContaining(['Licence', 'Hosting']));
     expect(rows('uncountable')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Price', 'Compliance']));
     expect(rows('sapio-sciences')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Price']));
   });
@@ -81,7 +79,6 @@ describe('comparison content', () => {
       expect(item.lede, slug).toMatch(/AGPL-3\.0/);
       expect(item.rows.find(([aspect]) => aspect === 'Licence')?.[2], slug).toMatch(/AGPL/);
     }
-    expect(comparisons.openscience.lede).toMatch(/Apache License 2\.0/);
     expect(comparisons['k-dense-byok'].lede).toMatch(/MIT/);
   });
 });
@@ -223,7 +220,6 @@ it('links the comparisons from the relevant docs articles', () => {
   const markdown = (slug: string) => articles.find(a => a.slug === slug)?.markdown ?? '';
   expect(markdown('welcome')).toContain('](/compare/)');
   expect(markdown('connect-machine')).toContain('](/compare/claude-science/)');
-  expect(markdown('connect-machine')).toContain('](/compare/multica/)');
   expect(markdown('scientific-stages')).toContain('](/compare/elicit/)');
   expect(markdown('evidence-and-results')).toContain('](/compare/k-dense-byok/)');
 });
