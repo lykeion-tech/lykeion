@@ -71,6 +71,9 @@ type H struct {
 	// TextDeadline, textDeadline when zero.
 	ExtractText  func(name, contentType string, f io.ReaderAt, size int64) (*io.SectionReader, bool, error)
 	TextDeadline time.Duration
+	// ReviewEmail (normalised) signs in with ReviewCode and gets no email:
+	// App Review cannot read one. Either empty: every address gets a code.
+	ReviewEmail, ReviewCode string
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -100,6 +100,10 @@ func (h *H) sendCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := auth.NewCode()
+	review := h.ReviewEmail != "" && h.ReviewCode != "" && email == h.ReviewEmail
+	if review {
+		code = h.ReviewCode
+	}
 	q := h.Store.Global()
 	params := dbSetCode(email, code)
 	if mobileSignIn(r) {
@@ -108,6 +112,10 @@ func (h *H) sendCode(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := q.SetVerificationCode(r.Context(), params); err != nil {
 		fail(w, r, err)
+		return
+	}
+	if review {
+		w.WriteHeader(204)
 		return
 	}
 	if err := h.Mail.Send(r.Context(), email, "Your Lykeion sign-in code", "Your code is "+code+". It expires in 10 minutes."); err != nil {

@@ -160,6 +160,28 @@ func TestServerRefusesWeakSecret(t *testing.T) {
 	}
 }
 
+func TestServerRefusesHalfAReviewLogin(t *testing.T) {
+	for _, c := range []struct{ email, code, want string }{
+		{"review@lab.test", "", "REVIEW_LOGIN_CODE"},
+		{"", "123456", "REVIEW_LOGIN_EMAIL"},
+		{"review@lab.test", "12345", "REVIEW_LOGIN_CODE must be 6 digits"},
+		{"review@lab.test", "12345a", "REVIEW_LOGIN_CODE must be 6 digits"},
+		{"review", "123456", "REVIEW_LOGIN_EMAIL"},
+	} {
+		err := run(context.Background(), func(k string) string {
+			return map[string]string{"JWT_SECRET": "0123456789abcdef0123456789abcdef", "REVIEW_LOGIN_EMAIL": c.email, "REVIEW_LOGIN_CODE": c.code}[k]
+		}, nil)
+		if err == nil || !strings.Contains(err.Error(), c.want) || (c.code != "" && strings.Contains(err.Error(), c.code)) {
+			t.Errorf("%q %q: %v", c.email, c.code, err)
+		}
+	}
+	if email, code, err := reviewLogin(func(k string) string {
+		return map[string]string{"REVIEW_LOGIN_EMAIL": " Review@Lab.test ", "REVIEW_LOGIN_CODE": "012345"}[k]
+	}); err != nil || email != "review@lab.test" || code != "012345" {
+		t.Errorf("good: %q %q %v", email, code, err)
+	}
+}
+
 func TestExternalMigrationsServeWithoutOwnerCredential(t *testing.T) {
 	env := testutil.Setup(t)
 	values := config(t, env)
