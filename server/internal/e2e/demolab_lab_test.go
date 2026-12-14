@@ -63,6 +63,7 @@ func newDemoLab(t *testing.T, env *testutil.Env, base string) demoLab {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", handler.NewRouter(h))
+	// Returns any email's login code without auth: safe only because this lab is _test.go-only on loopback. Never copy into a real handler.
 	mux.HandleFunc("GET /lab/code", func(w http.ResponseWriter, r *http.Request) {
 		mail.mu.Lock()
 		code := mail.codes[strings.ToLower(r.URL.Query().Get("email"))]
