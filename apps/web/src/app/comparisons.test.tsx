@@ -25,7 +25,7 @@ const page = async (slug: string) => renderToStaticMarkup(await ComparisonPage({
 
 it('links to each competitor comparison and the index from the footer', () => {
   const html = renderToStaticMarkup(<SiteFooter />);
-  for (const slug of ['claude-science', 'google-co-scientist', 'openscience', 'k-dense-byok', 'elicit', 'multica']) {
+  for (const slug of ['claude-science', 'google-co-scientist', 'openscience', 'k-dense-byok', 'elicit', 'multica', 'uncountable', 'sapio-sciences']) {
     expect(html).toMatch(new RegExp(`href="/compare/${slug}/?"`));
   }
   expect(html).toMatch(/href="\/compare\/?"/);
@@ -59,6 +59,20 @@ describe('comparison content', () => {
     expect(rows('k-dense-byok')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Collaboration', 'Review and provenance', 'Compute']));
     expect(rows('elicit')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Price']));
     expect(rows('multica')).toEqual(expect.arrayContaining(['Licence', 'Hosting']));
+    expect(rows('uncountable')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Price', 'Compliance']));
+    expect(rows('sapio-sciences')).toEqual(expect.arrayContaining(['Licence', 'Hosting', 'Price']));
+  });
+
+  it('sources the lab software comparisons from the makers’ own sites, checked on the day the pages were written', () => {
+    const makerHost = { uncountable: 'www.uncountable.com', 'sapio-sciences': 'www.sapiosciences.com' } as const;
+    for (const slug of Object.keys(makerHost) as (keyof typeof makerHost)[]) {
+      const item = comparisons[slug];
+      expect(item.source, slug).toContain(makerHost[slug]);
+      const makerSources = item.sources.filter(source => new URL(source.url).host === makerHost[slug]);
+      expect(makerSources.length, slug).toBeGreaterThanOrEqual(3);
+      for (const source of item.sources) expect(source.checked, slug).toBe('2026-12-14');
+      expect(item.modified, slug).toBe('2026-12-14');
+    }
   });
 
   it('states Lykeion’s licence and self-hosting up top on every page', () => {
@@ -168,6 +182,14 @@ it('builds the /compare/ index with a how-to-choose table, every comparison and 
   expect(types(data)).toEqual(expect.arrayContaining(['CollectionPage', 'BreadcrumbList']));
   expect(data['@graph'][0].mainEntity.itemListElement).toHaveLength(slugs.length);
   expect(JSON.parse(jsonLdText(compareIndexGraph()))['@graph'][0].dateModified).toBe(compareIndex.modified);
+});
+
+it('links the Uncountable and Sapio Sciences comparisons from a "Lab software alternatives" section on the /compare/ index', () => {
+  const html = renderToStaticMarkup(<CompareIndex />);
+  const section = html.slice(html.indexOf('Lab software alternatives.'));
+  expect(section).toContain('Lab software alternatives.');
+  const links = [...section.slice(0, section.indexOf('</section>')).matchAll(/href="(\/compare\/[^"]+)"/g)].map(([, href]) => href.replace(/\/$/, ''));
+  expect(links).toEqual(['/compare/uncountable', '/compare/sapio-sciences']);
 });
 
 it('lists the index and every comparison in the sitemap with a lastmod', () => {
