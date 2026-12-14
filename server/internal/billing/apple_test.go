@@ -234,7 +234,8 @@ func TestAppleRefusals(t *testing.T) {
 	// A second Apple Account pays for a lab that another one already pays for.
 	first := l.subscribe(labMonthly, odd)
 	second := l.apple.Subscribe(groupMonthly, odd.String())
-	if err := l.SubmitApple(t.Context(), odd, second); !errors.Is(err, ErrAppleRefused) {
+	if err := l.SubmitApple(t.Context(), odd, second); !errors.Is(err, ErrAppleRefused) || !errors.Is(err, ErrAppleTwice) ||
+		err.Error() != "Another Apple Account already pays for this lab's plan. Cancel the new subscription in your Apple Account and ask Apple for a refund." {
 		t.Errorf("paid twice: %v", err)
 	}
 	if st := l.wantIn(odd, plan.Lab, "active", 10); st.Apple != first {

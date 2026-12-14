@@ -19,9 +19,18 @@ var (
 	ErrAppleOther   = errors.New("Your Apple Account already pays for another lab.")                                                                                   //nolint:staticcheck // shown to people
 	ErrAppleRefused = errors.New("This lab already has a plan that Apple doesn't bill. Cancel the new subscription in your Apple Account and ask Apple for a refund.") //nolint:staticcheck // shown to people
 
+	// ErrAppleTwice is an ErrAppleRefused.
+	ErrAppleTwice error = refused("Another Apple Account already pays for this lab's plan. Cancel the new subscription in your Apple Account and ask Apple for a refund.")
+
 	errAppleBusy  = errors.New("too many Apple notifications for subscriptions no lab holds")
 	errAppleMoved = errors.New("the Apple subscription moved to another lab meanwhile; try again")
 )
+
+// refused is a refusal with its own words that is also ErrAppleRefused.
+type refused string
+
+func (e refused) Error() string        { return string(e) }
+func (e refused) Is(target error) bool { return target == ErrAppleRefused }
 
 // PrepareApple runs before Apple's payment sheet: it brings the plan up to
 // date, closes Stripe's payment pages, and refuses a lab that Stripe or
@@ -235,9 +244,9 @@ func (s *Service) saveApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUI
 		if err != nil {
 			return err
 		}
-		refuse := func(why string) error {
+		refuse := func(why string, err error) error {
 			slog.Error("Apple subscription not applied; someone may be paying twice", "why", why, "workspace", ws, "original", sub.Original, "status", sub.Status)
-			return ErrAppleRefused
+			return err
 		}
 		if !live {
 			if st.Apple != sub.Original {
@@ -246,13 +255,13 @@ func (s *Service) saveApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUI
 		} else {
 			switch {
 			case sub.Price == (Price{}):
-				return refuse("its product is not one of ours")
+				return refuse("its product is not one of ours", ErrAppleRefused)
 			case st.Plan == plan.Enterprise:
-				return refuse("the lab is on Enterprise")
+				return refuse("the lab is on Enterprise", ErrAppleRefused)
 			case st.Seller() == "stripe" && plan.Live(st.Status):
-				return refuse("the lab has a live Stripe subscription")
+				return refuse("the lab has a live Stripe subscription", ErrAppleRefused)
 			case st.Apple != "" && st.Apple != sub.Original && plan.Live(st.Status) && st.Apple != ended:
-				return refuse("the lab has another live Apple subscription")
+				return refuse("the lab has another live Apple subscription", ErrAppleTwice)
 			}
 		}
 		p := db.SavePlanParams{WorkspaceID: ws, Plan: plan.Researcher, Seats: 1, AppleSubscription: sub.Original, Status: sub.Status}
