@@ -1,9 +1,6 @@
 package handler
 
 import (
-	"encoding/base64"
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -285,7 +282,7 @@ func (s *server) sellsApple(t *testing.T) (*billingtest.Fake, *billingtest.Apple
 	fake := s.sells(t)
 	apple := billingtest.NewApple(t)
 	s.H.Billing.Apple = &billing.Apple{Key: apple.Key, KeyID: billingtest.AppleKeyID, IssuerID: billingtest.AppleIssuerID,
-		Production: apple.Production, Sandbox: apple.Sandbox}
+		Production: apple.Production, Sandbox: apple.Sandbox, AllowSandbox: true, Roots: apple.Roots}
 	return fake, apple
 }
 
@@ -411,15 +408,7 @@ func TestAppleWebhookRoute(t *testing.T) {
 	if code := s.appleEvent(t, []byte(strings.Repeat("x", 1<<20+1))); code != 413 { // the body limit every POST has answers before the handler's own 400
 		t.Errorf("too big: %d", code)
 	}
-	unknown := func(i int) []byte {
-		part := func(v any) string {
-			raw, _ := json.Marshal(v)
-			return "eyJhbGciOiJFUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(raw) + ".c2ln"
-		}
-		body, _ := json.Marshal(map[string]string{"signedPayload": part(map[string]any{"data": map[string]any{
-			"signedTransactionInfo": part(map[string]any{"originalTransactionId": fmt.Sprint(7000 + i)})}})})
-		return body
-	}
+	unknown := func(int) []byte { return apple.Notification(apple.Subscribe(labMonthly, "")) } // no lab holds it
 	for i := range 60 {
 		if code := s.appleEvent(t, unknown(i)); code != 200 {
 			t.Fatalf("unknown %d: %d", i, code)

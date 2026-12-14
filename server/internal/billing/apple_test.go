@@ -115,8 +115,8 @@ func TestAppleLifecycle(t *testing.T) {
 	}
 	change(func(s *billingtest.AppleSub) { s.Status, s.AutoRenew = 4, true })
 	l.want(plan.Lab, "past_due", 10)
-	change(func(s *billingtest.AppleSub) { s.Status = 3 })
-	l.want(plan.Researcher, "unpaid", 1)
+	change(func(s *billingtest.AppleSub) { s.Status = 3 }) // billing retry keeps the plan
+	l.want(plan.Lab, "past_due", 10)
 	change(func(s *billingtest.AppleSub) { s.Status = 1 })
 	l.want(plan.Lab, "active", 10)
 	change(func(s *billingtest.AppleSub) { s.Status = 5 })
@@ -133,7 +133,7 @@ func TestAppleForgedNotification(t *testing.T) {
 	}
 	l.want(plan.Group, "active", 5)
 	l.apple.Requests()
-	for name, body := range map[string][]byte{"garbage": []byte("nope"), "no payload": []byte(`{}`),
+	for name, body := range map[string][]byte{"another chain": l.apple.Forged(original), "garbage": []byte("nope"), "no payload": []byte(`{}`),
 		"bad payload": []byte(`{"signedPayload":"a.b.c"}`), "no transaction": notification(map[string]any{}),
 		"odd transaction": notification(map[string]any{"originalTransactionId": "../1000"})} {
 		if err := l.AppleEvent(t.Context(), body, yes); err != nil {
@@ -173,20 +173,14 @@ func TestAppleNotificationAlone(t *testing.T) {
 	l.wantIn(other, plan.Researcher, "", 1)
 }
 
+// Only the app's purchases name a lab; anyone could submit another's id.
 func TestAppleWithoutAToken(t *testing.T) {
 	l := setup(t)
 	original := l.apple.Subscribe(labYearly, "")
-	if err := l.SubmitApple(t.Context(), l.ws, original); err != nil {
-		t.Fatal(err)
-	}
-	l.want(plan.Lab, "active", 10)
-	l.notify(original)
-	l.want(plan.Lab, "active", 10)
-	other := l.workspace()
-	if err := l.SubmitApple(t.Context(), other, original); !errors.Is(err, ErrAppleOther) {
+	if err := l.SubmitApple(t.Context(), l.ws, original); !errors.Is(err, ErrAppleRefused) {
 		t.Errorf("%v", err)
 	}
-	l.wantIn(other, plan.Researcher, "", 1)
+	l.want(plan.Researcher, "", 1)
 }
 
 func TestAppleMovesToTheLabItWasBoughtFor(t *testing.T) {
@@ -379,13 +373,13 @@ func TestSweepApple(t *testing.T) {
 	for ws, ago := range map[uuid.UUID]string{expired: "2 hours", renewed: "2 hours", recent: "30 minutes", down: "2 hours"} {
 		age(ws, ago)
 	}
-	l.apple.Change(oExpired, func(s *billingtest.AppleSub) { s.Status = 3 })
+	l.apple.Change(oExpired, func(s *billingtest.AppleSub) { s.Status, s.Expires = 3, time.Now().Add(-2*time.Hour) })
 	l.apple.Change(oRenewed, func(s *billingtest.AppleSub) {}) // still active, expires in 30 days
 	l.apple.Requests()
 	if err := l.SweepApple(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	l.wantIn(expired, plan.Researcher, "unpaid", 1)
+	l.wantIn(expired, plan.Lab, "past_due", 10) // billing retry
 	if st := l.wantIn(renewed, plan.Lab, "active", 10); st.PeriodEnd.Before(time.Now()) {
 		t.Errorf("not renewed: %v", st.PeriodEnd)
 	}
@@ -421,10 +415,17 @@ func TestSweepApple(t *testing.T) {
 	}
 	l.wantIn(expired, plan.Lab, "active", 10)
 
-	off := &Service{Store: l.Store}
-	if err := off.SweepApple(t.Context()); err != nil {
-		t.Errorf("Apple off: %v", err)
+	// With Apple off, nobody can say a plan renewed.
+	age(renewed, "2 hours")
+	age(recent, "30 minutes")
+	l.Apple = nil
+	if err := l.SweepApple(t.Context()); err != nil {
+		t.Fatalf("Apple off: %v", err)
 	}
+	if st := l.wantIn(renewed, plan.Researcher, "canceled", 1); st.Apple != "" {
+		t.Errorf("still holds %q", st.Apple)
+	}
+	l.wantIn(recent, plan.Lab, "active", 10)
 }
 
 // A subscription Apple no longer knows, like a sandbox tester's cleared
@@ -470,7 +471,7 @@ func TestCancelAppleLab(t *testing.T) {
 	}
 }
 
-// In billing retry the saved plan is closed, but Apple still renews it.
+// In billing retry Apple still renews the plan.
 func TestCancelAppleLabInBillingRetry(t *testing.T) {
 	l := setup(t)
 	original := l.subscribe(labMonthly, l.ws)
@@ -478,7 +479,7 @@ func TestCancelAppleLabInBillingRetry(t *testing.T) {
 	if err := l.Sync(t.Context(), l.ws); err != nil {
 		t.Fatal(err)
 	}
-	l.want(plan.Researcher, "unpaid", 1)
+	l.want(plan.Lab, "past_due", 10)
 	gone := func(context.Context) error { return nil }
 	if err := l.Cancel(t.Context(), l.ws, false, gone); !errors.Is(err, ErrAppleRenews) {
 		t.Errorf("renewing: %v", err)

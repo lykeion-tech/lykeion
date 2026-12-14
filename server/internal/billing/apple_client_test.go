@@ -19,7 +19,7 @@ import (
 
 func newApple(t *testing.T) (*Apple, *billingtest.Apple) {
 	f := billingtest.NewApple(t)
-	return &Apple{Key: f.Key, KeyID: billingtest.AppleKeyID, IssuerID: billingtest.AppleIssuerID, Production: f.Production, Sandbox: f.Sandbox}, f
+	return &Apple{Key: f.Key, KeyID: billingtest.AppleKeyID, IssuerID: billingtest.AppleIssuerID, Production: f.Production, Sandbox: f.Sandbox, AllowSandbox: true, Roots: f.Roots}, f
 }
 
 const labYearly = "tech.lykeion.mobile.lab.yearly"
@@ -27,7 +27,7 @@ const labYearly = "tech.lykeion.mobile.lab.yearly"
 func TestAppleStatuses(t *testing.T) {
 	a, f := newApple(t)
 	token := uuid.New()
-	for status, want := range map[int]string{1: "active", 2: "canceled", 3: "unpaid", 4: "past_due", 5: "canceled"} {
+	for status, want := range map[int]string{1: "active", 2: "canceled", 3: "past_due", 4: "past_due", 5: "canceled"} {
 		id := f.Subscribe(labYearly, strings.ToUpper(token.String()))
 		var expires time.Time
 		f.Change(id, func(s *billingtest.AppleSub) { s.Status = status; expires = s.Expires })
@@ -56,6 +56,32 @@ func TestAppleFallsBackToSandbox(t *testing.T) {
 	}
 	if _, err := a.subscription(t.Context(), "5"); !errors.Is(err, ErrAppleUnknown) {
 		t.Errorf("unknown: %v", err)
+	}
+
+	// Production without APPLE_IAP_SANDBOX=allow never asks the sandbox.
+	a.AllowSandbox = false
+	f.Requests()
+	if _, err := a.subscription(t.Context(), id); !errors.Is(err, ErrAppleUnknown) {
+		t.Errorf("sandbox not allowed: %v", err)
+	}
+	if r := f.Requests(); len(r) != 1 || !strings.HasPrefix(r[0], "production ") {
+		t.Errorf("requests %v", r)
+	}
+}
+
+// Notifications must come from Apple's root. The real one is built in.
+func TestAppleRoot(t *testing.T) {
+	a, f := newApple(t)
+	id := f.Subscribe(labYearly, "")
+	if _, err := a.notified(f.Notification(id)); err != nil {
+		t.Errorf("test root: %v", err)
+	}
+	a.Roots = nil
+	if _, err := a.notified(f.Notification(id)); err == nil {
+		t.Error("Apple's root accepted a test chain")
+	}
+	if len(appleRoots.Subjects()) != 1 { //nolint:staticcheck // only counts
+		t.Error("no Apple root")
 	}
 }
 

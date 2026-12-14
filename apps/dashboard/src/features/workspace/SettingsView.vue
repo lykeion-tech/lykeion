@@ -351,13 +351,12 @@ async function leaveOrDelete(kind: 'leave' | 'delete') {
   const paying =
     plan.data.value?.on &&
     ['active', 'trialing', 'past_due'].includes(plan.data.value.status ?? '');
-  // Apple keeps charging after a deletion unless the plan was already cancelled
-  // there, also in billing retry (unpaid).
+  // Apple keeps charging after a deletion unless the plan was already cancelled there.
   const apple =
     kind === 'delete' &&
+    paying &&
     plan.data.value?.on &&
     plan.data.value.seller === 'apple' &&
-    (paying || plan.data.value.status === 'unpaid') &&
     !plan.data.value.cancel_at;
   const billing = apple
     ? " Apple bills this plan and keeps charging until you cancel it in your Apple Account's subscriptions."

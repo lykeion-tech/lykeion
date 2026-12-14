@@ -162,7 +162,8 @@ func appleIAP(getenv func(string) string) (*billing.Apple, error) {
 	if err != nil {
 		return nil, fmt.Errorf("APPLE_IAP_KEY: %w", err)
 	}
-	return &billing.Apple{Key: key, KeyID: getenv("APPLE_IAP_KEY_ID"), IssuerID: getenv("APPLE_IAP_ISSUER_ID")}, nil
+	return &billing.Apple{Key: key, KeyID: getenv("APPLE_IAP_KEY_ID"), IssuerID: getenv("APPLE_IAP_ISSUER_ID"),
+		AllowSandbox: getenv("APPLE_IAP_SANDBOX") == "allow"}, nil
 }
 
 // jevLimit is how many requests a workspace may make on TYPESAFE_API_KEY in a month.

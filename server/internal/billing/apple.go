@@ -25,6 +25,10 @@ var (
 	// ErrAppleTwice is an ErrAppleRefused.
 	ErrAppleTwice error = refused("Another Apple Account already pays for this lab's plan. Cancel the new subscription in your Apple Account and ask Apple for a refund.")
 
+	// errAppleNoLab: every purchase the app makes names its lab, so one that
+	// names none was made elsewhere and may be someone else's.
+	errAppleNoLab error = refused("This purchase doesn't say which lab it pays for, so it can't be used here.")
+
 	errAppleBusy  error = retry("too many Apple notifications for subscriptions no lab holds")
 	errAppleMoved error = retry("the Apple subscription moved to another lab meanwhile; try again")
 )
@@ -68,21 +72,29 @@ func (s *Service) PrepareApple(ctx context.Context, ws uuid.UUID) error {
 }
 
 // SubmitApple applies the subscription of a transaction an owner of ws sent.
+// It must name its lab: a transaction id alone proves nothing.
 func (s *Service) SubmitApple(ctx context.Context, ws uuid.UUID, transaction string) error {
 	sub, err := s.Apple.subscription(ctx, transaction)
 	if err != nil {
 		return err
 	}
+	if sub.Workspace == uuid.Nil {
+		return errAppleNoLab
+	}
 	return s.applyApple(ctx, sub, ws)
 }
 
-// AppleEvent handles one App Store Server Notification. Its body only names
-// the subscription to read again from Apple. An error asks Apple to send it
-// again.
+// AppleEvent handles one App Store Server Notification. Apple must have
+// signed it, and it only names the subscription to read again from Apple. An
+// error asks Apple to send it again.
 //
 // allow is asked only about a subscription no workspace holds.
 func (s *Service) AppleEvent(ctx context.Context, body []byte, allow func() bool) error {
-	original := appleNotified(body)
+	original, err := s.Apple.notified(body)
+	if err != nil {
+		slog.Warn("Apple notification not signed by Apple", "err", err)
+		return nil
+	}
 	if !appleTransaction.MatchString(original) {
 		slog.Info("Apple notification without a transaction")
 		return nil
@@ -112,9 +124,9 @@ func (s *Service) AppleEvent(ctx context.Context, body []byte, allow func() bool
 	return err
 }
 
-// appleNotified reads the original transaction id from a notification. The
-// body is unverified: it decides only which subscription to ask Apple about.
-func appleNotified(body []byte) string {
+// notified reads the original transaction id from a notification Apple
+// signed. It decides only which subscription to ask Apple about.
+func (a *Apple) notified(body []byte) (string, error) {
 	var outer struct {
 		SignedPayload string `json:"signedPayload"`
 	}
@@ -126,17 +138,22 @@ func appleNotified(body []byte) string {
 	var tx struct {
 		OriginalTransactionID string `json:"originalTransactionId"`
 	}
-	if json.Unmarshal(body, &outer) != nil || appleDecode(outer.SignedPayload, &payload) != nil ||
-		appleDecode(payload.Data.SignedTransactionInfo, &tx) != nil {
-		return ""
+	if err := json.Unmarshal(body, &outer); err != nil {
+		return "", err
 	}
-	return tx.OriginalTransactionID
+	if err := a.verify(outer.SignedPayload); err != nil {
+		return "", err
+	}
+	if appleDecode(outer.SignedPayload, &payload) != nil || appleDecode(payload.Data.SignedTransactionInfo, &tx) != nil {
+		return "", nil
+	}
+	return tx.OriginalTransactionID, nil
 }
 
 // applyApple gives a subscription just read from Apple to its lab: the one
-// its token names, else the one holding it, else the submitting one
-// (uuid.Nil for a notification). A lab that held it for another goes back to
-// Researcher first. The two labs' locks are taken one after the other.
+// its token names, else the one holding it. submitter is the lab an owner
+// submitted it for, uuid.Nil for a notification. A lab that held it for
+// another goes back to Researcher first. The two labs' locks are taken one after the other.
 func (s *Service) applyApple(ctx context.Context, sub appleSubscription, submitter uuid.UUID) error {
 	holder, err := appleHolder(ctx, s.Store.Global(), sub.Original)
 	if err != nil {
@@ -145,9 +162,6 @@ func (s *Service) applyApple(ctx context.Context, sub appleSubscription, submitt
 	lab := sub.Workspace
 	if lab == uuid.Nil {
 		lab = holder
-	}
-	if lab == uuid.Nil {
-		lab = submitter
 	}
 	switch {
 	case lab == uuid.Nil:
@@ -206,9 +220,10 @@ func (s *Service) syncApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUI
 }
 
 // SweepApple reads Apple again for plans whose period ended an hour ago, in
-// case a notification never came. One lab failing doesn't stop the others.
+// case a notification never came. With Apple off nobody can say they renewed,
+// so they go back to Researcher. One lab failing doesn't stop the others.
 func (s *Service) SweepApple(ctx context.Context) error {
-	if s == nil || s.Apple == nil {
+	if s == nil {
 		return nil
 	}
 	ids, err := s.Store.Global().ApplePlansDue(ctx, time.Now())
@@ -222,6 +237,9 @@ func (s *Service) SweepApple(ctx context.Context) error {
 			st, _, err := s.state(ctx, conn, ws)
 			if err != nil || st.Apple == "" {
 				return err
+			}
+			if s.Apple == nil {
+				return s.releaseApple(ctx, conn, ws, st.Apple, "Apple in-app purchases are off")
 			}
 			return s.syncApple(ctx, conn, ws, st.Apple)
 		})

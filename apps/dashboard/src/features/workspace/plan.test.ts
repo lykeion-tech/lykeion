@@ -416,7 +416,7 @@ it('shows a plan billed by Apple with a link to Apple', async () => {
 it.each([
   ['an Apple plan that renews', apple, true],
   ['an Apple plan that ends', { ...apple, cancel_at: '2027-01-10T12:00:00Z' }, false],
-  ['an Apple plan in billing retry', { ...apple, plan: 'researcher', status: 'unpaid' }, true],
+  ['an Apple plan in billing retry', { ...apple, status: 'past_due' }, true],
 ] as [string, Plan, boolean][])('warns before deleting %s', async (_n, plan, warns) => {
   const { root } = await mount(SettingsView, plan, { props: { section: 'general' } });
   const confirm = vi.fn((_text: string) => true);

@@ -100,6 +100,7 @@ services:
       APPLE_IAP_KEY: ${APPLE_IAP_KEY:-}
       APPLE_IAP_KEY_ID: ${APPLE_IAP_KEY_ID:-}
       APPLE_IAP_ISSUER_ID: ${APPLE_IAP_ISSUER_ID:-}
+      APPLE_IAP_SANDBOX: ${APPLE_IAP_SANDBOX:-}
       # Jev on our key, for Lab and Enterprise
       TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
       JEV_MONTHLY_LIMIT: ${JEV_MONTHLY_LIMIT:-}

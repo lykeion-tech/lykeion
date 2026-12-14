@@ -12,13 +12,13 @@ $$;
 REVOKE ALL ON FUNCTION apple_plan_workspace(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION apple_plan_workspace(text) TO lykeion_app;
 
--- Workspaces whose Apple plan is past its period end by over an hour, or in
+-- Workspaces whose Apple plan is past its period end by over an hour, as in
 -- billing retry, where a renewal may come without a notification.
 CREATE FUNCTION apple_plans_due(at timestamptz) RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT workspace_id FROM workspace_plan
-  WHERE apple_subscription <> '' AND (status = 'unpaid'
-    OR status IN ('active', 'trialing', 'past_due') AND period_end < at - interval '1 hour')
+  WHERE apple_subscription <> '' AND status IN ('active', 'trialing', 'past_due')
+    AND period_end < at - interval '1 hour'
 $$;
 REVOKE ALL ON FUNCTION apple_plans_due(timestamptz) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION apple_plans_due(timestamptz) TO lykeion_app;

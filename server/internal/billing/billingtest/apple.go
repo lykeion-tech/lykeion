@@ -4,8 +4,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,6 +40,10 @@ type AppleSub struct {
 type Apple struct {
 	Production, Sandbox string
 	Key                 *ecdsa.PrivateKey
+	// Roots holds the root that signs notifications, for billing.Apple.Roots.
+	Roots *x509.CertPool
+
+	signer, forger chain
 
 	mu       sync.Mutex
 	subs     map[string]*AppleSub
@@ -49,6 +58,8 @@ func NewApple(t *testing.T) *Apple {
 		t.Fatal(err)
 	}
 	f := &Apple{Key: key, subs: map[string]*AppleSub{}, n: 999}
+	f.Roots, f.signer = newChain(t)
+	_, f.forger = newChain(t)
 	serve := func(name string, sandbox bool) string {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			f.mu.Lock()
@@ -102,16 +113,68 @@ func (f *Apple) Requests() []string {
 	return r
 }
 
-// Notification is a version 2 notification body for the subscription.
-func (f *Apple) Notification(original string) []byte {
+// Notification is a version 2 notification body for the subscription, signed
+// like Apple's.
+func (f *Apple) Notification(original string) []byte { return f.notification(original, f.signer) }
+
+// Forged is Notification signed by a chain that doesn't lead to Roots.
+func (f *Apple) Forged(original string) []byte { return f.notification(original, f.forger) }
+
+func (f *Apple) notification(original string, by chain) []byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := f.subs[original]
-	payload := f.sign(map[string]any{"notificationType": "DID_RENEW", "data": map[string]any{
+	t := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{"notificationType": "DID_RENEW", "data": map[string]any{
 		"bundleId": s.Bundle, "environment": environment(s), "signedTransactionInfo": f.transaction(original, s),
 	}})
+	t.Header["x5c"] = by.x5c
+	payload, err := t.SignedString(by.key)
+	if err != nil {
+		panic(err)
+	}
 	out, _ := json.Marshal(map[string]string{"signedPayload": payload})
 	return out
+}
+
+// chain is a leaf key and its x5c: leaf, intermediate, root, marked the way
+// Apple marks the certificates that sign App Store data.
+type chain struct {
+	key *ecdsa.PrivateKey
+	x5c []string
+}
+
+func newChain(t *testing.T) (*x509.CertPool, chain) {
+	t.Helper()
+	marked := func(oid asn1.ObjectIdentifier) []pkix.Extension {
+		return []pkix.Extension{{Id: oid, Value: []byte{5, 0}}}
+	}
+	var c chain
+	var parent *x509.Certificate
+	var parentKey *ecdsa.PrivateKey
+	pool := x509.NewCertPool()
+	for i, ext := range [][]pkix.Extension{nil, marked(asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 2, 1}), marked(asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 11, 1})} {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(int64(i + 1)), Subject: pkix.Name{CommonName: fmt.Sprint("test ", i)},
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtraExtensions: ext,
+			BasicConstraintsValid: true, IsCA: i < 2, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
+		if parent == nil {
+			parent, parentKey = tmpl, key
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, &key.PublicKey, parentKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, _ := x509.ParseCertificate(der)
+		if i == 0 {
+			pool.AddCert(cert)
+		}
+		c.x5c = append([]string{base64.StdEncoding.EncodeToString(der)}, c.x5c...)
+		parent, parentKey, c.key = cert, key, key
+	}
+	return pool, c
 }
 
 func environment(s *AppleSub) string {

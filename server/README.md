@@ -149,12 +149,14 @@ and `APPLE_IAP_ISSUER_ID`: all three or none, and with them `STRIPE_SECRET_KEY`.
 The server refuses to start otherwise, names what is missing, and never prints
 the key. In App Store Connect, send production and sandbox App Store Server
 Notifications (version 2) to `PUBLIC_URL` plus `/api/webhooks/apple`. A
-notification only names a subscription: the server asks Apple about it before
-changing anything, trying production first and then the sandbox. Sandbox
-purchases count as real plans, so TestFlight testers can buy without paying, and
-nobody should get a public TestFlight link. With the three Apple settings
-emptied again, deleting a workspace no longer warns that Apple still bills it,
-so keep that state brief.
+notification counts only when Apple signed it (its certificate chain leads to
+Apple Root CA - G3, built into the server), and it only names a subscription:
+the server asks Apple about it before changing anything. After a deploy, ask
+App Store Connect for a test notification and check the log has no "not signed
+by Apple". Sandbox purchases (TestFlight, App Review) count as real plans only
+with `APPLE_IAP_SANDBOX=allow`; set it while testers or App Review buy, then
+empty it again. With the three Apple settings emptied, plans Apple billed go
+back to Researcher an hour after their paid period ends.
 
 Enterprise is set by hand, where the server runs:
 

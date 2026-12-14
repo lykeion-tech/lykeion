@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/x509"
+	_ "embed"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -44,12 +46,40 @@ var appleProducts = map[string]Price{
 var appleTransaction = regexp.MustCompile(`^[0-9]{1,32}$`)
 
 // Apple asks the App Store Server API about one subscription. Production and
-// Sandbox are base URLs; empty means Apple's own.
+// Sandbox are base URLs; empty means Apple's own. Sandbox purchases (TestFlight,
+// App Review) count only with AllowSandbox. Roots checks notifications; nil
+// means Apple Root CA - G3.
 type Apple struct {
 	Key                 *ecdsa.PrivateKey
 	KeyID, IssuerID     string
 	Production, Sandbox string
+	AllowSandbox        bool
+	Roots               *x509.CertPool
 }
+
+// AppleRootCA-G3.cer is from https://www.apple.com/certificateauthority/,
+// SHA-256 63:34:3A:BF:B8:9A:6A:03:EB:B5:7E:9B:3F:5F:A7:BE:7C:4F:5C:75:6F:30:17:B3:A8:C4:88:C3:65:3E:91:79.
+//
+//go:embed AppleRootCA-G3.cer
+var appleRootDER []byte
+
+var appleRoots = func() *x509.CertPool {
+	root, err := x509.ParseCertificate(appleRootDER)
+	if err != nil {
+		panic(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(root)
+	return pool
+}()
+
+// Apple marks the certificates that sign App Store data with these extensions.
+var (
+	appleLeafOID         = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 11, 1}
+	appleIntermediateOID = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 2, 1}
+)
+
+var appleHTTP = &http.Client{Timeout: 10 * time.Second}
 
 // ParseAppleKey reads the base64 of Apple's .p8 file.
 func ParseAppleKey(encoded string) (*ecdsa.PrivateKey, error) {
@@ -83,8 +113,9 @@ type appleSubscription struct {
 }
 
 // appleStatus maps Apple's subscription status to Stripe's words, which
-// plan.Live understands.
-var appleStatus = map[int]string{1: "active", 2: "canceled", 3: "unpaid", 4: "past_due", 5: "canceled"}
+// plan.Live understands. A lab keeps its plan while Apple retries a payment
+// (3), as in the grace period (4).
+var appleStatus = map[int]string{1: "active", 2: "canceled", 3: "past_due", 4: "past_due", 5: "canceled"}
 
 type appleAnswer struct {
 	BundleID string `json:"bundleId"`
@@ -113,7 +144,10 @@ func (a *Apple) subscription(ctx context.Context, transaction string) (appleSubs
 	if !appleTransaction.MatchString(transaction) {
 		return appleSubscription{}, ErrAppleUnknown
 	}
-	for _, base := range []struct{ url, fallback string }{{a.Production, appleProduction}, {a.Sandbox, appleSandbox}} {
+	for i, base := range []struct{ url, fallback string }{{a.Production, appleProduction}, {a.Sandbox, appleSandbox}} {
+		if i == 1 && !a.AllowSandbox {
+			break
+		}
 		if base.url == "" {
 			base.url = base.fallback
 		}
@@ -146,7 +180,7 @@ func (a *Apple) get(ctx context.Context, url string) ([]byte, error) {
 		return nil, ErrAppleUnavailable
 	}
 	req.Header.Set("Authorization", "Bearer "+signed)
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	res, err := appleHTTP.Do(req)
 	if err != nil {
 		// err can hold the URL but never the headers.
 		slog.Error("Apple did not answer", "err", err)
@@ -225,10 +259,60 @@ func appleBetter(a, b appleSubscription) bool {
 	return a.Expires != nil && (b.Expires == nil || a.Expires.After(*b.Expires))
 }
 
+// verify checks that Apple signed a signed part (a JWS): its x5c chain leads
+// to Apple's root through certificates Apple marks for App Store data, and its
+// leaf signed it with ES256. Notifications are checked; answers to our own
+// requests come over TLS from Apple and are not.
+func (a *Apple) verify(signed string) error {
+	roots := a.Roots
+	if roots == nil {
+		roots = appleRoots
+	}
+	_, err := jwt.Parse(signed, func(t *jwt.Token) (any, error) {
+		x5c, _ := t.Header["x5c"].([]any)
+		if len(x5c) < 2 {
+			return nil, errors.New("no certificate chain")
+		}
+		var certs [2]*x509.Certificate
+		for i := range certs {
+			s, _ := x5c[i].(string)
+			der, err := base64.StdEncoding.DecodeString(s)
+			if err != nil {
+				return nil, err
+			}
+			if certs[i], err = x509.ParseCertificate(der); err != nil {
+				return nil, err
+			}
+		}
+		mid := x509.NewCertPool()
+		mid.AddCert(certs[1])
+		if _, err := certs[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: mid, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
+			return nil, err
+		}
+		if !appleMarked(certs[0], appleLeafOID) || !appleMarked(certs[1], appleIntermediateOID) {
+			return nil, errors.New("not an App Store certificate")
+		}
+		key, ok := certs[0].PublicKey.(*ecdsa.PublicKey)
+		if !ok {
+			return nil, errors.New("not an EC key")
+		}
+		return key, nil
+	}, jwt.WithValidMethods([]string{"ES256"}))
+	return err
+}
+
+func appleMarked(c *x509.Certificate, oid asn1.ObjectIdentifier) bool {
+	for _, e := range c.Extensions {
+		if e.Id.Equal(oid) {
+			return true
+		}
+	}
+	return false
+}
+
 // appleDecode reads a signed part (header.payload.signature) without checking
-// its signature or certificate chain. Only what Apple's API sent over TLS, in
-// answer to our own request, may decide a plan. From a webhook body, take
-// nothing beyond the transaction id, which is then read again from Apple.
+// its signature: call verify first on anything not from our own request to
+// Apple's API.
 func appleDecode(signed string, into any) error {
 	parts := strings.Split(signed, ".")
 	if len(parts) != 3 {
