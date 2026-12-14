@@ -218,7 +218,13 @@ func demoFinish(ctx context.Context, tx *store.Tx, blobs storage.Local, f demoFi
 	if runID == uuid.Nil {
 		return fmt.Errorf("%s has no running stage run to finish", s.Column)
 	}
-	if err := demoMessage(ctx, tx, ws, runID, 2, s.Answer); err != nil {
+	// A Claude run's answer reaches its run card as the final-output status.
+	final, err := json.Marshal(map[string]string{"text": s.Answer})
+	if err != nil {
+		return err
+	}
+	if err := tx.Q.InsertAgentRunMessage(ctx, db.InsertAgentRunMessageParams{WorkspaceID: ws, AgentRunID: runID, Attempt: 1, Seq: 2,
+		Type: "status", Tool: "lykeion.final_output", Content: final}); err != nil {
 		return err
 	}
 	key := ws.String() + "/outputs/" + uuid.NewString()
@@ -239,8 +245,16 @@ func demoFinish(ctx context.Context, tx *store.Tx, blobs storage.Local, f demoFi
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Q.InsertRecord(ctx, db.InsertRecordParams{WorkspaceID: ws, CardID: c.ID, BoardColumn: s.Column, Round: 1,
-		Kind: "output", Role: "agent", Key: k, Body: body, BlobKey: key, AgentRunID: &runID}); err != nil {
+	actor := store.Actor{Type: "role", ID: runID}
+	if err := tx.Emit(ctx, "blob.created", &c.ID, actor, map[string]any{"blob_key": key, "sha256": hex.EncodeToString(sum[:]), "size": len(s.File)}); err != nil {
+		return err
+	}
+	rec, err := tx.Q.InsertRecord(ctx, db.InsertRecordParams{WorkspaceID: ws, CardID: c.ID, BoardColumn: s.Column, Round: 1,
+		Kind: "output", Role: "agent", Key: k, Body: body, BlobKey: key, AgentRunID: &runID})
+	if err != nil {
+		return err
+	}
+	if err := tx.Emit(ctx, "record.created", &c.ID, actor, map[string]any{"record_id": rec.ID, "kind": "output", "key": k, "role": "agent"}); err != nil {
 		return err
 	}
 	if err := tx.Q.FinishAgentRun(ctx, db.FinishAgentRunParams{WorkspaceID: ws, ID: runID, Status: "completed", CostUsd: 0.42, SessionID: "demo"}); err != nil {

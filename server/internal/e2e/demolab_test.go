@@ -50,6 +50,21 @@ func TestDemoDirectorWalksTheStudy(t *testing.T) {
 				t.Errorf("%s: %d completed runs and %d outputs, want 1 and 1", stage, runs, outputs)
 			}
 		}
+		// The dashboard refreshes Generated files on record events, as for a real upload.
+		events, err := tx.Q.CardEventsAfter(ctx, db.CardEventsAfterParams{WorkspaceID: f.WorkspaceID, CardID: f.StudyID})
+		if err != nil {
+			return err
+		}
+		created := 0
+		for _, e := range events {
+			var p struct{ Kind string }
+			if e.Type == "record.created" && json.Unmarshal(e.Payload, &p) == nil && p.Kind == "output" {
+				created++
+			}
+		}
+		if created != len(board.Stages) {
+			t.Errorf("%d output record.created events, want %d", created, len(board.Stages))
+		}
 		return nil
 	})
 	must(t, err)
@@ -86,8 +101,22 @@ func demoStageCounts(t *testing.T, ctx context.Context, tx *store.Tx, f demoFixt
 	rs, err := tx.Q.CardAgentRuns(ctx, db.CardAgentRunsParams{WorkspaceID: f.WorkspaceID, CardID: &f.StudyID})
 	must(t, err)
 	for _, r := range rs {
-		if r.BoardColumn == stage && r.Status == "completed" {
-			runs++
+		if r.BoardColumn != stage || r.Status != "completed" {
+			continue
+		}
+		runs++
+		// The run card shows a Claude run's answer from its final-output status.
+		msgs, err := tx.Q.AgentRunMessagesAll(ctx, db.AgentRunMessagesAllParams{WorkspaceID: f.WorkspaceID, AgentRunID: r.ID})
+		must(t, err)
+		final := false
+		for _, m := range msgs {
+			var body struct{ Text string }
+			if m.Type == "status" && m.Tool == "lykeion.final_output" && json.Unmarshal(m.Content, &body) == nil && body.Text != "" {
+				final = true
+			}
+		}
+		if !final {
+			t.Errorf("%s run %s has no final output message", stage, r.ID)
 		}
 	}
 	recs, err := tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: f.WorkspaceID, CardID: f.StudyID, BoardColumn: stage})
