@@ -1,0 +1,345 @@
+package billing
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"lykeion/server/internal/billing/billingtest"
+	"lykeion/server/internal/plan"
+)
+
+const (
+	labMonthly   = "tech.lykeion.mobile.lab.monthly"
+	groupMonthly = "tech.lykeion.mobile.group.monthly"
+	groupYearly  = "tech.lykeion.mobile.group.yearly"
+)
+
+// subscribe buys through Apple for a lab and submits the purchase there.
+func (l *lab) subscribe(product string, ws uuid.UUID) (original string) {
+	l.t.Helper()
+	original = l.apple.Subscribe(product, ws.String())
+	if err := l.SubmitApple(l.t.Context(), ws, original); err != nil {
+		l.t.Fatal(err)
+	}
+	return original
+}
+
+func (l *lab) notify(original string) {
+	l.t.Helper()
+	if err := l.AppleEvent(l.t.Context(), l.apple.Notification(original), yes); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+func yes() bool { return true }
+
+func (l *lab) wantIn(ws uuid.UUID, name, status string, seats int) plan.State {
+	l.t.Helper()
+	st := l.state(ws)
+	if st.Plan != name || st.Status != status || st.Seats != seats {
+		l.t.Errorf("%s %q with %d seats; want %s %q with %d", st.Plan, st.Status, st.Seats, name, status, seats)
+	}
+	return st
+}
+
+// signed is a signed part with any payload and a signature nobody checks.
+func signed(payload any) string {
+	raw, _ := json.Marshal(payload)
+	return "eyJhbGciOiJFUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(raw) + ".c2ln"
+}
+
+func notification(transaction map[string]any) []byte {
+	body, _ := json.Marshal(map[string]string{"signedPayload": signed(map[string]any{
+		"notificationType": "DID_CHANGE_RENEWAL_PREF", "data": map[string]any{"signedTransactionInfo": signed(transaction)}})})
+	return body
+}
+
+func TestAppleBuy(t *testing.T) {
+	l := setup(t)
+	for product, want := range map[string]Price{labMonthly: {plan.Lab, "month"}, labYearly: {plan.Lab, "year"},
+		groupMonthly: {plan.Group, "month"}, groupYearly: {plan.Group, "year"}} {
+		ws := l.workspace()
+		original := l.subscribe(product, ws)
+		st := l.wantIn(ws, want.Plan, "active", int(seats[want.Plan]))
+		if st.Period != want.Period || st.PeriodEnd == nil || st.CancelAt != nil || st.Apple != original || st.Seller() != "apple" {
+			t.Errorf("%s: %+v", product, st)
+		}
+		if err := l.SubmitApple(t.Context(), ws, original); err != nil {
+			t.Fatal(err)
+		}
+		if again := l.state(ws); again.Plan != st.Plan || again.Status != st.Status || again.PeriodEnd == nil || !again.PeriodEnd.Equal(*st.PeriodEnd) || again.Apple != original {
+			t.Errorf("%s again: %+v", product, again)
+		}
+	}
+}
+
+func TestAppleTokenInCapitals(t *testing.T) {
+	l := setup(t)
+	original := l.apple.Subscribe(labMonthly, strings.ToUpper(l.ws.String()))
+	if err := l.SubmitApple(t.Context(), l.ws, original); err != nil {
+		t.Fatal(err)
+	}
+	l.notify(original)
+	l.want(plan.Lab, "active", 10)
+}
+
+func TestAppleLifecycle(t *testing.T) {
+	l := setup(t)
+	original := l.subscribe(groupMonthly, l.ws)
+	l.want(plan.Group, "active", 5)
+	change := func(fn func(*billingtest.AppleSub)) {
+		t.Helper()
+		l.apple.Change(original, fn)
+		l.notify(original)
+	}
+	change(func(s *billingtest.AppleSub) { s.Product = labMonthly })
+	l.want(plan.Lab, "active", 10)
+	change(func(s *billingtest.AppleSub) { s.AutoRenew = false })
+	if st := l.state(l.ws); st.CancelAt == nil || !st.CancelAt.Equal(*st.PeriodEnd) {
+		t.Errorf("ends %v, period %v", st.CancelAt, st.PeriodEnd)
+	}
+	change(func(s *billingtest.AppleSub) { s.Status, s.AutoRenew = 4, true })
+	l.want(plan.Lab, "past_due", 10)
+	change(func(s *billingtest.AppleSub) { s.Status = 3 })
+	l.want(plan.Researcher, "unpaid", 1)
+	change(func(s *billingtest.AppleSub) { s.Status = 1 })
+	l.want(plan.Lab, "active", 10)
+	change(func(s *billingtest.AppleSub) { s.Status = 5 })
+	l.want(plan.Researcher, "canceled", 1)
+}
+
+func TestAppleForgedNotification(t *testing.T) {
+	l := setup(t)
+	original := l.subscribe(groupMonthly, l.ws)
+	forged := notification(map[string]any{"originalTransactionId": original, "transactionId": original,
+		"productId": labYearly, "appAccountToken": l.ws.String(), "bundleId": "tech.lykeion.mobile"})
+	if err := l.AppleEvent(t.Context(), forged, yes); err != nil {
+		t.Fatal(err)
+	}
+	l.want(plan.Group, "active", 5)
+	l.apple.Requests()
+	for name, body := range map[string][]byte{"garbage": []byte("nope"), "no payload": []byte(`{}`),
+		"bad payload": []byte(`{"signedPayload":"a.b.c"}`), "no transaction": notification(map[string]any{}),
+		"odd transaction": notification(map[string]any{"originalTransactionId": "../1000"})} {
+		if err := l.AppleEvent(t.Context(), body, yes); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if r := l.apple.Requests(); len(r) != 0 {
+		t.Errorf("asked Apple %v", r)
+	}
+}
+
+func TestAppleNotificationAlone(t *testing.T) {
+	l := setup(t)
+	original := l.apple.Subscribe(labMonthly, l.ws.String())
+	l.notify(original)
+	l.want(plan.Lab, "active", 10)
+	if err := l.AppleEvent(t.Context(), l.apple.Notification(original), func() bool { t.Error("asked about a held subscription"); return true }); err != nil {
+		t.Fatal(err)
+	}
+
+	alone := l.apple.Subscribe(labMonthly, "")
+	l.notify(alone)
+	if n := l.count(`SELECT count(*) FROM workspace_plan WHERE apple_subscription = $1`, alone); n != 0 {
+		t.Errorf("%d labs hold it", n)
+	}
+
+	other := l.workspace()
+
+	l.apple.Requests()
+	stranger := l.apple.Subscribe(labMonthly, other.String())
+	if err := l.AppleEvent(t.Context(), l.apple.Notification(stranger), func() bool { return false }); err == nil {
+		t.Error("over the limit, accepted")
+	}
+	if r := l.apple.Requests(); len(r) != 0 {
+		t.Errorf("asked Apple %v", r)
+	}
+	l.wantIn(other, plan.Researcher, "", 1)
+}
+
+func TestAppleWithoutAToken(t *testing.T) {
+	l := setup(t)
+	original := l.apple.Subscribe(labYearly, "")
+	if err := l.SubmitApple(t.Context(), l.ws, original); err != nil {
+		t.Fatal(err)
+	}
+	l.want(plan.Lab, "active", 10)
+	l.notify(original)
+	l.want(plan.Lab, "active", 10)
+	other := l.workspace()
+	if err := l.SubmitApple(t.Context(), other, original); !errors.Is(err, ErrAppleOther) {
+		t.Errorf("%v", err)
+	}
+	l.wantIn(other, plan.Researcher, "", 1)
+}
+
+func TestAppleMovesToTheLabItWasBoughtFor(t *testing.T) {
+	l := setup(t)
+	a, b := l.ws, l.workspace()
+	original := l.subscribe(labMonthly, a)
+	l.apple.Change(original, func(s *billingtest.AppleSub) { s.Token = b.String() })
+	if err := l.SubmitApple(t.Context(), b, original); err != nil {
+		t.Fatal(err)
+	}
+	if st := l.wantIn(a, plan.Researcher, "canceled", 1); st.Apple != "" {
+		t.Errorf("A still holds %q", st.Apple)
+	}
+	if st := l.wantIn(b, plan.Lab, "active", 10); st.Apple != original {
+		t.Errorf("B holds %q", st.Apple)
+	}
+	if err := l.SubmitApple(t.Context(), a, original); !errors.Is(err, ErrAppleOther) {
+		t.Errorf("%v", err)
+	}
+	l.wantIn(b, plan.Lab, "active", 10)
+}
+
+func TestAppleRefusals(t *testing.T) {
+	l := setup(t)
+	l.buy(plan.Group, "month")
+	if err := l.PrepareApple(t.Context(), l.ws); !errors.Is(err, ErrSubscribed) {
+		t.Errorf("prepare with Stripe: %v", err)
+	}
+	if err := l.SubmitApple(t.Context(), l.ws, l.apple.Subscribe(labMonthly, l.ws.String())); !errors.Is(err, ErrAppleRefused) {
+		t.Errorf("submit with Stripe: %v", err)
+	}
+	if st := l.wantIn(l.ws, plan.Group, "active", 5); st.Seller() != "stripe" {
+		t.Errorf("%+v", st)
+	}
+
+	ent := l.workspace()
+	if err := l.Plan.SetEnterprise(t.Context(), ent, 25); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.PrepareApple(t.Context(), ent); !errors.Is(err, ErrEnterprise) {
+		t.Errorf("prepare on Enterprise: %v", err)
+	}
+	if err := l.SubmitApple(t.Context(), ent, l.apple.Subscribe(labMonthly, ent.String())); !errors.Is(err, ErrAppleRefused) {
+		t.Errorf("submit on Enterprise: %v", err)
+	}
+	l.wantIn(ent, plan.Enterprise, "", 25)
+
+	odd := l.workspace()
+	if err := l.SubmitApple(t.Context(), odd, l.apple.Subscribe("tech.lykeion.mobile.other", odd.String())); !errors.Is(err, ErrAppleRefused) {
+		t.Errorf("unknown product: %v", err)
+	}
+	l.wantIn(odd, plan.Researcher, "", 1)
+
+	// A second Apple Account pays for a lab that another one already pays for.
+	first := l.subscribe(labMonthly, odd)
+	second := l.apple.Subscribe(groupMonthly, odd.String())
+	if err := l.SubmitApple(t.Context(), odd, second); !errors.Is(err, ErrAppleRefused) {
+		t.Errorf("paid twice: %v", err)
+	}
+	if st := l.wantIn(odd, plan.Lab, "active", 10); st.Apple != first {
+		t.Errorf("%+v", st)
+	}
+	l.apple.Change(first, func(s *billingtest.AppleSub) { s.Status = 2 })
+	if err := l.SubmitApple(t.Context(), odd, second); err != nil {
+		t.Errorf("after the first ended: %v", err)
+	}
+	if st := l.wantIn(odd, plan.Group, "active", 5); st.Apple != second {
+		t.Errorf("%+v", st)
+	}
+}
+
+func TestApplePrepareClosesStripePages(t *testing.T) {
+	l := setup(t)
+	l.checkout(plan.Lab, "month")
+	if err := l.PrepareApple(t.Context(), l.ws); err != nil {
+		t.Fatal(err)
+	}
+	if open := l.fake.Sessions("open"); len(open) != 0 {
+		t.Errorf("%d pages open", len(open))
+	}
+	l.fake.Complete(l.checkout(plan.Lab, "month"))
+	if err := l.PrepareApple(t.Context(), l.ws); !errors.Is(err, ErrSubscribed) {
+		t.Errorf("paid meanwhile: %v", err)
+	}
+	l.want(plan.Lab, "active", 10)
+
+	other := l.workspace()
+	l.subscribe(groupMonthly, other)
+	if err := l.PrepareApple(t.Context(), other); err != nil {
+		t.Errorf("an Apple plan: %v", err)
+	}
+	l.wantIn(other, plan.Group, "active", 5)
+}
+
+func TestAppleParallel(t *testing.T) {
+	l := setup(t)
+	run := func(ws uuid.UUID, original string) {
+		t.Helper()
+		body := l.apple.Notification(original)
+		var wg sync.WaitGroup
+		for i := range 10 {
+			wg.Go(func() {
+				var err error
+				if i%2 == 0 {
+					err = l.SubmitApple(t.Context(), ws, original)
+				} else {
+					err = l.AppleEvent(t.Context(), body, yes)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+	}
+	original := l.apple.Subscribe(labMonthly, l.ws.String())
+	run(l.ws, original)
+	if st := l.wantIn(l.ws, plan.Lab, "active", 10); st.Apple != original {
+		t.Errorf("%+v", st)
+	}
+
+	// Two labs swap one subscription.
+	b := l.workspace()
+	l.apple.Change(original, func(s *billingtest.AppleSub) { s.Token = b.String() })
+	run(b, original)
+	l.wantIn(l.ws, plan.Researcher, "canceled", 1)
+	if st := l.wantIn(b, plan.Lab, "active", 10); st.Apple != original {
+		t.Errorf("%+v", st)
+	}
+	l.apple.Change(original, func(s *billingtest.AppleSub) { s.Token = l.ws.String() })
+	run(l.ws, original)
+	l.wantIn(b, plan.Researcher, "canceled", 1)
+	l.wantIn(l.ws, plan.Lab, "active", 10)
+}
+
+func TestAppleDownChangesNothing(t *testing.T) {
+	l := setup(t)
+	original := l.subscribe(labMonthly, l.ws)
+	l.apple.Change(original, func(s *billingtest.AppleSub) { s.Status = 5 })
+	l.apple.SetDown(true)
+	if err := l.SubmitApple(t.Context(), l.ws, original); !errors.Is(err, ErrAppleUnavailable) {
+		t.Errorf("submit: %v", err)
+	}
+	if err := l.AppleEvent(t.Context(), l.apple.Notification(original), yes); !errors.Is(err, ErrAppleUnavailable) {
+		t.Errorf("event: %v", err)
+	}
+	if err := l.Sync(t.Context(), l.ws); !errors.Is(err, ErrAppleUnavailable) {
+		t.Errorf("sync: %v", err)
+	}
+	l.want(plan.Lab, "active", 10)
+	l.apple.SetDown(false)
+	if err := l.Sync(t.Context(), l.ws); err != nil {
+		t.Fatal(err)
+	}
+	l.want(plan.Researcher, "canceled", 1)
+}
+
+func TestAppleForADeletedLab(t *testing.T) {
+	l := setup(t)
+	original := l.subscribe(labMonthly, l.ws)
+	l.exec(`DELETE FROM workspace WHERE id = $1`, l.ws)
+	if err := l.AppleEvent(t.Context(), l.apple.Notification(original), yes); err != nil {
+		t.Error(err)
+	}
+}

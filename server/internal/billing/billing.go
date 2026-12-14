@@ -1,6 +1,6 @@
-// Package billing sells the Group and Lab plans through Stripe. What a
-// workspace paid for always comes from Stripe's own object, read again by the
-// id saved here; a notification only says when to look.
+// Package billing sells the Group and Lab plans through Stripe and Apple. What
+// a workspace paid for always comes from the seller's own answer, read again by
+// the id saved here; a notification only says when to look.
 package billing
 
 import (
@@ -33,6 +33,7 @@ type Service struct {
 	Plan                                   *plan.Service
 	Key, WebhookSecret, BaseURL, PublicURL string
 	Prices                                 map[string]Price // by Stripe price id
+	Apple                                  *Apple           // nil: nothing is sold through Apple
 
 	once   sync.Once
 	stripe *stripe.Client
@@ -253,6 +254,9 @@ func (s *Service) sync(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID) er
 		if err := s.applySession(ctx, conn, c, cs, nil); err != nil {
 			return err
 		}
+	}
+	if st.Apple != "" && s.Apple != nil {
+		return s.syncApple(ctx, conn, ws, st.Apple)
 	}
 	if st.Subscription == "" || ended(st.Status) {
 		return nil

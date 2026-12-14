@@ -20,10 +20,11 @@ import (
 
 type lab struct {
 	*Service
-	t    *testing.T
-	env  *testutil.Env
-	fake *billingtest.Fake
-	ws   uuid.UUID
+	t     *testing.T
+	env   *testutil.Env
+	fake  *billingtest.Fake
+	apple *billingtest.Apple
+	ws    uuid.UUID
 }
 
 var prices = map[string]Price{"p_gm": {plan.Group, "month"}, "p_gy": {plan.Group, "year"}, "p_lm": {plan.Lab, "month"}, "p_ly": {plan.Lab, "year"}}
@@ -34,6 +35,7 @@ func setup(t *testing.T) *lab {
 	l := &lab{t: t, env: env, fake: billingtest.New(t)}
 	l.Service = &Service{Store: st, Plan: &plan.Service{Store: st, On: true}, Key: billingtest.Key, WebhookSecret: billingtest.Secret,
 		BaseURL: l.fake.URL, PublicURL: "https://lab.test", Prices: prices}
+	l.Apple, l.apple = newApple(t)
 	l.ws = l.workspace()
 	return l
 }

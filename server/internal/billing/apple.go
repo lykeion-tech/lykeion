@@ -1,0 +1,270 @@
+package billing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"lykeion/server/internal/plan"
+	"lykeion/server/internal/store"
+	db "lykeion/server/pkg/db/generated"
+)
+
+var (
+	ErrAppleOther   = errors.New("Your Apple Account already pays for another lab.")                                                                                   //nolint:staticcheck // shown to people
+	ErrAppleRefused = errors.New("This lab already has a plan that Apple doesn't bill. Cancel the new subscription in your Apple Account and ask Apple for a refund.") //nolint:staticcheck // shown to people
+
+	errAppleBusy  = errors.New("too many Apple notifications for subscriptions no lab holds")
+	errAppleMoved = errors.New("the Apple subscription moved to another lab meanwhile; try again")
+)
+
+// PrepareApple runs before Apple's payment sheet: it brings the plan up to
+// date, closes Stripe's payment pages, and refuses a lab that Stripe or
+// Enterprise decides. A live Apple plan may be changed.
+func (s *Service) PrepareApple(ctx context.Context, ws uuid.UUID) error {
+	return s.locked(ctx, ws, func(conn *pgxpool.Conn) error {
+		if err := s.sync(ctx, conn, ws); err != nil {
+			return err
+		}
+		if err := s.closeOpen(ctx, conn, ws); err != nil {
+			return err
+		}
+		st, _, err := s.state(ctx, conn, ws)
+		switch {
+		case err != nil:
+			return err
+		case st.Plan == plan.Enterprise:
+			return ErrEnterprise
+		case st.Subscribed() && st.Seller() == "stripe":
+			return ErrSubscribed
+		}
+		return nil
+	})
+}
+
+// SubmitApple applies the subscription of a transaction an owner of ws sent.
+func (s *Service) SubmitApple(ctx context.Context, ws uuid.UUID, transaction string) error {
+	sub, err := s.Apple.subscription(ctx, transaction)
+	if err != nil {
+		return err
+	}
+	return s.applyApple(ctx, sub, ws)
+}
+
+// AppleEvent handles one App Store Server Notification. Its body only names
+// the subscription to read again from Apple. An error asks Apple to send it
+// again.
+//
+// allow is asked only about a subscription no workspace holds.
+func (s *Service) AppleEvent(ctx context.Context, body []byte, allow func() bool) error {
+	original := appleNotified(body)
+	if !appleTransaction.MatchString(original) {
+		slog.Info("Apple notification without a transaction")
+		return nil
+	}
+	holder, err := appleHolder(ctx, s.Store.Global(), original)
+	if err != nil {
+		return err
+	}
+	if holder == uuid.Nil && !allow() {
+		return errAppleBusy
+	}
+	sub, err := s.Apple.subscription(ctx, original)
+	if errors.Is(err, ErrAppleUnknown) {
+		slog.Info("Apple notification for a subscription Apple doesn't know", "original", original)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	switch err = s.applyApple(ctx, sub, uuid.Nil); {
+	case errors.Is(err, errGone):
+		slog.Error("Apple notification for a workspace that is gone; check that nobody is still paying", "workspace", sub.Workspace, "original", sub.Original)
+		return nil
+	case errors.Is(err, ErrAppleRefused):
+		return nil // logged
+	}
+	return err
+}
+
+// appleNotified reads the original transaction id from a notification. The
+// body is unverified: it decides only which subscription to ask Apple about.
+func appleNotified(body []byte) string {
+	var outer struct {
+		SignedPayload string `json:"signedPayload"`
+	}
+	var payload struct {
+		Data struct {
+			SignedTransactionInfo string `json:"signedTransactionInfo"`
+		} `json:"data"`
+	}
+	var tx struct {
+		OriginalTransactionID string `json:"originalTransactionId"`
+	}
+	if json.Unmarshal(body, &outer) != nil || appleDecode(outer.SignedPayload, &payload) != nil ||
+		appleDecode(payload.Data.SignedTransactionInfo, &tx) != nil {
+		return ""
+	}
+	return tx.OriginalTransactionID
+}
+
+// applyApple gives a subscription just read from Apple to its lab: the one
+// its token names, else the one holding it, else the submitting one
+// (uuid.Nil for a notification). A lab that held it for another goes back to
+// Researcher first. The two labs' locks are taken one after the other.
+func (s *Service) applyApple(ctx context.Context, sub appleSubscription, submitter uuid.UUID) error {
+	holder, err := appleHolder(ctx, s.Store.Global(), sub.Original)
+	if err != nil {
+		return err
+	}
+	lab := sub.Workspace
+	if lab == uuid.Nil {
+		lab = holder
+	}
+	if lab == uuid.Nil {
+		lab = submitter
+	}
+	switch {
+	case lab == uuid.Nil:
+		slog.Info("Apple subscription for no lab", "original", sub.Original)
+		return nil
+	case submitter != uuid.Nil && lab != submitter:
+		return ErrAppleOther
+	}
+	if holder != uuid.Nil && holder != lab {
+		if err := s.locked(ctx, holder, func(conn *pgxpool.Conn) error { return s.releaseApple(ctx, conn, holder, sub.Original) }); err != nil {
+			return err
+		}
+	}
+	return s.locked(ctx, lab, func(conn *pgxpool.Conn) error {
+		fresh, err := s.Apple.subscription(ctx, sub.Original)
+		if err != nil {
+			return err
+		}
+		holder, err := appleHolder(ctx, db.New(conn), fresh.Original)
+		if err != nil {
+			return err
+		}
+		if fresh.Workspace != uuid.Nil && fresh.Workspace != lab || holder != uuid.Nil && holder != lab {
+			return errAppleMoved
+		}
+		return s.saveApple(ctx, conn, lab, fresh)
+	})
+}
+
+// syncApple reads the lab's Apple subscription again. The caller holds the
+// lab's plan lock.
+func (s *Service) syncApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID, original string) error {
+	sub, err := s.Apple.subscription(ctx, original)
+	if errors.Is(err, ErrAppleUnknown) {
+		slog.Error("Apple doesn't know a subscription a lab holds", "workspace", ws, "original", original)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if sub.Workspace != uuid.Nil && sub.Workspace != ws {
+		return s.releaseApple(ctx, conn, ws, original) // the other lab takes it when it is submitted or notified
+	}
+	return s.saveApple(ctx, conn, ws, sub)
+}
+
+func appleHolder(ctx context.Context, q *db.Queries, original string) (uuid.UUID, error) {
+	ws, err := q.ApplePlanWorkspace(ctx, original)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	return ws, err
+}
+
+// releaseApple puts a lab back on Researcher when the subscription it holds
+// now pays for another. The caller holds this lab's plan lock.
+func (s *Service) releaseApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID, original string) error {
+	return s.Store.InWorkspaceOn(ctx, conn, ws, uuid.Nil, func(tx *store.Tx) error {
+		if _, err := tx.Q.LockWorkspaceForMutation(ctx, ws); err != nil {
+			return err
+		}
+		st, err := s.Plan.State(ctx, tx)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && st.Apple != original {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		slog.Info("Apple subscription moved to another lab", "workspace", ws, "original", original)
+		return s.Plan.Save(ctx, tx, db.SavePlanParams{WorkspaceID: ws, Plan: plan.Researcher, Seats: 1, Status: "canceled"})
+	})
+}
+
+// saveApple makes the lab's plan what a subscription just read from Apple
+// says, unless another seller or Enterprise decides it. The caller holds the
+// lab's plan lock.
+func (s *Service) saveApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUID, sub appleSubscription) error {
+	live := appleLive(sub)
+	st, _, err := s.state(ctx, conn, ws)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if live {
+			return errGone
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Another Apple Account's subscription may have ended without our hearing.
+	ended := ""
+	if live && st.Apple != "" && st.Apple != sub.Original && plan.Live(st.Status) {
+		old, err := s.Apple.subscription(ctx, st.Apple)
+		if errors.Is(err, ErrAppleUnavailable) {
+			return err
+		}
+		if err == nil && !appleLive(old) {
+			ended = st.Apple
+		}
+	}
+	return s.Store.InWorkspaceOn(ctx, conn, ws, uuid.Nil, func(tx *store.Tx) error {
+		if _, err := tx.Q.LockWorkspaceForMutation(ctx, ws); err != nil {
+			return err
+		}
+		st, err := s.Plan.State(ctx, tx)
+		if err != nil {
+			return err
+		}
+		refuse := func(why string) error {
+			slog.Error("Apple subscription not applied; someone may be paying twice", "why", why, "workspace", ws, "original", sub.Original, "status", sub.Status)
+			return ErrAppleRefused
+		}
+		if !live {
+			if st.Apple != sub.Original {
+				return nil // another seller, Enterprise or nobody decides the plan
+			}
+		} else {
+			switch {
+			case sub.Price == (Price{}):
+				return refuse("its product is not one of ours")
+			case st.Plan == plan.Enterprise:
+				return refuse("the lab is on Enterprise")
+			case st.Seller() == "stripe" && plan.Live(st.Status):
+				return refuse("the lab has a live Stripe subscription")
+			case st.Apple != "" && st.Apple != sub.Original && plan.Live(st.Status) && st.Apple != ended:
+				return refuse("the lab has another live Apple subscription")
+			}
+		}
+		p := db.SavePlanParams{WorkspaceID: ws, Plan: plan.Researcher, Seats: 1, AppleSubscription: sub.Original, Status: sub.Status}
+		if live {
+			p.Plan, p.Seats, p.Period, p.PeriodEnd = sub.Price.Plan, seats[sub.Price.Plan], sub.Price.Period, sub.Expires
+			if !sub.AutoRenew {
+				p.CancelAt = sub.Expires
+			}
+			if sub.Sandbox {
+				slog.Info("Apple sandbox purchase applied", "workspace", ws, "original", sub.Original)
+			}
+		}
+		return s.Plan.Save(ctx, tx, p)
+	})
+}
