@@ -130,7 +130,10 @@ test('signing in and switching accounts refreshes the shell without a reload', a
     await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Digit 1' }).click();
     await page.keyboard.type(await labCode(page.request, person.email));
-    await expect(page).toHaveURL(/#\/coresearch(?:\/|$)/);
+    // /coresearch is a landing route: once conversations load it replaces itself with
+    // the welcome conversation, and any route change closes the workspace menu. Wait
+    // for that redirect so it cannot close the menu this test is about to open.
+    await expect(page).toHaveURL(/#\/coresearch\/conversations\/[^/]+$/);
     const footer = page.locator('.workspace-switch:visible');
     await expect(footer).toHaveAccessibleDescription(person.workspace);
     await footer.click();
