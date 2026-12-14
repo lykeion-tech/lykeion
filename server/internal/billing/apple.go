@@ -226,13 +226,14 @@ func (s *Service) saveApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUI
 		return err
 	}
 	// Another Apple Account's subscription may have ended without our hearing.
+	// One Apple doesn't know can't be renewed, so it counts as ended.
 	ended := ""
 	if live && st.Apple != "" && st.Apple != sub.Original && plan.Live(st.Status) {
 		old, err := s.Apple.subscription(ctx, st.Apple)
 		if errors.Is(err, ErrAppleUnavailable) {
 			return err
 		}
-		if err == nil && !appleLive(old) {
+		if err != nil || !appleLive(old) {
 			ended = st.Apple
 		}
 	}
@@ -270,7 +271,7 @@ func (s *Service) saveApple(ctx context.Context, conn *pgxpool.Conn, ws uuid.UUI
 			if !sub.AutoRenew {
 				p.CancelAt = sub.Expires
 			}
-			if sub.Sandbox {
+			if sub.Sandbox && st.Apple != sub.Original {
 				slog.Info("Apple sandbox purchase applied", "workspace", ws, "original", sub.Original)
 			}
 		}

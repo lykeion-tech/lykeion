@@ -82,11 +82,18 @@ func TestAppleBuy(t *testing.T) {
 func TestAppleTokenInCapitals(t *testing.T) {
 	l := setup(t)
 	original := l.apple.Subscribe(labMonthly, strings.ToUpper(l.ws.String()))
-	if err := l.SubmitApple(t.Context(), l.ws, original); err != nil {
-		t.Fatal(err)
+	l.notify(original) // no submission: only the token can name the lab
+	if st := l.wantIn(l.ws, plan.Lab, "active", 10); st.Apple != original {
+		t.Errorf("%+v", st)
 	}
-	l.notify(original)
-	l.want(plan.Lab, "active", 10)
+	if err := l.SubmitApple(t.Context(), l.ws, original); err != nil {
+		t.Errorf("same lab: %v", err)
+	}
+	other := l.workspace()
+	if err := l.SubmitApple(t.Context(), other, original); !errors.Is(err, ErrAppleOther) {
+		t.Errorf("another lab: %v", err)
+	}
+	l.wantIn(other, plan.Researcher, "", 1)
 }
 
 func TestAppleLifecycle(t *testing.T) {
@@ -246,6 +253,19 @@ func TestAppleRefusals(t *testing.T) {
 		t.Errorf("after the first ended: %v", err)
 	}
 	if st := l.wantIn(odd, plan.Group, "active", 5); st.Apple != second {
+		t.Errorf("%+v", st)
+	}
+}
+
+// Apple no longer knows the subscription saved as live, so it can't block a new one.
+func TestAppleReplacesASubscriptionAppleDoesNotKnow(t *testing.T) {
+	l := setup(t)
+	l.applePlan(l.ws, "5000", "active")
+	original := l.apple.Subscribe(groupMonthly, l.ws.String())
+	if err := l.SubmitApple(t.Context(), l.ws, original); err != nil {
+		t.Fatal(err)
+	}
+	if st := l.wantIn(l.ws, plan.Group, "active", 5); st.Apple != original {
 		t.Errorf("%+v", st)
 	}
 }
