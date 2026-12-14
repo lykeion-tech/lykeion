@@ -31,11 +31,13 @@ it('shows a cheaper yearly price and carries the choice to the button', () => {
 });
 
 it('says what is not live yet and what a price leaves out', () => {
-  for (const name of ['Phone app', 'Phone app for your own server']) expect(html).toContain(`<li>${name} <em>Coming soon</em></li>`);
-  expect(html.match(/Coming soon/g)).toHaveLength(2);
+  for (const name of ['Phone app for your own server']) expect(html).toContain(`<li>${name} <em>Coming soon</em></li>`);
+  expect(html.match(/Coming soon/g)).toHaveLength(1);
   expect(html).toContain('<li>Jev, no key needed</li>');
   expect(html).toContain('billed by their providers');
   expect(html).toContain('excluding tax');
+  expect(html).toContain('<li>iPhone app</li>');
+  expect(html).toContain('Prices in the App Store can differ.');
 });
 
 it('replaces the comparisons on the homepage and is linked from the footer', () => {

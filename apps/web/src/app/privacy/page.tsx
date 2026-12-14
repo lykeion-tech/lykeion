@@ -12,7 +12,7 @@ export default function PrivacyPage() {
           {'Lykeion'}
         </Link>
         <h1>{'Privacy Policy'}</h1>
-        <p className="updated">{'Last updated: 10 December 2026'}</p>
+        <p className="updated">{'Last updated: 14 December 2026'}</p>
         <h2>{'Who is responsible'}</h2>
         <p>
           {
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
         <h2>{'Our rule'}</h2>
         <p>
           {
-            "\n        Your research runs on your computer, through your own agent accounts. Lykeion's server keeps your workspace\n        so your lab can share it, and never hands your content to an AI company unless you turn that on.\n      "
+            "\n        Your research runs on your computer, through your own agent accounts. Lykeion's server keeps your workspace\n        so your lab can share it, and never hands your content to an AI company unless you turn that on. The\n        phone notifications you turn on are the one other place where short pieces of it leave the server (see Expo\n        below).\n      "
           }
         </p>
         <h2>{'What we collect'}</h2>
@@ -34,13 +34,13 @@ export default function PrivacyPage() {
           <li>
             <strong>{'Account:'}</strong>
             {
-              ' your email address, the name you give, your time zone and, if you sign in with\n          Google, your Google account ID, name and email. We never receive your Google password. If you save a\n          TypeSafe key, we store it encrypted and use it only to ask Jev about studies you own.\n        '
+              ' your email address, the name you give, your time zone and, if you sign in with\n          Google, your Google account ID, name and email. If you use Apple sign-in in the iPhone app, your Apple account ID,\n          name and email (or the relay address Apple gives us). We never receive your Google or Apple password. If you save a\n          TypeSafe key, we store it encrypted and use it only to ask Jev about studies you own.\n        '
             }
           </li>
           <li>
             <strong>{'Paid plans:'}</strong>
             {
-              ' which plan a workspace has, its billing period and status, and the IDs Stripe gives the customer and the\n          subscription. We never receive your full card number. If an owner turns on Jev for a workspace, we keep who\n          did it, when, and how many requests were sent each month.\n        '
+              ' which plan a workspace has, its billing period and status, and the IDs Stripe gives the customer and the\n          subscription, or the transaction ID Apple gives the subscription. We never receive your full card number. If an owner turns on Jev for a workspace, we keep who\n          did it, when, and how many requests were sent each month.\n        '
             }
           </li>
           <li>
@@ -76,14 +76,14 @@ export default function PrivacyPage() {
         <h2>{'Cookies'}</h2>
         <p>
           {
-            '\n        We set only cookies needed for the service: a sign-in cookie that keeps you signed in for up to 1 day on the website or 30 days in the desktop app, and a\n        short-lived cookie that protects Google sign-in. Neither is used for tracking, so no consent banner is needed.\n      '
+            '\n        We set only cookies needed for the service: a sign-in cookie that keeps you signed in for up to 1 day on the website or 30 days in the desktop app, and a\n        short-lived cookie that protects Google sign-in. Apple sign-in exists only in the iPhone app and sets no cookie. Neither cookie is used for tracking, so no consent banner is needed.\n      '
           }
         </p>
         <h2>{'Why we use it, and on what legal basis'}</h2>
         <ul>
           <li>
             {
-              'To provide Lykeion to you: running your account and workspaces, and the plans you buy (GDPR Art. 6(1)(b), contract).'
+              'To provide Lykeion to you: running your account and workspaces, and the plans you buy, including\n              the IDs Stripe gives the customer and the subscription and the transaction ID Apple gives the\n              subscription (GDPR Art. 6(1)(b),\n              contract).'
             }
           </li>
           <li>
@@ -112,6 +112,18 @@ export default function PrivacyPage() {
             }
           </li>
           <li>
+            <strong>{'Apple'}</strong>
+            {
+              ' sells our plans in the iPhone app and handles the payment, tax and refunds, under its own privacy policy. With a purchase we send it the ID of your workspace, never your research. It also handles Apple sign-in in the iPhone app, only if you choose it.\n        '
+            }
+          </li>
+          <li>
+            <strong>{'650 Industries, Inc. (Expo)'}</strong>
+            {
+              ' delivers notifications to your phone through Apple Push Notification service or Google\'s Firebase Cloud Messaging, if you\n          turn them on. Expo, and Apple or Google after it, receive your phone\'s notification address and the notification\n          itself. Its text can include research content: the title of a study, the first line of a decision or Inbox item\n          waiting for you, or the title of an Autoresearch project and the first line of its report. It also carries the\n          IDs of the workspace and item it links to.\n        '
+            }
+          </li>
+          <li>
             <strong>{'Stripe'}</strong>
             {
               ', including Stripe Technology Europe, Limited, sells our paid plans and handles the payment, tax, receipts\n          and payment support, also under the name Link. You give it your payment and billing details directly, under\n          its own privacy policy. We send it the ID of your workspace and the plan you chose, never your research.\n        '
@@ -134,10 +146,16 @@ export default function PrivacyPage() {
             '\n        Agents run on your own computer, using agent tools (for example Claude Code or Codex) signed in with your own\n        accounts. What those tools send to their providers is governed by your agreement with those providers, not by\n        this policy.\n      '
           }
         </p>
+        <h2>{'Transfers outside the EU/EEA'}</h2>
+        <p>
+          {
+            '\n        Some of the companies above are in the United States or may process data there: Google LLC, Apple Inc., 650\n        Industries, Inc. (Expo), TypeSafe AI, Inc., and Stripe\'s and Cloudflare\'s US companies. For these transfers we rely on\n        the EU–US Data Privacy Framework where the recipient is certified, and otherwise on the European Commission\'s\n        Standard Contractual Clauses. Ask us at the address above for a copy of the safeguards.\n      '
+          }
+        </p>
         <h2>{'How long we keep it'}</h2>
         <p>
           {
-            '\n        We keep your account and workspace content while your account exists. When you delete content or ask us to\n        delete your account, it is removed from the live service within 30 days and disappears from backups when they\n        expire, which happens within a further 30 days. Server logs rotate and are overwritten automatically.\n      '
+            '\n        We keep your account and workspace content while your account exists. When you delete content or ask us to\n        delete your account, it is removed from the live service within 30 days and disappears from backups when they\n        expire, which happens within a further 30 days. A workspace\'s plan record (its plan, billing period, status and\n        the Stripe or Apple IDs), whether the plan was bought through Stripe or through Apple, is kept while the workspace\n        exists and deleted with it on the same schedule. Receipts, invoices and payment records are held by Stripe or Apple\n        under their own policies. Server logs rotate and are overwritten automatically.\n      '
           }
         </p>
         <h2>{'Your rights'}</h2>

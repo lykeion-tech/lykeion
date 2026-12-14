@@ -12,7 +12,7 @@ export default function TermsPage() {
           {'Lykeion'}
         </Link>
         <h1>{'Terms of Service'}</h1>
-        <p className="updated">{'Last updated: 10 December 2026'}</p>
+        <p className="updated">{'Last updated: 14 December 2026'}</p>
         <h2>{'1. Who we are'}</h2>
         <p>
           {
@@ -35,17 +35,22 @@ export default function TermsPage() {
         </p>
         <p>
           {
-            '\n        Stripe sells these plans and is the merchant of record: your payment, tax, receipts and payment questions are handled by Stripe, also under the name Link, under the terms shown at checkout. We provide Lykeion itself and support for it.\n      '
+            '\n        You can also buy Group and Lab in the iPhone app. Apple then sells the plan, charges your Apple Account at the price shown in the app, and handles payment, tax and refunds under its own terms. The plan renews until you cancel it in your Apple Account\'s subscriptions. We can\'t cancel it for you: deleting your workspace or account does not stop Apple\'s charges.\n      '
           }
         </p>
         <p>
           {
-            '\n        A plan renews by itself for another month or year until an owner of the workspace cancels it in Settings, under Plan. After you cancel, the plan stays until the end of the period you paid for and is not charged again. Deleting the workspace cancels its plan at once. If a payment fails, Stripe tries again; if it keeps failing, the plan ends.\n      '
+            '\n        Stripe sells the plans bought on our website and is the merchant of record: your payment, tax, receipts and payment questions are handled by Stripe, also under the name Link, under the terms shown at checkout. We provide Lykeion itself and support for it.\n      '
           }
         </p>
         <p>
           {
-            '\n        You can ask for a refund within 60 days of a payment, through Link support or by writing to us. Apart from that, we do not refund the rest of a period you cancel, unless the law requires it. If you are a consumer in the EU, you can withdraw from the purchase within 14 days.\n      '
+            '\n        A plan renews by itself for another month or year until an owner of the workspace cancels it: in Settings, under Plan, if it was bought on our website, or in their Apple Account if it was bought in the iPhone app. After you cancel, the plan stays until the end of the period you paid for and is not charged again. Deleting the workspace cancels a plan bought on our website at once. If a payment fails, the seller tries again; if it keeps failing, the plan ends.\n      '
+          }
+        </p>
+        <p>
+          {
+            '\n        For a plan bought on our website, you can ask for a refund within 60 days of a payment, through Link support or by writing to us. Apart from that, we do not refund the rest of a period you cancel, unless the law requires it. If you are a consumer in the EU, you can withdraw from the purchase within 14 days.\n      '
           }
         </p>
         <p>
