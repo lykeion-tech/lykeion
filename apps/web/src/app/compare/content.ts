@@ -36,11 +36,21 @@ export const checked = '2026-12-09';
 const published = '2026-11-16';
 const modified = '2026-12-09';
 const coScientistDate = '2026-12-10';
+const labSoftwareDate = '2026-12-14';
 
 const lykeionSources: ComparisonSource[] = [
   { label: 'Lykeion README', url: 'https://github.com/lykeion-tech/lykeion#readme', checked, supports: 'Lykeion’s licence (AGPL-3.0), self-hosting with Docker Compose, the desktop app for macOS and Linux, the supported agent CLIs and the missing Windows sandbox.' },
   { label: 'Lykeion releases', url: 'https://github.com/lykeion-tech/lykeion/releases', checked, supports: 'Lykeion’s current version (v0.2.5, released December 8, 2026).' },
 ];
+
+// Re-read on labSoftwareDate: the README, and the latest release (v0.2.6, December 10, 2026).
+const lykeionSourcesDec14: ComparisonSource[] = [
+  { label: 'Lykeion README', url: 'https://github.com/lykeion-tech/lykeion#readme', checked: labSoftwareDate, supports: 'Lykeion’s licence (AGPL-3.0), self-hosting with Docker Compose, the desktop app for macOS and Linux, the supported agent CLIs, the missing Windows sandbox, and Coresearch projects with recorded runs and notebooks. It describes no LIMS, ELN, instrument connections or compliance certification.' },
+  { label: 'Lykeion releases', url: 'https://github.com/lykeion-tech/lykeion/releases', checked: labSoftwareDate, supports: 'Lykeion’s current version (v0.2.6, released December 10, 2026).' },
+];
+
+const lykeionPrice = 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month ($390 a year) for up to 5 people, $79 a month ($790 a year) for up to 10, Enterprise custom';
+const lykeionAgents = 'The agent CLIs you have signed in to: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Hermes Agent or Qwen Code';
 
 export const comparisons = {
   'claude-science': {
@@ -209,7 +219,7 @@ export const comparisons = {
     title: 'Elicit and Lykeion: literature review and agent-led studies',
     intro: 'Elicit is a hosted tool for paper search and systematic reviews. Lykeion is an open-source (AGPL-3.0), self-hostable workspace where agents carry a whole study.',
     seoTitle: 'Elicit alternative for full studies (open source) | Lykeion',
-    seoDescription: 'Elicit is built for paper search and systematic reviews. Lykeion is the open-source, self-hostable AI co-scientist that runs the full study after.',
+    seoDescription: 'Open source, self-hostable and runs the full study, not just the review. See what Lykeion does after Elicit: ground, test and validate your question.',
     lede: 'Elicit and Lykeion do different jobs, so most labs would use them together rather than pick one. Elicit is a hosted research assistant for searching papers, writing reports and running systematic reviews with screening and data extraction. Lykeion is an open-source (AGPL-3.0), self-hostable workspace where agents carry a study from grounding through hypotheses and experiments to validation. Use Elicit for the review; use Lykeion for the study that follows.',
     overviewTitle: 'From published evidence to a study.', tableTitle: 'Evidence workflows side by side.',
     summary: 'Elicit offers paper search, research reports, a research agent and a dedicated systematic review workflow. Lykeion organizes agent work across a study board, with shared projects for experiments and writing.',
@@ -276,6 +286,95 @@ export const comparisons = {
     ],
     published: modified, modified,
   },
+  uncountable: {
+    name: 'Uncountable', maker: 'Uncountable', icon: 'https://cdn.prod.website-files.com/5dd1e506c5a7edfbd95f37e2/6a030c8ed53f85cf4e161bcd_5de5368334c83b4405ae515b_webclip.png',
+    source: 'https://www.uncountable.com/cloud-platform', sourceLabel: 'Uncountable: the platform',
+    title: 'Uncountable vs. Lykeion: an open-source alternative for AI-led research',
+    intro: 'Uncountable is a commercial R&D and quality platform for product development, with an AI agent called Bodie. Lykeion is an open-source (AGPL-3.0), self-hostable workspace where agents carry scientific studies.',
+    seoTitle: 'Uncountable alternative: open-source AI co-scientist',
+    seoDescription: 'Uncountable is a commercial R&D and QC platform. Lykeion is the open-source, self-hostable AI co-scientist where agents carry studies through review gates.',
+    lede: 'Uncountable and Lykeion both put an AI agent on top of research records, but they start from different places. Uncountable is a commercial platform that keeps R&D, quality, product lifecycle, regulatory, manufacturing and portfolio work on one data model for product-development teams, with Bodie, an AI agent, across its suites. Lykeion is the open-source (AGPL-3.0), self-hostable alternative for agent-led research: a shared workspace where studies move through Grounding, Hypotheses, Experimentation and Validation, run by the agent CLIs you already use. Choose Uncountable to run formulation, test and product records in one governed system; choose Lykeion when your lab wants to run open-source software and steer agents through gated studies.',
+    overviewTitle: 'A product-development system and a research lab.', tableTitle: 'How the tools compare.',
+    summary: 'Uncountable describes itself as an AI platform for end-to-end product development. Its suites (Research & Development, Quality, Product Lifecycle, Regulatory Management, Manufacturing and Project Portfolio Management) share one data model, and Bodie, an agent in the sidebar of every page, searches past work, builds charts, drafts notebooks and creates records from it. Lykeion organizes research around a shared workspace and a study board, where agents work across stages and people steer the work. Lykeion does not ship a model: its daemon drives agent CLIs inside the operating system’s sandbox.',
+    rows: [
+      ['Licence', 'Commercial platform: you buy the platform and turn on the suites you need', 'Open-source software under the GNU AGPL v3 (AGPL-3.0-only)'],
+      ['Hosting', 'Runs on AWS with deployments in the United States, the European Union and Japan. Multi-tenant by default; single-tenant, or inside your own virtual private cloud, where a customer requires it', 'Use the hosted app at app.lykeion.tech, or self-host the whole stack with Docker Compose'],
+      ['Price', 'No price on the pages we checked', lykeionPrice],
+      ['Built for', 'R&D, quality, regulatory and manufacturing teams developing products, from specialty chemicals and advanced materials to food, cosmetics and pharma', 'Research labs running scientific studies with agents'],
+      ['Records', 'ELN, LIMS, formulation, design of experiments, inventory, quality, product lifecycle and regulatory records on one platform', 'Studies on a shared board, alongside shared Experiment and Cowrite projects with files, notebook kernels and recorded runs'],
+      ['AI', 'Bodie, available with the Gen AI module: it searches past work, builds charts, drafts notebooks, sets up designed experiments and creates records, and shows the records it used. It sends your prompt and the data it needs to the AI provider your company chooses', lykeionAgents],
+      ['Review', 'Gate reviews link to the experiments, formulations and QC results behind each project', 'Stage gates: server checks, then Jev’s review, or the owner’s approval'],
+      ['Compliance', 'SOC 2 Type II and ISO 27001 certified; e-signatures and audit trails aligned to 21 CFR Part 11 and EU Annex 11', 'No certification is claimed in the README'],
+      ['Platforms', 'Web, in all modern browsers, including mobile browsers on iOS and Android', 'Web app, plus a desktop app for macOS and Linux. Agents run on macOS or Linux machines; Windows can’t run agents yet'],
+      ['Maturity', 'Over 200 enterprise teams, according to its site', 'Pre-1.0: v0.2.6, released December 10, 2026'],
+    ],
+    sections: [
+      ['What Uncountable does better', 'Uncountable is a full system of record for product development. It combines an ELN, LIMS, formulation records, design-of-experiments and predictive tools and inventory with quality, product lifecycle, regulatory and manufacturing suites, so a formulation carries its test results and history from the lab to production. It checks ingredient amounts against market limits such as EU and US thresholds while you formulate, connects to lab instruments, ERP systems and data warehouses through a REST API, webhooks and bulk ingestion, and lets contract labs and suppliers submit data through a portal without a seat. It also holds SOC 2 Type II and ISO 27001 certifications and offers single-tenant and customer-VPC deployments. Lykeion’s README describes none of this: no LIMS, instrument connections, regulatory checks or compliance certification.'],
+      ['Where Lykeion is different', 'Lykeion is open-source software you can run on your own server, so a lab can keep the workspace, studies and evidence on infrastructure it controls. Work is organized as studies on a board shared by the workspace: Grounding, Hypotheses, Experimentation and Validation give it a visible structure, and a stage advances only when its gate passes. Because it drives agent CLIs instead of one agent, a lab can use Claude Code, Codex or another supported CLI in the same workspace.'],
+      ['Bodie and Lykeion’s agents', 'Bodie works inside Uncountable on your project’s records: you ask in plain language and it finds, charts, drafts and creates, while you keep the review and the decisions. Lykeion’s agents are the CLIs you already use, working on a study you open from a research question, with recorded sources and runs that the stage gates check.'],
+      ['Which to choose', 'Choose Uncountable if you develop formulated products, need one governed system for R&D, quality and regulatory records, and want an AI agent working on that data. Choose Lykeion if you need an open-source, self-hostable lab where several people and agents share studies, review gates decide when work moves on, and you pick the agent CLI. Note that Lykeion needs a macOS or Linux machine with a supported agent CLI signed in.'],
+    ],
+    faq: [
+      ['Is there an open-source alternative to Uncountable?', 'Yes. Lykeion is open-source software under the GNU AGPL v3 and its source is on GitHub. It is not a one-for-one replacement: it is not a LIMS or quality system, and it organizes work as shared, gated research studies.'],
+      ['Is Lykeion an ELN or a LIMS?', 'No. Lykeion does not describe itself as an ELN or a LIMS. Its studies and shared Experiment projects keep files, notebooks and recorded runs, but it has no instrument connections, regulatory checks or compliance certification.'],
+      ['Can I self-host Uncountable?', 'Uncountable runs on AWS and is multi-tenant by default. Its security page lists a single-tenant deployment, and a deployment inside your own virtual private cloud. Lykeion runs the whole stack on one server with Docker Compose.'],
+      ['What is Bodie?', 'Bodie is Uncountable’s AI agent, in the sidebar of every page and available with the Gen AI module. It searches past experiments and files, builds charts, drafts notebooks, sets up designed experiments and creates records, and shows the records it used.'],
+      ['How much does Uncountable cost?', 'Uncountable lists no prices on the pages we checked, and says you buy the platform and turn on the suites you need. Ask Uncountable for a quote.'],
+    ],
+    sources: [
+      { label: 'Uncountable', url: 'https://www.uncountable.com/', checked: labSoftwareDate, supports: 'The AI platform for end-to-end product development; 200+ enterprise teams; the industries it serves; Bodie.' },
+      { label: 'Uncountable: the platform', url: 'https://www.uncountable.com/cloud-platform', checked: labSoftwareDate, supports: 'The six suites on one data model; buying the platform and turning on suites; ELN, LIMS, formulation, DOE and predictive tools, inventory, QMS and PLM; market-limit checks; audit trails and e-signatures aligned to 21 CFR Part 11 and EU Annex 11; REST API, webhooks and bulk ingestion.' },
+      { label: 'Uncountable: R&D suite', url: 'https://www.uncountable.com/r-d', checked: labSoftwareDate, supports: 'ELN, LIMS and DOE on one record; searching past experiments, including failed ones; instrument-agnostic ingestion; partner portal; REST API, webhooks, SSO and SCIM.' },
+      { label: 'Uncountable: Bodie', url: 'https://www.uncountable.com/bodie', checked: labSoftwareDate, supports: 'What Bodie does, that it is available with the Gen AI module, that it shows the records it used, and which AI provider receives your prompt.' },
+      { label: 'Uncountable: security', url: 'https://www.uncountable.com/uncountable-security', checked: labSoftwareDate, supports: 'SOC 2 Type II and ISO 27001; AWS regions in the United States, the European Union and Japan; multi-tenant by default with single-tenant and customer-VPC options; browser support.' },
+      ...lykeionSourcesDec14,
+    ],
+    published: labSoftwareDate, modified: labSoftwareDate,
+  },
+  'sapio-sciences': {
+    name: 'Sapio Sciences', maker: 'Sapio Sciences', icon: 'https://www.sapiosciences.com/wp-content/uploads/2023/09/sapio-sciences-logo-color.png',
+    source: 'https://www.sapiosciences.com/products/elain-ai-coscientist/', sourceLabel: 'Sapio Sciences: Elain, the AI co-scientist',
+    title: 'Sapio Sciences vs. Lykeion: an open-source alternative for AI-led research',
+    intro: 'Sapio Sciences makes a commercial LIMS and ELN platform with Elain, an AI co-scientist. Lykeion is an open-source (AGPL-3.0), self-hostable workspace where agents carry scientific studies.',
+    seoTitle: 'Sapio Sciences alternative: open-source AI co-scientist',
+    seoDescription: 'Sapio is a commercial LIMS and ELN with the Elain AI co-scientist. Lykeion is open source, self-hostable and lets agents carry a study through gates.',
+    lede: 'Sapio Sciences and Lykeion both offer an AI co-scientist, for different jobs. Sapio is a commercial lab informatics platform, a no-code LIMS and ELN with a scientific data cloud for life-science labs, and Elain is the AI co-scientist inside its ELN. Lykeion is the open-source (AGPL-3.0), self-hostable alternative for agent-led research: a shared workspace where studies move through Grounding, Hypotheses, Experimentation and Validation, run by the agent CLIs you already use. Choose Sapio for a configurable LIMS and ELN as the lab’s system of record; choose Lykeion when your lab wants open-source software and gated, agent-led studies.',
+    overviewTitle: 'A lab informatics platform and a research lab.', tableTitle: 'How the tools compare.',
+    summary: 'Sapio unites a LIMS, an ELN and a scientific data cloud, and describes Elain as an AI co-scientist that builds experiments from prompts, searches data, runs analyses and calls integrated scientific tools, keeping the results in one experimental record. Lykeion organizes research around a shared workspace and a study board, where agents work across stages and people steer the work. Lykeion does not ship a model: its daemon drives agent CLIs inside the operating system’s sandbox.',
+    rows: [
+      ['Licence', 'Commercial software; Sapio quotes a pricing proposal for your needs', 'Open-source software under the GNU AGPL v3 (AGPL-3.0-only)'],
+      ['Hosting', 'Sapio’s Elain page names AWS for secure cloud hosting and Bedrock-managed models; the pages we checked list no other deployment options', 'Use the hosted app at app.lykeion.tech, or self-host the whole stack with Docker Compose'],
+      ['Price', 'No list prices: Sapio asks you for a requirements-based proposal for ELN, LIMS or ELN + LIMS, plus add-ons and bundles', lykeionPrice],
+      ['Built for', 'Life-science labs, from biopharma R&D to clinical diagnostics and manufacturing', 'Research labs running scientific studies with agents'],
+      ['Records', 'A configurable, no-code LIMS and ELN with a scientific data cloud', 'Studies on a shared board, alongside shared Experiment and Cowrite projects with files, notebook kernels and recorded runs'],
+      ['AI', 'Elain, built on LLMs, agentic AI and natural-language processing, inside Sapio ELN', lykeionAgents],
+      ['Starting point', 'A prompt in the ELN: build an experiment from an SOP, find data, run an analysis', 'A research question, opened as a study on a shared board'],
+      ['Science tools', 'Built in: CRISPR design, genome browsing, vector and plasmid design, compound design. Elain also calls partner tools such as NVIDIA DiffDock, Schrödinger and Reaxys', 'None built in: for domain tools it relies on the agent CLI and the software on the machine you connect'],
+      ['Review', 'Full audit trails; GxP-compliant templated solutions', 'Stage gates: server checks, then Jev’s review, or the owner’s approval'],
+      ['Platforms', 'Not stated on the pages we checked', 'Web app, plus a desktop app for macOS and Linux. Agents run on macOS or Linux machines; Windows can’t run agents yet'],
+    ],
+    sections: [
+      ['What Sapio does better', 'Sapio is a lab’s system of record. Its LIMS and ELN track samples and automate workflows from experiment design or physician orders through to analysis and reporting, and its no-code and low-code tools let a lab configure them with workflow designers, rule engines and APIs. It offers GxP-compliant templated solutions for research, clinical diagnostics and manufacturing, and built-in scientific tools for CRISPR design, genome browsing, plasmid design and compound design. Elain also calls partner tools, from NVIDIA DiffDock to Schrödinger and Reaxys, and keeps the results in the experimental record. Lykeion’s README describes no LIMS, sample tracking or built-in scientific tools.'],
+      ['Where Lykeion is different', 'Lykeion is open-source software you can run on your own server, so a lab can keep the workspace, studies and evidence on infrastructure it controls. Work is organized as studies on a board shared by the workspace: Grounding, Hypotheses, Experimentation and Validation give it a visible structure, and a stage advances only when its gate passes. Because it drives agent CLIs instead of one assistant, a lab can use Claude Code, Codex or another supported CLI in the same workspace.'],
+      ['Elain and Lykeion’s agents', 'Elain works inside the ELN: a scientist prompts it, and it builds experiments, searches the LIMS and ELN data and analyzes results. Lykeion’s agents are the CLIs you already use, working on a study you open from a research question, with recorded sources and runs that the stage gates check.'],
+      ['Which to choose', 'Choose Sapio if you need a configurable LIMS and ELN to run your lab’s samples, workflows and compliance, with an AI co-scientist built on that data. Choose Lykeion if you need an open-source, self-hostable lab where several people and agents share studies, review gates decide when work moves on, and you pick the agent CLI. Note that Lykeion needs a macOS or Linux machine with a supported agent CLI signed in.'],
+    ],
+    faq: [
+      ['Is there an open-source alternative to Sapio Sciences?', 'Yes. Lykeion is open-source software under the GNU AGPL v3 and its source is on GitHub. It is not a one-for-one replacement: it is not a LIMS or ELN, and it organizes work as shared, gated research studies.'],
+      ['What is Sapio’s Elain?', 'Elain is the AI co-scientist in Sapio ELN. Scientists prompt it to build experiments from SOPs, search data, run analyses and call integrated partner tools, and the results stay in one experimental record.'],
+      ['Is Lykeion a LIMS or an ELN?', 'No. Lykeion does not describe itself as a LIMS or an ELN. Its studies and shared Experiment projects keep files, notebooks and recorded runs, but it has no sample tracking, instrument connections or compliance certification.'],
+      ['How much does Sapio cost?', 'Sapio publishes no prices. Its pricing page asks you to request a proposal tailored to your needs, and lists the ELN, LIMS and ELN + LIMS applications with optional add-ons and bundles.'],
+      ['Can I use Sapio and Lykeion together?', 'By hand, yes: neither product’s pages that we checked describe an integration. Open a Lykeion study from a question your Sapio data raises, and agents can ground it in recorded sources and test it.'],
+    ],
+    sources: [
+      { label: 'Sapio Sciences', url: 'https://www.sapiosciences.com/', checked: labSoftwareDate, supports: 'The LIMS, ELN and scientific data cloud; Elain as the AI co-scientist; the life-science fields it serves; no-code and low-code configuration; GxP-compliant templated solutions; built-in tools for CRISPR design, genome browsing, vector and plasmid design and compound design.' },
+      { label: 'Sapio Sciences: Elain', url: 'https://www.sapiosciences.com/products/elain-ai-coscientist/', checked: labSoftwareDate, supports: 'What Elain does, its partner ecosystem (AWS, NVIDIA, Schrödinger, Elsevier and others), AWS cloud hosting with Bedrock-managed models, and audit trails.' },
+      { label: 'Sapio Sciences: ELN', url: 'https://www.sapiosciences.com/products/electronic-lab-notebook/', checked: labSoftwareDate, supports: 'Prompt examples for building experiments from SOPs, searching data, analysis, docking and retrosynthesis, and the results kept in the experimental record.' },
+      { label: 'Sapio Sciences: pricing', url: 'https://www.sapiosciences.com/pricing/', checked: labSoftwareDate, supports: 'No list prices; pricing proposals; the ELN, LIMS and ELN + LIMS applications and bundles.' },
+      ...lykeionSourcesDec14,
+    ],
+    published: labSoftwareDate, modified: labSoftwareDate,
+  },
 } satisfies Record<string, Comparison>;
 
 export type ComparisonSlug = keyof typeof comparisons;
@@ -283,11 +382,16 @@ export type ComparisonSlug = keyof typeof comparisons;
 // The /compare/ index: what each tool is for, in the order a lab usually meets the question.
 export const compareIndex = {
   title: 'Compare AI research tools: how to choose',
-  intro: 'How the open-source (AGPL-3.0), self-hostable Lykeion compares with Claude Science, Google Co-Scientist, OpenScience, K-Dense BYOK, Elicit and Multica, and which to choose.',
+  intro: 'How the open-source (AGPL-3.0), self-hostable Lykeion compares with Claude Science, Google Co-Scientist, OpenScience, K-Dense BYOK, Elicit, Multica, Uncountable and Sapio Sciences, and which to choose.',
   seoTitle: 'Compare AI research agent tools: which one to choose',
   seoDescription: 'Lykeion, the open-source AI co-scientist, vs Claude Science, Google Co-Scientist, OpenScience, K-Dense BYOK, Elicit and Multica: which fits your lab.',
   published: modified,
-  modified: coScientistDate,
+  modified: labSoftwareDate,
+  labSoftware: {
+    title: 'Lab software alternatives.',
+    text: 'Searching for an alternative to a lab or R&D software platform? Uncountable and Sapio Sciences are commercial platforms with their own AI agents; Lykeion is the open-source, self-hostable option for agent-led research studies.',
+    slugs: ['uncountable', 'sapio-sciences'],
+  },
   choose: [
     ['A systematic literature review with screening and extraction', 'Elicit', 'elicit'],
     ['An integrated life-science analysis bench in Claude, with scientific viewers and managed compute', 'Claude Science', 'claude-science'],
@@ -295,6 +399,8 @@ export const compareIndex = {
     ['An open-source agent workbench on your own machine, with a wide choice of models', 'OpenScience', 'openscience'],
     ['A private bench on your own computer with a provenance log the agent can’t edit', 'K-Dense BYOK', 'k-dense-byok'],
     ['A shared board for coding agents in a software team', 'Multica', 'multica'],
+    ['One governed system for R&D, quality and regulatory records in formulation-led product development', 'Uncountable', 'uncountable'],
+    ['A configurable LIMS and ELN for a life-science lab, with an AI co-scientist', 'Sapio Sciences', 'sapio-sciences'],
     ['A shared, self-hostable lab where agents carry studies through review gates', 'Lykeion', null],
   ] as const satisfies readonly (readonly [string, string, ComparisonSlug | null])[],
 } as const;
@@ -308,4 +414,6 @@ export const toolFacts: Record<ComparisonSlug | 'lykeion', { licence: string; ho
   'k-dense-byok': { licence: 'Open source (MIT)', hosting: 'On your computer' },
   elicit: { licence: 'Commercial', hosting: 'Hosted web app' },
   multica: { licence: 'Source available (Multica License)', hosting: 'Cloud or self-hosted' },
+  uncountable: { licence: 'Commercial', hosting: 'Cloud (AWS); single-tenant or your own VPC available' },
+  'sapio-sciences': { licence: 'Commercial', hosting: 'Not stated on the pages we checked' },
 };
