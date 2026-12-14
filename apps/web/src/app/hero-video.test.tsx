@@ -23,9 +23,9 @@ describe('hero video', () => {
     expect(html).not.toMatch(/preload="auto"/);
   });
 
-  it('respects reduced motion: no autoplay attribute, starts from the poster with a Play button', () => {
+  it('respects reduced motion: no autoplay attribute, starts from the poster, no buttons', () => {
     expect(html).not.toMatch(/<video[^>]*\bautoplay\b/i);
-    expect(html).toContain('aria-label="Play video"');
+    expect(html).not.toContain('<button');
     expect(source).toContain("'(prefers-reduced-motion: reduce)'");
     expect(source).toMatch(/if \(!motion\.matches\) void v\.play\(\)/);
   });

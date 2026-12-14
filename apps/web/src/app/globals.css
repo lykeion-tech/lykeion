@@ -31,7 +31,7 @@
 
 .dashboard-shell{width:min(1160px,calc(100% - 240px));background:#ecebe8;border-color:#d8d7d4}@media(max-width:1000px){.dashboard-shell{width:calc(100% - 100px)}}@media(max-width:700px){.dashboard-shell{width:calc(100% - 24px)}}
 /* One rule for the hero frame. The video scales to the frame's width at every size, so a phone sees the whole recording, not a crop. */
-.dashboard-viewport{position:relative;overflow:hidden;border:1px solid #dfe7ed;border-radius:7px;background:#f1f1f1}.hero-video{display:block;width:100%;height:auto;aspect-ratio:8/5;background:#f1f1f1}.hero-video-toggle{position:absolute;right:12px;bottom:12px;display:grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid #d8d7d4;border-radius:50%;background:#ffffffe6;color:var(--ink);box-shadow:0 2px 8px #0000001f}.hero-video-toggle:hover{background:#fff}.hero-video-toggle:focus-visible{outline:2px solid #006dd5;outline-offset:2px}
+.dashboard-viewport{position:relative;overflow:hidden;border:1px solid #dfe7ed;border-radius:7px;background:#f1f1f1}.hero-video{display:block;width:100%;height:auto;aspect-ratio:8/5;background:#f1f1f1}
 
 
 .split-art{display:grid;place-items:center;overflow:hidden;background:#ecebe8}
