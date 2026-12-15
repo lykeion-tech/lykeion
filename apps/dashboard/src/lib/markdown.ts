@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import { cleanAssistantProse } from '../features/coresearch/assistant-paths';
+import { sourceLink, trimDoi } from './source-links';
 
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: true, typographer: false });
 const escape = markdown.utils.escapeHtml;
@@ -53,26 +54,33 @@ for (const parser of [markdown, transcriptMarkdown, colleagueMarkdown]) {
           linkDepth--;
           return [child];
         }
+        if (child.type === 'code_inline' && !linkDepth) {
+          const link = sourceLink(child.content);
+          if (link?.kind !== 'DOI') return [child];
+          const open = new state.Token('link_open', 'a', 1);
+          open.attrs = [['href', link.url]];
+          return [open, child, new state.Token('link_close', 'a', -1)];
+        }
         if (child.type !== 'text' || linkDepth) return [child];
         const out = [];
-        const pattern = /\b(?:doi:\s*)?(10\.\d{4,9}\/[-._;()/:a-z0-9]+)/gi;
+        const pattern =
+          /\b(?:doi:\s*)?(10\.\d{4,9}\/[-._;()/:a-z0-9]+)|\bPMID:? ?\d+|\barXiv: ?\d{4}\.\d{4,5}(?:v\d+)?/gi;
         let offset = 0;
         for (const match of child.content.matchAll(pattern)) {
-          let doi = match[1]!.replace(/[.,;:]+$/, '');
-          while (
-            doi.endsWith(')') &&
-            (doi.match(/\)/g)?.length ?? 0) > (doi.match(/\(/g)?.length ?? 0)
-          )
-            doi = doi.slice(0, -1);
+          const doi = match[1] && trimDoi(match[1]);
+          const length = match[0].length - (doi ? match[1]!.length - doi.length : 0);
+          const url = doi
+            ? `https://doi.org/${doi}`
+            : sourceLink(match[0].replace(/^pmid ?(?=\d)/i, 'pmid:'))?.url;
+          if (!url) continue;
           const start = match.index!;
-          const length = match[0].length - (match[1]!.length - doi.length);
           if (start > offset) {
             const text = new state.Token('text', '', 0);
             text.content = child.content.slice(offset, start);
             out.push(text);
           }
           const open = new state.Token('link_open', 'a', 1);
-          open.attrs = [['href', `https://doi.org/${doi}`]];
+          open.attrs = [['href', url]];
           const text = new state.Token('text', '', 0);
           text.content = child.content.slice(start, start + length);
           const close = new state.Token('link_close', 'a', -1);
@@ -106,11 +114,18 @@ const localPath = (url: string) =>
   ].some((root) => url.startsWith(root));
 transcriptMarkdown.validateLink = (url) => markdown.validateLink(url) || localPath(url);
 
+// markdown-it rejects a bare-DOI destination, so `[label](10.x/y)` is given its resolver URL.
+const bareDoiTargets = (content: string) =>
+  content.replace(
+    /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)|\]\((?=10\.\d{4,9}\/)/g,
+    (match, code) => code ?? '](https://doi.org/',
+  );
+
 export function renderMarkdown(content: string, breaks = true, localFiles = false) {
   const env = { codes: [] as string[] };
   // Raw HTML is disabled; all text, code and attributes are escaped by the parser.
   const parser = localFiles ? transcriptMarkdown : markdown;
-  const tokens = parser.parse(content, env);
+  const tokens = parser.parse(bareDoiTargets(content), env);
   if (localFiles) {
     for (const token of tokens) {
       const links: boolean[] = [];
@@ -149,7 +164,7 @@ export function parseMarkdownBlocks(
   colleagueLinks = false,
 ) {
   const parser = colleagueLinks ? colleagueMarkdown : markdown;
-  const blocks = parser.parse(content, {});
+  const blocks = parser.parse(bareDoiTargets(content), {});
   if (redactLocalPaths) {
     for (const token of blocks) {
       for (const child of token.children ?? []) {

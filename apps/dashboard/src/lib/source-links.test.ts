@@ -7,6 +7,9 @@ it.each([
   ['DOI: 10.1038/x', ...doi],
   ['https://doi.org/10.1038/x', ...doi],
   [' 10.1038/x ', ...doi],
+  ['10.1038/x.', ...doi],
+  ['doi:10.1038/x,', ...doi],
+  ['10.1002/(SICI)1097', 'DOI', 'https://doi.org/10.1002/(SICI)1097'],
   ['pmid:31345678', 'PubMed', 'https://pubmed.ncbi.nlm.nih.gov/31345678/'],
   ['PMID 31345678', 'PubMed', 'https://pubmed.ncbi.nlm.nih.gov/31345678/'],
   ['arxiv:2104.01234v2', 'arXiv', 'https://arxiv.org/abs/2104.01234v2'],
@@ -20,9 +23,12 @@ it.each([
   expect(sourceLink(input)).toMatchObject({ kind, url });
 });
 
-it.each(['data.csv', 'fit.json', '', 'http://example.org'])('does not link %j', (input) => {
-  expect(sourceLink(input)).toBeNull();
-});
+it.each(['notGSE123x', 'GSE12x', 'data.csv', 'fit.json', '', 'http://example.org'])(
+  'does not link %j',
+  (input) => {
+    expect(sourceLink(input)).toBeNull();
+  },
+);
 
 it('names the link for assistive technology', () => {
   const link = sourceLink('pmid:1')!;
