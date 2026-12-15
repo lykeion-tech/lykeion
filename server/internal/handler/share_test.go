@@ -273,6 +273,21 @@ func TestShareConversationSnapshot(t *testing.T) {
 	}
 }
 
+func TestShareSharerWithoutNameHidesEmail(t *testing.T) {
+	s := newServer(t)
+	a := s.signIn(t, "private.person@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	s.mustUpdate(t, `UPDATE "user" SET name = '' WHERE id = $1`, s.userID(t, a))
+	card := s.idleCard(t, a, w.ID, "q").ID
+	if code := s.call(t, "PUT", "/api/shares", a, w.ID, map[string]string{"source_kind": "study", "source_id": card}, nil); code != 200 {
+		t.Fatalf("put %d", code)
+	}
+	snap, raw := s.storedSnapshot(t, "card_id", card)
+	if snap.SharedBy != "A Lykeion user" || strings.Contains(raw, "private.person") {
+		t.Fatalf("snapshot %s", raw)
+	}
+}
+
 func TestShareDelete(t *testing.T) {
 	s := newServer(t)
 	a := s.signIn(t, "a@lab.org")

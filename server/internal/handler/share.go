@@ -139,8 +139,9 @@ func (h *H) putShare(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		snap.Workspace, snap.SharedBy = workspace.Name, sharer.Name
+		// Never the email: the reader may be outside the workspace.
 		if snap.SharedBy == "" {
-			snap.SharedBy = sharer.Email
+			snap.SharedBy = "A Lykeion user"
 		}
 		body, err := json.Marshal(snap)
 		if err != nil {
