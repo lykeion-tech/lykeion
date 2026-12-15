@@ -57,6 +57,7 @@ export const keys = {
   plan: (ws: string) => ['ws', ws, 'plan'] as const,
   proposals: (ws: string) => ['ws', ws, 'study-proposals'] as const,
   cards: (ws: string) => ['ws', ws, 'cards'] as const,
+  share: (ws: string, kind: string, id: string) => ['ws', ws, 'share', kind, id] as const,
   card: (ws: string, id: string) => ['ws', ws, 'card', id, 'detail'] as const,
   recordsAll: (ws: string, id: string) => ['ws', ws, 'card', id, 'records'] as const,
   studyReport: (ws: string, cardId: string) => ['ws', ws, 'card', cardId, 'report'] as const,

@@ -28,6 +28,7 @@ import CommentFiles from './CommentFiles.vue';
 import CommentReply from './CommentReply.vue';
 import RunStatus from '../runs/RunStatus.vue';
 import CopyButton from '../coresearch/CopyButton.vue';
+import ShareMenu from '../share/ShareMenu.vue';
 import CommentFilePicker from './CommentFilePicker.vue';
 import { uploadAttachment } from '../../api/queries';
 import { useAttachments } from '../../lib/attachments';
@@ -599,6 +600,12 @@ function pin() {
           >
             <Icon name="tag" />
           </button>
+          <ShareMenu
+            v-if="c && me.data.value && c.owner_id === me.data.value.id"
+            kind="study"
+            :source-id="c.id"
+            :title="studyDisplayTitle(c.title)"
+          />
           <button
             v-if="!(showMeta && paneFocused)"
             class="icon-button study-pane-toggle"
