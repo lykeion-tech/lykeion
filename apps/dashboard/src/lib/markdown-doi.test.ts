@@ -45,3 +45,21 @@ it('links PubMed and arXiv ids, bare-DOI links, and leaves other code and links 
   }
   expect(renderMarkdown('```\n[a](10.1234/b)\n```').html).toContain('[a](10.1234/b)');
 });
+
+it.each([
+  ['indented code', '    [a](10.1234/b)', '[a](10.1234/b)'],
+  ['multi-line code span', '`a\nb [x](10.1234/c)`', '[x](10.1234/c)'],
+  ['double-backtick span', '``a`b [x](10.1234/d)``', '[x](10.1234/d)'],
+  ['escaped bracket', '\\[a](10.1234/e)', '[a](10.1234/e)'],
+])('keeps %s literal', (_name, text, literal) => {
+  const plain = (html: string) => html.replace(/<[^>]*>/g, '');
+  const blocks = parseMarkdownBlocks(text);
+  for (const shown of [
+    plain(renderMarkdown(text).html),
+    plain(renderMarkdown(text, true, true).html),
+    plain(blocks.map((b) => b.html ?? b.content).join('')),
+  ]) {
+    expect(shown).toContain(literal);
+    expect(shown).not.toContain('doi.org');
+  }
+});

@@ -115,17 +115,31 @@ const localPath = (url: string) =>
 transcriptMarkdown.validateLink = (url) => markdown.validateLink(url) || localPath(url);
 
 // markdown-it rejects a bare-DOI destination, so `[label](10.x/y)` is given its resolver URL.
-const bareDoiTargets = (content: string) =>
-  content.replace(
-    /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)|\]\((?=10\.\d{4,9}\/)/g,
-    (match, code) => code ?? '](https://doi.org/',
+// Escapes and code spans (any backtick run) are consumed first; fenced and indented code
+// blocks are found by a first parse, so the rewrite never reaches literal text.
+const bareDoiTargets = (parser: typeof markdown, source: string) => {
+  const content = source.replace(/\r\n?/g, '\n');
+  if (!/\]\(10\.\d{4,9}\//.test(content)) return content;
+  const starts = [0];
+  for (const m of content.matchAll(/\n/g)) starts.push(m.index! + 1);
+  const blocks: [number, number][] = [];
+  for (const token of parser.parse(content, {}))
+    if ((token.type === 'fence' || token.type === 'code_block') && token.map)
+      blocks.push([starts[token.map[0]]!, starts[token.map[1]] ?? content.length]);
+  return content.replace(
+    /\\\[[^\]]*\]|\\[\s\S]|(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)|\]\((?=10\.\d{4,9}\/)/g,
+    (match, _fence, at: number) =>
+      match === '](' && !blocks.some(([from, to]) => at >= from && at < to)
+        ? '](https://doi.org/'
+        : match,
   );
+};
 
 export function renderMarkdown(content: string, breaks = true, localFiles = false) {
   const env = { codes: [] as string[] };
   // Raw HTML is disabled; all text, code and attributes are escaped by the parser.
   const parser = localFiles ? transcriptMarkdown : markdown;
-  const tokens = parser.parse(bareDoiTargets(content), env);
+  const tokens = parser.parse(bareDoiTargets(parser, content), env);
   if (localFiles) {
     for (const token of tokens) {
       const links: boolean[] = [];
@@ -164,7 +178,7 @@ export function parseMarkdownBlocks(
   colleagueLinks = false,
 ) {
   const parser = colleagueLinks ? colleagueMarkdown : markdown;
-  const blocks = parser.parse(bareDoiTargets(content), {});
+  const blocks = parser.parse(bareDoiTargets(parser, content), {});
   if (redactLocalPaths) {
     for (const token of blocks) {
       for (const child of token.children ?? []) {
