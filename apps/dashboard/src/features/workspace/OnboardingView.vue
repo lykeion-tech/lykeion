@@ -516,7 +516,7 @@ async function logOut() {
               {{ backendLabel(r.harness)
               }}<small
                 >{{ r.custom_name || r.device_name
-                }}<template v-if="r.cli_version"> · {{ r.cli_version }}</template></small
+                }}<template v-if="r.cli_version"> · {{ r.cli_version.split(' · ')[0] }}</template></small
               >
             </div>
             <span class="push-right" :class="r.status">●</span>

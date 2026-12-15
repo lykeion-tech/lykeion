@@ -69,6 +69,10 @@ const label = computed(
     props.models.find((m) => m.value === props.modelValue)?.label ??
     (props.modelValue || 'Default'),
 );
+// Some CLIs (Hermes) name a model "Provider · vendor/model"; the pill shows only the model.
+const pillLabel = computed(() =>
+  label.value.includes(' · ') ? label.value.split(' · ').pop()!.split('/').pop()! : label.value,
+);
 function outside(e: Event) {
   if (!root.value?.contains(e.target as Node)) open.value = false;
 }
@@ -113,7 +117,7 @@ onUnmounted(() => {
       @click="toggle"
     >
       <CliIcon v-if="cli" :cli="cli" />
-      <span class="cli-pill-name">{{ label }}</span>
+      <span class="cli-pill-name" :title="pillLabel === label ? undefined : label">{{ pillLabel }}</span>
       <svg
         class="cli-chevron"
         :data-open="open"

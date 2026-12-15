@@ -53,7 +53,7 @@ const sections = computed(() => [
   {
     id: 'connectors',
     label: 'Connectors',
-    paths: ['M9 2v6M15 2v6M7 8h10v3a5 5 0 0 1-10 0z', 'M12 16v6'],
+    paths: [],
   },
   ...(props.cowrite && templates.data.value?.length
     ? [
@@ -140,7 +140,12 @@ const inline = (text?: string) =>
         @click="sub = sub === section.id ? '' : section.id"
       >
         <span class="cmenu-icon"
-          ><Icon v-if="section.id === 'skills'" name="book" :size="15" aria-hidden="true" /><svg
+          ><Icon
+            v-if="section.id !== 'template'"
+            :name="section.id === 'skills' ? 'sparkles' : 'database'"
+            :size="15"
+            aria-hidden="true"
+          /><svg
             v-else
             width="15"
             height="15"

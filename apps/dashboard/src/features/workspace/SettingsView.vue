@@ -81,15 +81,15 @@ const groups = computed(() =>
       items: [
         { id: 'general', label: 'General', icon: 'settings' },
         ...(plan.data.value?.on ? [{ id: 'plan', label: 'Billing', icon: 'card' }] : []),
-        { id: 'skills', label: 'Skills', icon: 'book' },
-        { id: 'connectors', label: 'Connectors', icon: 'plug' },
+        { id: 'skills', label: 'Skills', icon: 'sparkles' },
+        { id: 'connectors', label: 'Connectors', icon: 'database' },
       ],
     },
     {
       id: 'connections',
       title: 'Connections',
       items: [
-        { id: 'plugins', label: 'Plugins', icon: 'puzzle' },
+        { id: 'plugins', label: 'Plugins', icon: 'plug' },
         { id: 'communication', label: 'Communication', icon: 'chat' },
         { id: 'code', label: 'Code', icon: 'code' },
       ],
