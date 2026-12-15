@@ -3,6 +3,8 @@ import { h, nextTick, reactive } from 'vue';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import StudyBoard from './StudyBoard.vue';
+
+vi.mock('../coresearch/Aristotle.vue', () => ({ default: { render: () => null } }));
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';

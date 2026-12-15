@@ -24,6 +24,7 @@ import CliIcon from '../coresearch/CliIcon.vue';
 import { backendLabel } from '../../lib/backends';
 import AvatarDisplay from '../../ui/AvatarDisplay.vue';
 import Aristotle from '../coresearch/Aristotle.vue';
+import { startConversationDraft } from '../coresearch/aristotle';
 import {
   useAgents,
   useCards,
@@ -405,14 +406,15 @@ const scopedProposals = computed(() =>
       (props.scope !== 'mine' || p.owner_id === me.data.value?.id),
   ),
 );
-const emptyProject = computed(
+const noStudies = computed(
   () =>
-    props.projectId &&
     cards.isSuccess.value &&
     proposals.isSuccess.value &&
     !all.value.length &&
     !scopedProposals.value.length,
 );
+const emptyProject = computed(() => Boolean(props.projectId) && noStudies.value);
+const emptyWorkspace = computed(() => !props.projectId && noStudies.value);
 const matchingProposals = computed(() =>
   scopedProposals.value.filter(
     (p) =>
@@ -778,7 +780,24 @@ onUnmounted(() => {
       <Icon name="plus" :size="14" aria-hidden="true" />New study
     </button>
   </ProjectEmptyState>
-  <div v-if="!emptyProject" :class="display.mode === 'Board' ? 'board-scroll' : 'study-list'">
+  <div v-else-if="emptyWorkspace" class="workspace-empty">
+    <span class="workspace-empty-icon"><Icon name="tasks" :size="16" aria-hidden="true" /></span>
+    <h2>No studies yet</h2>
+    <p>
+      A study is one concrete research question for a Team or an agent. Assign it and it starts on
+      your runtime.
+    </p>
+    <div class="workspace-empty-actions">
+      <button type="button" class="button primary compact" @click="openComposer()">
+        <Icon name="plus" :size="14" aria-hidden="true" />New study
+      </button>
+      <button type="button" class="button compact" @click="startConversationDraft(router)">
+        <span class="card-aristotle" aria-hidden="true"><Aristotle still /></span>Break down with
+        Aristotle
+      </button>
+    </div>
+  </div>
+  <div v-if="!emptyProject && !emptyWorkspace" :class="display.mode === 'Board' ? 'board-scroll' : 'study-list'">
     <section aria-label="To-do" :class="{ 'board-column stage-todo': display.mode === 'Board' }">
       <header v-if="display.mode === 'Board'">
         <span class="stage-dot" /><strong>To-do</strong
@@ -1026,7 +1045,7 @@ onUnmounted(() => {
   </template>
   </div>
   <div
-    v-if="!emptyProject && cards.isSuccess.value && proposals.isSuccess.value && !matchingProposals.length && !visible.length && activeFilterCount"
+    v-if="!noStudies && cards.isSuccess.value && proposals.isSuccess.value && !matchingProposals.length && !visible.length && activeFilterCount"
     class="center-empty board-empty"
   >
     <FunnelX :size="40" :stroke-width="1.7" aria-hidden="true" /><span
@@ -1392,6 +1411,49 @@ onUnmounted(() => {
 }
 .card-owner-separated.same-row::before {
   background: color-mix(in srgb, var(--muted) 65%, var(--text));
+}
+.workspace-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+}
+.workspace-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  background: var(--fill-disc);
+  color: var(--muted);
+}
+.workspace-empty h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.workspace-empty p {
+  max-width: 260px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+.workspace-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.workspace-empty-actions .button {
+  max-width: 100%;
+  white-space: normal;
 }
 .card-aristotle {
   display: inline-flex;
@@ -1904,7 +1966,7 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--border);
 }
 .list-row:hover {
-  background: var(--hover);
+  background: var(--fill-disc);
 }
 .list-row > small {
   color: var(--muted);
