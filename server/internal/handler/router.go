@@ -445,6 +445,9 @@ func NewRouter(h *H) http.Handler {
 			r.Get("/api/cards/{id}/review", h.cardReview)
 			r.Get("/api/cards/{id}/report", h.cardReport)
 			r.Get("/api/cards/{id}/standing", h.cardStanding)
+			r.Put("/api/shares", h.putShare)
+			r.Get("/api/shares", h.getShare)
+			r.Delete("/api/shares", h.deleteShare)
 
 			r.Get("/api/connectors", h.listConnectors)
 			r.Get("/api/connectors/openalex", h.openAlexConnector)

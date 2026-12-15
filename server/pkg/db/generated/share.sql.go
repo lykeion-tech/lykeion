@@ -92,6 +92,119 @@ func (q *Queries) SetShareTokenHash(ctx context.Context, hash string) error {
 	return err
 }
 
+const shareConversation = `-- name: ShareConversation :one
+SELECT c.id, c.chat_id, c.title, p.mode
+FROM coresearch_conversation c JOIN coresearch_project p ON p.workspace_id = c.workspace_id AND p.id = c.project_id
+WHERE c.workspace_id = app_workspace() AND c.owner_id = app_user() AND c.id = $1
+`
+
+type ShareConversationRow struct {
+	ID     uuid.UUID `json:"id"`
+	ChatID uuid.UUID `json:"chat_id"`
+	Title  string    `json:"title"`
+	Mode   string    `json:"mode"`
+}
+
+// The caller's own conversation, with its project's mode.
+func (q *Queries) ShareConversation(ctx context.Context, id uuid.UUID) (ShareConversationRow, error) {
+	row := q.db.QueryRow(ctx, shareConversation, id)
+	var i ShareConversationRow
+	err := row.Scan(
+		&i.ID,
+		&i.ChatID,
+		&i.Title,
+		&i.Mode,
+	)
+	return i, err
+}
+
+const shareConversationMessages = `-- name: ShareConversationMessages :many
+SELECT kind,
+  (CASE WHEN kind = 'reply'
+    THEN btrim(regexp_replace(body, E'(^|\n)` + "`" + `` + "`" + `` + "`" + `study-draft\n[[:space:]]*[{].*[}]\n` + "`" + `` + "`" + `` + "`" + `[[:space:]]*$', ''), E' \t\r\n')
+    ELSE body END)::text AS body
+FROM coresearch_message
+WHERE workspace_id = app_workspace() AND chat_id = $1 AND kind IN ('turn', 'reply')
+ORDER BY created_at, id
+`
+
+type ShareConversationMessagesRow struct {
+	Kind string `json:"kind"`
+	Body string `json:"body"`
+}
+
+// A chat's turns and replies in order, with a reply's trailing study-draft
+// fence removed as ListCoresearchConversations removes it.
+func (q *Queries) ShareConversationMessages(ctx context.Context, chatID uuid.UUID) ([]ShareConversationMessagesRow, error) {
+	rows, err := q.db.Query(ctx, shareConversationMessages, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShareConversationMessagesRow
+	for rows.Next() {
+		var i ShareConversationMessagesRow
+		if err := rows.Scan(&i.Kind, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const shareRunMessages = `-- name: ShareRunMessages :many
+SELECT attempt, seq, type, tool, COALESCE(raw_content, content::json)::json AS content
+FROM agent_run_message
+WHERE workspace_id = $1 AND agent_run_id = $2 AND attempt = $3
+  AND type IN ('text', 'tool_use', 'tool_result', 'status')
+ORDER BY seq
+`
+
+type ShareRunMessagesParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	AgentRunID  uuid.UUID `json:"agent_run_id"`
+	Attempt     int32     `json:"attempt"`
+}
+
+type ShareRunMessagesRow struct {
+	Attempt int32           `json:"attempt"`
+	Seq     int32           `json:"seq"`
+	Type    string          `json:"type"`
+	Tool    string          `json:"tool"`
+	Content json.RawMessage `json:"content"`
+}
+
+// A run's messages for a snapshot. Tool results are read only so that tool
+// calls pair as they do in the app; their content is never copied.
+func (q *Queries) ShareRunMessages(ctx context.Context, arg ShareRunMessagesParams) ([]ShareRunMessagesRow, error) {
+	rows, err := q.db.Query(ctx, shareRunMessages, arg.WorkspaceID, arg.AgentRunID, arg.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShareRunMessagesRow
+	for rows.Next() {
+		var i ShareRunMessagesRow
+		if err := rows.Scan(
+			&i.Attempt,
+			&i.Seq,
+			&i.Type,
+			&i.Tool,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sharedSnapshot = `-- name: SharedSnapshot :one
 SELECT snapshot FROM chat_share WHERE token_hash = $1
 `

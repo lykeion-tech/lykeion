@@ -34,3 +34,29 @@ SELECT set_config('app.share_token_hash', @hash::text, true);
 
 -- name: SharedSnapshot :one
 SELECT snapshot FROM chat_share WHERE token_hash = @hash;
+
+-- A run's messages for a snapshot. Tool results are read only so that tool
+-- calls pair as they do in the app; their content is never copied.
+-- name: ShareRunMessages :many
+SELECT attempt, seq, type, tool, COALESCE(raw_content, content::json)::json AS content
+FROM agent_run_message
+WHERE workspace_id = @workspace_id AND agent_run_id = @agent_run_id AND attempt = @attempt
+  AND type IN ('text', 'tool_use', 'tool_result', 'status')
+ORDER BY seq;
+
+-- The caller's own conversation, with its project's mode.
+-- name: ShareConversation :one
+SELECT c.id, c.chat_id, c.title, p.mode
+FROM coresearch_conversation c JOIN coresearch_project p ON p.workspace_id = c.workspace_id AND p.id = c.project_id
+WHERE c.workspace_id = app_workspace() AND c.owner_id = app_user() AND c.id = @id;
+
+-- A chat's turns and replies in order, with a reply's trailing study-draft
+-- fence removed as ListCoresearchConversations removes it.
+-- name: ShareConversationMessages :many
+SELECT kind,
+  (CASE WHEN kind = 'reply'
+    THEN btrim(regexp_replace(body, E'(^|\n)```study-draft\n[[:space:]]*[{].*[}]\n```[[:space:]]*$', ''), E' \t\r\n')
+    ELSE body END)::text AS body
+FROM coresearch_message
+WHERE workspace_id = app_workspace() AND chat_id = @chat_id AND kind IN ('turn', 'reply')
+ORDER BY created_at, id;

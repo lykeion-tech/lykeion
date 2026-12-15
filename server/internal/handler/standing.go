@@ -37,25 +37,8 @@ func (h *H) cardStanding(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id}); err != nil {
 			return err
 		}
-		list := func(col string) ([]db.Record, error) {
-			return tx.Q.ListRecords(r.Context(), db.ListRecordsParams{WorkspaceID: ws, CardID: id, BoardColumn: col})
-		}
-		recs := []db.Record{}
-		if column != board.Grounding {
-			if recs, err = list(column); err != nil {
-				return err
-			}
-		}
-		if grounding, err = list(board.Grounding); err != nil {
-			return err
-		}
-		if column == board.Grounding {
-			recs = grounding
-		} else {
-			own = recs
-		}
-		items = flow.StandingSources(column, int32(round), recs, grounding)
-		return nil
+		items, grounding, own, err = h.standingFor(r.Context(), tx, ws, id, column, int32(round))
+		return err
 	})
 	if err != nil {
 		fail(w, r, err)
@@ -63,6 +46,27 @@ func (h *H) cardStanding(w http.ResponseWriter, r *http.Request) {
 	}
 	h.fillStandingTitles(r.Context(), items, grounding, own)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// standingFor lists what a stage stands on as of a round, with the Grounding
+// records and the column's own records (none for Grounding) that
+// fillStandingTitles reads.
+func (h *H) standingFor(ctx context.Context, tx *store.Tx, ws, card uuid.UUID, column string, round int32) ([]flow.SourceItem, []db.Record, []db.Record, error) {
+	list := func(col string) ([]db.Record, error) {
+		return tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: ws, CardID: card, BoardColumn: col})
+	}
+	grounding, err := list(board.Grounding)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if column == board.Grounding {
+		return flow.StandingSources(column, round, grounding, grounding), grounding, nil, nil
+	}
+	own, err := list(column)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return flow.StandingSources(column, round, own, grounding), grounding, own, nil
 }
 
 // fillStandingTitles sets Title and Year from recorded call results: the

@@ -260,12 +260,17 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 		if route == "/api/cards/{id}/standing" {
 			path += "?column=grounding&round=1"
 		}
+		if route == "/api/shares" {
+			path += "?source_kind=study&source_id=" + c.ID
+		}
 		var body any
 		switch {
 		case route == "/api/lab/chats/{id}/questions":
 			body = map[string]string{"text": "outsider", "harness": "claude"}
 		case route == "/api/lessons/{id}/flag":
 			body = map[string]string{"reason": "outsider"}
+		case route == "/api/shares" && method == http.MethodPut:
+			body = map[string]string{"source_kind": "study", "source_id": c.ID}
 		case strings.HasSuffix(route, "/stop"):
 			body = map[string]string{"reason": "outsider"}
 		case strings.HasSuffix(route, "/decide"):
