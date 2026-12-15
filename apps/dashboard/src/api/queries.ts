@@ -17,6 +17,7 @@ import type {
   Research,
   ResearchDetail,
   ReviewColumn,
+  StandingItem,
   AgentRun,
   Card,
   Comment,
@@ -168,6 +169,28 @@ export const useCardReview = (
     queryKey: computed(() => [...keys.recordsAll(ws.value, toValue(id)), 'review']),
     queryFn: async () =>
       (await api<{ columns: ReviewColumn[] }>('GET', `/api/cards/${toValue(id)}/review`)).columns,
+    enabled: computed(() => inWorkspace.value && Boolean(toValue(id)) && toValue(enabled)),
+  });
+export const useStanding = (
+  id: MaybeRefOrGetter<string>,
+  column: MaybeRefOrGetter<string>,
+  round: MaybeRefOrGetter<number>,
+  enabled: MaybeRefOrGetter<boolean>,
+) =>
+  useQuery({
+    queryKey: computed(() => [
+      ...keys.recordsAll(ws.value, toValue(id)),
+      'standing',
+      toValue(column),
+      toValue(round),
+    ]),
+    queryFn: async () =>
+      (
+        await api<{ items: StandingItem[] }>(
+          'GET',
+          `/api/cards/${toValue(id)}/standing?column=${toValue(column)}&round=${toValue(round)}`,
+        )
+      ).items,
     enabled: computed(() => inWorkspace.value && Boolean(toValue(id)) && toValue(enabled)),
   });
 export const useStudyReport = (cardId: Ref<string | undefined>) =>
