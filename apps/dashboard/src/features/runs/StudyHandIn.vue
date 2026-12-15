@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { lazyRecordedMarkdown } from '../../ui/lazy-recorded-markdown';
 import { useCardReview, useKindRecords } from '../../api/queries';
+import { sourceLink, sourceLinkName } from '../../lib/source-links';
 import { measurementText, objectFields } from '../../lib/measurement';
 import { acceptedMeasures } from './study-hand-in';
 import StudyFileThumbnail from '../studies/StudyFileThumbnail.vue';
@@ -118,10 +119,6 @@ const status = computed(() =>
         ? ''
         : `Recorded status: ${String(props.handIn.status)}`,
 );
-function sourceURL(text: string): string {
-  const match = /^doi:(10\.\d{4,9}\/[^\s]+)$/i.exec(text);
-  return match ? `https://doi.org/${match[1]}` : '';
-}
 function itemEntries(section: string, item: unknown): [string, string][] {
   const fields = section === 'values' ? objectFields(item) : undefined;
   if (fields && typeof fields.measure === 'string') {
@@ -150,6 +147,9 @@ function entries(value: unknown, prefix = ''): [string, string][] {
     <h3>{{ title }}</h3>
     <p v-if="status" class="report-status">{{ status }}</p>
     <p v-if="handIn.status === 'could_not_do' && handIn.reason">{{ handIn.reason }}</p>
+    <p v-if="typeof handIn.finding === 'string' && handIn.finding" class="hand-in-finding">
+      {{ handIn.finding }}
+    </p>
     <h4 v-if="typeof handIn.answer === 'string'">
       {{
         role === 'auditor'
@@ -187,7 +187,13 @@ function entries(value: unknown, prefix = ''): [string, string][] {
       <div v-for="(item, index) in section.value" :key="index" class="hand-in-item">
         <p v-for="([name, text], i) in itemEntries(section.key, item)" :key="i">
           <strong v-if="name">{{ name }}: </strong
-          ><a v-if="sourceURL(text)" :href="sourceURL(text)">{{ text }}</a
+          ><a
+            v-if="sourceLink(text)"
+            :href="sourceLink(text)!.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="sourceLinkName(sourceLink(text)!)"
+            >{{ text }}</a
           ><template v-else>{{ text }}</template>
         </p>
       </div>
@@ -232,6 +238,9 @@ function entries(value: unknown, prefix = ''): [string, string][] {
 }
 .study-hand-in summary {
   cursor: pointer;
+  font-weight: 600;
+}
+.hand-in-finding {
   font-weight: 600;
 }
 .hand-in-item {
