@@ -412,3 +412,9 @@ func TestPlanningColumnsDeferTheAnalysisInsteadOfGivingUp(t *testing.T) {
 		}
 	}
 }
+
+func TestHandInIntroAsksForAFinding(t *testing.T) {
+	if !strings.Contains(handInIntro, "`finding`: the main finding in one plain-language sentence") {
+		t.Error("handInIntro does not ask for a finding")
+	}
+}

@@ -345,6 +345,7 @@ type HandIn struct {
 	Status               string              `json:"status"` // done | could_not_do | ask
 	Decision             *DecisionIn         `json:"decision"`
 	Answer               string              `json:"answer"`
+	Finding              *string             `json:"finding"`
 	Reason               *string             `json:"reason"`
 	BlockedByEnvironment *string             `json:"blocked_by_environment"`
 	BlockedByMemberRun   *string             `json:"blocked_by_member_run"`
@@ -447,6 +448,11 @@ func Parse(k Kind, raw []byte) (HandIn, []string) {
 		add(slices.Contains([]string{"done", "could_not_do", "ask"}, h.Status), "status: must be done, could_not_do or ask")
 	}
 	add(within(h.Answer, 8000), "answer: say what you did, 1 to 8000 characters")
+	// Checked only when sent: a run claimed before this field existed has a schema without it.
+	if _, ok := keys["finding"]; ok && h.Status == "done" {
+		f := deref(h.Finding)
+		add(within(f, 300) && !strings.ContainsAny(f, "\r\n"), "finding: state the main finding in one sentence, 1 to 300 characters")
+	}
 	if k != Autoresearch {
 		if k == Auditor || k == Objector {
 			add(!hasLocalAnswerPath(h.Answer), "answer: do not include local file paths; refer to files by name and describe unavailable evidence")
