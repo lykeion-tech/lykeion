@@ -255,7 +255,7 @@ func (q *Queries) DismissMachineFailures(ctx context.Context, arg DismissMachine
 }
 
 const getCardByNumber = `-- name: GetCardByNumber :one
-SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, workflow, workflow_release, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE workspace_id = $1 AND number = $2
+SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE workspace_id = $1 AND number = $2
 `
 
 type GetCardByNumberParams struct {
@@ -297,8 +297,6 @@ func (q *Queries) GetCardByNumber(ctx context.Context, arg GetCardByNumberParams
 		&i.ScopeTo,
 		&i.Redos,
 		&i.Machine,
-		&i.Workflow,
-		&i.WorkflowRelease,
 		&i.GroundingCriteria,
 		&i.LegacyColumn,
 		&i.StudyCli,
@@ -495,7 +493,7 @@ func (q *Queries) LiveCardRecordByKey(ctx context.Context, arg LiveCardRecordByK
 }
 
 const lockCard = `-- name: LockCard :one
-SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, workflow, workflow_release, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE id = $1 AND workspace_id = $2 FOR NO KEY UPDATE
+SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE id = $1 AND workspace_id = $2 FOR NO KEY UPDATE
 `
 
 type LockCardParams struct {
@@ -537,8 +535,6 @@ func (q *Queries) LockCard(ctx context.Context, arg LockCardParams) (Card, error
 		&i.ScopeTo,
 		&i.Redos,
 		&i.Machine,
-		&i.Workflow,
-		&i.WorkflowRelease,
 		&i.GroundingCriteria,
 		&i.LegacyColumn,
 		&i.StudyCli,

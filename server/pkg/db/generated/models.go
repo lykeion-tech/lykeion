@@ -297,8 +297,6 @@ type Card struct {
 	ScopeTo           string          `json:"scope_to"`
 	Redos             int32           `json:"redos"`
 	Machine           *string         `json:"machine"`
-	Workflow          *string         `json:"workflow"`
-	WorkflowRelease   *string         `json:"workflow_release"`
 	GroundingCriteria json.RawMessage `json:"-"`
 	LegacyColumn      string          `json:"legacy_column"`
 	StudyCli          *string         `json:"study_cli"`

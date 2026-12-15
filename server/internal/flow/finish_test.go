@@ -57,24 +57,6 @@ func TestFinishRaisesAReportPerParticipant(t *testing.T) {
 	}
 }
 
-func TestFinishWorkflowKeepsDone(t *testing.T) {
-	l := newLab(t)
-	l.legacy = true
-	l.jev(t, 200, levels(nil))
-	a := l.agent(t, "Curie", "claude", "", "You are Curie.")
-	c := l.scoped(t, "grounding", "grounding", a)
-	if _, err := l.env.Owner.Exec(context.Background(), "UPDATE card SET workflow = 'w', workflow_release = 'v0.1.0' WHERE id = $1", c.ID); err != nil {
-		t.Fatal(err)
-	}
-	l.done(t, c.ID)
-	if items := l.inbox(t, c.ID, "done"); len(items) != 1 {
-		t.Fatalf("done items: %v", items)
-	}
-	if got := l.reportRecipients(t, c.ID); len(got) != 0 {
-		t.Fatalf("report recipients %v", got)
-	}
-}
-
 func TestFinishWithoutReportQueuesNone(t *testing.T) {
 	l := newLab(t)
 	l.legacy = true

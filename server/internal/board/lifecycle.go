@@ -21,10 +21,10 @@ func Park(s *State) {
 	s.State, s.BlockKind = "blocked", "parked"
 }
 
-// Reopenable says whether the owner can reopen the study: it finished, was
-// not stopped or released, and is not a workflow run.
+// Reopenable says whether the owner can reopen the study: it finished and was
+// not stopped or released.
 func Reopenable(c db.Card) bool {
-	return c.State == Done && c.Ending == "" && c.Workflow == nil
+	return c.State == Done && c.Ending == ""
 }
 
 // Redoable says whether the owner can redo the study's column: it is blocked

@@ -23,7 +23,6 @@ import (
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	"lykeion/server/internal/team"
-	"lykeion/server/internal/workflow"
 	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -43,7 +42,6 @@ type newCard struct {
 	// AttachmentIDs are the caller's pending uploads the study takes as its files.
 	AttachmentIDs []uuid.UUID  `json:"attachment_ids"`
 	Services      []newService `json:"services"`
-	Workflow      *string      `json:"workflow"`
 	// Report false skips the end-of-study report; absent means true.
 	Report *bool `json:"report"`
 }
@@ -54,23 +52,6 @@ func validPlanningPriority(priority string) bool {
 		return true
 	}
 	return false
-}
-
-func checkWorkflow(in newCard, from, to string, agent *uuid.UUID) error {
-	if in.Workflow == nil {
-		return nil
-	}
-	switch _, ok := workflow.Get(*in.Workflow); {
-	case !ok:
-		return cardInputError("no workflow named " + *in.Workflow)
-	case agent == nil:
-		return cardInputError("a workflow study is worked by one agent")
-	case from != board.Experimentation || to != board.Experimentation:
-		return cardInputError("a workflow study runs Experimentation only")
-	case len(in.AttachmentIDs) == 0:
-		return cardInputError("A Workflow runs its method on your data: attach at least one file.")
-	}
-	return nil
 }
 
 // assigneeIn is Teams by column; an Autoresearch may instead name an agent, or
@@ -466,9 +447,6 @@ func prepareCard(in newCard) (preparedCard, error) {
 	if err == nil && ((in.AuditorCLI == nil) != (in.StudyCLI == nil) || (in.AuditorCLI != nil && agent != nil)) {
 		err = cardInputError("auditor CLI requires a Team and a study CLI")
 	}
-	if err == nil {
-		err = checkWorkflow(in, from, to, agent)
-	}
 	if err != nil {
 		return preparedCard{}, cardInputError(err.Error())
 	}
@@ -535,12 +513,8 @@ func (h *H) createCardTx(r *http.Request, tx *store.Tx, user uuid.UUID, in prepa
 	params := db.CreateCardParams{
 		WorkspaceID: ws, Title: in.Title, Question: in.Question, OwnerID: user, ResearchID: in.ResearchID,
 		Deadline: in.Deadline, ScopeFrom: from, ScopeTo: to, BoardColumn: from,
-		AssigneeType: &assignee, AssigneeID: agent, Round: 1, Workflow: in.Workflow,
+		AssigneeType: &assignee, AssigneeID: agent, Round: 1,
 		StudyCli: in.StudyCLI, AuditorCli: in.AuditorCLI,
-	}
-	if in.Workflow != nil {
-		release := workflow.Release()
-		params.WorkflowRelease = &release
 	}
 	if in.Machine != nil {
 		params.Machine, err = h.machineFor(r.Context(), tx, user, *in.Machine)

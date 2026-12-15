@@ -17,7 +17,6 @@ export default tseslint.config(
       'apps/web/',
       'apps/dashboard/src/features/coresearch/viewers/vendor/',
       'apps/dashboard/src/features/coresearch/viewers/targeted-hdf/hdf-reader.js',
-      'server/internal/workflow/bundle/',
       'apps/dashboard/src/data/emoji-data.ts',
     ],
   },

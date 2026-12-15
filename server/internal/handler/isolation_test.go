@@ -210,7 +210,7 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 	err := chi.Walk(NewRouter(s.H).(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if !strings.HasPrefix(route, "/api/") || strings.HasPrefix(route, "/api/tokens") ||
 			route == "/api/webhooks/github" || route == "/api/webhooks/stripe" || route == "/api/github/setup" || route == "/api/me" || route == "/api/me/typesafe-key" || strings.HasPrefix(route, "/api/me/research-profile") || route == "/api/feedback" || route == "/api/cli-token" || route == "/api/contact-sales" || route == "/api/workspaces" || route == "/api/laboratories" ||
-			strings.HasPrefix(route, "/api/invitations") || strings.HasPrefix(route, "/api/daemon") || strings.HasPrefix(route, "/api/role") || strings.HasPrefix(route, "/api/run/coresearch") || strings.HasPrefix(route, "/api/workflows") ||
+			strings.HasPrefix(route, "/api/invitations") || strings.HasPrefix(route, "/api/daemon") || strings.HasPrefix(route, "/api/role") || strings.HasPrefix(route, "/api/run/coresearch") ||
 			route == "/api/plugins/oauth/callback" { // the callback takes its workspace from the signed state; TestPluginCallbackAnswersEveryFailureWithARedirect covers another user
 			return nil
 		}
