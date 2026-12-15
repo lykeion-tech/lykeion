@@ -29,6 +29,7 @@ type SourceItem struct {
 
 // StandingSources lists what column stands on after round: column's records
 // up to round (recs), with the study's Grounding records for resolving cites.
+// recs and grounding must be live records, as ListRecords returns them.
 func StandingSources(column string, round int32, recs, grounding []db.Record) []SourceItem {
 	recs = slices.DeleteFunc(slices.Clone(recs), func(r db.Record) bool { return r.Round > round })
 	items := []SourceItem{}

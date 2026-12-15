@@ -40,24 +40,7 @@ func (h *H) resolveReportPaperTitles(ctx context.Context, rep *report.Report, re
 			calls = append(calls, rec)
 		}
 	}
-	answers := map[string]flow.Call{}
-	if h.Blobs != nil {
-		answers, _ = flow.LoadCalls(ctx, h.Blobs, calls)
-	}
-	if answers == nil {
-		answers = map[string]flow.Call{}
-	}
-	for _, rec := range calls {
-		if _, ok := answers[rec.Key]; !ok {
-			var body struct {
-				Answer string `json:"answer"`
-				Error  string `json:"error"`
-			}
-			if json.Unmarshal(rec.Body, &body) == nil && body.Error == "" {
-				answers[rec.Key] = flow.Call{Answer: body.Answer}
-			}
-		}
-	}
+	answers := h.recordedCalls(ctx, calls)
 	unresolved := map[string][]int{}
 	for i := range rep.Nodes {
 		n := &rep.Nodes[i]
@@ -71,7 +54,7 @@ func (h *H) resolveReportPaperTitles(ctx context.Context, rep *report.Report, re
 			if !ok {
 				continue
 			}
-			if title := recordedPaperTitle(answers[k].Answer, p.ID); title != "" {
+			if title, _ := recordedPaper(answers[k].Answer, p.ID); title != "" {
 				n.Label = title
 				break
 			}
@@ -118,18 +101,18 @@ func (h *H) resolveReportPaperTitles(ctx context.Context, rep *report.Report, re
 }
 
 // Only an exact recorded identifier binds a search result to a paper.
-func recordedPaperTitle(answer, id string) string {
+func recordedPaper(answer, id string) (title string, year int) {
 	var value any
 	if json.Unmarshal([]byte(answer), &value) != nil {
-		return ""
+		return "", 0
 	}
-	var find func(any) string
-	find = func(v any) string {
+	var find func(any) (string, int)
+	find = func(v any) (string, int) {
 		switch v := v.(type) {
 		case []any:
 			for _, item := range v {
-				if title := find(item); title != "" {
-					return title
+				if title, year := find(item); title != "" {
+					return title, year
 				}
 			}
 		case map[string]any:
@@ -138,16 +121,39 @@ func recordedPaperTitle(answer, id string) string {
 			if json.Unmarshal(raw, &hit) == nil && strings.TrimSpace(hit.Title) != "" {
 				match := func(s string) bool { return s != "" && strings.EqualFold(strings.TrimSpace(s), strings.TrimSpace(id)) }
 				if match(hit.ID) || match("pmid:"+hit.PMID) && hit.PMID != "" || match("doi:"+hit.DOI) && hit.DOI != "" {
-					return strings.TrimSpace(hit.Title)
+					return strings.TrimSpace(hit.Title), hit.Year
 				}
 			}
 			for _, item := range v {
-				if title := find(item); title != "" {
-					return title
+				if title, year := find(item); title != "" {
+					return title, year
 				}
 			}
 		}
-		return ""
+		return "", 0
 	}
 	return find(value)
+}
+
+// recordedCalls reads the calls' recorded results, falling back to the answer
+// held inline in a record whose blob cannot be loaded.
+func (h *H) recordedCalls(ctx context.Context, calls []db.Record) map[string]flow.Call {
+	answers := map[string]flow.Call{}
+	if h.Blobs != nil {
+		if got, err := flow.LoadCalls(ctx, h.Blobs, calls); err == nil && got != nil {
+			answers = got
+		}
+	}
+	for _, rec := range calls {
+		if _, ok := answers[rec.Key]; !ok {
+			var body struct {
+				Answer string `json:"answer"`
+				Error  string `json:"error"`
+			}
+			if json.Unmarshal(rec.Body, &body) == nil && body.Error == "" {
+				answers[rec.Key] = flow.Call{Answer: body.Answer}
+			}
+		}
+	}
+	return answers
 }
