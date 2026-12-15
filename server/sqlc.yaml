@@ -47,6 +47,10 @@ sql:
             go_type: encoding/json.RawMessage
           - column: runtime.metrics
             go_type: encoding/json.RawMessage
+          - column: chat_share.token_hash
+            go_struct_tag: json:"-"
+          - column: chat_share.token_sealed
+            go_struct_tag: json:"-"
           - column: card.grounding_criteria
             go_type: encoding/json.RawMessage
             go_struct_tag: json:"-"

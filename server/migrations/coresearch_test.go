@@ -42,7 +42,7 @@ func TestCoresearchMigration(t *testing.T) {
 	// fail against real PostgreSQL rather than a textual schema snapshot.
 	exec(`INSERT INTO coresearch_project (workspace_id,name,created_by) VALUES ($1,'probe',$2)`, ws, u)
 	exec(`DELETE FROM coresearch_project`)
-	for _, name := range []string{"0045_validation.down.sql", "0028_cowrite.down.sql", "0027_aristotle_turns.down.sql"} {
+	for _, name := range []string{"0111_chat_share.down.sql", "0045_validation.down.sql", "0028_cowrite.down.sql", "0027_aristotle_turns.down.sql"} {
 		b, err := fs.ReadFile(migrations.FS, name)
 		if err != nil {
 			t.Fatal(err)

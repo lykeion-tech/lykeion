@@ -313,6 +313,19 @@ type CardTeam struct {
 	PackID      uuid.UUID `json:"pack_id"`
 }
 
+type ChatShare struct {
+	ID             uuid.UUID       `json:"id"`
+	WorkspaceID    uuid.UUID       `json:"workspace_id"`
+	OwnerID        uuid.UUID       `json:"owner_id"`
+	CardID         *uuid.UUID      `json:"card_id"`
+	ConversationID *uuid.UUID      `json:"conversation_id"`
+	TokenHash      string          `json:"-"`
+	TokenSealed    []byte          `json:"-"`
+	Snapshot       json.RawMessage `json:"snapshot"`
+	TakenAt        time.Time       `json:"taken_at"`
+	CreatedAt      time.Time       `json:"created_at"`
+}
+
 type Comment struct {
 	ID           uuid.UUID  `json:"id"`
 	WorkspaceID  uuid.UUID  `json:"workspace_id"`
