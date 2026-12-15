@@ -100,39 +100,61 @@ func (h *H) resolveReportPaperTitles(ctx context.Context, rep *report.Report, re
 	}
 }
 
+type paperTitle struct {
+	title string
+	year  int
+}
+
+// paperKey is the form recordedTitles indexes an identifier under.
+func paperKey(id string) string { return strings.ToLower(strings.TrimSpace(id)) }
+
 // Only an exact recorded identifier binds a search result to a paper.
 func recordedPaper(answer, id string) (title string, year int) {
+	t := recordedTitles(answer)[paperKey(id)]
+	return t.title, t.year
+}
+
+// recordedTitles indexes every titled hit in a recorded answer under its id
+// and its pmid: and doi: forms; the first hit for an identifier wins.
+func recordedTitles(answer string) map[string]paperTitle {
+	index := map[string]paperTitle{}
 	var value any
 	if json.Unmarshal([]byte(answer), &value) != nil {
-		return "", 0
+		return index
 	}
-	var find func(any) (string, int)
-	find = func(v any) (string, int) {
+	var walk func(any)
+	walk = func(v any) {
 		switch v := v.(type) {
 		case []any:
 			for _, item := range v {
-				if title, year := find(item); title != "" {
-					return title, year
-				}
+				walk(item)
 			}
 		case map[string]any:
 			raw, _ := json.Marshal(v)
 			var hit sources.Hit
 			if json.Unmarshal(raw, &hit) == nil && strings.TrimSpace(hit.Title) != "" {
-				match := func(s string) bool { return s != "" && strings.EqualFold(strings.TrimSpace(s), strings.TrimSpace(id)) }
-				if match(hit.ID) || match("pmid:"+hit.PMID) && hit.PMID != "" || match("doi:"+hit.DOI) && hit.DOI != "" {
-					return strings.TrimSpace(hit.Title), hit.Year
+				ids := []string{hit.ID}
+				if hit.PMID != "" {
+					ids = append(ids, "pmid:"+hit.PMID)
+				}
+				if hit.DOI != "" {
+					ids = append(ids, "doi:"+hit.DOI)
+				}
+				for _, id := range ids {
+					if k := paperKey(id); k != "" {
+						if _, seen := index[k]; !seen {
+							index[k] = paperTitle{strings.TrimSpace(hit.Title), hit.Year}
+						}
+					}
 				}
 			}
 			for _, item := range v {
-				if title, year := find(item); title != "" {
-					return title, year
-				}
+				walk(item)
 			}
 		}
-		return "", 0
 	}
-	return find(value)
+	walk(value)
+	return index
 }
 
 // recordedCalls reads the calls' recorded results, falling back to the answer

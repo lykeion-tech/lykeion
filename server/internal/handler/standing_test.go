@@ -94,3 +94,38 @@ func TestStandingFallsBackToIDsWhenCallsFail(t *testing.T) {
 		t.Fatalf("items %+v", out.Items)
 	}
 }
+
+func TestStandingTitlesFromTheColumnsOwnCalls(t *testing.T) {
+	s := newServer(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	id := s.groundedStudy(t, a, w.ID, map[string]any{"answer": `[{"id":"openalex:W1","title":"A title","doi":"10.1/a","year":2013}]`}, "")
+	// The Hypotheses call shares the Grounding call's key.
+	err := s.H.Store.InWorkspace(t.Context(), uuid.MustParse(w.ID), uuid.Nil, func(tx *store.Tx) error {
+		for _, r := range []struct {
+			kind, key string
+			body      map[string]any
+		}{
+			{"hypothesis", "h1", map[string]any{"text": "x raises y", "prediction": map[string]any{"shape": "direction", "direction": "increase"},
+				"cites": []string{"p1"}, "reported": map[string]any{"value": 1, "source": "doi:10.2/b", "key": "c1"}}},
+			{"call", "c1", map[string]any{"answer": `[{"id":"openalex:W2","title":"B title","doi":"10.2/b","year":2020}]`}},
+		} {
+			b, _ := json.Marshal(r.body)
+			if _, err := tx.Q.InsertRecord(t.Context(), db.InsertRecordParams{WorkspaceID: tx.WS, CardID: uuid.MustParse(id),
+				BoardColumn: "hypotheses", Round: 1, Kind: r.kind, Key: r.key, Role: "server", Body: b}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out standingOut
+	if code := s.call(t, "GET", "/api/cards/"+id+"/standing?column=hypotheses&round=1", a, w.ID, nil, &out); code != 200 {
+		t.Fatalf("code %d", code)
+	}
+	if len(out.Items) != 2 || out.Items[0].Title != "A title" || out.Items[1].ID != "doi:10.2/b" || out.Items[1].Title != "B title" || out.Items[1].Year != 2020 {
+		t.Fatalf("items %+v", out.Items)
+	}
+}

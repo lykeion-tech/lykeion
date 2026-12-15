@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { lazyRecordedMarkdown } from '../../ui/lazy-recorded-markdown';
-import type { AgentRun, StandingItem } from '../../api/types';
+import type { StandingItem } from '../../api/types';
 import { useCardReview, useKindRecords, useStanding } from '../../api/queries';
 import { sourceLink, sourceLinkName } from '../../lib/source-links';
 import { measurementText, objectFields } from '../../lib/measurement';
@@ -26,7 +26,7 @@ const props = defineProps<{
 const emit = defineEmits<{ openOutput: [key: string] }>();
 const isCard = computed(() => props.mode === 'card');
 const lead = computed(() =>
-  isCard.value ? headline({ hand_in: props.handIn, answer: props.answer } as AgentRun) : null,
+  isCard.value ? headline({ hand_in: props.handIn, answer: props.answer }) : null,
 );
 const messageOpen = ref(false);
 const standing = useStanding(
@@ -35,10 +35,11 @@ const standing = useStanding(
   () => props.round ?? 0,
   isCard,
 );
-// Without the standing list, the run's own hand-in, by identifier.
+// Without the standing list, the run's own hand-in, by identifier. Round 0
+// never reads as corrected this round.
 function handedIn(): StandingItem[] {
   const h = props.handIn,
-    round = props.round ?? 0;
+    round = 0;
   const list = (key: string) => (Array.isArray(h[key]) ? (h[key] as unknown[]) : []);
   const field = (item: unknown, key: string) => {
     const value = objectFields(item)?.[key];
@@ -71,13 +72,15 @@ function handedIn(): StandingItem[] {
         ]),
       );
     case 'experimentation': {
-      const values = list('values').map((v) => ({
-        kind: 'value' as const,
-        id: field(v, 'name'),
-        value: field(v, 'value'),
-        file: field(v, 'file'),
-        round,
-      }));
+      const values = list('values')
+        .map((v) => ({
+          kind: 'value' as const,
+          id: field(v, 'name'),
+          value: field(v, 'value'),
+          file: field(v, 'file'),
+          round,
+        }))
+        .filter((v) => v.id);
       const shown = new Set(values.map((v) => v.file));
       return [
         ...values,

@@ -3,7 +3,13 @@ import type { AgentRun } from '../../api/types';
 import { firstSentence, headline, showsSummary } from './run-summary';
 
 const run = (o: Partial<AgentRun> & Record<string, unknown> = {}) =>
-  ({ status: 'completed', role: 'agent', hand_in: { status: 'done' }, answer: '', ...o }) as AgentRun;
+  ({
+    status: 'completed',
+    role: 'agent',
+    hand_in: { status: 'done' },
+    answer: '',
+    ...o,
+  }) as AgentRun;
 
 describe('headline', () => {
   it('could_not_do', () =>
@@ -11,20 +17,38 @@ describe('headline', () => {
       kind: 'could_not_do',
       text: 'Could not complete: no data',
     }));
+  it('could_not_do without a reason', () => {
+    for (const reason of [undefined, '', '  '])
+      expect(headline(run({ hand_in: { status: 'could_not_do', reason } }))).toEqual({
+        kind: 'could_not_do',
+        text: 'Could not complete',
+      });
+  });
   it('ask', () =>
-    expect(headline(run({ hand_in: { status: 'ask', decision: { title: 'Which cohort?' } } }))).toEqual({
+    expect(
+      headline(run({ hand_in: { status: 'ask', decision: { title: 'Which cohort?' } } })),
+    ).toEqual({
       kind: 'ask',
       text: 'Which cohort?',
     }));
+  it('ask without a title gives null', () => {
+    expect(headline(run({ hand_in: { status: 'ask', decision: { title: '' } } }))).toBeNull();
+    expect(headline(run({ hand_in: { status: 'ask', decision: null } }))).toBeNull();
+  });
   it('finding', () =>
     expect(headline(run({ hand_in: { status: 'done', finding: 'It works.' } }))).toEqual({
       kind: 'finding',
       text: 'It works.',
     }));
   it('empty finding gives null', () =>
-    expect(headline(run({ hand_in: { status: 'done', finding: '' }, answer: 'Hi there.' }))).toBeNull());
+    expect(
+      headline(run({ hand_in: { status: 'done', finding: '' }, answer: 'Hi there.' })),
+    ).toBeNull());
   it('no finding key falls back to the answer', () => {
-    expect(headline(run({ answer: 'Two papers. More.' }))).toEqual({ kind: 'fallback', text: 'Two papers.' });
+    expect(headline(run({ answer: 'Two papers. More.' }))).toEqual({
+      kind: 'fallback',
+      text: 'Two papers.',
+    });
     expect(headline(run({ answer: '' }))).toBeNull();
   });
 });

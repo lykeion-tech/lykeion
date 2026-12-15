@@ -64,7 +64,7 @@ for (const parser of [markdown, transcriptMarkdown, colleagueMarkdown]) {
         if (child.type !== 'text' || linkDepth) return [child];
         const out = [];
         const pattern =
-          /\b(?:doi:\s*)?(10\.\d{4,9}\/[-._;()/:a-z0-9]+)|\bPMID:? ?\d+|\barXiv: ?\d{4}\.\d{4,5}(?:v\d+)?/gi;
+          /\b(?:doi:\s*)?(10\.\d{4,9}\/[-._;()/:a-z0-9]+)|\bPMID:? ?\d+(?!\w)|\barXiv: ?\d{4}\.\d{4,5}(?:v\d+)?(?!\w)/gi;
         let offset = 0;
         for (const match of child.content.matchAll(pattern)) {
           const doi = match[1] && trimDoi(match[1]);

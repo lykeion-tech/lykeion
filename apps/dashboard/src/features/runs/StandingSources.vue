@@ -15,8 +15,13 @@ const props = defineProps<{
 const emit = defineEmits<{ openOutput: [key: string] }>();
 
 const heading = computed(() => listHeading[props.column as keyof typeof listHeading] ?? 'Sources');
+// A Validation source that is not a recorded source id names a file.
 const fileOf = (item: StandingItem) =>
-  item.kind === 'file' ? item.id : item.kind === 'value' ? item.file : undefined;
+  item.kind === 'file' || (item.kind === 'source' && !sourceLink(item.id))
+    ? item.id
+    : item.kind === 'value'
+      ? item.file
+      : undefined;
 const outputs = useKindRecords(
   () => props.cardId,
   'output',

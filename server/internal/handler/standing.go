@@ -32,7 +32,7 @@ func (h *H) cardStanding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var items []flow.SourceItem
-	var grounding []db.Record
+	var grounding, own []db.Record
 	err = h.inWS(r, func(tx *store.Tx, ws, _ uuid.UUID) error {
 		if _, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id}); err != nil {
 			return err
@@ -51,6 +51,8 @@ func (h *H) cardStanding(w http.ResponseWriter, r *http.Request) {
 		}
 		if column == board.Grounding {
 			recs = grounding
+		} else {
+			own = recs
 		}
 		items = flow.StandingSources(column, int32(round), recs, grounding)
 		return nil
@@ -59,18 +61,22 @@ func (h *H) cardStanding(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	h.fillStandingTitles(r.Context(), items, grounding)
+	h.fillStandingTitles(r.Context(), items, grounding, own)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-// fillStandingTitles sets Title and Year from the recorded results of the
-// calls a Grounding paper cites. A load failure leaves the items as they are.
-func (h *H) fillStandingTitles(ctx context.Context, items []flow.SourceItem, grounding []db.Record) {
+// fillStandingTitles sets Title and Year from recorded call results: the
+// calls a Grounding paper cites, then the requested column's own calls (own).
+// A load failure leaves the items as they are.
+func (h *H) fillStandingTitles(ctx context.Context, items []flow.SourceItem, grounding, own []db.Record) {
 	want := map[string]bool{}
 	for _, it := range items {
 		if it.Kind == "paper" || it.Kind == "source" {
 			want[it.ID] = true
 		}
+	}
+	if len(want) == 0 {
+		return
 	}
 	papers := map[string][]string{} // paper ID -> cited call keys
 	cited := map[string]bool{}
@@ -89,27 +95,53 @@ func (h *H) fillStandingTitles(ctx context.Context, items []flow.SourceItem, gro
 			}
 		}
 	}
-	var calls []db.Record
+	var calls, ownCalls []db.Record
 	for _, rec := range grounding {
 		if rec.Kind == "call" && cited[rec.Key] {
 			calls = append(calls, rec)
 		}
 	}
-	if len(calls) == 0 {
+	for _, rec := range own {
+		if rec.Kind == "call" {
+			ownCalls = append(ownCalls, rec)
+		}
+	}
+	if len(calls) == 0 && len(ownCalls) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	answers := h.recordedCalls(ctx, calls)
+	// Keys are unique within a column only, so each column has its own index.
+	cites := map[string]map[string]paperTitle{}
+	for k, c := range h.recordedCalls(ctx, calls) {
+		cites[k] = recordedTitles(c.Answer)
+	}
+	ownAnswers := h.recordedCalls(ctx, ownCalls)
+	columnTitles := map[string]paperTitle{}
+	for _, rec := range ownCalls {
+		for id, t := range recordedTitles(ownAnswers[rec.Key].Answer) {
+			if _, seen := columnTitles[id]; !seen {
+				columnTitles[id] = t
+			}
+		}
+	}
 	for i := range items {
-		for _, k := range papers[items[i].ID] {
-			if items[i].Kind != "paper" && items[i].Kind != "source" {
+		it := &items[i]
+		if it.Kind != "paper" && it.Kind != "source" {
+			continue
+		}
+		key := paperKey(it.ID)
+		t, ok := paperTitle{}, false
+		for _, k := range papers[it.ID] {
+			if t, ok = cites[k][key]; ok {
 				break
 			}
-			if title, year := recordedPaper(answers[k].Answer, items[i].ID); title != "" {
-				items[i].Title, items[i].Year = title, year
-				break
-			}
+		}
+		if !ok {
+			t, ok = columnTitles[key]
+		}
+		if ok {
+			it.Title, it.Year = t.title, t.year
 		}
 	}
 }

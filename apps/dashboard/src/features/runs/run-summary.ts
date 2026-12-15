@@ -33,12 +33,19 @@ export function showsSummary(run: AgentRun): boolean {
   );
 }
 
-export function headline(run: AgentRun): Headline | null {
+export function headline(run: Partial<Pick<AgentRun, 'hand_in' | 'answer'>>): Headline | null {
   const h = run.hand_in;
   if (!h) return null;
-  if (h.status === 'could_not_do') return { kind: 'could_not_do', text: `Could not complete: ${h.reason}` };
+  if (h.status === 'could_not_do') {
+    const reason = typeof h.reason === 'string' ? h.reason.trim() : '';
+    return {
+      kind: 'could_not_do',
+      text: reason ? `Could not complete: ${reason}` : 'Could not complete',
+    };
+  }
   if (h.status === 'ask') {
-    return { kind: 'ask', text: String((h.decision as { title?: string } | null)?.title ?? '') };
+    const title = String((h.decision as { title?: string } | null)?.title ?? '').trim();
+    return title ? { kind: 'ask', text: title } : null;
   }
   if (typeof h.finding === 'string' && h.finding) return { kind: 'finding', text: h.finding };
   if ('finding' in h) return null;

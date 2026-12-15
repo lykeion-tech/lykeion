@@ -46,6 +46,12 @@ it('links PubMed and arXiv ids, bare-DOI links, and leaves other code and links 
   expect(renderMarkdown('```\n[a](10.1234/b)\n```').html).toContain('[a](10.1234/b)');
 });
 
+it('does not link ids that run on into other characters', () => {
+  for (const text of ['PMID123abc', 'arXiv:2104.012345', 'arXiv:2104.01234v2x']) {
+    expect(renderMarkdown(text).html).not.toContain('<a ');
+  }
+});
+
 it.each([
   ['indented code', '    [a](10.1234/b)', '[a](10.1234/b)'],
   ['multi-line code span', '`a\nb [x](10.1234/c)`', '[x](10.1234/c)'],

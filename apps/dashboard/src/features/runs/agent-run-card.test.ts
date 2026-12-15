@@ -31,6 +31,7 @@ import type {
   RunMessage,
   Runtime,
   StandingItem,
+  StudyRecord,
 } from '../../api/types';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
@@ -126,6 +127,7 @@ function setup(
   overrides?: unknown[],
   agent: AgentDefinition | null = visibleAgent,
   standing?: StandingItem[],
+  outputs?: StudyRecord[],
 ) {
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
   workspaceId.value = 'w';
@@ -145,6 +147,7 @@ function setup(
       [...keys.recordsAll('w', 'c'), 'standing', merged.board_column, merged.round],
       standing,
     );
+  if (outputs) client.setQueryData([...keys.recordsAll('w', 'c'), 'kind', 'output'], outputs);
   const messages: RunMessage[] = [
     {
       agent_run_id: 'run-1',
@@ -172,6 +175,7 @@ function setup(
   );
   vi.stubGlobal('fetch', fetch);
   const cancelled: string[] = [];
+  const opened: string[] = [];
   const root = node('root');
   const app = createTreeApp({
     render: () =>
@@ -185,6 +189,7 @@ function setup(
         replies,
         authorId: 'u',
         onCancelComment: (id: string) => cancelled.push(id),
+        onOpenOutput: (key: string) => opened.push(key),
       }),
   });
   app.component(
@@ -210,7 +215,7 @@ function setup(
     (header().props.onClick as () => void)();
     await nextTick();
   };
-  return { root, fetch, cancelled, header, clickHeader };
+  return { root, fetch, cancelled, opened, header, clickHeader };
 }
 it('links the agent avatar to its profile when the run has an agent', async () => {
   const { root } = setup();
@@ -678,6 +683,7 @@ it('shows the finding, a numbered source list and a folded message', async () =>
   const button = fold(root)!;
   expect(button.props['aria-expanded']).toBe(false);
   expect(button.props['aria-controls']).toBeTruthy();
+  expect(all(root).filter((n) => n.props.id === button.props['aria-controls'])).toHaveLength(1);
   expect(textOf(button)).toBe('Read the full message');
   expect(stub(root)).toBe(false);
   (button.props.onClick as () => void)();
@@ -737,4 +743,60 @@ it('falls back to the hand-in when standing fails', async () => {
     (n) => n.tag === 'a' && String(n.props.href).startsWith('https://doi.org/'),
   );
   expect(links.map((n) => textOf(n))).toEqual(['10.1000/a', '10.1000/b']);
+  const later = setup({ hand_in: grounding, answer: 'The full message.', round: 2 });
+  await vi.waitFor(() => expect(all(later.root).filter((n) => n.tag === 'li')).toHaveLength(2));
+  expect(textOf(later.root)).not.toContain('corrected this round');
+  const values = setup({
+    board_column: 'experimentation',
+    hand_in: {
+      status: 'done',
+      finding: 'Fit.',
+      values: [
+        { name: '', value: '1', file: '' },
+        { name: 'r', value: '0.5', file: '' },
+      ],
+    },
+    answer: 'The full message.',
+  });
+  await vi.waitFor(() => expect(textOf(values.root)).toContain('Files and values · 1'));
+  expect(textOf(values.root)).toContain('0.5');
+});
+it('opens a Validation source that names an output file', async () => {
+  const output: StudyRecord = {
+    id: 'r1',
+    card_id: 'c',
+    board_column: 'experimentation',
+    round: 1,
+    kind: 'output',
+    role: 'agent',
+    key: 'out-1',
+    body: { name: 'fit.json' },
+    blob_key: '',
+    agent_run_id: 'run-0',
+    superseded_at: null,
+    created_at: '',
+  };
+  const { root, opened } = setup(
+    {
+      board_column: 'validation',
+      hand_in: { status: 'done', finding: 'Holds.' },
+      answer: 'The full message.',
+    },
+    null,
+    [],
+    undefined,
+    visibleAgent,
+    [
+      { kind: 'source', id: 'fit.json', round: 1 },
+      { kind: 'source', id: 'notes.txt', round: 1 },
+    ],
+    [output],
+  );
+  await vi.waitFor(() => expect(textOf(root)).toContain('Sources · 2'));
+  const named = (name: string) =>
+    all(root).find((n) => (n.tag === 'button' || n.tag === 'a') && textOf(n) === name);
+  (named('fit.json')!.props.onClick as () => void)();
+  expect(opened).toEqual(['out-1']);
+  expect(named('notes.txt')).toBeUndefined();
+  expect(textOf(root)).toContain('notes.txt');
 });
