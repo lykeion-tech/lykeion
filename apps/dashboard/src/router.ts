@@ -30,6 +30,7 @@ import SettingsView from './features/workspace/SettingsView.vue';
 import { pluginRedirect } from './features/workspace/settings/plugins/plugins-model';
 import SignInView from './features/workspace/SignInView.vue';
 import AcceptInvite from './features/workspace/AcceptInvite.vue';
+import SharedChatView from './features/share/SharedChatView.vue';
 import SlackLinkView from './features/workspace/SlackLinkView.vue';
 import OnboardingView from './features/workspace/OnboardingView.vue';
 import { legacyMachinesTarget } from './lib/machines-link';
@@ -130,6 +131,12 @@ const routes: RouteRecordRaw[] = [
     path: '/invite/:token',
     component: AcceptInvite,
     meta: { bare: true, title: 'Invitation' },
+    props: (route) => ({ token: param(route, 'token') ?? '' }),
+  },
+  {
+    path: '/shared/:token',
+    component: SharedChatView,
+    meta: { bare: true, title: 'Shared chat' },
     props: (route) => ({ token: param(route, 'token') ?? '' }),
   },
   {

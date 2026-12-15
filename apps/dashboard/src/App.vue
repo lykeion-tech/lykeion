@@ -142,12 +142,15 @@ watch(
 );
 onUnmounted(desktopSession.dispose);
 
+// Only an invitation's token is kept as an invite; a shared chat's is not.
+const inviteToken = () =>
+  route.path.startsWith('/invite/') && route.params.token ? String(route.params.token) : '';
 // A cached refusal still protects navigation after the request has settled.
 watch(
   [() => route.fullPath, unauthorized, authLost],
   ([, signedOut, lost]) => {
     if (verifying.value || (!signedOut && !lost) || route.meta.public) return;
-    if (route.params.token) writeText('lykeion.invite', String(route.params.token), 'session');
+    if (inviteToken()) writeText('lykeion.invite', inviteToken(), 'session');
     rememberReturnLink(route.fullPath);
     void router.replace('/signin');
   },
@@ -332,6 +335,7 @@ const stopAuthLoss = onAuthenticationLost(() => {
   accountSwitchError.value = '';
   authLost.value = true;
   clearAccountShell();
+  client.removeQueries({ queryKey: ['shared'] });
 });
 const stopAuthRestore = onAuthenticationRestored(() => {
   if (verifying.value) {
@@ -396,7 +400,7 @@ watch(
       if (!current()) return;
       const signedOut = authenticationIsLost() || state.wasLost === true;
       if (!user || (signedOut && !state.accepted)) {
-        if (route.params.token) writeText('lykeion.invite', String(route.params.token), 'session');
+        if (inviteToken()) writeText('lykeion.invite', inviteToken(), 'session');
         rememberReturnLink(route.fullPath);
         if (state.resumed) {
           await desktopSession.clearForIdentityChange();
@@ -481,7 +485,7 @@ watch(
       await nextTick();
       if (!current()) return;
       const invite =
-        route.params.token || (route.path === '/signin' && readText('lykeion.invite', 'session'));
+        inviteToken() || (route.path === '/signin' && readText('lykeion.invite', 'session'));
       const link = route.path === '/signin' ? takeReturnLink() : '';
       const target =
         link || (invite ? '/invite/' + encodeURIComponent(String(invite)) : '/coresearch');
@@ -616,8 +620,7 @@ watch(
     clearAccountShell();
     switchingAccount.value = true;
     accountSwitchBusy.value = false;
-    accountSwitchTarget =
-      route.path.startsWith('/invite/') && route.params.token ? route.path : '/coresearch';
+    accountSwitchTarget = inviteToken() ? route.path : '/coresearch';
     workspaceId.value = '';
     void retryAccountSwitch();
   },
@@ -725,6 +728,8 @@ async function logOut() {
   await router.replace('/signin');
   // Retain the shell's observers while dropping data from the previous session.
   await client.resetQueries();
+  // A shared chat is readable only while signed in.
+  client.removeQueries({ queryKey: ['shared'] });
 }
 
 function menuButtons(popup: HTMLElement | undefined) {

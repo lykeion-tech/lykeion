@@ -204,3 +204,62 @@ it.each([
   app.unmount();
   client.clear();
 });
+
+it.each([
+  ['a signed-out reader goes to sign-in', 401, '/signin'],
+  ['a reader with no workspace stays', 200, '/shared/lyks_abc'],
+])('opens a shared chat link: %s, and keeps no invite', async (_name, status, landed) => {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+  };
+  vi.stubGlobal('sessionStorage', storage);
+  vi.stubGlobal('localStorage', storage);
+  vi.stubGlobal('window', {
+    lykeionDesktop: undefined,
+    location: { origin: 'https://app.example' },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  vi.stubGlobal('document', {
+    title: '',
+    baseURI: 'https://app.example/',
+    querySelector: () => null,
+    documentElement: { dataset: {}, style: { setProperty() {} } },
+  });
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === '/api/me'
+        ? Response.json({ id: 'b', onboarded_at: null }, { status })
+        : Response.json([]),
+    ),
+  );
+  const { default: App } = await import('../../App.vue');
+  const page = { render: () => null };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/shared/:token', component: page, meta: { bare: true } },
+      { path: '/onboarding', component: page, meta: { bare: true } },
+      { path: '/signin', component: page, meta: { bare: true, public: true } },
+    ],
+  });
+  await router.push('/shared/lyks_abc');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const app = createTreeApp({ render: () => h(App) });
+  app.use(router);
+  app.use(VueQueryPlugin, { queryClient: client });
+  app.mount(node('root'));
+  await vi.waitFor(() => expect(client.getQueryState(['me'])?.status).not.toBe('pending'));
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(landed));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(router.currentRoute.value.path).toBe(landed);
+  if (status === 401) expect(data.get('lykeion.returnlink')).toBe('/shared/lyks_abc');
+  expect(data.get('lykeion.invite')).toBeUndefined();
+  app.unmount();
+  client.clear();
+});

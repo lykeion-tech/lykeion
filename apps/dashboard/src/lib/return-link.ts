@@ -1,8 +1,8 @@
 import { readText, writeText } from '../storage';
 
 const key = 'lykeion.returnlink';
-const kept = /^\/(slack\/link\?|settings\?tab=plan(&|$))/;
-// A Slack link or a Plan link keeps its query through sign-in and onboarding
+const kept = /^\/(slack\/link\?|settings\?tab=plan(&|$)|shared\/[\w-]+$)/;
+// A Slack link, a Plan link or a shared chat link survives sign-in and onboarding
 // (tab session only). Nothing else is kept.
 export function rememberReturnLink(fullPath: string) {
   if (kept.test(fullPath)) writeText(key, fullPath, 'session');

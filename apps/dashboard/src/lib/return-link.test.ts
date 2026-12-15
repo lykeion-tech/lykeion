@@ -16,6 +16,7 @@ it.each([
   '/settings?tab=plan',
   '/settings?tab=plan&plan=lab&period=year',
   '/settings?tab=plan&checkout=done',
+  '/shared/lyks_Ab-9_z',
 ])('returns %s once', (link) => {
   rememberReturnLink(link);
   expect(takeReturnLink()).toBe(link);
@@ -30,6 +31,8 @@ it.each([
   '/settings?tab=tokens&next=/settings?tab=plan',
   'https://else.test/settings?tab=plan',
   '//else.test/settings?tab=plan',
+  '/shared/lyks_abc?next=/settings',
+  '/shared/lyks_abc/extra',
 ])('does not keep %s', (link) => {
   rememberReturnLink(link);
   expect(takeReturnLink()).toBe('');
