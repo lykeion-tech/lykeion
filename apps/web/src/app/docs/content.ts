@@ -452,6 +452,12 @@ The detail identifies the hand-in. Open the image for the full assignment and fi
 
 The example shows a Searcher hand-in. Grounding scoring was unavailable, so this capture is not a passed review or a validated finding.
 
+## Share a chat
+
+The owner of a study, or of an experiment-mode Coresearch chat, can share it with a colleague who is not in the workspace. Select **Share** and choose **Copy link**. Anyone signed in to Lykeion who has the link can read the chat at that link.
+
+The reader sees a frozen copy as of the moment you shared it: messages, hand-ins with their sources and the titles of tool steps. Tool inputs and outputs, files and attachments are not included. Choose **Share link…** to see when the copy was taken, **Update to now** to refresh it, or **Stop sharing** to end it. The link also stops working when the study or chat is deleted, or when you leave the workspace.
+
 ## Open a final report
 
 When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies and older studies without a report do not show it. The local demonstration studies are waiting for scoring, so they do not yet have a finished report. Report access is described from the implementation; it was not verified live for these studies.
