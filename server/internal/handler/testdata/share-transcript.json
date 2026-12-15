@@ -1,0 +1,169 @@
+{
+  "cases": [
+    {
+      "name": "text only",
+      "joinChunks": false,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "text", "tool": "", "content": "The survey has 412 complete responses."},
+        {"attempt": 1, "seq": 2, "type": "text", "tool": "", "content": "\n  Response rates differ by region.  \n"}
+      ],
+      "want": [
+        {"type": "text", "text": "The survey has 412 complete responses."},
+        {"type": "text", "text": "Response rates differ by region."}
+      ]
+    },
+    {
+      "name": "drops thinking and earlier attempts",
+      "joinChunks": false,
+      "attempt": 2,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "text", "tool": "", "content": "First attempt text that was discarded."},
+        {"attempt": 1, "seq": 2, "type": "tool_use", "tool": "Bash", "content": {"type": "tool_use", "id": "toolu_old", "name": "Bash", "input": {"command": "ls data"}}},
+        {"attempt": 2, "seq": 1, "type": "log", "tool": "", "content": {"type": "system", "subtype": "init", "session_id": "s-1"}},
+        {"attempt": 2, "seq": 2, "type": "thinking", "tool": "", "content": "I should check the codebook before reading the data."},
+        {"attempt": 2, "seq": 3, "type": "text", "tool": "", "content": "Reading the codebook first."},
+        {"attempt": 2, "seq": 4, "type": "thinking", "tool": "", "content": "The codebook names the outcome column."},
+        {"attempt": 2, "seq": 5, "type": "tool_use", "tool": "Read", "content": {"type": "tool_use", "id": "toolu_read", "name": "Read", "input": {"file_path": "/work/codebook.md"}}},
+        {"attempt": 2, "seq": 6, "type": "status", "tool": "", "content": {"type": "continuity", "message": "Resumed the session."}},
+        {"attempt": 2, "seq": 7, "type": "thinking", "tool": "", "content": "Now the regression."},
+        {"attempt": 2, "seq": 8, "type": "text", "tool": "", "content": "The outcome is self-reported wellbeing."}
+      ],
+      "want": [
+        {"type": "text", "text": "Reading the codebook first."},
+        {"type": "steps", "titles": ["Read a file"]},
+        {"type": "text", "text": "The outcome is self-reported wellbeing."}
+      ]
+    },
+    {
+      "name": "skips blank and non-string text",
+      "joinChunks": false,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "text", "tool": "", "content": "   \n"},
+        {"attempt": 1, "seq": 2, "type": "text", "tool": "", "content": {"text": "structured payload"}},
+        {"attempt": 1, "seq": 3, "type": "text", "tool": "", "content": null},
+        {"attempt": 1, "seq": 4, "type": "text", "tool": "", "content": "Only this sentence is kept."}
+      ],
+      "want": [
+        {"type": "text", "text": "Only this sentence is kept."}
+      ]
+    },
+    {
+      "name": "joins ACP chunks",
+      "joinChunks": true,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "text", "tool": "", "content": "The effect "},
+        {"attempt": 1, "seq": 2, "type": "text", "tool": "", "content": "is small"},
+        {"attempt": 1, "seq": 3, "type": "text", "tool": "", "content": " but reliable.\n"},
+        {"attempt": 1, "seq": 4, "type": "tool_use", "tool": "Read results.csv", "content": {"kind": "read", "title": "Read results.csv", "toolCallId": "call_1"}},
+        {"attempt": 1, "seq": 5, "type": "tool_result", "tool": "", "content": {"sessionId": "sess", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "call_1", "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": "effect,0.12,ci,0.04"}}]}}},
+        {"attempt": 1, "seq": 6, "type": "text", "tool": "", "content": "Next I "},
+        {"attempt": 1, "seq": 7, "type": "text", "tool": "", "content": "check robustness."}
+      ],
+      "want": [
+        {"type": "text", "text": "The effect is small but reliable."},
+        {"type": "steps", "titles": ["Use research tool"]},
+        {"type": "text", "text": "Next I check robustness."}
+      ]
+    },
+    {
+      "name": "stored step title wins",
+      "joinChunks": false,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "text", "tool": "", "content": "Counting the rows."},
+        {"attempt": 1, "seq": 2, "type": "tool_use", "tool": "Bash", "content": {"type": "tool_use", "id": "toolu_ls", "name": "Bash", "input": {"command": "ls data"}}},
+        {"attempt": 1, "seq": 3, "type": "tool_use", "tool": "Bash", "content": {"type": "tool_use", "id": "toolu_wc", "name": "Bash", "input": {"command": "wc -l data/survey.csv", "description": "Count lines in the file"}}},
+        {"attempt": 1, "seq": 4, "type": "status", "tool": "", "content": {"type": "tool_step_titles", "version": 1, "titles": [{"seq": 3, "tool_use_id": "toolu_wc", "title": "Count the survey rows"}]}}
+      ],
+      "want": [
+        {"type": "text", "text": "Counting the rows."},
+        {"type": "steps", "titles": ["List files", "Count the survey rows"]}
+      ]
+    },
+    {
+      "name": "agent description beats generic",
+      "joinChunks": false,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "tool_use", "tool": "Bash", "content": {"type": "tool_use", "id": "toolu_fit", "name": "Bash", "input": {"command": "python fit.py --model ols", "description": "Fit the regression model"}}},
+        {"attempt": 1, "seq": 2, "type": "tool_use", "tool": "Bash", "content": {"type": "tool_use", "id": "toolu_one", "name": "Bash", "input": {"command": "python plot.py", "description": "Plot"}}},
+        {"attempt": 1, "seq": 3, "type": "tool_use", "tool": "Bash", "content": {"type": "tool_use", "id": "toolu_hd", "name": "Bash", "input": {"command": "ls out", "human_description": "Check the saved figures", "description": "List output directory contents"}}},
+        {"attempt": 1, "seq": 4, "type": "tool_use", "tool": "call_tool", "content": {"type": "item.completed", "item": {"id": "item_7", "type": "mcp_tool_call", "server": "lyk_door", "tool": "call_tool", "arguments": {"server": "sources", "tool": "fetch_text", "args": {"url": "https://example.org/paper"}, "human_description": "Read the full paper"}, "status": "completed", "result": {"content": [{"type": "text", "text": "paper body"}]}}}},
+        {"attempt": 1, "seq": 5, "type": "tool_use", "tool": "mcp__lyk_door__call_tool", "content": {"type": "tool_use", "id": "toolu_nested", "name": "mcp__lyk_door__call_tool", "input": {"server": "sources", "tool": "search_papers", "args": {"query": "loneliness intervention", "human_description": "Search trials on loneliness"}}}}
+      ],
+      "want": [
+        {"type": "steps", "titles": ["Fit the regression model", "Run a Python script", "Check the saved figures", "Read the full paper", "Search trials on loneliness"]}
+      ]
+    },
+    {
+      "name": "generic titles",
+      "joinChunks": false,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "tool_use", "tool": "Bash", "content": {"type": "tool_use", "id": "toolu_py", "name": "Bash", "input": {"command": "python analyze.py --token=sk-secret"}}},
+        {"attempt": 1, "seq": 2, "type": "tool_use", "tool": "shell", "content": {"type": "item.completed", "item": {"id": "item_2", "type": "command_execution", "command": "cd x && rg foo", "aggregated_output": "x/a.txt:foo", "exit_code": 0, "status": "completed"}}},
+        {"attempt": 1, "seq": 3, "type": "tool_use", "tool": "Read", "content": {"type": "tool_use", "id": "toolu_r", "name": "Read", "input": {"file_path": "/work/notes.md"}}},
+        {"attempt": 1, "seq": 4, "type": "tool_use", "tool": "WebSearch", "content": {"type": "tool_use", "id": "toolu_ws", "name": "WebSearch", "input": {"query": "loneliness randomized trial"}}},
+        {"attempt": 1, "seq": 5, "type": "tool_use", "tool": "mcp__lyk_door__call_tool", "content": {"type": "tool_use", "id": "toolu_mcp", "name": "mcp__lyk_door__call_tool", "input": {"server": "sources", "tool": "web_search", "args": {"query": "loneliness meta-analysis"}}}},
+        {"attempt": 1, "seq": 6, "type": "tool_use", "tool": "mcp__notebook__execute_python_cell", "content": {"type": "tool_use", "id": "toolu_cell", "name": "mcp__notebook__execute_python_cell", "input": {"code": "import pandas as pd\ndf = pd.read_csv('survey.csv')"}}},
+        {"attempt": 1, "seq": 7, "type": "tool_use", "tool": "Skill", "content": {"type": "tool_use", "id": "toolu_unk", "name": "Skill", "input": {"skill": "stats-helper"}}}
+      ],
+      "want": [
+        {"type": "steps", "titles": ["Run a Python script", "Search files", "Read a file", "Use research tool", "Search for information", "Run a Python notebook cell", "Use research tool"]}
+      ]
+    },
+    {
+      "name": "tool results and reask notices never appear",
+      "joinChunks": false,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "tool_use", "tool": "Bash", "content": {"type": "tool_use", "id": "toolu_q", "name": "Bash", "input": {"command": "python query.py"}}},
+        {"attempt": 1, "seq": 2, "type": "tool_result", "tool": "", "content": {"type": "tool_result", "tool_use_id": "toolu_q", "content": "PRIVATE-RESULT participant 0042 scored 17", "is_error": false}},
+        {"attempt": 1, "seq": 3, "type": "tool_result", "tool": "", "content": {"type": "tool_result", "tool_use_id": "toolu_orphan", "content": [{"type": "text", "text": "ORPHAN-RESULT unmatched output"}]}},
+        {"attempt": 1, "seq": 4, "type": "text", "tool": "", "content": "Here is my hand-in."},
+        {"attempt": 1, "seq": 5, "type": "status", "tool": "", "content": {"handin_reask": 1, "problems": ["REASK-PROBLEM the sources list is empty"]}},
+        {"attempt": 1, "seq": 6, "type": "text", "tool": "", "content": "Corrected hand-in with sources."}
+      ],
+      "want": [
+        {"type": "steps", "titles": ["Run a Python script"]},
+        {"type": "text", "text": "Here is my hand-in."},
+        {"type": "text", "text": "Corrected hand-in with sources."}
+      ]
+    },
+    {
+      "name": "steps grouped between texts",
+      "joinChunks": false,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "text", "tool": "", "content": "Looking for prior work."},
+        {"attempt": 1, "seq": 2, "type": "tool_use", "tool": "search", "content": {"type": "item.completed", "item": {"id": "item_1", "type": "mcp_tool_call", "server": "sources", "tool": "search", "arguments": {"query": "sleep and memory"}, "status": "completed", "result": {"content": [{"type": "text", "text": "3 papers"}]}}}},
+        {"attempt": 1, "seq": 3, "type": "thinking", "tool": "", "content": "Two of these look relevant."},
+        {"attempt": 1, "seq": 4, "type": "tool_use", "tool": "fetch", "content": {"type": "item.completed", "item": {"id": "item_2", "type": "mcp_tool_call", "server": "sources", "tool": "fetch", "arguments": "{\"url\":\"https://example.org/a\"}", "status": "completed"}}},
+        {"attempt": 1, "seq": 5, "type": "text", "tool": "", "content": "Two papers support the hypothesis."},
+        {"attempt": 1, "seq": 6, "type": "tool_use", "tool": "file_change", "content": {"type": "item.completed", "item": {"id": "item_3", "type": "file_change", "changes": [{"path": "notes.md", "kind": "update"}], "status": "completed"}}},
+        {"attempt": 1, "seq": 7, "type": "text", "tool": "", "content": "Notes updated."}
+      ],
+      "want": [
+        {"type": "text", "text": "Looking for prior work."},
+        {"type": "steps", "titles": ["Search for information", "Read a web page"]},
+        {"type": "text", "text": "Two papers support the hypothesis."},
+        {"type": "steps", "titles": ["Use research tool"]},
+        {"type": "text", "text": "Notes updated."}
+      ]
+    },
+    {
+      "name": "empty current attempt",
+      "joinChunks": false,
+      "attempt": 2,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "text", "tool": "", "content": "Only the first attempt said anything."},
+        {"attempt": 1, "seq": 2, "type": "tool_use", "tool": "Read", "content": {"type": "tool_use", "id": "toolu_x", "name": "Read", "input": {"file_path": "/work/a.md"}}},
+        {"attempt": 2, "seq": 1, "type": "thinking", "tool": "", "content": "Starting over."}
+      ],
+      "want": []
+    }
+  ]
+}
