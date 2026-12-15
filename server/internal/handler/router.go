@@ -259,6 +259,7 @@ func NewRouter(h *H) http.Handler {
 		r.Get("/api/workspaces", h.listWorkspaces)
 		r.Post("/api/workspaces", h.createWorkspace)
 		r.Post("/api/invitations/{token}/accept", h.acceptInvitation)
+		r.Get("/api/shared/{token}", h.sharedSnapshot)
 		r.Route("/api/workspaces/{id}", func(r chi.Router) {
 			// The logo routes check membership themselves, outside Scope's
 			// transaction, because they call storage.

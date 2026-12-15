@@ -2,11 +2,16 @@ package handler
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+
+	"lykeion/server/internal/auth"
 )
 
 const shareTitleAnswer = `[{"id":"openalex:W1","title":"A title","doi":"10.1/a","year":2013}]`
@@ -305,5 +310,154 @@ func TestShareDelete(t *testing.T) {
 	}
 	if code := s.call(t, "GET", q, a, w.ID, nil, nil); code != 404 {
 		t.Fatalf("get after delete %d", code)
+	}
+}
+
+// readShared fetches a share link's snapshot and returns the status, the
+// Cache-Control header and the body.
+func (s *server) readShared(t *testing.T, tok, token string) (int, string, string) {
+	t.Helper()
+	req, _ := http.NewRequest("GET", s.URL+"/api/shared/"+token, nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header.Get("Cache-Control"), string(body)
+}
+
+// shareToken shares a source and returns the plain token from its link.
+func (s *server) shareToken(t *testing.T, tok, ws, kind, id string) string {
+	t.Helper()
+	var out shareOut
+	if code := s.call(t, "PUT", "/api/shares", tok, ws, map[string]string{"source_kind": kind, "source_id": id}, &out); code != 200 {
+		t.Fatalf("put %d", code)
+	}
+	_, token, ok := strings.Cut(out.URL, "/app/#/shared/")
+	if !ok || !strings.HasPrefix(token, "lyks_") {
+		t.Fatalf("url %q", out.URL)
+	}
+	return token
+}
+
+const sharedNotFound = `{"error":"not found"}` + "\n"
+
+func TestSharedReaderOutsideWorkspace(t *testing.T) {
+	s := newServer(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	card := s.idleCard(t, a, w.ID, "q").ID
+	run := s.shareRun(t, card, "leader", "running", "claude", 1, "0 s")
+	s.runMessage(t, run, 1, 1, "text", "", `"Shared text."`)
+	token := s.shareToken(t, a, w.ID, "study", card)
+	_, stored := s.storedSnapshot(t, "card_id", card)
+
+	reader := s.signIn(t, "reader@elsewhere.org")
+	code, cache, body := s.readShared(t, reader, token)
+	if code != 200 || cache != "no-store" {
+		t.Fatalf("read %d %q %s", code, cache, body)
+	}
+	var got, want any
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	json.Unmarshal([]byte(stored), &want)
+	if !reflect.DeepEqual(got, want) || !strings.Contains(body, "Shared text.") {
+		t.Fatalf("body %s, stored %s", body, stored)
+	}
+	for _, ws := range []string{w.ID, uuid.NewString()} {
+		if code := s.call(t, "GET", "/api/cards/"+card, reader, ws, nil, nil); code != 404 {
+			t.Fatalf("card with workspace %q: %d", ws, code)
+		}
+	}
+}
+
+func TestSharedUnknownTokens(t *testing.T) {
+	s := newServer(t)
+	reader := s.signIn(t, "reader@elsewhere.org")
+	unknown, _, _ := auth.NewToken("lyks_")
+	for _, token := range []string{unknown, "x", "%20", strings.Repeat("z", 500)} {
+		if code, _, body := s.readShared(t, reader, token); code != 404 || body != sharedNotFound {
+			t.Errorf("%q: %d %q", token, code, body)
+		}
+	}
+}
+
+func TestSharedRevocation(t *testing.T) {
+	s := newServer(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	reader := s.signIn(t, "reader@elsewhere.org")
+	gone := func(name, token string) {
+		t.Helper()
+		if code, _, body := s.readShared(t, reader, token); code != 404 || body != sharedNotFound {
+			t.Fatalf("%s: %d %q", name, code, body)
+		}
+	}
+	live := func(name, token string) {
+		t.Helper()
+		if code, _, body := s.readShared(t, reader, token); code != 200 {
+			t.Fatalf("%s before: %d %q", name, code, body)
+		}
+	}
+
+	stopped := s.idleCard(t, a, w.ID, "stopped").ID
+	token := s.shareToken(t, a, w.ID, "study", stopped)
+	live("stop", token)
+	if code := s.call(t, "DELETE", "/api/shares?source_kind=study&source_id="+stopped, a, w.ID, nil, nil); code != 204 {
+		t.Fatalf("stop %d", code)
+	}
+	gone("stop", token)
+
+	deleted := s.idleCard(t, a, w.ID, "deleted").ID
+	token = s.shareToken(t, a, w.ID, "study", deleted)
+	live("card delete", token)
+	if code := s.call(t, "DELETE", "/api/cards/"+deleted, a, w.ID, nil, nil); code != 204 && code != 200 {
+		t.Fatalf("delete card %d", code)
+	}
+	gone("card delete", token)
+
+	conv := s.shareConversation(t, a, w.ID, "experiment", [][2]string{{"turn", "Hi."}})
+	token = s.shareToken(t, a, w.ID, "conversation", conv)
+	live("conversation delete", token)
+	if code := s.call(t, "DELETE", "/api/coresearch/conversations/"+conv, a, w.ID, nil, nil); code != 204 && code != 200 {
+		t.Fatalf("delete conversation %d", code)
+	}
+	gone("conversation delete", token)
+
+	b := s.member(t, a, w.ID, "b@lab.org", "member")
+	removed := s.idleCard(t, b, w.ID, "removed").ID
+	token = s.shareToken(t, b, w.ID, "study", removed)
+	live("member removal", token)
+	if code := s.call(t, "DELETE", "/api/workspaces/"+w.ID+"/members/"+s.userID(t, b), a, w.ID, nil, nil); code != 204 && code != 200 {
+		t.Fatalf("remove member %d", code)
+	}
+	gone("member removal", token)
+}
+
+func TestSharedSignedOut(t *testing.T) {
+	s := newServer(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	token := s.shareToken(t, a, w.ID, "study", s.idleCard(t, a, w.ID, "q").ID)
+	if code, _, body := s.readShared(t, "", token); code != 401 || strings.Contains(body, "version") {
+		t.Fatalf("signed out %d %s", code, body)
+	}
+}
+
+func TestSharedRateLimit(t *testing.T) {
+	s := newServer(t)
+	reader := s.signIn(t, "reader@elsewhere.org")
+	for i := range 120 {
+		if code, _, _ := s.readShared(t, reader, "x"); code != 404 {
+			t.Fatalf("request %d: %d", i, code)
+		}
+	}
+	if code, _, _ := s.readShared(t, reader, "x"); code != 429 {
+		t.Fatalf("over the limit: %d", code)
 	}
 }

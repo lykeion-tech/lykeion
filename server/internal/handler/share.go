@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/auth"
@@ -355,4 +356,36 @@ func buildConversationSnapshot(ctx context.Context, tx *store.Tx, id uuid.UUID, 
 		snap.Messages[i] = shareMessage{Kind: m.Kind, Body: m.Body}
 	}
 	return nil
+}
+
+// sharedSnapshot answers a signed-in reader holding a share link. It sets no
+// workspace: chat_share's token branch shows the one row whose hash matches,
+// and only its snapshot is read. Every miss is the same 404.
+func (h *H) sharedSnapshot(w http.ResponseWriter, r *http.Request) {
+	id := middleware.IdentityFrom(r.Context())
+	ok, err := h.Limit.Allow(r.Context(), "shared:"+id.UserID.String(), 120, time.Minute)
+	if err != nil {
+		writeErr(w, 503, "try again later")
+		return
+	}
+	if !ok {
+		writeErr(w, 429, "too many requests")
+		return
+	}
+	var snap json.RawMessage
+	err = h.Store.AsUser(r.Context(), id.UserID, id.Email, func(tx *store.Tx) error {
+		hash := auth.Hash(chi.URLParam(r, "token"))
+		if err := tx.Q.SetShareTokenHash(r.Context(), hash); err != nil {
+			return err
+		}
+		snap, err = tx.Q.SharedSnapshot(r.Context(), hash)
+		return err
+	})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(snap)
 }
