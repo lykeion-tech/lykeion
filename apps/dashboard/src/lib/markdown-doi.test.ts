@@ -69,3 +69,11 @@ it.each([
     expect(shown).not.toContain('doi.org');
   }
 });
+
+it('marks identifier links so a study report can turn one into its reference', () => {
+  const html = renderMarkdown('As **PMID:31415926** and [Smith](https://example.com) report.').html;
+  expect(html).toContain(
+    '<a href="https://pubmed.ncbi.nlm.nih.gov/31415926/" data-source-id="" target="_blank" rel="noopener noreferrer">PMID:31415926</a>',
+  );
+  expect(html).toContain('<a href="https://example.com" target="_blank"');
+});
