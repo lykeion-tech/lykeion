@@ -414,7 +414,10 @@ const noStudies = computed(
     !scopedProposals.value.length,
 );
 const emptyProject = computed(() => Boolean(props.projectId) && noStudies.value);
-const emptyWorkspace = computed(() => !props.projectId && noStudies.value);
+// My studies keeps the board: colleagues may have studies there.
+const emptyWorkspace = computed(
+  () => !props.projectId && props.scope === 'workspace' && noStudies.value,
+);
 const matchingProposals = computed(() =>
   scopedProposals.value.filter(
     (p) =>
@@ -797,7 +800,10 @@ onUnmounted(() => {
       </button>
     </div>
   </div>
-  <div v-if="!emptyProject && !emptyWorkspace" :class="display.mode === 'Board' ? 'board-scroll' : 'study-list'">
+  <div
+    v-if="!emptyProject && !emptyWorkspace"
+    :class="display.mode === 'Board' ? 'board-scroll' : 'study-list'"
+  >
     <section aria-label="To-do" :class="{ 'board-column stage-todo': display.mode === 'Board' }">
       <header v-if="display.mode === 'Board'">
         <span class="stage-dot" /><strong>To-do</strong
@@ -1966,7 +1972,7 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--border);
 }
 .list-row:hover {
-  background: var(--fill-disc);
+  background: var(--hover);
 }
 .list-row > small {
   color: var(--muted);
