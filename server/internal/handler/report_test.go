@@ -47,7 +47,7 @@ func TestReportOfFinishedStudy(t *testing.T) {
 	}
 }
 
-func TestReportOfUnfinishedWorkflowAndStoppedIs409(t *testing.T) {
+func TestReportOfUnfinishedAndStoppedIs409(t *testing.T) {
 	s := newServer(t)
 	s.builtIns(t)
 	a := s.signIn(t, "a@lab.org")
@@ -61,7 +61,6 @@ func TestReportOfUnfinishedWorkflowAndStoppedIs409(t *testing.T) {
 	}
 	for name, id := range map[string]string{
 		"unfinished": mk(`UPDATE card SET state = 'working' WHERE id = $1`),
-		"workflow":   mk(`UPDATE card SET workflow = 'mendota-ice-phenology' WHERE id = $1`),
 		"stopped":    mk(`UPDATE card SET ending = 'stopped' WHERE id = $1`),
 	} {
 		var out map[string]any

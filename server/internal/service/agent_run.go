@@ -35,7 +35,6 @@ import (
 	"lykeion/server/internal/store"
 	"lykeion/server/internal/team"
 	"lykeion/server/internal/toolroute"
-	"lykeion/server/internal/workflow"
 	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -886,7 +885,6 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 	teams := map[uuid.UUID]TeamClaim{}
 	soloTeams := map[uuid.UUID]db.FieldPack{}
 	agentSkills := map[uuid.UUID][]string{}
-	workflows := map[uuid.UUID]string{}
 	rerunPackages := map[uuid.UUID]string{} // a rerun's package list, by blob key
 	dispatchRefs := refs
 	err := s.runtimeBatch(ctx, user, refs, func(tx *store.Tx, ordered []RuntimeRef) error {
@@ -1186,15 +1184,6 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 							agentSkills[t.ID] = names
 						}
 					}
-					if team == nil && t.Kind != "coresearch" && t.Kind != "rerun" && t.CardID != nil {
-						slug, err := tx.Q.CardWorkflow(ctx, db.CardWorkflowParams{WorkspaceID: ref.WorkspaceID, ID: *t.CardID})
-						if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-							return err
-						}
-						if slug != nil {
-							workflows[t.ID] = *slug
-						}
-					}
 					var python string
 					var files []ClaimedAttachment
 					var services []ClaimedService
@@ -1376,17 +1365,6 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 				return slices.ContainsFunc(soloSkills, func(own toolroute.RoutedSkill) bool { return own.Name == existing.Name })
 			})
 			out[i].Skills = append(out[i].Skills, soloSkills...)
-		}
-		// A Workflow study's run carries the Workflow as a skill; one dropped
-		// from the release is simply left out.
-		if slug, ok := workflows[out[i].AgentRun.ID]; ok {
-			if _, found := workflow.Get(slug); found {
-				var folder bytes.Buffer
-				if err := workflow.SkillTar(&folder, slug); err != nil {
-					return err
-				}
-				out[i].Skills = append(out[i].Skills, toolroute.RoutedSkill{Name: workflow.SkillName(slug), Folder: folder.Bytes()})
-			}
 		}
 		return nil
 	}

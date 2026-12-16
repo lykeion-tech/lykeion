@@ -40,10 +40,6 @@ func TestReopenRefusals(t *testing.T) {
 	if code := l.act(t, l.jwt, "reopen", "Please."); code != 409 {
 		t.Fatalf("stopped study: %d", code)
 	}
-	l.s.mustUpdate(t, `UPDATE card SET state = 'done', ending = '', workflow = 'wf' WHERE id = $1`, l.card.ID)
-	if code := l.act(t, l.jwt, "reopen", "Please."); code != 409 {
-		t.Fatalf("workflow study: %d", code)
-	}
 }
 
 func TestOwnerRedoesBlockedStudy(t *testing.T) {

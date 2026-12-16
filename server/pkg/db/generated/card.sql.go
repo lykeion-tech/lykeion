@@ -309,22 +309,6 @@ func (q *Queries) CardTeams(ctx context.Context, arg CardTeamsParams) ([]CardTea
 	return items, nil
 }
 
-const cardWorkflow = `-- name: CardWorkflow :one
-SELECT workflow FROM card WHERE workspace_id = $1 AND id = $2
-`
-
-type CardWorkflowParams struct {
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	ID          uuid.UUID `json:"id"`
-}
-
-func (q *Queries) CardWorkflow(ctx context.Context, arg CardWorkflowParams) (*string, error) {
-	row := q.db.QueryRow(ctx, cardWorkflow, arg.WorkspaceID, arg.ID)
-	var workflow *string
-	err := row.Scan(&workflow)
-	return workflow, err
-}
-
 const commentDeliveries = `-- name: CommentDeliveries :many
 SELECT body FROM record WHERE workspace_id = $1 AND card_id = $2 AND kind = 'comment_delivery' AND COALESCE(body->>'historical_unconfirmed','false') <> 'true'
 ORDER BY created_at, id
@@ -374,33 +358,31 @@ func (q *Queries) CopyRunCommentSnapshot(ctx context.Context, arg CopyRunComment
 
 const createCard = `-- name: CreateCard :one
 INSERT INTO card (workspace_id, number, title, question, owner_id, deadline, position,
-  scope_from, scope_to, assignee_type, assignee_id, board_column, round, research_id, machine, study_cli, auditor_cli, workflow, workflow_release)
+  scope_from, scope_to, assignee_type, assignee_id, board_column, round, research_id, machine, study_cli, auditor_cli)
 VALUES ($1, $2, $3, $4, $5, $6,
   COALESCE((SELECT min(b.position) FROM card b WHERE b.workspace_id = $1 AND b.board_column = $7::text), 1) - 1,
   COALESCE(NULLIF($8::text, ''), 'grounding'), COALESCE(NULLIF($9::text, ''), 'validation'),
-  $10, $11, $7::text, $12, $13, $14, $15, $16, $17, $18)
-RETURNING id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, workflow, workflow_release, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report
+  $10, $11, $7::text, $12, $13, $14, $15, $16)
+RETURNING id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report
 `
 
 type CreateCardParams struct {
-	WorkspaceID     uuid.UUID  `json:"workspace_id"`
-	Number          int32      `json:"number"`
-	Title           string     `json:"title"`
-	Question        string     `json:"question"`
-	OwnerID         uuid.UUID  `json:"owner_id"`
-	Deadline        *time.Time `json:"deadline"`
-	BoardColumn     string     `json:"board_column"`
-	ScopeFrom       string     `json:"scope_from"`
-	ScopeTo         string     `json:"scope_to"`
-	AssigneeType    *string    `json:"assignee_type"`
-	AssigneeID      *uuid.UUID `json:"assignee_id"`
-	Round           int32      `json:"round"`
-	ResearchID      *uuid.UUID `json:"research_id"`
-	Machine         *string    `json:"machine"`
-	StudyCli        *string    `json:"study_cli"`
-	AuditorCli      *string    `json:"auditor_cli"`
-	Workflow        *string    `json:"workflow"`
-	WorkflowRelease *string    `json:"workflow_release"`
+	WorkspaceID  uuid.UUID  `json:"workspace_id"`
+	Number       int32      `json:"number"`
+	Title        string     `json:"title"`
+	Question     string     `json:"question"`
+	OwnerID      uuid.UUID  `json:"owner_id"`
+	Deadline     *time.Time `json:"deadline"`
+	BoardColumn  string     `json:"board_column"`
+	ScopeFrom    string     `json:"scope_from"`
+	ScopeTo      string     `json:"scope_to"`
+	AssigneeType *string    `json:"assignee_type"`
+	AssigneeID   *uuid.UUID `json:"assignee_id"`
+	Round        int32      `json:"round"`
+	ResearchID   *uuid.UUID `json:"research_id"`
+	Machine      *string    `json:"machine"`
+	StudyCli     *string    `json:"study_cli"`
+	AuditorCli   *string    `json:"auditor_cli"`
 }
 
 // A new card goes to the top of its column. NextCardNumber has already locked
@@ -423,8 +405,6 @@ func (q *Queries) CreateCard(ctx context.Context, arg CreateCardParams) (Card, e
 		arg.Machine,
 		arg.StudyCli,
 		arg.AuditorCli,
-		arg.Workflow,
-		arg.WorkflowRelease,
 	)
 	var i Card
 	err := row.Scan(
@@ -458,8 +438,6 @@ func (q *Queries) CreateCard(ctx context.Context, arg CreateCardParams) (Card, e
 		&i.ScopeTo,
 		&i.Redos,
 		&i.Machine,
-		&i.Workflow,
-		&i.WorkflowRelease,
 		&i.GroundingCriteria,
 		&i.LegacyColumn,
 		&i.StudyCli,
@@ -524,7 +502,7 @@ func (q *Queries) DeleteCard(ctx context.Context, arg DeleteCardParams) error {
 }
 
 const getCard = `-- name: GetCard :one
-SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, workflow, workflow_release, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE workspace_id = $1 AND id = $2
 `
 
 type GetCardParams struct {
@@ -566,8 +544,6 @@ func (q *Queries) GetCard(ctx context.Context, arg GetCardParams) (Card, error) 
 		&i.ScopeTo,
 		&i.Redos,
 		&i.Machine,
-		&i.Workflow,
-		&i.WorkflowRelease,
 		&i.GroundingCriteria,
 		&i.LegacyColumn,
 		&i.StudyCli,
@@ -718,7 +694,7 @@ func (q *Queries) ListAllRecords(ctx context.Context, arg ListAllRecordsParams) 
 }
 
 const listCards = `-- name: ListCards :many
-SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.workflow, c.workflow_release, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report,
+SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report,
   COALESCE((SELECT w FROM agent_run t, agent_run_waiting(t.workspace_id, t.id) w
     WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id AND t.status = 'queued' AND w IS NOT NULL
       AND NOT (t.kind = 'rerun' AND t.requires_output_attestation)
@@ -772,8 +748,6 @@ type ListCardsRow struct {
 	ScopeTo           string          `json:"scope_to"`
 	Redos             int32           `json:"redos"`
 	Machine           *string         `json:"machine"`
-	Workflow          *string         `json:"workflow"`
-	WorkflowRelease   *string         `json:"workflow_release"`
 	GroundingCriteria json.RawMessage `json:"-"`
 	LegacyColumn      string          `json:"legacy_column"`
 	StudyCli          *string         `json:"study_cli"`
@@ -834,8 +808,6 @@ func (q *Queries) ListCards(ctx context.Context, workspaceID uuid.UUID) ([]ListC
 			&i.ScopeTo,
 			&i.Redos,
 			&i.Machine,
-			&i.Workflow,
-			&i.WorkflowRelease,
 			&i.GroundingCriteria,
 			&i.LegacyColumn,
 			&i.StudyCli,

@@ -9,7 +9,7 @@ Lykeion is a research lab where agents carry out scientific work and people stee
 - Evidence and provenance are part of the product: use the sources server and recorded sources, attachments and outputs where the existing workflow requires them. Do not invent citations or bypass evidence checks.
 - The Go server owns workspace data and authorization. PostgreSQL row-level security isolates workspaces; Redis supports realtime and other services. The `lyk` CLI and local daemon run supported agent CLIs on users' machines.
 - Claude Code and Codex run inside the operating system sandbox. Preserve the no-sandbox, no-run boundary and the distinction between a user's machine and shared-machine access.
-- Autoresearch, Aristotle, Decisions, Teams, Workflows and Coresearch are connected parts of the lab. Check their callers and affected data when changing shared contracts.
+- Autoresearch, Aristotle, Decisions, Teams and Coresearch are connected parts of the lab. Check their callers and affected data when changing shared contracts.
 
 ## Repository map
 

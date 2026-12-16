@@ -14,8 +14,8 @@ import (
 	db "lykeion/server/pkg/db/generated"
 )
 
-// finishStudy tells people a study ended well. A Workflow study, or one whose
-// creator opted out of a report, tells only its owner it is done; any other
+// finishStudy tells people a study ended well. A study whose creator opted out
+// of a report tells only its owner it is done; any other
 // study gives each participant, the owner and whoever commented or decided on
 // it, a report to read, and queues the report's build.
 func (e *Engine) finishStudy(ctx context.Context, tx *store.Tx, c db.Card) error {
@@ -23,7 +23,7 @@ func (e *Engine) finishStudy(ctx context.Context, tx *store.Tx, c db.Card) error
 	if err != nil {
 		return err
 	}
-	if c.Workflow != nil || !report {
+	if !report {
 		return tx.Q.InsertInboxItem(ctx, db.InsertInboxItemParams{WorkspaceID: tx.WS, CardID: c.ID, UserID: c.OwnerID, Kind: "done",
 			Text: doneText(c.Number, c.BoardColumn)})
 	}

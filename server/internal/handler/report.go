@@ -11,7 +11,7 @@ import (
 )
 
 // cardReport answers a finished study's report. Studies that are unfinished,
-// stopped, run a Workflow or finished before reports shipped have none.
+// stopped or finished before reports shipped have none.
 func (h *H) cardReport(w http.ResponseWriter, r *http.Request) {
 	id, ok := cardID(w, r)
 	if !ok {

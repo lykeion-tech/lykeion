@@ -73,16 +73,19 @@ func TestAutoresearchFillerAgentCoversOnlyItsStage(t *testing.T) {
 	}
 }
 
-func TestWorkflowStudyNeedsExperimentationAgent(t *testing.T) {
+func (s *server) createWith(t *testing.T, tok, wsID string, body map[string]any) (int, map[string]any) {
+	t.Helper()
+	var out map[string]any
+	code := s.call(t, "POST", "/api/cards", tok, wsID, body, &out)
+	return code, out
+}
+
+func TestNoOpenCardRoute(t *testing.T) {
 	s := newServer(t)
 	a := s.signIn(t, "a@lab.org")
 	w := s.workspace(t, a, "lab")
-	agent := s.stagedAgent(t, a, w.ID, "grounding")
-	code, out := s.createWith(t, a, w.ID, map[string]any{"question": "q", "workflow": testWorkflow,
-		"attachment_ids": []string{s.uploadData(t, a, w.ID, "data.csv", []byte("a,b\n1,2\n"))},
-		"assignee":       map[string]any{"type": "agent", "id": agent},
-		"scope":          map[string]string{"from": "experimentation", "to": "experimentation"}})
-	if code != 400 || out["error"] != "this agent works only on Grounding" {
-		t.Fatalf("%d %v", code, out)
+	_, _, ltk, _ := s.runOnly(t, a, w.ID)
+	if code := s.call(t, "POST", "/api/role/cards", ltk, "", map[string]string{"question": "q"}, nil); code != 404 {
+		t.Fatalf("open-card route: %d", code)
 	}
 }

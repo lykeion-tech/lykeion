@@ -169,7 +169,7 @@ func TestLessonRejectsMalformedEmptyAndRecursiveCites(t *testing.T) {
 }
 func TestStudyAndRecordFactProjections(t *testing.T) {
 	f := setup(t)
-	f.exec(`UPDATE card SET workflow='reproducible',workflow_release='v1',end_reason='Failed validation',ending='stopped' WHERE id=$1`, f.study)
+	f.exec(`UPDATE card SET end_reason='Failed validation',ending='stopped' WHERE id=$1`, f.study)
 	f.exec(`INSERT INTO attachment(workspace_id,uploader_id,card_id,name,content_type,size_bytes,sha256,blob_key) VALUES($1,$2,$3,'protocol.txt','text/plain',7,'hash','private/blob')`, f.ws, f.user, f.study)
 	study, err := f.read(Ref{Kind: "study", ID: f.study})
 	if err != nil {
@@ -178,14 +178,13 @@ func TestStudyAndRecordFactProjections(t *testing.T) {
 	var projection struct {
 		Study struct {
 			EndReason string `json:"end_reason"`
-			Workflow  string `json:"workflow"`
 		}
 		Attachments []struct{ Name string }
 	}
 	if err := json.Unmarshal([]byte(study.Text), &projection); err != nil {
 		t.Fatal(err)
 	}
-	if projection.Study.EndReason != "Failed validation" || projection.Study.Workflow != "reproducible" || len(projection.Attachments) != 1 || projection.Attachments[0].Name != "protocol.txt" {
+	if projection.Study.EndReason != "Failed validation" || len(projection.Attachments) != 1 || projection.Attachments[0].Name != "protocol.txt" {
 		t.Fatalf("%s", study.Text)
 	}
 	record, err := f.read(Ref{Kind: "record", ID: f.record})
@@ -371,7 +370,6 @@ func TestProjectionVersionsTrackSubstantiveChanges(t *testing.T) {
 	}
 	check(Ref{Kind: "decision", ID: f.decision}, `INSERT INTO inbox_item(id,workspace_id,card_id,user_id,kind,text,options) VALUES($1,$2,$3,$4,'agent_decision','New open question','[{"id":"b"}]') ON CONFLICT(id) DO UPDATE SET text=excluded.text,options=excluded.options`, f.decision, f.ws, f.study, f.user)
 	check(Ref{Kind: "workspace"}, `UPDATE field_pack SET manifest='{"method":"updated"}' WHERE id=$1`, team)
-	check(Ref{Kind: "workspace"}, `UPDATE card SET workflow='new-workflow' WHERE id=$1`, f.study)
 	check(Ref{Kind: "study", ID: f.study}, `INSERT INTO attachment(workspace_id,uploader_id,card_id,name,content_type,size_bytes,sha256,blob_key) VALUES($1,$2,$3,'new.txt','text/plain',1,'hash','blob')`, f.ws, f.user, f.study)
 	check(Ref{Kind: "study", ID: f.study}, `UPDATE field_pack SET manifest='{"method":"revised"}' WHERE id=$1`, team)
 	check(Ref{Kind: "study", ID: f.study}, `UPDATE card SET handoff_note='New hand-in' WHERE id=$1`, f.study)

@@ -415,38 +415,8 @@ func TestFinishQueuesReportRunOnFinalRunsRuntime(t *testing.T) {
 	}
 }
 
-func TestFinishQueuesNoReportRunForWorkflowOrStopped(t *testing.T) {
+func TestFinishQueuesNoReportRunForStopped(t *testing.T) {
 	ctx := context.Background()
-	t.Run("workflow", func(t *testing.T) {
-		l := newLab(t)
-		l.legacy = true
-		l.jev(t, 200, levels(nil))
-		l.online(t, "d1", "claude")
-		a := l.agent(t, "Curie", "claude", "", "You are Curie.")
-		c := l.scoped(t, "grounding", "grounding", a)
-		if _, err := l.env.Owner.Exec(ctx, "UPDATE card SET workflow = 'w', workflow_release = 'v0.1.0' WHERE id = $1", c.ID); err != nil {
-			t.Fatal(err)
-		}
-		if err := l.declare(t, c.ID); err != nil {
-			t.Fatal(err)
-		}
-		// The agent's run ended on a runtime, so only the Workflow rule keeps the report away.
-		if _, err := l.env.Owner.Exec(ctx, "UPDATE agent_run SET status = 'completed', runtime_id = (SELECT id FROM runtime LIMIT 1) WHERE card_id = $1 AND role = 'agent'", c.ID); err != nil {
-			t.Fatal(err)
-		}
-		if err := l.e.Audit(ctx, l.ws, c.ID); err != nil {
-			t.Fatal(err)
-		}
-		if got := l.card(t, c.ID); got.State != "done" {
-			t.Fatalf("state %s", got.State)
-		}
-		if _, ok := l.reportBuild(t, c.ID); ok {
-			t.Fatal("a Workflow study has a report build")
-		}
-		if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND kind = 'report'", c.ID); n != 0 {
-			t.Fatalf("%d report runs", n)
-		}
-	})
 	t.Run("stopped", func(t *testing.T) {
 		l := newLab(t)
 		c, item := l.heldStudy(t)
