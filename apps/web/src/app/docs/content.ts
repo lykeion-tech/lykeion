@@ -437,7 +437,7 @@ Start from a study you can access in the selected workspace. The useful result i
 ## Inspect the research record
 
 1. Read the study description to recover its question and requested deliverable.
-2. Open Activity and expand the relevant agent card. Read the hand-in, its source references and any errors.
+2. Open Activity and expand the relevant agent card. Read the hand-in, its source references and any errors. A finished stage card leads with the main finding and a numbered list of the sources the study stands on; **Read the full message** opens the agent's full reply.
 3. Open Files to browse generated artifacts and attached material. Search or switch between grid and list views when the collection grows.
 4. Open Notebook for recorded computation, including code, printed output and standard error where present.
 5. Open Review for the available checks and their explanations. Select a stage or check to inspect its details.

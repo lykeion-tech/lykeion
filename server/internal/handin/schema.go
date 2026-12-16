@@ -56,7 +56,7 @@ func build(extra ...any) string {
 }
 
 func buildStudy(extra ...any) string {
-	return build(append([]any{"blocked_by_environment", desc(nullStr(), "If a local Python, R or Julia environment prevented the work, use python, r or julia; otherwise null."), "blocked_by_member_run", desc(nullStr(), "For a delegated member's environment failure, the exact member ticket UUID; otherwise null.")}, extra...)...)
+	return build(append([]any{"finding", desc(nullStr(), "The main finding in one plain-language sentence, for a researcher scanning the study. Null when status is could_not_do or ask."), "blocked_by_environment", desc(nullStr(), "If a local Python, R or Julia environment prevented the work, use python, r or julia; otherwise null."), "blocked_by_member_run", desc(nullStr(), "For a delegated member's environment failure, the exact member ticket UUID; otherwise null.")}, extra...)...)
 }
 
 func strictSchema(kv ...any) string {

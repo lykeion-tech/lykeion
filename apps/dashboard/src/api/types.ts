@@ -364,6 +364,18 @@ export interface StudyRecord {
   created_at: string;
 }
 
+export interface StandingItem {
+  kind: 'paper' | 'dataset' | 'no_qualifying' | 'source' | 'value' | 'file';
+  id: string;
+  text?: string;
+  value?: string;
+  file?: string;
+  round: number;
+  verdicts?: { claim: string; verdict: 'supported' | 'refuted' | 'not_enough_info' }[];
+  title?: string;
+  year?: number;
+}
+
 export interface AgentRun {
   machine_name?: string;
   machine_owner_id?: string | null;

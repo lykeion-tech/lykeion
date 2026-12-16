@@ -206,3 +206,32 @@ it.each(['keyed', 'keyless'])(
     workspaceId.value = '';
   },
 );
+
+it('links a recorded source and shows the finding above the summary', async () => {
+  const client = new QueryClient();
+  const root = node('root');
+  const app = createTreeApp({
+    render: () =>
+      h(StudyHandIn, {
+        role: 'leader',
+        column: 'grounding',
+        handIn: {
+          answer: 'Done',
+          finding: 'The finding.',
+          papers: [{ id: 'pmid:1', why: 'w' }],
+        },
+      }),
+  });
+  app.use(VueQueryPlugin, { queryClient: client });
+  app.mount(root);
+  await nextTick();
+  const link = all(root).find((n) => n.tag === 'a')!;
+  expect(link.props.href).toBe('https://pubmed.ncbi.nlm.nih.gov/1/');
+  expect(link.props.target).toBe('_blank');
+  expect(link.props['aria-label']).toBe('pmid:1, PubMed, opens in a new tab');
+  const text = textOf(root);
+  expect(text.indexOf('The finding.')).toBeGreaterThan(-1);
+  expect(text.indexOf('The finding.')).toBeLessThan(text.indexOf('Summary'));
+  app.unmount();
+  client.clear();
+});

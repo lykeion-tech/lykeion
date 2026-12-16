@@ -94,6 +94,7 @@ const (
 		"- `blocked_by_environment`: if a local Python, R or Julia environment was unavailable and prevented the work, name `python`, `r` or `julia`; otherwise null. Do not use this for missing research data.\n" +
 		"- `blocked_by_member_run`: when reporting a delegated member's environment failure, give the exact member ticket UUID; otherwise null.\n" +
 		"- `answer`: what you found or did, written for the researcher in plain language.\n" +
+		"- `finding`: the main finding in one plain-language sentence of at most 300 characters, shown first to researchers; null when `status` is `could_not_do` or `ask`.\n" +
 		"- `decision`: null unless `status` is `ask`. Then it holds the question: `kind`, `title` (one line), `body`, 2 to 5 `options` (each an `id` of lowercase letters, digits or underscores, a `label` and a one-line `consequence`), " +
 		"`expires_at` (null for 7 days, or a time at most 30 days ahead) and `from_member`. " +
 		"When using `question_set`, leave `options` null; supply 1–64 questions with a prompt, required flag and mode (`single`, `multiple` or `text`). Each choice question has 2–5 options with id, label and consequence. Text questions have no options and cannot allow another answer. Set `allow_other` for choice questions to permit a custom answer. All questions must fit the same kind. Leave `question_set` null for the original single-choice decision. " +
@@ -334,13 +335,13 @@ func handInExample(role, column string) string {
 	var example string
 	switch column {
 	case "grounding":
-		example = `{"status":"could_not_do","answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"papers":[],"datasets":[],"no_qualifying":null,"replies":[]}`
+		example = `{"status":"could_not_do","finding":null,"answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"papers":[],"datasets":[],"no_qualifying":null,"replies":[]}`
 	case "hypotheses":
-		example = `{"status":"could_not_do","answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"hypotheses":[],"replies":[]}`
+		example = `{"status":"could_not_do","finding":null,"answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"hypotheses":[],"replies":[]}`
 	case "experimentation":
-		example = `{"status":"could_not_do","answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"outputs":[],"values":[],"replies":[]}`
+		example = `{"status":"could_not_do","finding":null,"answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"outputs":[],"values":[],"replies":[]}`
 	case "validation":
-		example = `{"status":"could_not_do","answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"assessments":[],"verdicts":[],"flagged_errors":[],"replies":[]}`
+		example = `{"status":"could_not_do","finding":null,"answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"blocked_by_environment":null,"blocked_by_member_run":null,"assessments":[],"verdicts":[],"flagged_errors":[],"replies":[]}`
 	case "auditor":
 		example = `{"status":"could_not_do","answer":"Required evidence was unavailable; the work could not be completed.","reason":"Required source text was unavailable.","decision":null,"concerns":[],"replies":[]}`
 	default:

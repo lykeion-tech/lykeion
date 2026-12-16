@@ -19,6 +19,8 @@ import { registerDraftVisit } from '../../state/resource-draft';
 import RunTurn from './RunTurn.vue';
 import RunStatus from './RunStatus.vue';
 import RunReactions from './RunReactions.vue';
+import StudyHandIn from './StudyHandIn.vue';
+import { showsSummary } from './run-summary';
 const RecordedMarkdown = lazyRecordedMarkdown();
 import { runLabel, timeAgo } from '../../lib/studies';
 import { agentDisplayName, agentNameWithoutCli } from '../../lib/agent-name';
@@ -305,6 +307,18 @@ const lastActive = computed(
             >Open the report</RouterLink
           >
         </p>
+        <StudyHandIn
+          v-else-if="finalAnswer && showsSummary(run)"
+          mode="card"
+          :hand-in="run.hand_in!"
+          :role="run.role"
+          :column="run.board_column"
+          :card-id="studyId"
+          :run-id="run.id"
+          :answer="finalAnswer"
+          :round="run.round"
+          @open-output="emit('openOutput', $event)"
+        />
         <RecordedMarkdown
           v-else-if="finalAnswer"
           class="lyk-reading"

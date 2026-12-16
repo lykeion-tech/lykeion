@@ -330,3 +330,40 @@ func TestObjectorHandIn(t *testing.T) {
 		t.Errorf("replies accepted: %q", probs)
 	}
 }
+
+func TestFindingIsCheckedWhenPresent(t *testing.T) {
+	base := `"answer":"ok","reason":null,"papers":[{"id":"arxiv:2106.01234","why":"w"}],"datasets":[],"no_qualifying":null,"replies":[]`
+	cases := []struct{ name, raw, want string }{
+		{"empty on done", `{"status":"done","finding":"",` + base + `}`, "finding: state the main finding in one sentence, 1 to 300 characters"},
+		{"null on done", `{"status":"done","finding":null,` + base + `}`, "finding: state the main finding in one sentence, 1 to 300 characters"},
+		{"too long", `{"status":"done","finding":"` + strings.Repeat("a", 301) + `",` + base + `}`, "finding: state the main finding in one sentence, 1 to 300 characters"},
+		{"line break", `{"status":"done","finding":"a\nb",` + base + `}`, "finding: state the main finding in one sentence, 1 to 300 characters"},
+	}
+	for _, c := range cases {
+		if _, probs := Parse(Grounding, []byte(c.raw)); !contains(probs, c.want) {
+			t.Errorf("%s: want %q in %q", c.name, c.want, probs)
+		}
+	}
+	for _, raw := range []string{
+		`{"status":"done","finding":"` + strings.Repeat("é", 300) + `",` + base + `}`,
+		`{"status":"done",` + base + `}`, // a run claimed with the old schema
+		`{"status":"could_not_do","finding":null,"answer":"x","reason":"no data","papers":[],"datasets":[],"no_qualifying":null,"replies":[]}`,
+	} {
+		if _, probs := Parse(Grounding, []byte(raw)); len(probs) != 0 {
+			t.Errorf("valid: %s: %q", raw, probs)
+		}
+	}
+}
+
+func TestStudySchemasHaveFinding(t *testing.T) {
+	for _, k := range []Kind{Grounding, Hypotheses, Experimentation, Validation} {
+		if !strings.Contains(Schema(k), `"finding"`) {
+			t.Errorf("%s has no finding", k)
+		}
+	}
+	for _, k := range []Kind{Auditor, Objector, Autoresearch} {
+		if strings.Contains(Schema(k), `"finding"`) {
+			t.Errorf("%s has finding", k)
+		}
+	}
+}

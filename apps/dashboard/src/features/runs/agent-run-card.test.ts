@@ -24,7 +24,15 @@ vi.mock('../../ui/Modal.vue', async () => {
     },
   };
 });
-import type { AgentDefinition, AgentRun, Comment, RunMessage, Runtime } from '../../api/types';
+import type {
+  AgentDefinition,
+  AgentRun,
+  Comment,
+  RunMessage,
+  Runtime,
+  StandingItem,
+  StudyRecord,
+} from '../../api/types';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { all, node, textOf } from '../../../../../tests/daemon-tree';
@@ -118,6 +126,8 @@ function setup(
   replies: Comment[] = [],
   overrides?: unknown[],
   agent: AgentDefinition | null = visibleAgent,
+  standing?: StandingItem[],
+  outputs?: StudyRecord[],
 ) {
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
   workspaceId.value = 'w';
@@ -131,6 +141,13 @@ function setup(
     machine_label: 'Bench',
     machine_notice: 'The study machine needs attention.',
   });
+  const merged = { ...run, ...extra };
+  if (standing)
+    client.setQueryData(
+      [...keys.recordsAll('w', 'c'), 'standing', merged.board_column, merged.round],
+      standing,
+    );
+  if (outputs) client.setQueryData([...keys.recordsAll('w', 'c'), 'kind', 'output'], outputs);
   const messages: RunMessage[] = [
     {
       agent_run_id: 'run-1',
@@ -151,11 +168,14 @@ function setup(
       created_at: run.created_at,
     },
   ];
-  const fetch = vi.fn(async (_path: string, _init?: RequestInit) =>
-    Response.json(overrides ?? messages),
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) =>
+    path.includes('/standing')
+      ? Response.json({ error: 'unavailable' }, { status: 500 })
+      : Response.json(overrides ?? messages),
   );
   vi.stubGlobal('fetch', fetch);
   const cancelled: string[] = [];
+  const opened: string[] = [];
   const root = node('root');
   const app = createTreeApp({
     render: () =>
@@ -169,6 +189,7 @@ function setup(
         replies,
         authorId: 'u',
         onCancelComment: (id: string) => cancelled.push(id),
+        onOpenOutput: (key: string) => opened.push(key),
       }),
   });
   app.component(
@@ -194,7 +215,7 @@ function setup(
     (header().props.onClick as () => void)();
     await nextTick();
   };
-  return { root, fetch, cancelled, header, clickHeader };
+  return { root, fetch, cancelled, opened, header, clickHeader };
 }
 it('links the agent avatar to its profile when the run has an agent', async () => {
   const { root } = setup();
@@ -291,10 +312,17 @@ it('keeps the final answer visible and opens its transcript separately', async (
   expect(all(root).some((n) => n.props.class === 'agent-turn')).toBe(false);
 });
 it('labels a completed rerun with a failed script and displays its recorded error', async () => {
-  const { root } = setup({ kind: 'rerun', status: 'completed', answer: '' }, null, [], [{
-    agent_run_id: run.id,
-    body: { steps: [{ of: 'r28', exit_status: 1, stderr: 'FileNotFoundError: data.csv' }] },
-  }]);
+  const { root } = setup(
+    { kind: 'rerun', status: 'completed', answer: '' },
+    null,
+    [],
+    [
+      {
+        agent_run_id: run.id,
+        body: { steps: [{ of: 'r28', exit_status: 1, stderr: 'FileNotFoundError: data.csv' }] },
+      },
+    ],
+  );
   await vi.waitFor(() => expect(textOf(root)).toContain('Replay failed'));
   const log = all(root).find((n) => n.props['aria-label'] === 'Open full log')!;
   (log.props.onClick as () => void)();
@@ -612,4 +640,163 @@ it('recovers old completed Codex final text but not Claude interim text', async 
   const claude = setup({ answer: '', harness: 'claude' }, null, [], messages);
   await vi.waitFor(() => expect(textOf(claude.root)).toContain('Final message unavailable'));
   expect(textOf(claude.root)).not.toContain('actual Codex final');
+});
+
+const grounding = {
+  status: 'done',
+  finding: 'Mice show X.',
+  papers: [
+    { id: '10.1000/a', why: 'Direct test' },
+    { id: '10.1000/b', why: '' },
+  ],
+};
+const items: StandingItem[] = [
+  { kind: 'paper', id: '10.1000/a', text: 'Direct test', round: 1, title: 'A title', year: 2013 },
+  { kind: 'paper', id: '10.1000/b', round: 1 },
+];
+const card = (hand_in: Record<string, unknown>, extra: Partial<AgentRun> = {}, standing = items) =>
+  setup(
+    { hand_in, answer: 'The full message.', ...extra },
+    null,
+    [],
+    undefined,
+    visibleAgent,
+    standing,
+  );
+const fold = (root: ReturnType<typeof node>) =>
+  all(root).find((n) => n.tag === 'button' && textOf(n).endsWith('the full message'));
+const stub = (root: ReturnType<typeof node>) =>
+  all(root).some((n) => String(n.props.class).includes('recorded-markdown-stub'));
+
+it('shows the finding, a numbered source list and a folded message', async () => {
+  const { root } = card(grounding);
+  await vi.waitFor(() => expect(textOf(root)).toContain('Mice show X.'));
+  expect(textOf(root)).toContain('Sources · 2');
+  expect(all(root).filter((n) => n.tag === 'li')).toHaveLength(2);
+  const link = all(root).find(
+    (n) => n.tag === 'a' && n.props.href === 'https://doi.org/10.1000/a',
+  )!;
+  expect(link.props['aria-label']).toBe('A title, DOI, opens in a new tab');
+  expect(link.props.target).toBe('_blank');
+  expect(link.props.rel).toBe('noopener noreferrer');
+  expect(textOf(root)).toContain('2013');
+  const button = fold(root)!;
+  expect(button.props['aria-expanded']).toBe(false);
+  expect(button.props['aria-controls']).toBeTruthy();
+  expect(all(root).filter((n) => n.props.id === button.props['aria-controls'])).toHaveLength(1);
+  expect(textOf(button)).toBe('Read the full message');
+  expect(stub(root)).toBe(false);
+  (button.props.onClick as () => void)();
+  await vi.waitFor(() => expect(stub(root)).toBe(true));
+  expect(fold(root)!.props['aria-expanded']).toBe(true);
+  expect(textOf(fold(root)!)).toBe('Hide the full message');
+  expect(textOf(root)).toContain('The full message.');
+});
+it('renders the finding as text', async () => {
+  const { root } = card({ ...grounding, finding: '<b>bold</b> *x*' });
+  await vi.waitFor(() => expect(textOf(root)).toContain('<b>bold</b> *x*'));
+  expect(all(root).some((n) => n.tag === 'b' && textOf(n) === 'bold')).toBe(false);
+});
+it('omits the list heading when nothing stands', async () => {
+  const { root } = card(grounding, {}, []);
+  await vi.waitFor(() => expect(textOf(root)).toContain('Mice show X.'));
+  expect(textOf(root)).not.toContain('Sources ·');
+  expect(all(root).some((n) => n.tag === 'ol')).toBe(false);
+  expect(fold(root)).toBeTruthy();
+});
+it('tags items corrected this round', async () => {
+  const { root } = card(grounding, { round: 2 }, [
+    { kind: 'paper', id: '10.1000/a', round: 2 },
+    { kind: 'paper', id: '10.1000/b', round: 1 },
+  ]);
+  await vi.waitFor(() => expect(textOf(root)).toContain('Sources · 2'));
+  expect(textOf(root).split('corrected this round')).toHaveLength(2);
+});
+it('uses the first sentence for older runs', async () => {
+  const { root } = card(
+    { status: 'done', papers: grounding.papers },
+    { answer: 'I found two papers. More.' },
+  );
+  await vi.waitFor(() => expect(textOf(root)).toContain('I found two papers.'));
+  expect(textOf(root)).not.toContain('More.');
+  expect(fold(root)!.props['aria-expanded']).toBe(false);
+});
+it('shows the reason for could_not_do', async () => {
+  const { root } = card({ status: 'could_not_do', reason: 'no data', finding: null }, {}, []);
+  await vi.waitFor(() => expect(textOf(root)).toContain('Could not complete: no data'));
+  expect(fold(root)).toBeTruthy();
+});
+it("keeps today's display for member runs", async () => {
+  const { root } = card(grounding, { role: 'member' });
+  await vi.waitFor(() => expect(stub(root)).toBe(true));
+  expect(textOf(root)).toContain('The full message.');
+  expect(fold(root)).toBeUndefined();
+  expect(all(root).some((n) => n.tag === 'ol')).toBe(false);
+});
+it('falls back to the hand-in when standing fails', async () => {
+  const { root, fetch } = setup({ hand_in: grounding, answer: 'The full message.' });
+  await vi.waitFor(() => expect(all(root).filter((n) => n.tag === 'li')).toHaveLength(2));
+  expect(
+    fetch.mock.calls.some(([path]) => path === '/api/cards/c/standing?column=grounding&round=1'),
+  ).toBe(true);
+  const links = all(root).filter(
+    (n) => n.tag === 'a' && String(n.props.href).startsWith('https://doi.org/'),
+  );
+  expect(links.map((n) => textOf(n))).toEqual(['10.1000/a', '10.1000/b']);
+  const later = setup({ hand_in: grounding, answer: 'The full message.', round: 2 });
+  await vi.waitFor(() => expect(all(later.root).filter((n) => n.tag === 'li')).toHaveLength(2));
+  expect(textOf(later.root)).not.toContain('corrected this round');
+  const values = setup({
+    board_column: 'experimentation',
+    hand_in: {
+      status: 'done',
+      finding: 'Fit.',
+      values: [
+        { name: '', value: '1', file: '' },
+        { name: 'r', value: '0.5', file: '' },
+      ],
+    },
+    answer: 'The full message.',
+  });
+  await vi.waitFor(() => expect(textOf(values.root)).toContain('Files and values · 1'));
+  expect(textOf(values.root)).toContain('0.5');
+});
+it('opens a Validation source that names an output file', async () => {
+  const output: StudyRecord = {
+    id: 'r1',
+    card_id: 'c',
+    board_column: 'experimentation',
+    round: 1,
+    kind: 'output',
+    role: 'agent',
+    key: 'out-1',
+    body: { name: 'fit.json' },
+    blob_key: '',
+    agent_run_id: 'run-0',
+    superseded_at: null,
+    created_at: '',
+  };
+  const { root, opened } = setup(
+    {
+      board_column: 'validation',
+      hand_in: { status: 'done', finding: 'Holds.' },
+      answer: 'The full message.',
+    },
+    null,
+    [],
+    undefined,
+    visibleAgent,
+    [
+      { kind: 'source', id: 'fit.json', round: 1 },
+      { kind: 'source', id: 'notes.txt', round: 1 },
+    ],
+    [output],
+  );
+  await vi.waitFor(() => expect(textOf(root)).toContain('Sources · 2'));
+  const named = (name: string) =>
+    all(root).find((n) => (n.tag === 'button' || n.tag === 'a') && textOf(n) === name);
+  (named('fit.json')!.props.onClick as () => void)();
+  expect(opened).toEqual(['out-1']);
+  expect(named('notes.txt')).toBeUndefined();
+  expect(textOf(root)).toContain('notes.txt');
 });

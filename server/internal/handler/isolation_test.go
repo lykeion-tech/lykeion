@@ -257,6 +257,9 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 			}
 		}
 		path = strings.TrimSuffix(path, "/")
+		if route == "/api/cards/{id}/standing" {
+			path += "?column=grounding&round=1"
+		}
 		var body any
 		switch {
 		case route == "/api/lab/chats/{id}/questions":
