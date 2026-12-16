@@ -3,6 +3,8 @@ import { h, nextTick, reactive } from 'vue';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import StudyBoard from './StudyBoard.vue';
+
+vi.mock('../coresearch/Aristotle.vue', () => ({ default: { render: () => null } }));
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
@@ -101,21 +103,29 @@ describe('study display controls', () => {
     expect(JSON.stringify(t.client.getQueryData(keys.cards('lab')))).toBe(cardsBefore);
     expect(JSON.parse(t.storage.get('lykeion.study-display')!).properties).toContain('Question');
   });
-  it('keeps stage order on an empty board and on workspace switch', async () => {
+  it('shows the empty-workspace screen instead of empty columns, then the board on switch', async () => {
     const t = await mount();
     t.client.setQueryData(keys.cards('lab'), []);
     await t.settle();
     const empty = textOf(t.root);
-    expect(empty.indexOf('Grounding')).toBeLessThan(empty.indexOf('Hypotheses'));
-    expect(empty.indexOf('Hypotheses')).toBeLessThan(empty.indexOf('Experimentation'));
-    expect(empty.indexOf('Experimentation')).toBeLessThan(empty.indexOf('Validation'));
+    expect(empty).toContain('No studies yet');
+    expect(empty).not.toContain('Grounding');
+    expect(t.button('New study')).toBeTruthy();
+    await t.click('Break down with Aristotle');
+    expect(t.router.currentRoute.value.path).toBe('/coresearch/new');
+    await t.router.push('/studies');
     t.client.setQueryData(keys.cards('next'), [card('Next study', 'me')]);
     t.client.setQueryData(keys.workspace('next'), { slug: 'next' });
     t.client.setQueryData(keys.members('next'), []);
     workspaceId.value = 'next';
     await t.settle();
-    expect(textOf(t.root)).toContain('Next study');
-    expect(textOf(t.root)).not.toContain('Own study');
+    const board = textOf(t.root);
+    expect(board).toContain('Next study');
+    expect(board).not.toContain('Own study');
+    expect(board).not.toContain('No studies yet');
+    expect(board.indexOf('Grounding')).toBeLessThan(board.indexOf('Hypotheses'));
+    expect(board.indexOf('Hypotheses')).toBeLessThan(board.indexOf('Experimentation'));
+    expect(board.indexOf('Experimentation')).toBeLessThan(board.indexOf('Validation'));
   });
   it('shows running CLI icons without making the indicator clickable', async () => {
     const t = await mount();
