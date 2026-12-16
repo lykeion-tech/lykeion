@@ -211,6 +211,12 @@ describe('study page scope', () => {
     ).toContain('Own study');
     expect(textOf(t.root)).not.toContain('Other study');
   });
+  it('keeps the empty-workspace screen off My studies when only colleagues have studies', async () => {
+    const t = await mount('mine', undefined, 'third');
+    expect(textOf(t.root)).not.toContain('No studies yet');
+    const loading = await mount('mine', undefined, null);
+    expect(textOf(loading.root)).not.toContain('No studies yet');
+  });
   it('updates ownership on account changes and never widens scope while user is unknown', async () => {
     const t = await mount('mine', undefined, null);
     expect(textOf(t.root)).not.toContain('Own study');
