@@ -41,6 +41,7 @@ import {
   useCoresearchMessages,
 } from './api';
 import ChatAgentAvatar from './ChatAgentAvatar.vue';
+import ShareMenu from '../share/ShareMenu.vue';
 import Icon from '../../ui/Icon.vue';
 import ChatTranscript from './ChatTranscript.vue';
 import type { TranscriptFile } from './transcript-files';
@@ -566,6 +567,12 @@ async function stop() {
             }}</b
             ><small><a href="https://app.lykeion.tech/docs/coresearch/" target="_blank" rel="noopener noreferrer">Learn about Coresearch ↗</a></small>
           </div>
+          <ShareMenu
+            v-if="experiment && conversation"
+            kind="conversation"
+            :source-id="conversation.id"
+            :title="conversation.title || 'Chat with ' + (agent?.name || 'Aristotle')"
+          />
           <button
             v-if="experiment && paneMode !== 'focus'"
             type="button"

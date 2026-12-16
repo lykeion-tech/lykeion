@@ -910,6 +910,22 @@ describe('Aristotle UI', () => {
     const starterStack = all(root).find((n) => n.props.class === 'starter-stack')!;
     expect(starterStack.children.filter((n) => n.tag === 'button')).toHaveLength(1);
   });
+  it.each([
+    ['an experiment chat', '/coresearch/conversations/run', 'experiment', true],
+    ['a cowrite chat', '/coresearch/conversations/run', 'cowrite', false],
+    ['a new chat', '/coresearch/new', 'experiment', false],
+  ])('offers the share menu on %s only when it is a saved experiment', async (_name, path, mode, shown) => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    vi.stubGlobal('window', { innerWidth: 1512, addEventListener() {}, removeEventListener() {} });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const { root, client, settle } = await mount(path);
+    const run = { ...welcome, id: 'run', is_welcome: false, mode, title: 'Research run' };
+    client.setQueryData(conversationKey('lab', 'me'), [welcome, run]);
+    // The test router has no :conversationId, so the bootstrap names the open chat.
+    client.setQueryData(['ws', 'lab', 'aristotle', 'me', 'bootstrap'], { agent, conversation: run });
+    await settle();
+    expect(all(root).some((n) => n.props['aria-label'] === 'Share')).toBe(shown);
+  });
   it('starts the writing starter in Cowrite mode', async () => {
     const fetch = vi.fn().mockRejectedValue(new Error('offline'));
     vi.stubGlobal('fetch', fetch);

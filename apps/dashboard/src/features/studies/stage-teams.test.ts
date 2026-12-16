@@ -1134,6 +1134,21 @@ it('places study activity in a collapsed count toggle', async () => {
   }
 });
 
+it.each([
+  ['its owner', 'u1', true],
+  ['another member', 'u2', false],
+])('offers the share menu to %s', async (_who, user, shown) => {
+  const t = await mount(StudyDetail, () => ({ id: 'c' }), '/', (client) => {
+    seedStudy(client);
+    client.setQueryData(keys.me, { id: user });
+  });
+  try {
+    expect(t.nodes().some((n) => n.props['aria-label'] === 'Share')).toBe(shown);
+  } finally {
+    t.unmount();
+  }
+});
+
 it('does not put validation status lines above study activity', async () => {
   const t = await mount(
     StudyDetail,
