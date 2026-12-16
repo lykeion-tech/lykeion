@@ -82,7 +82,8 @@ const notices = computed(() => (report.value ? noticesOf(report.value) : []));
 // The hand-in reads as Markdown. Each judged link is found again in the
 // rendered text by its phrase and occurrence, and wrapped as a button only
 // where the phrase lies whole in one text node outside code and links;
-// otherwise it stays plain. Wrapping never changes the text.
+// otherwise it stays plain. An identifier link (a DOI or PMID the Markdown
+// linked by itself) gives way to the button. Wrapping never changes the text.
 const phrases = computed(() => {
   const r = report.value;
   return r?.hand_in && r.links.length ? handInPhrases(r.hand_in.text, r.links) : [];
@@ -98,7 +99,7 @@ function linkHandIn(body: HTMLElement) {
   const cuts = placeLinks(
     texts.map((t) => ({
       text: t.data,
-      linkable: !t.parentElement?.closest('code, pre, a, button'),
+      linkable: !t.parentElement?.closest('code, pre, a:not([data-source-id]), button'),
     })),
     phrases.value,
   );
@@ -108,6 +109,8 @@ function linkHandIn(body: HTMLElement) {
     const n = nodeOf(c.node);
     if (!n) continue;
     const t = texts[c.index]!;
+    const identifier = t.parentElement?.closest('a[data-source-id]');
+    if (identifier) identifier.replaceWith(...identifier.childNodes);
     t.splitText(c.end);
     const phrase = t.splitText(c.start);
     const button = document.createElement('button');

@@ -1,4 +1,4 @@
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import { LAB, labFixture, labMember, labPack, labTeam, newStudy } from './lab';
 
 const artifacts = '.superpowers/sdd/2026-10-15-ui1-frontend-wiring/task-13-artifacts';
@@ -51,9 +51,28 @@ test('To-do cards can move into and out of a project without starting', async ({
   });
 });
 
+// A workspace with a study of its own, so the board shows its columns
+// rather than the screen for a workspace without studies.
+async function workspaceWithStudy(page: Page, name: string) {
+  const created = await page.request.post('/api/workspaces', {
+    data: { name, slug: `board-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
+  });
+  expect(created.status()).toBe(201);
+  const { id: ws } = (await created.json()) as { id: string };
+  const team = await labTeam(page.request, ws);
+  const card = await page.request.post('/api/cards', {
+    headers: { 'X-Workspace-ID': ws },
+    data: { question: `${name} study`, assignee: { type: 'team', teams: { grounding: team } } },
+  });
+  expect(card.status()).toBe(201);
+  await page.addInitScript((id) => localStorage.setItem('lykeion.workspace', id), ws);
+  return ws;
+}
+
 test('board columns omit add buttons and sidebar New opens the study composer', async ({
   page,
 }) => {
+  await workspaceWithStudy(page, 'Board columns lab');
   await page.goto('/#/studies');
   for (const name of [
     'To-do',
@@ -76,8 +95,17 @@ test('the board shows seven columns and a new study arriving live in its column'
   page,
 }) => {
   await page.goto('/#/studies');
-  const headers = page.locator('.board-column > header strong');
-  await expect(headers).toHaveText([
+  // A workspace without studies offers its first one instead of empty columns.
+  await expect(page.getByRole('heading', { name: 'No studies yet' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Break down with Aristotle' })).toBeVisible();
+  await page.screenshot({ path: `${artifacts}/empty-board.png`, fullPage: true });
+  const question = `Does islet amyloid track IL-1β in human donors? ${Date.now()}`;
+  const study = await newStudy(page.request, question);
+  // No reload: the study arrives over /ws and starts in Grounding.
+  const grounding = page.getByRole('region', { name: 'Grounding' });
+  const shown = grounding.locator('.task-card', { hasText: question.slice(0, 40) });
+  await expect(shown).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.board-column > header strong')).toHaveText([
     'To-do',
     'Grounding',
     'Hypotheses',
@@ -86,27 +114,6 @@ test('the board shows seven columns and a new study arriving live in its column'
     'Done',
     'Blocked',
   ]);
-  await expect(page.locator('.task-card')).toHaveCount(0);
-  await page.screenshot({ path: `${artifacts}/empty-board.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
-  await expect(page.locator('.list-group')).toHaveText([
-    'To-do0',
-    'Grounding0',
-    'Hypotheses0',
-    'Experimentation0',
-    'Validation0',
-    'Done0',
-    'Blocked0',
-  ]);
-  await expect(page.locator('.list-row')).toHaveCount(0);
-  await page.screenshot({ path: `${artifacts}/empty-list.png`, fullPage: true });
-  await page.getByRole('button', { name: 'List', exact: true }).click();
-  const question = `Does islet amyloid track IL-1β in human donors? ${Date.now()}`;
-  const study = await newStudy(page.request, question);
-  // No reload: the study arrives over /ws and starts in Grounding.
-  const grounding = page.getByRole('region', { name: 'Grounding' });
-  const shown = grounding.locator('.task-card', { hasText: question.slice(0, 40) });
-  await expect(shown).toBeVisible({ timeout: 30_000 });
   await expect(shown).toContainText(`BETA-${study.number}`);
   await expect(shown).toContainText(/Updated (just now|\d+m ago)/);
   await expect(page.getByRole('status', { name: /stud(?:y|ies) running/ })).toBeVisible();
@@ -513,6 +520,7 @@ test('To-do shares proposals in the right boards and preserves edits across revi
 });
 
 test('a failed proposal read can retry independently of the study board', async ({ page }) => {
+  await workspaceWithStudy(page, 'Proposal retry lab');
   await page.route('**/api/study-proposals?**', (route) =>
     route.fulfill({
       status: 503,

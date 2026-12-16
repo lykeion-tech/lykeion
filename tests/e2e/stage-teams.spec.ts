@@ -44,16 +44,7 @@ test('a study left to the built-in Teams gets the one for its chosen stage', asy
     ).status(),
   ).toBe(201);
   await openIn(page, ws, '/#/studies');
-  await expect(page.getByRole('region', { name: 'Grounding', exact: true })).toBeVisible();
-  await expect(page.locator('.board-column > header strong')).toHaveText([
-    'To-do',
-    'Grounding',
-    'Hypotheses',
-    'Experimentation',
-    'Validation',
-    'Done',
-    'Blocked',
-  ]);
+  await expect(page.getByRole('heading', { name: 'No studies yet' })).toBeVisible();
   await page.getByRole('button', { name: 'New', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New study' });
   const question = `Which stage Team works an unpicked column? ${Date.now()}`;

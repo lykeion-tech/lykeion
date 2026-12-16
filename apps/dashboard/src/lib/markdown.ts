@@ -80,7 +80,11 @@ for (const parser of [markdown, transcriptMarkdown, colleagueMarkdown]) {
             out.push(text);
           }
           const open = new state.Token('link_open', 'a', 1);
-          open.attrs = [['href', url]];
+          // Marked so a study report can put its own reference button here.
+          open.attrs = [
+            ['href', url],
+            ['data-source-id', ''],
+          ];
           const text = new state.Token('text', '', 0);
           text.content = child.content.slice(start, start + length);
           const close = new state.Token('link_close', 'a', -1);
