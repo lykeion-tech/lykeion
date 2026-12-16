@@ -89,9 +89,9 @@ export function useShareLink(
 export function useShareMutations() {
   const client = useQueryClient();
   return {
-    // Shares the source as of now; an existing share keeps its link.
-    async put(kind: ShareKind, id: string) {
-      const ws = workspaceId.value;
+    // Shares the source as of now; an existing share keeps its link. The caller
+    // passes the workspace it read, so a switch mid-request can't change it.
+    async put(ws: string, kind: ShareKind, id: string) {
       const link = await api<ShareLink>(
         'PUT',
         '/api/shares',
@@ -102,8 +102,7 @@ export function useShareMutations() {
       await client.invalidateQueries({ queryKey: keys.share(ws, kind, id) });
       return link;
     },
-    async remove(kind: ShareKind, id: string) {
-      const ws = workspaceId.value;
+    async remove(ws: string, kind: ShareKind, id: string) {
       await api('DELETE', `/api/shares?${source(kind, id)}`, undefined, undefined, {
         workspace: ws,
       });

@@ -139,18 +139,35 @@ async function act(work: () => Promise<void>) {
   }
 }
 // The live share's link, sharing the source now when it is not shared yet.
+// It reads the workspace once, so a switch mid-request can't redirect it.
 async function current(): Promise<ShareLink> {
-  const found = await client.fetchQuery(
-    shareLinkQuery(workspaceId.value, props.kind, props.sourceId),
-  );
-  return found ?? put(props.kind, props.sourceId);
+  const ws = workspaceId.value,
+    { kind, sourceId } = props;
+  const found = await client.fetchQuery(shareLinkQuery(ws, kind, sourceId));
+  return found ?? put(ws, kind, sourceId);
 }
 function copyLink() {
   const visit = scope.value;
   return act(async () => {
-    const { url } = await current();
     if (!navigator.clipboard) throw new Error('Copying is not available here.');
-    await navigator.clipboard.writeText(url);
+    // The URL only once the source is still the one clicked.
+    const url = current().then(({ url }) => {
+      if (visit !== scope.value) throw new Error('The chat changed.');
+      return url;
+    });
+    // Safari allows a write only when it starts within the click, so the
+    // clipboard waits on the request rather than the other way round.
+    // The request's own failure is the one shown.
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+      const written = navigator.clipboard.write([
+        new ClipboardItem({
+          'text/plain': url.then((text) => new Blob([text], { type: 'text/plain' })),
+        }),
+      ]);
+      written.catch(() => {});
+      await url;
+      await written;
+    } else await navigator.clipboard.writeText(await url);
     if (visit !== scope.value) return;
     close();
     copied.value = true;
@@ -166,13 +183,17 @@ function openPanel() {
   });
 }
 function update() {
-  return act(async () => void (await put(props.kind, props.sourceId)));
+  const ws = workspaceId.value,
+    { kind, sourceId } = props;
+  return act(async () => void (await put(ws, kind, sourceId)));
 }
 function stop() {
-  if (!confirm('Stop sharing this chat? The link will stop working.')) return;
-  const visit = scope.value;
+  if (busy.value || !confirm('Stop sharing this chat? The link will stop working.')) return;
+  const visit = scope.value,
+    ws = workspaceId.value,
+    { kind, sourceId } = props;
   return act(async () => {
-    await remove(props.kind, props.sourceId);
+    await remove(ws, kind, sourceId);
     if (visit === scope.value) close();
   });
 }
@@ -223,17 +244,18 @@ onBeforeUnmount(() => {
       :class="{ 'share-panel-wide': view === 'panel' }"
       :role="view === 'menu' ? 'menu' : 'dialog'"
       :aria-label="view === 'menu' ? `Share ${title}` : 'Share link'"
+      :aria-modal="view === 'panel' ? 'true' : undefined"
       @keydown="keysForPanel"
     >
       <template v-if="view === 'menu'">
-        <button type="button" role="menuitem" :disabled="busy" @click="copyLink">
+        <button type="button" role="menuitem" :aria-disabled="busy" @click="copyLink">
           <Icon name="link" :size="14" />Copy link
         </button>
         <button
           type="button"
           role="menuitem"
           aria-haspopup="dialog"
-          :disabled="busy"
+          :aria-disabled="busy"
           @click="openPanel"
         >
           <Icon name="share" :size="14" />Share link…
@@ -249,10 +271,15 @@ onBeforeUnmount(() => {
           <CopyButton :text="shared.url" label="Copy share link" />
         </div>
         <div class="share-actions">
-          <button type="button" class="button compact" :disabled="busy" @click="update">
+          <button type="button" class="button compact" :aria-disabled="busy" @click="update">
             Update to now
           </button>
-          <button type="button" class="button compact share-stop" :disabled="busy" @click="stop">
+          <button
+            type="button"
+            class="button compact share-stop"
+            :aria-disabled="busy"
+            @click="stop"
+          >
             Stop sharing
           </button>
         </div>
@@ -310,11 +337,11 @@ onBeforeUnmount(() => {
   color: inherit;
   text-align: left;
 }
-.share-panel > button:hover:not(:disabled),
+.share-panel > button:hover:not([aria-disabled='true']),
 .share-panel > button:focus-visible {
   background-color: var(--hover);
 }
-.share-panel button:disabled {
+.share-panel button[aria-disabled='true'] {
   opacity: 0.6;
 }
 .share-note {

@@ -456,7 +456,7 @@ The example shows a Searcher hand-in. Grounding scoring was unavailable, so this
 
 The owner of a study, or of an experiment-mode Coresearch chat, can share it with a colleague who is not in the workspace. Select **Share** and choose **Copy link**. Anyone signed in to Lykeion who has the link can read the chat at that link.
 
-The reader sees a frozen copy as of the moment you shared it: messages, hand-ins with their sources and the titles of tool steps. Tool inputs and outputs, files and attachments are not included. Choose **Share link…** to see when the copy was taken, **Update to now** to refresh it, or **Stop sharing** to end it. The link also stops working when the study or chat is deleted, or when you leave the workspace.
+The reader sees a frozen copy as of the moment you shared it: messages, hand-ins with their sources and the titles of tool steps. Tool inputs and outputs, files and attachments are not included. Agent messages are shared as written, and they can quote the contents of files, so read the chat before you share it. Choose **Share link…** to see when the copy was taken, **Update to now** to refresh it, or **Stop sharing** to end it. The link also stops working when the study or chat is deleted, or when you leave the workspace.
 
 ## Open a final report
 

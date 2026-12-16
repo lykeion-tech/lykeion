@@ -35,6 +35,7 @@ var allowedWhileReadOnly = []string{
 	"POST /api/coresearch/projects/{project}/chats/{chat}/turns/{run}/cancel", "POST /api/lab/chats/{id}/questions/{question}/cancel",
 	"DELETE /api/slack", "DELETE /api/slack/binding", "DELETE /api/github/connections/{installation}",
 	"PUT /api/runtimes/{id}/sharing", "DELETE /api/runtimes/{id}", "DELETE /api/coresearch/projects/{project}/members/{user}",
+	"DELETE /api/shares",
 }
 
 // readOnlyLab is a workspace past its 14 days: an owner and one more person

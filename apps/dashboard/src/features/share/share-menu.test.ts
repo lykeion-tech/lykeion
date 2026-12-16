@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { h, nextTick } from 'vue';
+import { h, nextTick, ref } from 'vue';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
 import { workspaceId } from '../../api/session';
@@ -31,7 +31,9 @@ function serve(routes: Record<string, unknown>) {
 }
 const calls = () => api.mock.calls.map(([method]) => method as string);
 
-async function mount() {
+// clipboardItem: the browser has ClipboardItem, so Copy link writes through
+// clipboard.write; writeText records what that write puts on the clipboard.
+async function mount({ clipboardItem = false } = {}) {
   vi.stubGlobal('document', {
     activeElement: null,
     addEventListener() {},
@@ -39,12 +41,29 @@ async function mount() {
   });
   vi.stubGlobal('Document', class {});
   vi.stubGlobal('ShadowRoot', class {});
-  const writeText = vi.fn(async () => {});
-  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const writeText = vi.fn(async (_: string) => {});
+  const clipboard: Partial<Clipboard> = { writeText };
+  if (clipboardItem) {
+    vi.stubGlobal(
+      'ClipboardItem',
+      class {
+        constructor(readonly items: Record<string, Promise<Blob>>) {}
+      },
+    );
+    clipboard.write = async (items) => {
+      const blob = await (items[0] as unknown as { items: Record<string, Promise<Blob>> }).items[
+        'text/plain'
+      ];
+      await writeText(await blob.text());
+    };
+  }
+  vi.stubGlobal('navigator', { clipboard });
   workspaceId.value = 'lab';
+  const sourceId = ref('card-1');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const app = createTreeApp({
-    render: () => h(ShareMenu, { kind: 'study', sourceId: 'card-1', title: 'Sleep and memory' }),
+    render: () =>
+      h(ShareMenu, { kind: 'study', sourceId: sourceId.value, title: 'Sleep and memory' }),
   });
   app.use(VueQueryPlugin, { queryClient: client });
   const root = node('root');
@@ -71,7 +90,7 @@ async function mount() {
     await settle();
   };
   const role = (name: string) => find((n) => n.props.role === name);
-  return { root, writeText, settle, find, button, press, open, role };
+  return { root, writeText, sourceId, settle, find, button, press, open, role };
 }
 
 describe('the share menu', () => {
@@ -92,20 +111,23 @@ describe('the share menu', () => {
     ).toEqual(['Copy link', 'Share link…']);
   });
 
-  it('shares an unshared study on Copy link and copies its link', async () => {
-    serve({ GET: new ApiError(404, 'not found'), PUT: link });
-    const t = await mount();
-    await t.open();
-    await t.press('Copy link');
-    expect(calls()).toContain('PUT');
-    expect(api.mock.calls.find(([m]) => m === 'PUT')?.slice(1, 3)).toEqual([
-      '/api/shares',
-      { source_kind: 'study', source_id: 'card-1' },
-    ]);
-    expect(t.writeText).toHaveBeenCalledWith(link.url);
-    expect(textOf(t.role('status')!)).toBe('Link copied');
-    expect(t.role('menu')).toBeUndefined();
-  });
+  it.each([false, true])(
+    'shares an unshared study on Copy link and copies its link (ClipboardItem %s)',
+    async (clipboardItem) => {
+      serve({ GET: new ApiError(404, 'not found'), PUT: link });
+      const t = await mount({ clipboardItem });
+      await t.open();
+      await t.press('Copy link');
+      expect(calls()).toContain('PUT');
+      expect(api.mock.calls.find(([m]) => m === 'PUT')?.slice(1, 3)).toEqual([
+        '/api/shares',
+        { source_kind: 'study', source_id: 'card-1' },
+      ]);
+      expect(t.writeText).toHaveBeenCalledWith(link.url);
+      expect(textOf(t.role('status')!)).toBe('Link copied');
+      expect(t.role('menu')).toBeUndefined();
+    },
+  );
 
   it('copies an existing share’s link without sharing again', async () => {
     serve({ GET: link });
@@ -124,6 +146,7 @@ describe('the share menu', () => {
     await t.open();
     await t.press('Share link…');
     expect(t.role('dialog')?.props['aria-label']).toBe('Share link');
+    expect(t.role('dialog')?.props['aria-modal']).toBe('true');
     expect(textOf(t.role('dialog')!).replace(/\s+/g, ' ')).toContain(
       `Anyone signed in to Lykeion with this link can read this chat as of ${sharedDate(link.taken_at)}. Files and attachments are not included.`,
     );
@@ -165,12 +188,36 @@ describe('the share menu', () => {
     expect(t.role('menu')).toBeUndefined();
   });
 
-  it('shows why a request failed', async () => {
+  it.each([false, true])(
+    'copies nothing when the source switches mid-request (ClipboardItem %s)',
+    async (clipboardItem) => {
+      let answer!: (value: unknown) => void;
+      serve({ GET: new ApiError(404, 'not found'), PUT: new Promise((r) => (answer = r)) });
+      const t = await mount({ clipboardItem });
+      await t.open();
+      const copying = (t.button('Copy link').props.onClick as () => Promise<void>)();
+      await t.settle();
+      expect(calls()).toContain('PUT');
+      // Still focusable while busy: aria-disabled, not disabled.
+      expect(t.button('Copy link').props['aria-disabled']).toBe(true);
+      expect(t.button('Copy link').props.disabled).toBeUndefined();
+      t.sourceId.value = 'card-2';
+      await t.settle();
+      answer(link);
+      await copying;
+      await t.settle();
+      expect(t.writeText).not.toHaveBeenCalled();
+      expect(textOf(t.role('status')!)).toBe('');
+      expect(t.role('alert')).toBeUndefined();
+    },
+  );
+
+  it.each([false, true])('shows why a request failed (ClipboardItem %s)', async (clipboardItem) => {
     serve({
       GET: new ApiError(404, 'not found'),
       PUT: new ApiError(403, 'only the study’s owner can share it'),
     });
-    const t = await mount();
+    const t = await mount({ clipboardItem });
     await t.open();
     await t.press('Copy link');
     expect(textOf(t.role('alert')!)).toBe('only the study’s owner can share it');

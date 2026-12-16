@@ -165,5 +165,34 @@
       ],
       "want": []
     }
+  ],
+  "titles": [
+    {"tool": "Bash", "input": {"command": "lyk record put --json \"secret payload\""}, "want": "Save a research record"},
+    {"tool": "Bash", "input": {"command": "env TOKEN=x zsh -lc 'lyk output put /secret/path'"}, "want": "Save a run output"},
+    {"tool": "shellToolCall", "input": {"command": "bash -c \"lyk run list\""}, "want": "List research runs"},
+    {"tool": "Bash", "input": {"command": "cd /secret && rg \"private query\" ."}, "want": "Search files"},
+    {"tool": "Bash", "input": {"command": "python /private/science.py\ncat /secret"}, "want": "Run a Python script"},
+    {"tool": "Bash", "input": {"command": "some_unknown --payload {\"x\":1}"}, "want": "Run a shell command"},
+    {"tool": "Read", "input": {"file_path": "/secret/file.txt"}, "want": "Read a file"},
+    {"tool": "MultiEdit", "input": {"file_path": "/secret/file.txt"}, "want": "Edit a file"},
+    {"tool": "Write", "input": {"file_path": "/secret/file.txt"}, "want": "Write a file"},
+    {"tool": "Grep", "input": {"pattern": "secret query"}, "want": "Search files"},
+    {"tool": "mcp__web__search", "input": {"query": "secret query"}, "want": "Search for information"},
+    {"tool": "mcp__notebook__execute_python_cell", "input": {"code": "secret code"}, "want": "Run a Python notebook cell"},
+    {"tool": "mcp__lyk_door__call_tool", "input": {"tool": "mcp__notebook__execute_r_cell", "args": {"code": "secret"}}, "want": "Run an R notebook cell"},
+    {"tool": "strange_tool", "input": {"payload": "secret"}, "want": "Use research tool"},
+    {"tool": "", "input": {}, "want": "Use research tool"},
+    {"tool": "Bash", "input": {"command": {"secret": 1}}, "want": "Run a shell command"},
+    {"tool": "Bash", "input": {"command": "constructor"}, "want": "Run a shell command"},
+    {"tool": "Bash", "input": {"command": "toString"}, "want": "Run a shell command"},
+    {"tool": "Bash", "input": {"command": "__proto__"}, "want": "Run a shell command"},
+    {"tool": "run_code", "input": {"language": "constructor"}, "want": "Run a notebook cell"},
+    {"tool": "run_code", "input": {"language": "toString"}, "want": "Run a notebook cell"},
+    {"tool": "run_code", "input": {"language": "__proto__"}, "want": "Run a notebook cell"},
+    {"tool": "execute_constructor_cell", "input": {}, "want": "Run a notebook cell"},
+    {"tool": "Bash", "input": {"command": "cd /tmp"}, "want": "Change working directory"},
+    {"tool": "Bash", "input": {"command": "/usr/bin/python3.11 x.py"}, "want": "Run a Python script"},
+    {"tool": "Bash", "input": {"command": "lyk run cancel"}, "want": "Manage research runs"},
+    {"tool": "Bash", "input": {"command": "lyk status"}, "want": "Use the Lykeion CLI"}
   ]
 }

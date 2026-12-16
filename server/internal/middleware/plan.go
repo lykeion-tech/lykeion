@@ -34,6 +34,7 @@ var readOnlyRoutes = routes(
 
 	"DELETE /api/slack", "DELETE /api/slack/binding", "DELETE /api/github/connections/{installation}",
 	"PUT /api/runtimes/{id}/sharing", "DELETE /api/runtimes/{id}", "DELETE /api/coresearch/projects/{project}/members/{user}",
+	"DELETE /api/shares",
 )
 
 // phoneRoutes are the phone requests that belong to the person, not to the

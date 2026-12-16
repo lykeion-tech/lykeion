@@ -313,6 +313,26 @@ func TestShareDelete(t *testing.T) {
 	}
 }
 
+// Stopping a share takes access away, so it works in a read-only workspace.
+func TestShareDeleteWhileReadOnly(t *testing.T) {
+	s := newServer(t)
+	tok, ws := s.planLab(t)
+	card := s.idleCard(t, tok, ws, "q").ID
+	token := s.shareToken(t, tok, ws, "study", card)
+	s.people(t, ws, 1)
+	s.plans(t, ws, "", 0)
+	s.over(t, ws, 15)
+	if code := s.call(t, "PUT", "/api/shares", tok, ws, map[string]string{"source_kind": "study", "source_id": card}, nil); code != 402 {
+		t.Fatalf("put while read-only %d", code)
+	}
+	if code := s.call(t, "DELETE", "/api/shares?source_kind=study&source_id="+card, tok, ws, nil, nil); code != 204 {
+		t.Fatalf("delete while read-only %d", code)
+	}
+	if code, _, _ := s.readShared(t, tok, token); code != 404 {
+		t.Fatalf("link after delete %d", code)
+	}
+}
+
 // readShared fetches a share link's snapshot and returns the status, the
 // Cache-Control header and the body.
 func (s *server) readShared(t *testing.T, tok, token string) (int, string, string) {

@@ -101,43 +101,28 @@ func TestRunEntriesEmptyIsNotNil(t *testing.T) {
 	}
 }
 
-// The dashboard's own cases from tool-step-title.test.ts.
-func TestToolStepTitleMatchesDashboard(t *testing.T) {
-	for _, c := range []struct {
-		tool  string
-		input string
-		want  string
-	}{
-		{"Bash", `{"command":"lyk record put --json \"secret payload\""}`, "Save a research record"},
-		{"Bash", `{"command":"env TOKEN=x zsh -lc 'lyk output put /secret/path'"}`, "Save a run output"},
-		{"shellToolCall", `{"command":"bash -c \"lyk run list\""}`, "List research runs"},
-		{"Bash", `{"command":"cd /secret && rg \"private query\" ."}`, "Search files"},
-		{"Bash", `{"command":"python /private/science.py\ncat /secret"}`, "Run a Python script"},
-		{"Bash", `{"command":"some_unknown --payload {\"x\":1}"}`, "Run a shell command"},
-		{"Read", `{"file_path":"/secret/file.txt"}`, "Read a file"},
-		{"MultiEdit", `{"file_path":"/secret/file.txt"}`, "Edit a file"},
-		{"Write", `{"file_path":"/secret/file.txt"}`, "Write a file"},
-		{"Grep", `{"pattern":"secret query"}`, "Search files"},
-		{"mcp__web__search", `{"query":"secret query"}`, "Search for information"},
-		{"mcp__notebook__execute_python_cell", `{"code":"secret code"}`, "Run a Python notebook cell"},
-		{"mcp__lyk_door__call_tool", `{"tool":"mcp__notebook__execute_r_cell","args":{"code":"secret"}}`, "Run an R notebook cell"},
-		{"strange_tool", `{"payload":"secret"}`, "Use research tool"},
-		{"", `{}`, "Use research tool"},
-		{"Bash", `{"command":{"secret":1}}`, "Run a shell command"},
-		{"Bash", `{"command":"constructor"}`, "Run a shell command"},
-		{"run_code", `{"language":"constructor"}`, "Run a notebook cell"},
-		{"execute_constructor_cell", `{}`, "Run a notebook cell"},
-		{"Bash", `{"command":"cd /tmp"}`, "Change working directory"},
-		{"Bash", `{"command":"/usr/bin/python3.11 x.py"}`, "Run a Python script"},
-		{"Bash", `{"command":"lyk run cancel"}`, "Manage research runs"},
-		{"Bash", `{"command":"lyk status"}`, "Use the Lykeion CLI"},
-	} {
-		var input map[string]any
-		if err := json.Unmarshal([]byte(c.input), &input); err != nil {
-			t.Fatal(err)
+// The dashboard's parity test checks toolStepTitle against the same table.
+func TestToolStepTitleMatchesFixture(t *testing.T) {
+	b, err := os.ReadFile("../handler/testdata/share-transcript.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Titles []struct {
+			Tool  string         `json:"tool"`
+			Input map[string]any `json:"input"`
+			Want  string         `json:"want"`
 		}
-		if got := ToolStepTitle(c.tool, input); got != c.want {
-			t.Errorf("ToolStepTitle(%q, %s) = %q, want %q", c.tool, c.input, got, c.want)
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Titles) == 0 {
+		t.Fatal("no title cases")
+	}
+	for _, c := range f.Titles {
+		if got := ToolStepTitle(c.Tool, c.Input); got != c.Want {
+			t.Errorf("ToolStepTitle(%q, %v) = %q, want %q", c.Tool, c.Input, got, c.Want)
 		}
 	}
 }

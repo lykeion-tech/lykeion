@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/auth"
 	"lykeion/server/internal/flow"
@@ -381,8 +383,14 @@ func (h *H) sharedSnapshot(w http.ResponseWriter, r *http.Request) {
 		snap, err = tx.Q.SharedSnapshot(r.Context(), hash)
 		return err
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
 	if err != nil {
-		fail(w, r, err)
+		// The pattern, not r.URL.Path: the path holds a live token.
+		slog.Error("request failed", "method", r.Method, "path", "/api/shared/{token}", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
