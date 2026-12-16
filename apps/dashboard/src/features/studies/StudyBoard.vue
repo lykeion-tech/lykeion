@@ -414,9 +414,12 @@ const noStudies = computed(
     !scopedProposals.value.length,
 );
 const emptyProject = computed(() => Boolean(props.projectId) && noStudies.value);
-// My studies keeps the board: colleagues may have studies there.
+// My studies waits for the user: until then its filter matches nothing.
 const emptyWorkspace = computed(
-  () => !props.projectId && props.scope === 'workspace' && noStudies.value,
+  () =>
+    !props.projectId &&
+    noStudies.value &&
+    (props.scope === 'workspace' || Boolean(me.data.value?.id)),
 );
 const matchingProposals = computed(() =>
   scopedProposals.value.filter(
@@ -785,7 +788,7 @@ onUnmounted(() => {
   </ProjectEmptyState>
   <div v-else-if="emptyWorkspace" class="workspace-empty">
     <span class="workspace-empty-icon"><Icon name="tasks" :size="16" aria-hidden="true" /></span>
-    <h2>No studies yet</h2>
+    <h2>{{ scope === 'mine' ? 'No studies of yours yet' : 'No studies yet' }}</h2>
     <p>
       A study is one concrete research question for a Team or an agent. Assign it and it starts on
       your runtime.
