@@ -11,6 +11,24 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.8': [
+    {
+      title: 'Share a chat',
+      description:
+        'Share a study, or an experiment chat in Coresearch, with a colleague outside the workspace. Select Share, then Copy link: anyone signed in to Lykeion can read its messages, hand-ins and step titles as they were when you shared it.',
+      icon: 'share',
+      color: 'blue',
+      details: ['Copy link', 'Update to now', 'Stop sharing'],
+    },
+    {
+      title: 'Findings first',
+      description:
+        'A finished stage now opens with its main finding and a numbered list of the sources the study stands on. DOIs, PubMed and arXiv IDs in hand-ins link to the paper, and Read the full message opens the agent’s whole reply.',
+      icon: 'book',
+      color: 'green',
+      details: ['Main finding', 'Numbered sources', 'Linked papers'],
+    },
+  ],
   '0.2.7': [
     {
       title: 'Plugins for your research apps',
