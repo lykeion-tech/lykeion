@@ -4,7 +4,11 @@
 
 	@server path /api/* /auth/* /ws /mcp/* /health /readyz /.well-known/apple-app-site-association /.well-known/assetlinks.json
 	handle @server {
-		reverse_proxy server:8080
+		reverse_proxy server:8080 {
+			# Keep open WebSockets through a config reload instead of closing them all
+			# at once; a server restart still closes them.
+			stream_close_delay 5m
+		}
 	}
 
 	handle {
