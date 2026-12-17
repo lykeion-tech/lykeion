@@ -364,15 +364,96 @@ describe('useRealtimeSync', () => {
     sockets[0]!.onopen!({});
     sockets[0]!.event(ev('card.created', 'c1', 41));
     sockets[0]!.onclose!({});
-    expect(sync.reconnecting.value).toBe(true);
+    expect(sync.reconnecting.value).toBe(false);
     vi.advanceTimersByTime(10_000);
     expect(sockets).toHaveLength(2);
+    expect(sync.reconnecting.value).toBe(true);
     sockets[1]!.onopen!({});
     expect(JSON.parse(sockets[1]!.sent[0]!).cursor).toBe(41);
     expect(sync.reconnecting.value).toBe(false);
     await settle();
     expect(keysInvalidated()).toContainEqual(keys.ws('w1'));
     expect(keysInvalidated()).toContainEqual(keys.workspaces);
+  });
+
+  it('does not show a drop that recovers within the grace period', () => {
+    sockets[0]!.onopen!({});
+    sockets[0]!.onclose!({});
+    vi.advanceTimersByTime(500);
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.onclose!({});
+    vi.advanceTimersByTime(1_000);
+    expect(sockets).toHaveLength(3);
+    sockets[2]!.onopen!({});
+    vi.advanceTimersByTime(10_000);
+    expect(sync.reconnecting.value).toBe(false);
+    expect(sync.connected.value).toBe(true);
+  });
+
+  it('shows a drop still down after the grace period until a socket opens', () => {
+    sockets[0]!.onopen!({});
+    sockets[0]!.onclose!({});
+    vi.advanceTimersByTime(2_999);
+    expect(sync.reconnecting.value).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(sync.reconnecting.value).toBe(true);
+    sockets.at(-1)!.onopen!({});
+    expect(sync.reconnecting.value).toBe(false);
+  });
+
+  it('never shows the notice for a socket that has not opened yet', () => {
+    sockets[0]!.onclose!({});
+    vi.advanceTimersByTime(10_000);
+    expect(sync.reconnecting.value).toBe(false);
+  });
+
+  it('does not show a pending notice after switching workspaces', async () => {
+    sockets[0]!.onopen!({});
+    sockets[0]!.onclose!({});
+    workspace.value = 'w2';
+    await settle();
+    vi.advanceTimersByTime(5_000);
+    expect(sync.reconnecting.value).toBe(false);
+  });
+
+  it('reconnects at once when the browser wakes, from a fresh backoff', async () => {
+    let wake!: () => void;
+    const own: FakeSocket[] = [];
+    const inner = effectScope();
+    const woken = inner.run(() =>
+      useRealtimeSync(
+        ref('w1'),
+        client,
+        () => {
+          const socket = new FakeSocket();
+          own.push(socket);
+          return socket;
+        },
+        async () => 40,
+        (f) => {
+          wake = f;
+          return () => {};
+        },
+      ),
+    )!;
+    await settle();
+    wake();
+    expect(own).toHaveLength(1);
+    own[0]!.onopen!({});
+    for (let i = 0; i < 4; i++) {
+      own.at(-1)!.onclose!({});
+      vi.advanceTimersByTime(500 * 2 ** i);
+    }
+    own.at(-1)!.onclose!({});
+    const waiting = own.length;
+    wake();
+    expect(own).toHaveLength(waiting + 1);
+    own.at(-1)!.onopen!({});
+    expect(woken.connected.value).toBe(true);
+    own.at(-1)!.onclose!({});
+    vi.advanceTimersByTime(500);
+    expect(own).toHaveLength(waiting + 2);
+    inner.stop();
   });
 
   it('closes the socket during verification while preserving the workspace and cache', async () => {
