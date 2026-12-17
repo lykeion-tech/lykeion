@@ -31,6 +31,7 @@ type Hub struct {
 	Store *store.Store
 	Redis *redis.Client // nil: polling only
 	Poll  time.Duration
+	Ping  time.Duration // between keepalive pings to browsers; 0: 25s
 
 	mu      sync.Mutex
 	closed  bool
@@ -130,6 +131,19 @@ func (h *Hub) poll() time.Duration {
 	return 2 * time.Second
 }
 
+func (h *Hub) ping() time.Duration {
+	if h.Ping > 0 {
+		return h.Ping
+	}
+	return 25 * time.Second
+}
+
+// writeFailure marks an error from writing to the socket, which leaves it
+// unusable. Any other flush error is retried on the next tick.
+type writeFailure struct{ error }
+
+func (e writeFailure) Unwrap() error { return e.error }
+
 // ServeDaemonWS sends owner-level queue hints. The daemon still polls for work.
 func (h *Hub) ServeDaemonWS(w http.ResponseWriter, r *http.Request) {
 	user := middleware.IdentityFrom(r.Context()).UserID
@@ -203,7 +217,10 @@ func (h *Hub) ServeDaemonWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
-	user := middleware.IdentityFrom(r.Context()).UserID
+	h.serveWS(w, r, middleware.IdentityFrom(r.Context()).UserID)
+}
+
+func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request, user uuid.UUID) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -223,7 +240,11 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	if err := conn.ReadJSON(&sub); err != nil || sub.Type != "subscribe" || sub.Cursor < 0 || sub.Workspace == uuid.Nil {
 		return
 	}
-	conn.SetReadDeadline(time.Time{})
+	// Pings keep quiet sockets open through proxies and find dead peers: a peer
+	// that answers none of two pings is dropped. Browsers answer pings themselves.
+	pongWait := 2*h.ping() + flushTimeout
+	conn.SetReadDeadline(time.Now().Add(pongWait))
+	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(pongWait)) })
 	readerDone := make(chan struct{})
 	go func() {
 		defer close(readerDone)
@@ -260,6 +281,8 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	cursor := sub.Cursor
 	tick := time.NewTicker(h.poll())
 	defer tick.Stop()
+	ping := time.NewTicker(h.ping())
+	defer ping.Stop()
 	for {
 		member, err := h.flush(ctx, conn, sub.Workspace, user, &cursor)
 		if !member {
@@ -268,7 +291,13 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
-			return
+			var failed writeFailure
+			if errors.As(err, &failed) || ctx.Err() != nil {
+				return
+			}
+			// A failed read of new events keeps the socket: the cursor only moves
+			// past events that were sent, so the next tick resumes from it.
+			slog.Warn("realtime flush failed; retrying", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -278,6 +307,10 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 				wake = nil
 			}
 		case <-tick.C:
+		case <-ping.C:
+			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(flushTimeout)); err != nil {
+				return
+			}
 		}
 	}
 }
@@ -311,7 +344,7 @@ func (h *Hub) flush(ctx context.Context, conn *websocket.Conn, ws, user uuid.UUI
 					return err
 				}
 				if err := conn.WriteJSON(serverMsg{Type: "event", Event: &events[i]}); err != nil {
-					return err
+					return writeFailure{err}
 				}
 				*cursor = events[i].ID
 			}
