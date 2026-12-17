@@ -3,6 +3,7 @@ import type { LabChartAgent, LabChartPerson, LabChartRoom } from '../../api/type
 import { layoutConference, layoutRoom, placeRooms, ROOM_MIN_DEPTH, ROOM_WIDTH } from './layout';
 import { fitFontSize } from './text-fit';
 import { chalkPlane } from './chalk';
+import { STAGE_LABEL } from './stages';
 
 type Stage = LabChartRoom['stage'];
 
@@ -10,12 +11,7 @@ type Stage = LabChartRoom['stage'];
 // light intensities are scaled by π to match the legacy lighting model.
 THREE.ColorManagement.enabled = false;
 
-export const STAGE_LABEL: Record<Stage, string> = {
-  grounding: 'Grounding',
-  hypotheses: 'Hypotheses',
-  experimentation: 'Experimentation',
-  validation: 'Validation',
-};
+export { STAGE_LABEL };
 export const STAGES = Object.keys(STAGE_LABEL) as Stage[];
 export const COL: Record<Stage, number> = {
   grounding: 0x8b93a8,

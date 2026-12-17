@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { h, nextTick, ref, type Component } from 'vue';
 import { useCoresearchContent } from './api';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
@@ -13,6 +13,10 @@ vi.hoisted(() =>
   }),
 );
 const cleanups: (() => void)[] = [];
+// The viewer loads on demand; load it once so previews render within a tick.
+beforeAll(async () => {
+  await import('./viewers/ArtifactViewer.vue');
+});
 afterEach(() => {
   cleanups.splice(0).forEach((f) => f());
   vi.unstubAllGlobals();

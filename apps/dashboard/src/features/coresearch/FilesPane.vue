@@ -6,7 +6,7 @@ import { filePath, useCoresearchVersions, useCoresearchContent, useCoresearchFil
 import type { FileRow, ProjectRow } from './types';
 import { boundedUnifiedDiff, DIFF_MAX_BYTES } from './diff';
 import { readFormatText } from './format-text';
-import ArtifactViewer from './viewers/ArtifactViewer.vue';
+import { ArtifactViewer } from './viewers/lazy-artifact-viewer';
 import CodeBlock from './CodeBlock.vue';
 import ProvenancePanel from './ProvenancePanel.vue';
 const props = defineProps<{

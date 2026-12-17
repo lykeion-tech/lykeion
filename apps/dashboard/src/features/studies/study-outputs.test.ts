@@ -3,7 +3,7 @@ import { h, nextTick, ref } from 'vue';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import StudyOutputs from './StudyOutputs.vue';
 vi.mock('./StudyFileThumbnail.vue', () => ({ default: { template: '<span />' } }));
-vi.mock('../coresearch/viewers/ArtifactViewer.vue', () => ({ default: { template: '<div />' } }));
+vi.mock('../coresearch/viewers/lazy-artifact-viewer', () => ({ ArtifactViewer: { template: '<div />' } }));
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';

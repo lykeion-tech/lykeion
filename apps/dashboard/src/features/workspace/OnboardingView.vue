@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, inject, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 import Aristotle from '../coresearch/Aristotle.vue';
@@ -29,7 +29,6 @@ import { notify } from '../../state/notice';
 import { takeReturnLink } from '../../lib/return-link';
 import { useLaboratories, useMe, useRuntimes, useWorkspaces } from '../../api/queries';
 import type { CareerStage, Me, Workspace } from '../../api/types';
-import LabChartScene from '../lab-chart/LabChartScene.vue';
 import { toPreviewChart } from '../lab-chart/preview';
 import {
   prefixFromSlug,
@@ -39,6 +38,8 @@ import {
 } from '../../lib/studies';
 import { useWorkspaceTabs } from '../../state/workspace-tabs';
 import { markReleaseSeen } from './release-highlights';
+// three.js loads only when the onboarding chart appears.
+const LabChartScene = defineAsyncComponent(() => import('../lab-chart/LabChartScene.vue'));
 
 const desktopSession = inject(daemonSessionKey, null);
 const route = useRoute();

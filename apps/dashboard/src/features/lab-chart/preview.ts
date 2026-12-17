@@ -1,5 +1,5 @@
 import type { LabChart, Laboratory } from '../../api/types';
-import { STAGE_LABEL } from './scene';
+import { STAGE_LABEL } from './stages';
 
 const reportsTo = (role: 'leader' | 'member' | 'auditor', stage: keyof typeof STAGE_LABEL) =>
   role === 'leader'

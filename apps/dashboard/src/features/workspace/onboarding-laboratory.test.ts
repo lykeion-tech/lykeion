@@ -40,6 +40,8 @@ vi.mock('../../api/client', async (importOriginal) => ({
   }),
 }));
 vi.mock('../lab-chart/LabChartScene.vue', () => ({
+  // Loaded through defineAsyncComponent, which unwraps ES module defaults.
+  __esModule: true,
   default: {
     props: { chart: Object, preview: Boolean, height: String, me: String },
     setup: (p: { chart: { rooms: unknown[] }; preview: boolean }) => () =>
@@ -91,6 +93,9 @@ async function mount(query: string, existing = false) {
     workspaceId.value = '';
   });
   await nextTick();
+  await nextTick();
+  // The chart scene is an async component.
+  await new Promise((r) => setTimeout(r, 0));
   await nextTick();
   return { root, router };
 }
