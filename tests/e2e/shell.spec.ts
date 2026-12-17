@@ -38,8 +38,18 @@ test('the sidebar shows the implemented workspace destinations only', async ({ p
   // Lykeion and Settings live in the Lab menu at the bottom.
   for (const name of ['Lykeion', 'Settings'])
     await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
-  for (const name of ['Inbox', 'Skills', 'Connectors', 'Updates', 'Search...'])
+  for (const name of ['Inbox', 'Skills', 'Connectors', 'Search...'])
     await expect(nav.getByText(name, { exact: true })).toHaveCount(0);
+  // Updates sits just above the account menu, and old Settings links land on it.
+  const updates = nav
+    .locator('.sidebar-bottom')
+    .getByRole('link', { name: 'Updates', exact: true });
+  await updates.click();
+  await expect(page).toHaveURL(/#\/updates$/);
+  await expect(updates).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('region', { name: 'Updates' })).toBeVisible();
+  await page.goto('/#/settings?tab=updates');
+  await expect(page).toHaveURL(/#\/updates$/);
   const groups = nav.locator('.nav-group:not(.pinned-study-group)');
   await expect(groups.nth(0).getByRole('link')).toHaveText(['Autoresearch', 'My Studies']);
   await expect(groups.nth(1).getByRole('link')).toHaveText(['Studies', 'Projects', 'Colleagues']);

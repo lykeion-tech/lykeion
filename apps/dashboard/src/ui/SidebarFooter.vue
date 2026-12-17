@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useRoute } from 'vue-router';
 import Icon from './Icon.vue';
 withDefaults(
   defineProps<{
@@ -12,6 +13,7 @@ withDefaults(
   { menuOpen: false, helpOpen: false },
 );
 const emit = defineEmits<{ toggleWorkspace: []; toggleHelp: [] }>();
+const route = useRoute();
 const workspaceTrigger = ref<HTMLButtonElement>();
 const helpTrigger = ref<HTMLButtonElement>();
 defineExpose({
@@ -21,6 +23,13 @@ defineExpose({
 </script>
 <template>
   <div class="sidebar-bottom">
+    <RouterLink
+      to="/updates"
+      class="nav-item"
+      :class="{ selected: route.meta.page === 'updates' }"
+      :aria-current="route.meta.page === 'updates' ? 'page' : undefined"
+      ><Icon name="download" />Updates</RouterLink
+    >
     <div class="settings-line">
       <button
         ref="workspaceTrigger"

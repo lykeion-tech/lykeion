@@ -261,9 +261,9 @@ describe('Shared machines', () => {
       t.unmount();
     }
   });
-  it('places Updates after Storage in Personal settings', async () => {
+  it('ends Personal settings with Storage; Updates lives in the sidebar', async () => {
     fetching();
-    const t = await mount(SettingsView, () => ({ section: 'updates' }));
+    const t = await mount(SettingsView, () => ({ section: 'storage' }));
     try {
       const nav = t.all().find((n) => n.tag === 'nav' && n.props['aria-label'] === 'Settings')!;
       const personal = nav.children.find((n) => n.tag === 'section')!;
@@ -271,8 +271,7 @@ describe('Shared machines', () => {
         all(personal)
           .filter((n) => n.tag === 'button')
           .map(textOf),
-      ).toEqual(['Profile', 'Preferences', 'Shortcuts', 'API Tokens', 'Storage', 'Updates']);
-      expect(t.text()).toContain('Current version');
+      ).toEqual(['Profile', 'Preferences', 'Shortcuts', 'API Tokens', 'Storage']);
     } finally {
       t.unmount();
     }

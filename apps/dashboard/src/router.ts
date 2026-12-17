@@ -24,6 +24,7 @@ import TeamDetail from './features/teams/TeamDetail.vue';
 import TeamForm from './features/teams/TeamForm.vue';
 import MachinesView from './features/machines/MachinesView.vue';
 import SettingsView from './features/workspace/SettingsView.vue';
+import UpdatesView from './features/workspace/UpdatesView.vue';
 import { pluginRedirect } from './features/workspace/settings/plugins/plugins-model';
 import SignInView from './features/workspace/SignInView.vue';
 import AcceptInvite from './features/workspace/AcceptInvite.vue';
@@ -96,7 +97,7 @@ const routes: RouteRecordRaw[] = [
     meta: { page: 'coresearch', title: 'Coresearch', ownHeader: true, conversationRail: true },
   },
   { path: '/inbox/:itemId?', redirect: (route) => `/decisions/${route.params.itemId ?? ''}` },
-  { path: '/updates', redirect: { path: '/settings', query: { tab: 'updates' } } },
+  { path: '/updates', component: UpdatesView, meta: { page: 'updates', title: 'Updates' } },
   {
     path: '/projects',
     component: ResearchesView,
@@ -242,12 +243,13 @@ const routes: RouteRecordRaw[] = [
 // Case-sensitive so a miscased path is an unknown path.
 export const router = createRouter({ history: createWebHashHistory(), routes, sensitive: true });
 
-// Old Settings → Machines links, including same-route query changes that skip beforeEnter.
-router.beforeEach((to) =>
-  to.meta.page === 'settings'
-    ? (legacyMachinesTarget(param(to, 'section'), to.query) ?? true)
-    : true,
-);
+// Old Settings → Machines and Settings → Updates links, including same-route query
+// changes that skip beforeEnter.
+router.beforeEach((to) => {
+  if (to.meta.page !== 'settings') return true;
+  if ((to.query.tab ?? param(to, 'section')) === 'updates') return '/updates';
+  return legacyMachinesTarget(param(to, 'section'), to.query) ?? true;
+});
 
 registerDraftNavigation(router);
 registerLastPage(router);

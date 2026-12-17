@@ -73,10 +73,11 @@ it('keeps profile information and usage analytics in distinct labelled sections'
   ).toBe(true);
 });
 it('preserves the existing settings section selector and excluded destinations', async () => {
-  const { root } = await mount('updates');
+  const { root } = await mount('storage');
   expect(all(root).some((n) => n.props['aria-label'] === 'Settings section')).toBe(true);
   expect(textOf(root)).toContain('Storage');
-  expect(textOf(root)).toContain('Updates');
+  // Updates lives in the sidebar, not in Settings.
+  expect(textOf(root)).not.toContain('Updates');
 });
 it('drops an unsaved workspace name when switching workspaces', async () => {
   const { root, client } = await mount('general');

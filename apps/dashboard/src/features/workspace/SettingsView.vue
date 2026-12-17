@@ -7,7 +7,6 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { themes } from '../../theme';
 import Icon from '../../ui/Icon.vue';
 import StoragePanel from './settings/StoragePanel.vue';
-import UpdatesView from './UpdatesView.vue';
 import AnalyticsPanel from './settings/AnalyticsPanel.vue';
 import ResearchProfilePanel from './settings/ResearchProfilePanel.vue';
 import SkillPanel from './settings/library/SkillPanel.vue';
@@ -72,7 +71,6 @@ const groups = computed(() =>
         { id: 'shortcuts', label: 'Shortcuts', icon: 'command' },
         { id: 'tokens', label: 'API Tokens', icon: 'link' },
         { id: 'storage', label: 'Storage', icon: 'layers' },
-        { id: 'updates', label: 'Updates', icon: 'download' },
       ],
     },
     {
@@ -104,7 +102,6 @@ const titles: Record<string, string> = {
   shortcuts: 'Keyboard shortcuts',
   tokens: 'API Tokens',
   storage: 'Storage',
-  updates: 'Updates',
   general: 'General',
   plan: 'Billing',
   skills: 'Skills',
@@ -460,7 +457,6 @@ async function copySlug() {
 
         <ShortcutReference v-if="section === 'shortcuts'" />
         <StoragePanel v-else-if="section === 'storage'" />
-        <UpdatesView v-else-if="section === 'updates'" />
         <SkillPanel v-else-if="section === 'skills'" />
         <ConnectorPanel v-else-if="section === 'connectors'" />
         <PluginDetailSettings
@@ -933,12 +929,6 @@ async function copySlug() {
   max-width: 1016px;
   padding: 16px 16px 56px;
   margin: 0 auto;
-}
-.settings-body :deep(.updates-page) {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: visible;
 }
 .settings-heading {
   display: flex;

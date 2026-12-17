@@ -432,6 +432,7 @@ describe('Aristotle UI', () => {
     expect(links.map((n) => n.props.href)).toEqual([
       '/coresearch/new',
       '/coresearch/conversations/welcome',
+      '/updates',
     ]);
     expect(textOf(root)).not.toContain('Chat');
     expect(byLabel(root, 'New conversation').props.href).toBe('/coresearch/new');
