@@ -16,6 +16,17 @@ import './reading.css';
 import { applyTheme } from './theme';
 import { usePreferences } from './state/preferences';
 
+// Views load with their routes. After a web deploy an open tab may ask for a
+// chunk that no longer exists: reload once to pick up the new build.
+window.addEventListener('vite:preloadError', (event) => {
+  const key = 'lykeion.chunk-reload';
+  if (sessionStorage.getItem(key)) return;
+  sessionStorage.setItem(key, '1');
+  event.preventDefault();
+  window.location.reload();
+});
+router.afterEach(() => sessionStorage.removeItem('lykeion.chunk-reload'));
+
 const queryClient = createDashboardQueryClient(router);
 applyTheme(usePreferences().theme);
 createApp(App).use(router).use(VueQueryPlugin, { queryClient }).mount('#app');

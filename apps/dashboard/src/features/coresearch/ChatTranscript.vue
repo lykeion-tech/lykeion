@@ -14,6 +14,9 @@ import CopyButton from './CopyButton.vue';
 import { cleanAssistantText } from './assistant-paths';
 import TurnRail from './TurnRail.vue';
 import RailRow from './RailRow.vue';
+import { usePreferences } from '../../state/preferences';
+import { messageTime } from './chat-time';
+const prefs = usePreferences();
 const props = defineProps<{ projectId: string; chatId: string; messages: MessageRow[]; researchId?: string | null }>();
 const emit = defineEmits<{ 'open-file': [TranscriptFile] }>();
 const files = useCoresearchFiles(() => props.projectId);
@@ -98,7 +101,10 @@ const entries = computed(() => {
     <div v-else-if="entry.message.kind === 'comment'" class="msg msg--user">
       <span class="type-small text-fg-subtle">Comment</span
       ><AssistantMessage :text="entry.message.body" prose />
-      <div class="msg-actions"><CopyButton :text="entry.message.body" /></div>
+      <div class="msg-actions">
+        <time class="msg-time" :datetime="entry.message.created_at">{{ messageTime(entry.message.created_at, prefs.timeZone) }}</time
+        ><CopyButton :text="entry.message.body" />
+      </div>
     </div>
     <div v-else-if="entry.message.kind === 'failure'" class="run-line run-line--failed">
       {{
@@ -114,7 +120,13 @@ const entries = computed(() => {
             colleague-links
             redact-local-paths /></RailRow
       ></TurnRail>
-      <div class="msg-actions"><CopyButton :text="cleanAssistantText(entry.message.body)" /></div>
+      <div class="msg-actions">
+        <CopyButton :text="cleanAssistantText(entry.message.body)" /><time
+          class="msg-time"
+          :datetime="entry.message.created_at"
+          >{{ messageTime(entry.message.created_at, prefs.timeZone) }}</time
+        >
+      </div>
     </div>
   </template>
 </template>

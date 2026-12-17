@@ -7,11 +7,9 @@ import {
   type RouteRecordRaw,
 } from 'vue-router';
 
-// The dashboard routes load eagerly.
+// Most views load eagerly so tab and page restoration see a settled route.
 import CoresearchList from './features/coresearch/CoresearchList.vue';
 import AristotleChat from './features/coresearch/AristotleChat.vue';
-import CoresearchProject from './features/coresearch/CoresearchProject.vue';
-import CoresearchFileView from './features/coresearch/CoresearchFileView.vue';
 import StudyBoard from './features/studies/StudyBoard.vue';
 import ResearchesView from './features/projects/ResearchesView.vue';
 import AutoresearchView from './features/autoresearch/AutoresearchView.vue';
@@ -21,7 +19,6 @@ import StudyDetail from './features/studies/StudyDetail.vue';
 import DecisionsView from './features/decisions/DecisionsView.vue';
 import ManualDecisionCreate from './features/decisions/ManualDecisionCreate.vue';
 import ColleaguesView from './features/workspace/ColleaguesView.vue';
-import LabChartView from './features/lab-chart/LabChartView.vue';
 import TeamsView from './features/teams/TeamsView.vue';
 import TeamDetail from './features/teams/TeamDetail.vue';
 import TeamForm from './features/teams/TeamForm.vue';
@@ -34,6 +31,12 @@ import SharedChatView from './features/share/SharedChatView.vue';
 import SlackLinkView from './features/workspace/SlackLinkView.vue';
 import OnboardingView from './features/workspace/OnboardingView.vue';
 import { legacyMachinesTarget } from './lib/machines-link';
+
+// These carry three.js and the Cowrite editor and PDF reader: load them with
+// their routes so other pages never pay for them.
+const CoresearchProject = () => import('./features/coresearch/CoresearchProject.vue');
+const CoresearchFileView = () => import('./features/coresearch/CoresearchFileView.vue');
+const LabChartView = () => import('./features/lab-chart/LabChartView.vue');
 
 declare module 'vue-router' {
   interface RouteMeta {

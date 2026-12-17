@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LabChart, LabChartAgent } from '../../api/types';
-import { STAGE_LABEL } from './scene';
+import { STAGE_LABEL } from './stages';
 
 defineProps<{ chart: LabChart; preview?: boolean; hidden?: boolean }>();
 const emit = defineEmits<{ 'open-agent': [id: string]; 'open-person': [userId: string] }>();

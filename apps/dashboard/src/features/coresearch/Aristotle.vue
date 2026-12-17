@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 import type { AnimationItem } from 'lottie-web';
-import lottie from 'lottie-web/build/player/lottie_light';
 // still: the first frame only; the animated mascot belongs to the chat assistant.
 const props = withDefaults(defineProps<{ portrait?: boolean; still?: boolean }>(), {
   portrait: true,
@@ -9,8 +8,11 @@ const props = withDefaults(defineProps<{ portrait?: boolean; still?: boolean }>(
 });
 const host = ref<HTMLElement>();
 let animation: AnimationItem | undefined;
-onMounted(() => {
-  if (!host.value) return;
+let unmounted = false;
+// The player loads with the first mascot, not with the app.
+onMounted(async () => {
+  const { default: lottie } = await import('lottie-web/build/player/lottie_light');
+  if (unmounted || !host.value) return;
   animation = lottie.loadAnimation({
     container: host.value,
     renderer: 'svg',
@@ -24,7 +26,10 @@ onMounted(() => {
     path: `${import.meta.env.BASE_URL}brand/${props.portrait ? 'aristotle-portrait.json' : 'aristotle-idle.json'}`,
   });
 });
-onUnmounted(() => animation?.destroy());
+onUnmounted(() => {
+  unmounted = true;
+  animation?.destroy();
+});
 </script>
 <template>
   <span class="aristotle-art" :class="{ full: !portrait }" aria-hidden="true"

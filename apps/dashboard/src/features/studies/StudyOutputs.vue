@@ -7,7 +7,7 @@ import { formatSize } from '../../lib/attachments';
 import { columnName, roleLabel } from '../../lib/studies';
 import { agentNameWithoutCli } from '../../lib/agent-name';
 import type { AgentRun, Card, StudyRecord } from '../../api/types';
-import ArtifactViewer from '../coresearch/viewers/ArtifactViewer.vue';
+import { ArtifactViewer } from '../coresearch/viewers/lazy-artifact-viewer';
 import StudyFileThumbnail from './StudyFileThumbnail.vue';
 import Icon from '../../ui/Icon.vue';
 

@@ -2242,6 +2242,13 @@
   padding-top: 4px;
   opacity: 0;
 }
+.coresearch .msg-time {
+  align-self: center;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .coresearch.turn-reply .msg-actions,
 .coresearch .turn-reply .msg-actions {
   left: 0;

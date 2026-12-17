@@ -5,6 +5,9 @@ import { useRouter } from 'vue-router';
 import RailActions from '../../ui/RailActions.vue';
 import Icon from '../../ui/Icon.vue';
 import ConversationActions from './ConversationActions.vue';
+import { usePreferences } from '../../state/preferences';
+import { chatAge } from './chat-time';
+const prefs = usePreferences();
 const state = useAristotle();
 const router = useRouter();
 const emit = defineEmits<{ search: [] }>();
@@ -68,7 +71,12 @@ async function startDraft(event: MouseEvent) {
             class="conversation-link"
             active-class="selected"
           >
-            <span
+            <time
+              v-if="c.updated_at"
+              class="conversation-age"
+              :datetime="c.updated_at"
+              >{{ chatAge(c.updated_at, prefs.timeZone) }}</time
+            ><span
               >{{ c.title }}<small v-if="c.shared">Shared</small
               ><small>{{
                 c.preview || (c.is_welcome ? 'Your research companion' : 'New conversation')
@@ -136,7 +144,21 @@ async function startDraft(event: MouseEvent) {
   position: relative;
 }
 .conversation-item .conversation-link {
-  padding-right: 32px;
+  position: relative;
+  padding-right: 44px;
+}
+.conversation-age {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-item:hover .conversation-age,
+.conversation-item:focus-within .conversation-age,
+.conversation-item:has(.conversation-link.selected) .conversation-age {
+  visibility: hidden;
 }
 .conversation-actions {
   position: absolute;
@@ -157,6 +179,13 @@ async function startDraft(event: MouseEvent) {
   .conversation-actions {
     opacity: 1;
     pointer-events: auto;
+  }
+  .conversation-item .conversation-link {
+    padding-right: 72px;
+  }
+  .conversation-item .conversation-age {
+    visibility: visible;
+    right: 36px;
   }
 }
 .conversation-link > span {

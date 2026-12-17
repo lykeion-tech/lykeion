@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, defineComponent, h, ref, watch } from 'vue';
 import Icon from '../../../../ui/Icon.vue';
 import type { highlightToolCode } from '../../../../lib/tool-code';
-import ArtifactViewer from '../../../coresearch/viewers/ArtifactViewer.vue';
+import { ArtifactViewer } from '../../../coresearch/viewers/lazy-artifact-viewer';
 
 const PlainRecordedText = defineComponent({
   props: { content: { type: String, default: '' } },

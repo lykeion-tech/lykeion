@@ -11,6 +11,9 @@ import { cleanAssistantText } from './assistant-paths';
 import ExperimentFileCard from './ExperimentFileCard.vue';
 import StudyDraftCard from './StudyDraftCard.vue';
 import type { TranscriptFile } from './transcript-files';
+import { usePreferences } from '../../state/preferences';
+import { messageTime } from './chat-time';
+const prefs = usePreferences();
 const props = defineProps<{
   projectId: string;
   chatId: string;
@@ -75,7 +78,12 @@ const copy = computed(() =>
 <template>
   <div class="msg msg--user">
     <AssistantMessage :text="turn.body" prose />
-    <div class="msg-actions"><CopyButton :text="turn.body" /></div>
+    <div class="msg-actions">
+      <time class="msg-time" :datetime="turn.created_at">{{
+        messageTime(turn.created_at, prefs.timeZone)
+      }}</time
+      ><CopyButton :text="turn.body" />
+    </div>
   </div>
   <p v-if="steps.error.value" role="alert" class="run-line run-line--failed">
     Could not read tool steps: {{ steps.error.value.message }}
@@ -100,7 +108,14 @@ const copy = computed(() =>
         </div>
       </template>
     </RunTimeline>
-    <div v-if="copy" class="msg-actions"><CopyButton :text="cleanAssistantText(copy)" /></div>
+    <div v-if="copy" class="msg-actions">
+      <CopyButton :text="cleanAssistantText(copy)" /><time
+        v-if="replies.length"
+        class="msg-time"
+        :datetime="replies.at(-1)!.created_at"
+        >{{ messageTime(replies.at(-1)!.created_at, prefs.timeZone) }}</time
+      >
+    </div>
   </div>
   <template v-for="reply in replies" :key="reply.id">
     <StudyDraftCard
