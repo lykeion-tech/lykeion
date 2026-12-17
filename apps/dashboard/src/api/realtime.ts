@@ -219,16 +219,35 @@ function browserSocket(): Socket {
 const workspaceCursor = async (ws: string) =>
   (await api<Workspace>('GET', `/api/workspaces/${ws}`)).event_cursor;
 
+// Coming back online or to a hidden tab is the moment a dropped socket can
+// reconnect at once instead of waiting out its backoff.
+function browserWake(wake: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const visible = () => document.visibilityState === 'visible' && wake();
+  window.addEventListener('online', wake);
+  document.addEventListener('visibilitychange', visible);
+  return () => {
+    window.removeEventListener('online', wake);
+    document.removeEventListener('visibilitychange', visible);
+  };
+}
+
+// A drop that recovers within this long is not shown: the first retries land
+// inside it, so only a real outage puts up the notice.
+const noticeDelay = 3_000;
+
 // Keeps one socket open for the shown workspace and turns its events into
 // query invalidations. A workspace's first socket starts at its current event
 // cursor. A dropped socket reconnects with backoff, resumes from the last event
 // it saw and refreshes the whole workspace, since events may have been missed.
 // A new workspace closes the old socket and drops the old workspace's cache.
+// "Reconnecting" shows only while a dropped socket stays down past noticeDelay.
 export function useRealtimeSync(
   workspace: Ref<string>,
   client: QueryClient,
   open: () => Socket = browserSocket,
   startCursor: (ws: string) => Promise<number> = workspaceCursor,
+  onWake: (wake: () => void) => () => void = browserWake,
 ) {
   const connected = ref(false);
   const reconnecting = ref(false);
@@ -239,7 +258,9 @@ export function useRealtimeSync(
   let attempts = 0;
   let generation = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let notice: ReturnType<typeof setTimeout> | undefined;
   let flush: ReturnType<typeof setTimeout> | undefined;
+  let shown = '';
   const pending = new Map<string, QueryKey>();
 
   async function refresh(list: QueryKey[], current: () => boolean) {
@@ -277,6 +298,8 @@ export function useRealtimeSync(
       if (!current()) return;
       attempts = 0;
       connected.value = true;
+      clearTimeout(notice);
+      notice = undefined;
       reconnecting.value = false;
       s.send(JSON.stringify({ type: 'subscribe', workspace: ws, cursor }));
       void refresh([keys.ws(ws), keys.workspaces, keys.researchProfiles], current);
@@ -310,13 +333,27 @@ export function useRealtimeSync(
       if (!current()) return;
       socket = null;
       connected.value = false;
-      reconnecting.value = opened;
-      retry = setTimeout(() => connect(ws), Math.min(10_000, 500 * 2 ** attempts++));
+      if (opened && notice === undefined)
+        notice = setTimeout(() => {
+          notice = undefined;
+          if (generation === ownGeneration && !connected.value && !lost.value)
+            reconnecting.value = true;
+        }, noticeDelay);
+      retry = setTimeout(
+        () => {
+          retry = undefined;
+          connect(ws);
+        },
+        Math.min(10_000, 500 * 2 ** attempts++),
+      );
     };
   }
 
   function stop() {
     clearTimeout(retry);
+    retry = undefined;
+    clearTimeout(notice);
+    notice = undefined;
     clearTimeout(flush);
     flush = undefined;
     pending.clear();
@@ -336,6 +373,7 @@ export function useRealtimeSync(
       opened = false;
       attempts = 0;
       connected.value = reconnecting.value = lost.value = false;
+      shown = '';
       const current = ++generation;
       if (!ws || paused) return;
       // A workspace the server will not read falls back to 0; its socket is
@@ -345,13 +383,23 @@ export function useRealtimeSync(
         .then((start) => {
           if (current !== generation) return;
           cursor = start;
+          shown = ws;
           connect(ws);
         });
     },
     { immediate: true, flush: 'sync' },
   );
+  // A socket waiting out its backoff retries now, from a fresh backoff.
+  const stopWake = onWake(() => {
+    if (!shown || socket || retry === undefined || lost.value) return;
+    clearTimeout(retry);
+    retry = undefined;
+    attempts = 0;
+    connect(shown);
+  });
   onScopeDispose(() => {
     generation++;
+    stopWake();
     stop();
   });
   return { connected, reconnecting, lost };
