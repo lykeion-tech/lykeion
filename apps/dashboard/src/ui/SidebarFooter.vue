@@ -68,6 +68,11 @@ defineExpose({
 .user-avatar {
   overflow: hidden;
 }
+/* The 20px disc overhangs the 16px icon column by 2px each side, so it centres
+   on the Updates icon above it and the name starts where "Updates" does. */
+.workspace-switch > .user-avatar {
+  margin-inline: -2px;
+}
 .user-avatar img {
   width: 100%;
   height: 100%;

@@ -48,6 +48,28 @@ test('the sidebar shows the implemented workspace destinations only', async ({ p
   await expect(page).toHaveURL(/#\/updates$/);
   await expect(updates).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('region', { name: 'Updates' })).toBeVisible();
+  // The account avatar lines up with the Updates icon, and the name with its label.
+  const icon = (await updates.locator('svg').boundingBox())!;
+  const avatar = (await nav.locator('.workspace-switch .workspace-avatar').boundingBox())!;
+  expect(Math.abs(avatar.x + avatar.width / 2 - (icon.x + icon.width / 2))).toBeLessThanOrEqual(
+    0.5,
+  );
+  const labelX = (locator: import('@playwright/test').Locator) =>
+    locator.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect().x;
+    });
+  expect(
+    Math.abs(
+      (await labelX(nav.locator('.workspace-switch-name'))) -
+        (await updates.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element.lastChild!);
+          return range.getBoundingClientRect().x;
+        })),
+    ),
+  ).toBeLessThanOrEqual(0.5);
   await page.goto('/#/settings?tab=updates');
   await expect(page).toHaveURL(/#\/updates$/);
   const groups = nav.locator('.nav-group:not(.pinned-study-group)');

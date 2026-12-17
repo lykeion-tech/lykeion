@@ -32,6 +32,7 @@ import SharedChatView from './features/share/SharedChatView.vue';
 import SlackLinkView from './features/workspace/SlackLinkView.vue';
 import OnboardingView from './features/workspace/OnboardingView.vue';
 import { legacyMachinesTarget } from './lib/machines-link';
+import { followEarlyAddressChanges } from './lib/early-address';
 
 // These carry three.js and the Cowrite editor and PDF reader: load them with
 // their routes so other pages never pay for them.
@@ -242,6 +243,10 @@ const routes: RouteRecordRaw[] = [
 
 // Case-sensitive so a miscased path is an unknown path.
 export const router = createRouter({ history: createWebHashHistory(), routes, sensitive: true });
+
+// Some views load with their routes: an address changed while one of them loads
+// as the first view is followed once it has loaded.
+if (typeof window !== 'undefined') followEarlyAddressChanges(router, window);
 
 // Old Settings → Machines and Settings → Updates links, including same-route query
 // changes that skip beforeEnter.
