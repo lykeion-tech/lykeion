@@ -12,6 +12,8 @@ interface Window {
       check(): Promise<
         { state: 'current' | 'unavailable' | 'error' } | { state: 'downloaded'; version: string }
       >;
+      // Older desktop builds lack it. Resolves false when no update is waiting.
+      install?(): Promise<boolean>;
     };
     cancelRequest?(id: string): void;
     requestDocument?: string;

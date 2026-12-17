@@ -13,6 +13,7 @@ type Updater = {
   on(event: 'update-downloaded', listener: (info: { version: string }) => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
   checkForUpdates(): Promise<{ downloadPromise?: Promise<unknown> } | null>;
+  quitAndInstall(): void;
 };
 
 // The app updates itself from the GitHub release feed written into the package.
@@ -25,7 +26,7 @@ export type UpdateCheck =
 export function startDesktopUpdater(
   outDirectory: string,
   notify = true,
-): { stop(): void; check(): Promise<UpdateCheck> } {
+): { stop(): void; check(): Promise<UpdateCheck>; ready(): boolean; install(): void } {
   const { autoUpdater } = createRequire(import.meta.url)(
     path.join(outDirectory, 'electron-updater.cjs'),
   ) as { autoUpdater: Updater };
@@ -73,5 +74,10 @@ export function startDesktopUpdater(
       clearInterval(every);
     },
     check,
+    // Whether a downloaded version is waiting to install.
+    ready: () => downloaded !== '',
+    // Installs the downloaded version and relaunches. Call it only once the
+    // app's own shutdown has finished: it quits the app.
+    install: () => autoUpdater.quitAndInstall(),
   };
 }
