@@ -211,6 +211,7 @@ const destinations = [
   ...brandSwitches,
   { id: 'lab-chart', name: 'Lykeion', icon: 'network' },
   { id: 'settings', name: 'Settings', icon: 'settings' },
+  { id: 'updates', name: 'Updates', icon: 'download' },
 ];
 const workspaceName = computed(() => workspace.data.value?.name ?? 'Lykeion');
 const userName = computed(() => me.data.value?.name || me.data.value?.email || '');

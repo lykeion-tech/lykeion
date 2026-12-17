@@ -27,7 +27,7 @@ Lykeion brings studies, research agents and collaborators into a shared workspac
 
 Your workspace opens in Coresearch with the conversation sidebar expanded. To run agents, connect a machine with a supported, authenticated runtime and confirm it appears online.
 
-After an update, Lykeion shows the new features when you return to your workspace. Open Settings → Updates → **What’s new** to review the current version’s highlights again.
+After an update, Lykeion shows the new features when you return to your workspace. Open **Updates** at the bottom of the sidebar, then **What’s new**, to review the current version’s highlights again.
 
 ## Choose your starting point
 

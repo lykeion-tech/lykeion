@@ -75,7 +75,6 @@ test('Profile and Preferences save to the account and the device', async ({ page
       'Shortcuts',
       'API Tokens',
       'Storage',
-      'Updates',
       'General',
       'Skills',
       'Connectors',

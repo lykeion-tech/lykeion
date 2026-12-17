@@ -103,6 +103,9 @@ function abandonDocumentAuthentication() {
 }
 let quitAllowed = false;
 let quitPending = false;
+// Set when the person asked to restart into a downloaded update: the quit's
+// shutdown runs as usual, then installs and relaunches instead of quitting.
+let updateInstall: { run(): void; refused(): void } | undefined;
 let windowRecovery: ReturnType<typeof loadDesktopWindow> | undefined;
 function resumeAuthenticationReload() {
   if (!pendingAuthReload) return;
@@ -135,6 +138,8 @@ app.on('before-quit', (event) => {
         daemon?.resumeAfterQuit();
         authGate.resumeAfterQuit();
         quitPending = false;
+        updateInstall?.refused();
+        updateInstall = undefined;
         resumeAuthenticationReload();
         dialog.showErrorBox(
           'Lykeion could not close',
@@ -155,6 +160,8 @@ app.on('before-quit', (event) => {
         const persistence = finalizeLogoutShutdown(startupRecovery, desktopSession, Infinity);
         authGate.resumeAfterQuit(persistence);
         quitPending = false;
+        updateInstall?.refused();
+        updateInstall = undefined;
         resumeAuthenticationReload();
         dialog.showErrorBox(
           'Lykeion could not close',
@@ -164,7 +171,8 @@ app.on('before-quit', (event) => {
         return;
       }
       quitAllowed = true;
-      app.quit();
+      if (updateInstall) updateInstall.run();
+      else app.quit();
     });
 });
 function createWindow() {
@@ -399,6 +407,22 @@ void app.whenReady().then(async () => {
     )
       throw new Error('Invalid sender');
     return updater ? updater.check() : { state: 'unavailable' };
+  });
+  ipcMain.handle('lykeion:updates:install', async (event): Promise<boolean> => {
+    if (
+      !window ||
+      !(developmentUrl
+        ? validDaemonSender(event, window.webContents)
+        : trustedDesktopFrame(event, window.webContents, apiOrigin))
+    )
+      throw new Error('Invalid sender');
+    if (!updater?.ready() || updateInstall) return false;
+    const install = updater.install;
+    // Resolves only if the shutdown is refused; otherwise the app relaunches.
+    return new Promise<boolean>((resolve) => {
+      updateInstall = { run: install, refused: () => resolve(false) };
+      app.quit();
+    });
   });
   ipcMain.on('lykeion:open-external', (event, url: unknown) => {
     if (
