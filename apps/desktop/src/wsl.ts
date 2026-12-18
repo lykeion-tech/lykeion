@@ -7,7 +7,7 @@ export type Exec = (
   file: string,
   args: string[],
   opts: { input?: Buffer | string; timeout: number; env?: NodeJS.ProcessEnv },
-) => Promise<{ code: number; stdout: Buffer }>;
+) => Promise<{ code: number; stdout: Buffer; stderr?: Buffer }>;
 type Spawn = (
   file: string,
   args: string[],
@@ -21,6 +21,23 @@ export const DISTRO = 'Lykeion',
   SETUP_VERSION = 1;
 const MAX_PRIVATE = 64 * 1024;
 const MISSING = 3;
+
+function powershellExe(): string {
+  return path.win32.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+}
+
+// output joins both streams: wsl.exe may print its error codes on either.
+function output(result: { stdout: Buffer; stderr?: Buffer }): string {
+  return `${decodeWslOutput(result.stdout)}\n${result.stderr ? decodeWslOutput(result.stderr) : ''}`;
+}
+
+const timedOut = (error: unknown) => (error as { code?: unknown })?.code === 'ETIMEDOUT';
 
 export function wslExe(): string {
   return path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wsl.exe');
@@ -51,7 +68,7 @@ export function uncToLinux(unc: string): string | null {
   return linux.split('/').includes('..') ? null : linux;
 }
 
-function execWsl(file: string, args: string[], opts: Parameters<Exec>[2]): ReturnType<Exec> {
+export function execWsl(file: string, args: string[], opts: Parameters<Exec>[2]): ReturnType<Exec> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       file,
@@ -63,11 +80,14 @@ function execWsl(file: string, args: string[], opts: Parameters<Exec>[2]): Retur
         killSignal: 'SIGKILL',
         windowsHide: true,
       },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
         // A numeric code is the program's exit status; anything else (ENOENT,
-        // timeout, overflow) means there is no trustworthy output.
-        if (error && typeof error.code !== 'number') reject(error);
-        else resolve({ code: error ? (error.code as number) : 0, stdout });
+        // timeout, overflow) means there is no trustworthy output. A timeout
+        // rejects with code ETIMEDOUT so callers can offer to try again.
+        if (error?.killed && error.code == null)
+          reject(Object.assign(new Error('WSL did not respond'), { code: 'ETIMEDOUT' }));
+        else if (error && typeof error.code !== 'number') reject(error);
+        else resolve({ code: error ? (error.code as number) : 0, stdout, stderr });
       },
     );
     child.stdin?.end(opts.input);
@@ -111,48 +131,68 @@ export class WslDistro {
   }
 
   // wsl.exe messages are localized, so states come only from exit codes, the
-  // untranslated error codes (Wsl/.../WSL_E_*, HCS_E_*, 0x8037...) and
-  // structured output, never from message text.
+  // untranslated error codes (Wsl/.../WSL_E_*, HCS_E_*, 0x8037...), structured
+  // output and the Windows hypervisor flag, never from message text. A
+  // timeout throws so a slow cold boot never looks like a stale distro.
   async state(): Promise<WslState> {
     const virtualization =
       /HCS_E_HYPERV_NOT_INSTALLED|0x80370102|HCS_E_VIRTUALIZATION|VIRTUAL_MACHINE_PLATFORM/i;
-    let status;
-    try {
-      status = await this.wsl(['--status']);
-    } catch {
-      return 'no-wsl';
-    }
-    const text = decodeWslOutput(status.stdout);
+    const call = (args: string[]) =>
+      this.wsl(args).catch((error: unknown) => {
+        if (timedOut(error)) throw new Error('WSL did not respond');
+        return null;
+      });
+    const status = await call(['--status']);
+    if (!status) return 'no-wsl';
+    const text = output(status);
     if (virtualization.test(text)) return 'no-virtualization';
-    if (status.code !== 0) return 'no-wsl';
+    // With virtualization off wsl.exe reports no code at all, only prose.
+    if (status.code !== 0) return (await this.hypervisorAbsent()) ? 'no-virtualization' : 'no-wsl';
     // ponytail: the default version is the only "<label>: 1" line of --status
     // in any locale. Any failure to switch to 2 without a virtualization code
     // (WSL_E_WSL2_NEEDS_KERNEL_UPDATE or otherwise) leaves WSL 2 unusable.
     if (/^[^:\r\n]*:\s*1\s*$/m.test(text)) {
-      const set = await this.wsl(['--set-default-version', '2']).catch(() => null);
+      // Side effect: this changes the user's default WSL version for new distros.
+      const set = await call(['--set-default-version', '2']);
       if (!set || set.code !== 0)
-        return set && virtualization.test(decodeWslOutput(set.stdout))
-          ? 'no-virtualization'
-          : 'wsl1-only';
+        return set && virtualization.test(output(set)) ? 'no-virtualization' : 'wsl1-only';
     }
     // --quiet prints bare names, one per line; with no distros it exits
     // nonzero with a localized message, which never equals the name.
-    const list = await this.wsl(['--list', '--quiet']).catch(() => null);
+    const list = await call(['--list', '--quiet']);
     const names = list
       ? decodeWslOutput(list.stdout)
           .split(/\r?\n/)
           .map((line) => line.trim())
       : [];
-    if (!names.includes(DISTRO)) return 'no-distro';
-    let marker;
-    try {
-      marker = await this.inDistro(['cat', '/etc/lykeion-setup']);
-    } catch {
-      return 'stale-distro';
-    }
-    const out = decodeWslOutput(marker.stdout);
-    if (marker.code !== 0) return /WSL_E_DISTRO_NOT_FOUND/.test(out) ? 'no-distro' : 'stale-distro';
-    return Number.parseInt(out.trim(), 10) >= SETUP_VERSION ? 'ready' : 'stale-distro';
+    if (!names.includes(DISTRO))
+      return (await this.hypervisorAbsent()) ? 'no-virtualization' : 'no-distro';
+    const marker = await this.inDistro(['cat', '/etc/lykeion-setup']).catch((error: unknown) => {
+      if (timedOut(error)) throw new Error('WSL did not respond');
+      return null;
+    });
+    if (!marker) return 'stale-distro';
+    if (marker.code !== 0)
+      return /WSL_E_DISTRO_NOT_FOUND/.test(output(marker)) ? 'no-distro' : 'stale-distro';
+    return Number.parseInt(decodeWslOutput(marker.stdout).trim(), 10) >= SETUP_VERSION
+      ? 'ready'
+      : 'stale-distro';
+  }
+
+  // hypervisorAbsent is true only when Windows answers False; a failed probe
+  // keeps the caller's answer.
+  private async hypervisorAbsent(): Promise<boolean> {
+    const result = await this.exec(
+      powershellExe(),
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '(Get-CimInstance Win32_ComputerSystem).HypervisorPresent',
+      ],
+      { timeout: 15_000 },
+    ).catch(() => null);
+    return result?.code === 0 && decodeWslOutput(result.stdout).trim() === 'False';
   }
 
   async run(

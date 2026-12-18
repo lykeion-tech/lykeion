@@ -6,13 +6,14 @@ import {
   USER,
   WslDistro,
   decodeWslOutput,
+  execWsl,
   linuxToUnc,
   uncToLinux,
   type Exec,
 } from '../apps/desktop/src/wsl.js';
 
 type Call = { file: string; args: string[]; input?: Buffer | string; env?: NodeJS.ProcessEnv };
-type Reply = { code: number; stdout: string | Buffer } | Error;
+type Reply = { code: number; stdout: string | Buffer; stderr?: string | Buffer } | Error;
 
 // fake answers each call by the first matching rule and records every call.
 function fake(rules: [(args: string[]) => boolean, Reply][]) {
@@ -23,7 +24,11 @@ function fake(rules: [(args: string[]) => boolean, Reply][]) {
     if (!rule) throw new Error(`unexpected call ${args.join(' ')}`);
     const reply = rule[1];
     if (reply instanceof Error) throw reply;
-    return { code: reply.code, stdout: Buffer.from(reply.stdout) };
+    return {
+      code: reply.code,
+      stdout: Buffer.from(reply.stdout),
+      stderr: reply.stderr === undefined ? undefined : Buffer.from(reply.stderr),
+    };
   };
   return { exec, calls };
 }
@@ -135,6 +140,99 @@ describe('WslDistro.state', () => {
       'cat',
       '/etc/lykeion-setup',
     ]);
+  });
+});
+
+// Captured on an Italian Windows PC with virtualization off and no distros.
+const italianStatus = utf16(
+  'Versione predefinita: 2\r\n' +
+    'WSL1 non è supportato con la configurazione del computer corrente.\r\n' +
+    'Per usare WSL1, è necessario abilitare il componente facoltativo "Sottosistema Windows per Linux".\r\n' +
+    'Impossibile avviare WSL2 perché la virtualizzazione non è abilitata in questo computer.\r\n' +
+    'Verificare che il componente facoltativo "Piattaforma macchina virtuale" sia abilitato e che la virtualizzazione sia attivata nelle impostazioni del firmware del computer.\r\n\r\n' +
+    'Abilitare "Virtual Machine Platform" eseguendo: wsl.exe --install --no-distribution\r\n\r\n' +
+    'Per informazioni, visitare https://aka.ms/enablevirtualization\r\n',
+);
+const italianNoDistros = utf16(
+  'sottosistema Windows per Linux non ha distribuzioni installate.\r\n' +
+    'Per risolvere il problema, installare una distribuzione con le istruzioni seguenti:\r\n' +
+    "Usare 'wsl.exe --list --online' per elencare le distribuzioni disponibili\r\n" +
+    "e 'wsl.exe --install <Distro>' per l'installazione.\r\n",
+);
+const notFound = utf16(
+  'Nessuna distribuzione con il nome specificato.\r\nCodice errore: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\r\n',
+);
+const probe = (args: string[]) => args.join(' ').includes('HypervisorPresent');
+
+describe('WslDistro.state on captured Windows output', () => {
+  for (const code of [0, 1]) {
+    it(`no-virtualization when --status exits ${code} and no hypervisor is present`, async () => {
+      const { exec, calls } = fake([
+        [probe, { code: 0, stdout: 'False\r\n' }],
+        [has('--status'), { code, stdout: italianStatus }],
+        [has('--list'), { code: 1, stdout: italianNoDistros }],
+      ]);
+      expect(await new WslDistro(exec).state()).toBe('no-virtualization');
+      const ps = calls.find((call) => probe(call.args))!;
+      expect(ps.file).toMatch(/powershell\.exe$/i);
+      expect(ps.args).toEqual([
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '(Get-CimInstance Win32_ComputerSystem).HypervisorPresent',
+      ]);
+    });
+  }
+  it('keeps the answer when a hypervisor is present or the probe fails', async () => {
+    const present = fake([
+      [probe, { code: 0, stdout: 'True\r\n' }],
+      [has('--status'), { code: 0, stdout: italianStatus }],
+      [has('--list'), { code: 1, stdout: italianNoDistros }],
+    ]);
+    expect(await new WslDistro(present.exec).state()).toBe('no-distro');
+    const failing = fake([
+      [probe, new Error('powershell missing')],
+      [has('--status'), { code: 1, stdout: italianStatus }],
+    ]);
+    expect(await new WslDistro(failing.exec).state()).toBe('no-wsl');
+  });
+  it('reads error codes from stderr', async () => {
+    const { exec } = fake([
+      [has('--status'), status],
+      [has('--list'), listed],
+      [has('cat'), { code: 1, stdout: '', stderr: notFound }],
+    ]);
+    expect(await new WslDistro(exec).state()).toBe('no-distro');
+  });
+  it('throws when WSL does not respond instead of asking for setup again', async () => {
+    const { exec } = fake([
+      [has('--status'), status],
+      [has('--list'), listed],
+      [has('cat'), Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })],
+    ]);
+    await expect(new WslDistro(exec).state()).rejects.toThrow('WSL did not respond');
+    const status_ = fake([
+      [has('--status'), Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })],
+    ]);
+    await expect(new WslDistro(status_.exec).state()).rejects.toThrow('WSL did not respond');
+  });
+});
+
+describe('execWsl', () => {
+  it('captures stderr and reports timeouts distinguishably', async () => {
+    const done = await execWsl('sh', ['-c', 'cat; echo err >&2; exit 2'], {
+      input: 'in',
+      timeout: 5000,
+    });
+    expect(done.code).toBe(2);
+    expect(done.stdout.toString()).toBe('in');
+    expect(done.stderr?.toString()).toBe('err\n');
+    await expect(execWsl('sleep', ['5'], { timeout: 100 })).rejects.toMatchObject({
+      code: 'ETIMEDOUT',
+    });
+    await expect(execWsl('/nonexistent/wsl.exe', [], { timeout: 1000 })).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 });
 
