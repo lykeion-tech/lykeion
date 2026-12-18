@@ -78,6 +78,7 @@ type Machine struct {
 	Online     bool      `json:"online"`
 	LastSeenAt time.Time `json:"last_seen_at"`
 	Snapshot   *Snapshot `json:"snapshot"`
+	LowSpace   bool      `json:"low_space"` // any of its disks is nearly full
 }
 type Response struct {
 	Machines []Machine `json:"machines"`
