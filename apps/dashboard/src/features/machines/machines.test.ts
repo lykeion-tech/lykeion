@@ -18,7 +18,6 @@ async function renderMachine(
     viewer?: string;
     owner?: string;
     workspace?: string;
-    lowSpace?: boolean;
   } = {},
 ) {
   workspaceId.value = 'w';
@@ -62,17 +61,6 @@ async function renderMachine(
       : []),
   ]);
   client.setQueryData(keys.members('w'), []);
-  client.setQueryData([...keys.storage('w'), extra.viewer ?? 'owner'], {
-    machines: [
-      {
-        daemon_id: 'daemon',
-        name: 'Bench computer',
-        online: true,
-        low_space: extra.lowSpace,
-        snapshot: null,
-      },
-    ],
-  });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/machines/:id?', component: MachinesView }],
@@ -208,15 +196,4 @@ it('explains provider quota exhaustion on the machine', async () => {
   const html = await renderMachine('ready', undefined, 'provider_quota');
   expect(html).toContain('Provider usage limit reached');
   expect(html).not.toContain('provider_quota');
-});
-
-describe('low disk space', () => {
-  it('links a machine whose disk is nearly full to the Storage page', async () => {
-    const html = await renderMachine(undefined, undefined, undefined, 'online', { lowSpace: true });
-    expect(html).toMatch(/<a[^>]*href="\/settings\/storage"[^>]*>.*Disk nearly full/s);
-  });
-
-  it('says nothing when the disk has room', async () => {
-    expect(await renderMachine()).not.toContain('Disk nearly full');
-  });
 });

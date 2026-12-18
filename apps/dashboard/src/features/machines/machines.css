@@ -483,10 +483,3 @@ code {
 .machine-colleagues .machine-runtime-table th:first-child {
   width: auto;
 }
-
-.disk-full {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: #b7832a;
-}
