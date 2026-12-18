@@ -1,19 +1,7 @@
-import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import {
-  access,
-  chmod,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { access, lstat } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import type {
   DaemonPreferences,
   DaemonSession,
@@ -22,8 +10,9 @@ import type {
 } from './daemon-types.js';
 import { validPreferences, validSession } from './daemon-ipc.js';
 import type { DaemonRuntime } from './daemon-runtime.js';
+import { object, posixHost, type CommandOptions, type DaemonHost } from './daemon-host.js';
 
-type CommandOptions = { env: NodeJS.ProcessEnv; timeout: number };
+export { executeDaemon } from './daemon-host.js';
 type BrowserAuthorization = (id: string | null) => Promise<() => boolean>;
 type RequestOptions = { token: string; method: string; body?: unknown };
 export interface DaemonManagerOptions {
@@ -41,6 +30,9 @@ export interface DaemonManagerOptions {
   // replaced once it is idle.
   runtime?: DaemonRuntime;
   revision?: string;
+  // host runs the daemon and keeps its private files; the preferences file
+  // stays in configRoot on this computer.
+  host?: DaemonHost;
 }
 const defaults: DaemonPreferences = { autoStart: true, autoStop: false };
 export function desktopDaemonOptions(
@@ -71,78 +63,6 @@ function origin(value: string): string {
   )
     throw new Error('Invalid configured API origin');
   return url.origin;
-}
-function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Invalid daemon response');
-  return value as Record<string, unknown>;
-}
-async function readJSON(file: string): Promise<Record<string, unknown> | null> {
-  try {
-    const info = await lstat(file);
-    if (
-      !info.isFile() ||
-      (process.geteuid && info.uid !== process.geteuid()) ||
-      info.nlink !== 1 ||
-      info.isSymbolicLink() ||
-      info.size > 64 * 1024 ||
-      (info.mode & 0o077) !== 0
-    )
-      throw new Error('Invalid private desktop file');
-    return object(JSON.parse(await readFile(file, 'utf8')));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    // Parser errors can include token-bearing JSON.
-    // eslint-disable-next-line preserve-caught-error
-    throw new Error('Cannot read desktop daemon configuration');
-  }
-}
-// Without a runtime these match the daemon's own defaults in server/internal/cli/daemon.go.
-const daemonHome = (runtime?: string) =>
-  path.join(
-    os.tmpdir(),
-    'lykeion-' + (process.getuid?.() ?? -1) + (runtime ? '-' + runtime : '') + '-workspaces',
-  );
-const envDir = (runtime?: string) =>
-  path.join(os.homedir(), '.lyk', runtime ? 'envs-' + runtime : 'envs');
-
-async function privateDirectory(directory: string): Promise<void> {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const info = await lstat(directory);
-  if (
-    !info.isDirectory() ||
-    info.isSymbolicLink() ||
-    (process.geteuid && info.uid !== process.geteuid())
-  )
-    throw new Error('Invalid desktop profile directory');
-  await chmod(directory, 0o700);
-}
-async function atomicJSON(file: string, value: unknown, allowed?: () => boolean): Promise<boolean> {
-  await privateDirectory(path.dirname(file));
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporary, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
-    if (allowed && !allowed()) return false;
-    await rename(temporary, file);
-    return true;
-  } finally {
-    await rm(temporary, { force: true });
-  }
-}
-export function executeDaemon(
-  file: string,
-  args: string[],
-  options: CommandOptions,
-): Promise<string> {
-  return new Promise((resolve, reject) =>
-    execFile(
-      file,
-      args,
-      { ...options, maxBuffer: 64 * 1024, killSignal: 'SIGKILL', windowsHide: true },
-      (error, stdout) =>
-        error ? reject(new Error('Daemon command failed or timed out')) : resolve(stdout),
-    ),
-  );
 }
 export async function requestDaemonAPI(url: string, options: RequestOptions): Promise<unknown> {
   const response = await fetch(url, {
@@ -187,6 +107,8 @@ export class DaemonManager {
   private readonly preferencesFile: string;
   private readonly execute: NonNullable<DaemonManagerOptions['execute']>;
   private readonly request: NonNullable<DaemonManagerOptions['request']>;
+  private readonly host: DaemonHost;
+  private readonly local: DaemonHost;
   private readonly listeners = new Set<(value: DaemonSnapshot) => void>();
   private preferences: DaemonPreferences | null = null;
   private session: { userID: string } | null = null;
@@ -210,13 +132,15 @@ export class DaemonManager {
     const host = new URL(this.apiOrigin).host.replace(/[^a-z0-9.-]/gi, '-').toLowerCase();
     const hash = createHash('sha256').update(this.apiOrigin).digest('hex').slice(0, 12);
     this.profile = `${options.packaged ? 'desktop-packaged' : 'desktop'}-${host}-${hash}`;
-    this.directory = path.join(options.configRoot, 'profiles', this.profile);
-    this.config = path.join(this.directory, 'config.json');
+    this.local = posixHost(options.configRoot);
+    this.host = options.host ?? this.local;
+    this.directory = path.posix.join(this.host.configRoot, 'profiles', this.profile);
+    this.config = path.posix.join(this.directory, 'config.json');
     this.preferencesFile = path.join(
       options.configRoot,
       options.packaged ? 'desktop-packaged-preferences.json' : 'desktop-preferences.json',
     );
-    this.execute = options.execute ?? executeDaemon;
+    this.execute = options.execute ?? ((file, args, opts) => this.host.execute(file, args, opts));
     this.request = options.request ?? requestDaemonAPI;
   }
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -244,8 +168,10 @@ export class DaemonManager {
         if (!current(id)) return false;
         // A disabled manager cannot own a run. Its generation still fences a concurrent clear.
         if (!this.options.supported) return true;
-        const owner = await readJSON(path.join(this.directory, 'owner.json'));
-        const config = await readJSON(this.config);
+        const owner = await this.host.readPrivateJSON(
+          path.posix.join(this.directory, 'owner.json'),
+        );
+        const config = await this.host.readPrivateJSON(this.config);
         if (
           owner?.userID !== id ||
           config?.server !== this.apiOrigin ||
@@ -288,14 +214,6 @@ export class DaemonManager {
       ? 'The bundled Lykeion runtime is missing or invalid. Reinstall the app.'
       : 'Development lyk is missing. Run npm run desktop:dev to build it.';
   }
-  private daemonPath() {
-    return [
-      ...(process.env.PATH?.split(path.delimiter).filter(Boolean) ?? []),
-      path.join(os.homedir(), '.local', 'bin'),
-      '/usr/local/bin',
-      ...(process.platform === 'darwin' ? ['/opt/homebrew/bin'] : []),
-    ].join(path.delimiter);
-  }
   async refreshPrerequisites(): Promise<DesktopPrerequisites> {
     if (!this.options.supported) throw new Error(this.unavailableMessage());
     if (this.refreshingPrerequisites) throw new Error('A setup check is already running');
@@ -310,7 +228,7 @@ export class DaemonManager {
       if (!current()) throw new Error('Desktop daemon session changed');
       if (!available) return { cliAvailable: false };
       const raw = await this.execute(this.options.cliPath, ['daemon', 'prerequisites'], {
-        env: { PATH: this.daemonPath(), HOME: os.homedir(), TMPDIR: os.tmpdir() },
+        env: this.host.system(),
         timeout: 10000,
       });
       if (!current()) throw new Error('Desktop daemon session changed');
@@ -362,7 +280,11 @@ export class DaemonManager {
   // The folders the daemon writes to: Reveal in Finder opens nothing else.
   storageRoots(): string[] {
     const runtime = this.runtime();
-    return [daemonHome(runtime), envDir(runtime), path.join(this.directory, 'daemon')];
+    return [
+      this.host.daemonHome(runtime),
+      this.host.envDir(runtime),
+      path.posix.join(this.directory, 'daemon'),
+    ].map((root) => this.host.revealPath(root));
   }
 
   private async command(
@@ -371,27 +293,30 @@ export class DaemonManager {
     { binary = this.options.cliPath, idleOnly = false } = {},
   ): Promise<string> {
     await this.prepare();
-    const config = await readJSON(this.config);
+    const config = await this.host.readPrivateJSON(this.config);
     if (config && config.server !== this.apiOrigin)
       throw new Error('Desktop daemon deployment mismatch');
     if (this.options.packaged && !config) {
-      const health = await readJSON(path.join(this.directory, 'daemon.health.json'));
+      const health = await this.host.readPrivateJSON(
+        path.posix.join(this.directory, 'daemon.health.json'),
+      );
       if (health && (health.profile !== this.profile || health.server_url !== this.apiOrigin))
         throw new Error('Desktop daemon health record belongs to another deployment');
     }
     if (this.options.packaged) await this.requireCLI();
     if (allowed && !allowed()) throw new Error('Desktop daemon session changed');
     const runtime = this.runtime();
+    const system = this.host.system();
     return this.execute(binary, ['daemon', action, ...(action === 'status' ? ['--json'] : [])], {
       env: {
-        ...process.env,
-        PATH: this.daemonPath(),
+        ...(this.host.inheritEnv ? process.env : { HOME: system.HOME, TMPDIR: system.TMPDIR }),
+        PATH: system.PATH,
         LYK_CONFIG: this.config,
         LYK_DAEMON_PROFILE: this.profile,
         ...(runtime
           ? {
-              LYK_DAEMON_HOME: daemonHome(runtime),
-              LYK_ENV_DIR: envDir(runtime),
+              LYK_DAEMON_HOME: this.host.daemonHome(runtime),
+              LYK_ENV_DIR: this.host.envDir(runtime),
             }
           : {}),
         LYK_DESKTOP_SAFE_STOP: action === 'stop' ? (idleOnly ? 'idle' : '1') : '',
@@ -400,16 +325,16 @@ export class DaemonManager {
     });
   }
   private async prepare(): Promise<void> {
-    await privateDirectory(this.options.configRoot);
-    await privateDirectory(path.join(this.options.configRoot, 'profiles'));
-    await privateDirectory(this.directory);
-    await privateDirectory(path.join(this.directory, 'daemon'));
+    await this.host.privateDirectory(this.host.configRoot);
+    await this.host.privateDirectory(path.posix.join(this.host.configRoot, 'profiles'));
+    await this.host.privateDirectory(this.directory);
+    await this.host.privateDirectory(path.posix.join(this.directory, 'daemon'));
   }
   private async loadPreferences(): Promise<DaemonPreferences> {
     if (this.preferences) return { ...this.preferences };
     let saved: Record<string, unknown> | null = null;
     try {
-      saved = await readJSON(this.preferencesFile);
+      saved = await this.local.readPrivateJSON(this.preferencesFile);
     } catch {
       /* An unreadable preference file uses launch defaults until a successful save. */
     }
@@ -434,7 +359,7 @@ export class DaemonManager {
         await this.requireCLI();
         allowed = await this.controlAuthorization(version, authorization);
       }
-      if (!(await atomicJSON(this.preferencesFile, next, allowed)))
+      if (!(await this.local.writePrivateJSON(this.preferencesFile, next, allowed)))
         throw new Error('Desktop daemon session changed');
       this.preferences = next;
       return { ...next };
@@ -482,7 +407,9 @@ export class DaemonManager {
       });
     try {
       await this.prepare();
-      const state = await readJSON(path.join(this.directory, 'daemon', 'daemon.json'));
+      const state = await this.host.readPrivateJSON(
+        path.posix.join(this.directory, 'daemon', 'daemon.json'),
+      );
       if (
         state &&
         state.server === this.apiOrigin &&
@@ -545,10 +472,9 @@ export class DaemonManager {
   }
   private async noHealthRecord(): Promise<boolean> {
     try {
-      await lstat(path.join(this.directory, 'daemon.health.json'));
+      return !(await this.host.exists(path.posix.join(this.directory, 'daemon.health.json')));
+    } catch {
       return false;
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === 'ENOENT';
     }
   }
   private async stopManaged(allowed?: () => boolean): Promise<void> {
@@ -556,16 +482,11 @@ export class DaemonManager {
     try {
       await this.command('stop', allowed);
     } catch {
-      try {
-        await lstat(path.join(this.directory, 'daemon.pid'));
-      } catch (error) {
-        if (
-          (error as NodeJS.ErrnoException).code === 'ENOENT' &&
-          (await this.noHealthRecord()) &&
-          (await this.snapshot()).status === 'stopped'
-        )
-          return;
-      }
+      const pid = await this.host
+        .exists(path.posix.join(this.directory, 'daemon.pid'))
+        .catch(() => true);
+      if (!pid && (await this.noHealthRecord()) && (await this.snapshot()).status === 'stopped')
+        return;
       throw new Error('Desktop daemon could not be stopped; account credentials were not replaced');
     }
     if ((await this.snapshot()).status !== 'stopped')
@@ -574,7 +495,7 @@ export class DaemonManager {
       );
   }
   private async clearCredentials(): Promise<void> {
-    await rm(this.config, { force: true });
+    await this.host.remove(this.config);
     this.session = null;
   }
   private browserAuthorization(): BrowserAuthorization {
@@ -616,22 +537,23 @@ export class DaemonManager {
     return this.enqueue(async () => {
       if (!current()) return this.snapshot();
       await this.prepare();
-      const ownerFile = path.join(this.directory, 'owner.json');
-      const owner = await readJSON(ownerFile);
-      const state = await readJSON(path.join(this.directory, 'daemon', 'daemon.json'));
+      const ownerFile = path.posix.join(this.directory, 'owner.json');
+      const owner = await this.host.readPrivateJSON(ownerFile);
+      const state = await this.host.readPrivateJSON(
+        path.posix.join(this.directory, 'daemon', 'daemon.json'),
+      );
       if ((owner && owner.userID !== value.userID) || (!owner && state)) {
         await this.stopManaged(current);
         if (!current()) return this.snapshot();
         await this.clearCredentials();
-        const stateDirectory = path.join(this.directory, 'daemon');
-        for (const name of await readdir(stateDirectory)) {
-          if (name !== 'daemon.lock')
-            await rm(path.join(stateDirectory, name), { recursive: true, force: true });
+        const stateDirectory = path.posix.join(this.directory, 'daemon');
+        for (const name of await this.host.list(stateDirectory)) {
+          if (name !== 'daemon.lock') await this.host.remove(path.posix.join(stateDirectory, name));
         }
-        await rm(ownerFile, { force: true });
+        await this.host.remove(ownerFile);
       }
       if (!current()) return this.snapshot();
-      const cached = await readJSON(this.config);
+      const cached = await this.host.readPrivateJSON(this.config);
       let token: string | null = null;
       if (
         owner?.userID === value.userID &&
@@ -682,8 +604,12 @@ export class DaemonManager {
       if (this.options.packaged) await this.requireCLI();
       if (!current()) return this.snapshot();
       if (
-        !(await atomicJSON(ownerFile, { userID: value.userID }, current)) ||
-        !(await atomicJSON(this.config, { server: this.apiOrigin, token, workspace: '' }, current))
+        !(await this.host.writePrivateJSON(ownerFile, { userID: value.userID }, current)) ||
+        !(await this.host.writePrivateJSON(
+          this.config,
+          { server: this.apiOrigin, token, workspace: '' },
+          current,
+        ))
       )
         return this.snapshot();
       if (!current()) return this.snapshot();
@@ -698,12 +624,12 @@ export class DaemonManager {
     this.session = null;
     if (!this.options.supported) return this.getSnapshot();
     return this.enqueue(async () => {
-      const configured = await readJSON(this.config);
+      const configured = await this.host.readPrivateJSON(this.config);
       if (!configured && this.options.packaged && !(await this.available())) {
         // Only the empty directories created by status polling can be cleared without a working CLI.
         await this.prepare();
-        const entries = await readdir(this.directory);
-        const daemonEntries = await readdir(path.join(this.directory, 'daemon'));
+        const entries = await this.host.list(this.directory);
+        const daemonEntries = await this.host.list(path.posix.join(this.directory, 'daemon'));
         if (entries.every((name) => name === 'daemon') && !daemonEntries.length)
           return this.snapshot();
       }
