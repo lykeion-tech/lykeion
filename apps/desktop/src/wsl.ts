@@ -110,8 +110,12 @@ export class WslDistro {
     );
   }
 
+  // wsl.exe messages are localized, so states come only from exit codes, the
+  // untranslated error codes (Wsl/.../WSL_E_*, HCS_E_*, 0x8037...) and
+  // structured output, never from message text.
   async state(): Promise<WslState> {
-    const virtualization = /HCS_E_HYPERV_NOT_INSTALLED|Virtual Machine Platform/i;
+    const virtualization =
+      /HCS_E_HYPERV_NOT_INSTALLED|0x80370102|HCS_E_VIRTUALIZATION|VIRTUAL_MACHINE_PLATFORM/i;
     let status;
     try {
       status = await this.wsl(['--status']);
@@ -121,8 +125,9 @@ export class WslDistro {
     const text = decodeWslOutput(status.stdout);
     if (virtualization.test(text)) return 'no-virtualization';
     if (status.code !== 0) return 'no-wsl';
-    // ponytail: wsl --status is localized; "<label>: 1" on its own line is the
-    // default version. Any failure to switch to 2 means WSL 2 is unusable here.
+    // ponytail: the default version is the only "<label>: 1" line of --status
+    // in any locale. Any failure to switch to 2 without a virtualization code
+    // (WSL_E_WSL2_NEEDS_KERNEL_UPDATE or otherwise) leaves WSL 2 unusable.
     if (/^[^:\r\n]*:\s*1\s*$/m.test(text)) {
       const set = await this.wsl(['--set-default-version', '2']).catch(() => null);
       if (!set || set.code !== 0)
@@ -130,19 +135,24 @@ export class WslDistro {
           ? 'no-virtualization'
           : 'wsl1-only';
     }
-    const list = await this.wsl(['--list', '--verbose']).catch(() => null);
+    // --quiet prints bare names, one per line; with no distros it exits
+    // nonzero with a localized message, which never equals the name.
+    const list = await this.wsl(['--list', '--quiet']).catch(() => null);
     const names = list
       ? decodeWslOutput(list.stdout)
           .split(/\r?\n/)
-          .map((line) => line.replace(/^\s*\*?\s*/, '').split(/\s+/)[0])
+          .map((line) => line.trim())
       : [];
     if (!names.includes(DISTRO)) return 'no-distro';
+    let marker;
     try {
-      const marker = await this.run(['cat', '/etc/lykeion-setup']);
-      return Number.parseInt(marker.trim(), 10) >= SETUP_VERSION ? 'ready' : 'stale-distro';
+      marker = await this.inDistro(['cat', '/etc/lykeion-setup']);
     } catch {
       return 'stale-distro';
     }
+    const out = decodeWslOutput(marker.stdout);
+    if (marker.code !== 0) return /WSL_E_DISTRO_NOT_FOUND/.test(out) ? 'no-distro' : 'stale-distro';
+    return Number.parseInt(out.trim(), 10) >= SETUP_VERSION ? 'ready' : 'stale-distro';
   }
 
   async run(

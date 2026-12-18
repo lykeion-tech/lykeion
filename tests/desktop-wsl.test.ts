@@ -31,10 +31,7 @@ const has = (word: string) => (args: string[]) => args.includes(word);
 const utf16 = (text: string) =>
   Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
 const status = { code: 0, stdout: 'Default Distribution: Ubuntu\r\nDefault Version: 2\r\n' };
-const listed = {
-  code: 0,
-  stdout: '  NAME       STATE           VERSION\r\n* Lykeion    Stopped         2\r\n',
-};
+const listed = { code: 0, stdout: utf16('Ubuntu\r\nLykeion\r\n') };
 
 describe('decodeWslOutput', () => {
   const text = '  NAME       STATE           VERSION\r\n* Lykeion    Running         2\r\n';
@@ -52,10 +49,15 @@ describe('WslDistro.state', () => {
   });
   it('wsl1-only when WSL 2 cannot be made the default', async () => {
     const { exec, calls } = fake([
-      [has('--status'), { code: 0, stdout: utf16('Default Version: 1\r\n') }],
+      [has('--status'), { code: 0, stdout: utf16('Versione predefinita: 1\r\n') }],
       [
         has('--set-default-version'),
-        { code: 1, stdout: utf16('WSL 2 requires an update to its kernel component.\r\n') },
+        {
+          code: 1,
+          stdout: utf16(
+            'Aggiornamento necessario.\r\nCodice errore: Wsl/WSL_E_WSL2_NEEDS_KERNEL_UPDATE\r\n',
+          ),
+        },
       ],
     ]);
     expect(await new WslDistro(exec).state()).toBe('wsl1-only');
@@ -67,31 +69,41 @@ describe('WslDistro.state', () => {
     ]);
     expect(await new WslDistro(hcs.exec).state()).toBe('no-virtualization');
     const vmp = fake([
-      [has('--status'), { code: 0, stdout: 'Default Version: 1\r\n' }],
+      [has('--status'), { code: 0, stdout: 'Versione predefinita: 1\r\n' }],
       [
         has('--set-default-version'),
         {
           code: 1,
-          stdout: utf16('Please enable the Virtual Machine Platform Windows feature.\r\n'),
+          stdout: utf16('Abilitare la funzionalità.\r\nCodice errore: Wsl/0x80370102\r\n'),
         },
       ],
     ]);
     expect(await new WslDistro(vmp.exec).state()).toBe('no-virtualization');
   });
   it('no-distro when Lykeion is not listed', async () => {
-    const { exec } = fake([
+    const { exec, calls } = fake([
       [has('--status'), status],
-      [
-        has('--list'),
-        {
-          code: 0,
-          stdout: utf16(
-            '  NAME      STATE      VERSION\r\n* Ubuntu    Stopped    2\r\n* LykeionX  Stopped    2\r\n',
-          ),
-        },
-      ],
+      [has('--list'), { code: 0, stdout: utf16('Ubuntu\r\nLykeionX\r\n') }],
     ]);
     expect(await new WslDistro(exec).state()).toBe('no-distro');
+    expect(calls[1].args).toEqual(['--list', '--quiet']);
+  });
+  it('no-distro from a localized Italian error, by its error code', async () => {
+    const italian = utf16(
+      'Nessuna distribuzione con il nome specificato.\r\nCodice errore: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\r\n',
+    );
+    const unlisted = fake([
+      [has('--status'), status],
+      [has('--list'), { code: 1, stdout: italian }],
+    ]);
+    expect(await new WslDistro(unlisted.exec).state()).toBe('no-distro');
+    // Removed between the listing and the marker read.
+    const vanished = fake([
+      [has('--status'), status],
+      [has('--list'), listed],
+      [has('cat'), { code: 1, stdout: italian }],
+    ]);
+    expect(await new WslDistro(vanished.exec).state()).toBe('no-distro');
   });
   it('stale-distro when the setup marker is older or missing', async () => {
     const older = fake([
