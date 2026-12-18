@@ -33,7 +33,8 @@ function fakeDistro(prerequisites = '{"sandbox":true,"claude":true,"codex":false
       }
       if (args[0] !== 'env') throw new Error(`unexpected ${args.join(' ')}`);
       const at = args.indexOf(cli);
-      const env = Object.fromEntries(args.slice(1, at).map((p) => p.split(/=(.*)/s, 2)));
+      if (args[1] !== '-i') throw new Error('env without -i');
+      const env = Object.fromEntries(args.slice(2, at).map((p) => p.split(/=(.*)/s, 2)));
       const action = args[at + 2];
       order.push(action);
       if (action === 'prerequisites') return prerequisites;
@@ -122,14 +123,16 @@ describe('desktop daemon manager on Windows', () => {
     expect(snapshot.status).toBe('running');
     expect(f.order.slice(f.order.indexOf('start'))).toEqual(['start', 'hold', 'status']);
     const start = f.runs.find((args) => args.includes('start'))!;
+    expect(start.slice(0, 2)).toEqual(['env', '-i']);
     expect(start.slice(-3)).toEqual([cli, 'daemon', 'start']);
     const env = Object.fromEntries(
-      start.slice(1, start.indexOf(cli)).map((p) => p.split(/=(.*)/s, 2)),
+      start.slice(2, start.indexOf(cli)).map((p) => p.split(/=(.*)/s, 2)),
     );
     // Only what the manager sets; nothing from the Windows environment.
     expect(Object.keys(env).sort()).toEqual(
       [
         'HOME',
+        'LOGNAME',
         'LYK_CONFIG',
         'LYK_DAEMON_HOME',
         'LYK_DAEMON_PROFILE',
@@ -137,6 +140,7 @@ describe('desktop daemon manager on Windows', () => {
         'LYK_ENV_DIR',
         'PATH',
         'TMPDIR',
+        'USER',
       ].sort(),
     );
     expect(env.HOME).toBe('/home/lykeion');
@@ -145,7 +149,10 @@ describe('desktop daemon manager on Windows', () => {
     );
     expect(env.LYK_DAEMON_HOME).toMatch(/^\/tmp\/lykeion-1000-desktop-packaged-.+-workspaces$/);
     expect(env.LYK_ENV_DIR).toMatch(/^\/home\/lykeion\/\.lyk\/envs-desktop-packaged-/);
+    expect(env.USER).toBe('lykeion');
+    expect(env.LOGNAME).toBe('lykeion');
     expect(env.PATH.split(':')).toContain('/usr/bin');
+    expect(env.PATH).not.toMatch(/;|C:|\\/i);
     expect(f.holds).toEqual([{ lyk: cli, env }]);
   });
 
@@ -175,12 +182,13 @@ describe('desktop daemon manager on Windows', () => {
         sandboxIssue: issue,
       });
       const run = f.runs.find((args) => args.includes('prerequisites'))!;
+      expect(run.slice(0, 2)).toEqual(['env', '-i']);
       expect(
         run
-          .slice(1, run.indexOf(cli))
+          .slice(2, run.indexOf(cli))
           .map((p) => p.split('=')[0])
           .sort(),
-      ).toEqual(['HOME', 'PATH', 'TMPDIR']);
+      ).toEqual(['HOME', 'LOGNAME', 'PATH', 'TMPDIR', 'USER']);
     }
     const unknown = await fixture(
       JSON.stringify({ sandbox: false, claude: true, codex: false, sandbox_issue: 'wsl_other' }),
@@ -188,6 +196,33 @@ describe('desktop daemon manager on Windows', () => {
     await expect(unknown.manager.refreshPrerequisites()).rejects.toThrow(
       'Invalid prerequisite response',
     );
+  });
+
+  it('prerequisites accept the real daemon output with providers', async () => {
+    const real = await fixture(
+      '{"sandbox":true,"claude":true,"codex":false,"providers":["claude"]}',
+    );
+    await expect(real.manager.refreshPrerequisites()).resolves.toEqual({
+      cliAvailable: true,
+      sandbox: true,
+      claude: true,
+      codex: false,
+    });
+    const interop = await fixture(
+      '{"sandbox":false,"claude":true,"codex":false,"providers":["claude"],"sandbox_issue":"wsl_interop"}',
+    );
+    await expect(interop.manager.refreshPrerequisites()).resolves.toMatchObject({
+      sandbox: false,
+      sandboxIssue: 'wsl_interop',
+    });
+    for (const providers of ['"claude"', '[1]', '{}', 'null']) {
+      const bad = await fixture(
+        `{"sandbox":true,"claude":true,"codex":false,"providers":${providers}}`,
+      );
+      await expect(bad.manager.refreshPrerequisites()).rejects.toThrow(
+        'Invalid prerequisite response',
+      );
+    }
   });
 
   it('storageRoots and reveal use UNC paths on Windows', async () => {

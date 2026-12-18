@@ -139,8 +139,9 @@ export function posixHost(configRoot: string): DaemonHost {
 const environmentKey = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 // wslHost runs the daemon as the distro's user. Commands get only the
-// environment the manager sets, passed through env(1) in argv, so secrets go
-// only through writePrivateJSON's stdin. uid is the distro user's.
+// environment the manager sets plus USER and LOGNAME, passed through env -i
+// in argv, so nothing from Windows reaches the daemon and secrets go only
+// through writePrivateJSON's stdin. uid is the distro user's.
 export function wslHost(
   distro: Pick<
     WslDistro,
@@ -149,6 +150,7 @@ export function wslHost(
   uid: number,
 ): DaemonHost {
   const home = `/home/${USER}`;
+  const identity = { USER, LOGNAME: USER };
   const unreadable = () => new Error('Cannot read desktop daemon configuration');
   return {
     configRoot: `${home}/.config/lyk`,
@@ -200,7 +202,7 @@ export function wslHost(
       await distro.run(['rm', '-rf', '--', file]);
     },
     async execute(file, args, options) {
-      const pairs = Object.entries(options.env).flatMap(([key, value]) => {
+      const pairs = Object.entries({ ...identity, ...options.env }).flatMap(([key, value]) => {
         if (value === undefined) return [];
         if (!environmentKey.test(key) || value.includes('\0'))
           throw new Error('Invalid daemon environment');
@@ -208,12 +210,14 @@ export function wslHost(
       });
       if (!file.startsWith('/') || file.includes('=')) throw new Error('Invalid Linux path');
       try {
-        return await distro.run(['env', ...pairs, file, ...args], { timeout: options.timeout });
+        return await distro.run(['env', '-i', ...pairs, file, ...args], {
+          timeout: options.timeout,
+        });
       } catch {
         throw new Error('Daemon command failed or timed out');
       }
     },
-    afterStart: (cli, env) => distro.spawnHold(cli, env),
+    afterStart: (cli, env) => distro.spawnHold(cli, { ...identity, ...env }),
     revealPath: linuxToUnc,
   };
 }

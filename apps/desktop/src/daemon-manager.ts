@@ -260,8 +260,12 @@ export class DaemonManager {
         !result ||
         typeof result !== 'object' ||
         Object.keys(result).some(
-          (key) => !['sandbox', 'claude', 'codex', 'sandbox_issue'].includes(key),
+          (key) => !['sandbox', 'claude', 'codex', 'sandbox_issue', 'providers'].includes(key),
         ) ||
+        // providers lists every agent CLI found; this app reads only claude and codex.
+        ('providers' in result &&
+          (!Array.isArray(result.providers) ||
+            result.providers.some((name: unknown) => typeof name !== 'string'))) ||
         !('sandbox' in result) ||
         typeof result.sandbox !== 'boolean' ||
         !('claude' in result) ||

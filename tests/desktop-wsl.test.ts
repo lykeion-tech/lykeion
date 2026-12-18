@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DISTRO,
   SETUP_VERSION,
@@ -261,7 +262,9 @@ describe('UNC paths', () => {
 });
 
 describe('WslDistro commands', () => {
+  afterEach(() => vi.unstubAllEnvs());
   it('run never builds a shell string', async () => {
+    vi.stubEnv('WSLENV', 'USERPROFILE/p');
     const { exec, calls } = fake([[() => true, { code: 0, stdout: 'ok\n' }]]);
     const distro = new WslDistro(exec);
     expect(await distro.run(['ls', '-la', '/home/lykeion/a b; rm -rf /'])).toBe('ok\n');
@@ -276,6 +279,8 @@ describe('WslDistro commands', () => {
       '/home/lykeion/a b; rm -rf /',
     ]);
     expect(calls[0].env?.WSL_UTF8).toBe('1');
+    // WSLENV would forward Windows variables into the distro.
+    expect(calls[0].env).not.toHaveProperty('WSLENV');
     await distro.run(['id'], { user: 'root' });
     expect(calls[1].args.slice(0, 5)).toEqual(['-d', 'Lykeion', '-u', 'root', '--exec']);
     const failing = fake([[() => true, { code: 2, stdout: '' }]]);
@@ -321,15 +326,21 @@ describe('WslDistro commands', () => {
     await expect(read('', 4)).rejects.toThrow('Invalid private desktop file');
   });
   it('exists, privateDir and spawnHold pass argv only', async () => {
+    vi.stubEnv('WSLENV', 'USERPROFILE/p');
     const { exec, calls } = fake([
       [has('-e'), { code: 1, stdout: '' }],
       [() => true, { code: 0, stdout: '' }],
     ]);
-    const spawned: { file: string; args: string[]; opts: object; unref: boolean }[] = [];
+    const spawned: {
+      file: string;
+      args: string[];
+      opts: { env?: NodeJS.ProcessEnv };
+      unref: boolean;
+    }[] = [];
     const spawn = (file: string, args: string[], opts: object) => {
       const child = { file, args, opts, unref: false };
       spawned.push(child);
-      return { unref: () => void (child.unref = true) };
+      return Object.assign(new EventEmitter(), { unref: () => void (child.unref = true) });
     };
     const distro = new WslDistro(exec, spawn);
     expect(await distro.exists('/home/lykeion/missing')).toBe(false);
@@ -350,6 +361,7 @@ describe('WslDistro commands', () => {
       'lykeion',
       '--exec',
       'env',
+      '-i',
       'LYK_SERVER_URL=https://app.lykeion.tech',
       '/home/lykeion/.lyk/bin/lyk',
       'daemon',
@@ -357,9 +369,17 @@ describe('WslDistro commands', () => {
     ]);
     expect(spawned[0].opts).toMatchObject({ detached: true, windowsHide: true, stdio: 'ignore' });
     expect(spawned[0].unref).toBe(true);
+    expect(spawned[0].opts.env).toBeDefined();
+    expect(spawned[0].opts.env).not.toHaveProperty('WSLENV');
     expect(() => distro.spawnHold('lyk', {})).toThrow();
     expect(() => distro.spawnHold('/x/lyk', { 'A=B': 'c' })).toThrow();
     distro.openTerminal();
     expect(spawned[1].args).toEqual(['-d', 'Lykeion', '-u', 'lykeion', '--cd', '~']);
+  });
+  it('spawnHold swallows an asynchronous spawn failure', () => {
+    const child = Object.assign(new EventEmitter(), { unref: () => undefined });
+    const distro = new WslDistro(fake([]).exec, () => child);
+    distro.spawnHold('/home/lykeion/.lyk/bin/lyk', {});
+    expect(() => child.emit('error', new Error('spawn wsl.exe ENOENT'))).not.toThrow();
   });
 });

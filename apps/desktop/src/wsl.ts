@@ -11,9 +11,10 @@ export type Exec = (
 type Spawn = (
   file: string,
   args: string[],
-  opts: { detached: true; windowsHide: boolean; stdio: 'ignore' },
+  opts: { detached: true; windowsHide: boolean; stdio: 'ignore'; env: NodeJS.ProcessEnv },
 ) => {
   unref(): void;
+  on(event: 'error', listener: (error: Error) => void): unknown;
 };
 
 export const DISTRO = 'Lykeion',
@@ -46,6 +47,13 @@ export function virtualizationOff(text: string): boolean {
 }
 
 const timedOut = (error: unknown) => (error as { code?: unknown })?.code === 'ETIMEDOUT';
+
+// wslEnv is the environment for wsl.exe: WSLENV is dropped, because WSL
+// forwards every Windows variable it names into the distro.
+function wslEnv(): NodeJS.ProcessEnv {
+  const { WSLENV: _forwarded, ...env } = process.env;
+  return { ...env, WSL_UTF8: '1' };
+}
 
 export function wslExe(): string {
   return path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wsl.exe');
@@ -125,7 +133,7 @@ export class WslDistro {
   ) {}
 
   private wsl(args: string[], input?: Buffer | string, timeout = 30_000) {
-    return this.exec(wslExe(), args, { input, timeout, env: { ...process.env, WSL_UTF8: '1' } });
+    return this.exec(wslExe(), args, { input, timeout, env: wslEnv() });
   }
   private inDistro(
     args: string[],
@@ -253,7 +261,8 @@ export class WslDistro {
     return (await this.inDistro(['test', '-e', linuxPath(linux)])).code === 0;
   }
 
-  // Environment values travel in argv; never pass secrets here.
+  // Environment values travel in argv; never pass secrets here. env -i keeps
+  // whatever wsl.exe hands the distro out of the daemon's environment.
   spawnHold(lyk: string, env: Record<string, string>): void {
     if (linuxPath(lyk).includes('=')) throw new Error('Invalid Linux path');
     const pairs = Object.entries(env).map(([key, value]) => {
@@ -261,23 +270,26 @@ export class WslDistro {
         throw new Error('Invalid daemon environment');
       return `${key}=${value}`;
     });
-    this.spawn(
+    const child = this.spawn(
       wslExe(),
-      ['-d', DISTRO, '-u', USER, '--exec', 'env', ...pairs, lyk, 'daemon', 'hold'],
-      {
-        detached: true,
-        windowsHide: true,
-        stdio: 'ignore',
-      },
-    ).unref();
+      ['-d', DISTRO, '-u', USER, '--exec', 'env', '-i', ...pairs, lyk, 'daemon', 'hold'],
+      { detached: true, windowsHide: true, stdio: 'ignore', env: wslEnv() },
+    );
+    // A failed spawn shows as a stopped daemon in the next status; an
+    // unhandled 'error' event would take down the main process.
+    child.on('error', () => undefined);
+    child.unref();
   }
 
   // Detached on Windows gives the child its own console window.
   openTerminal(): void {
-    this.spawn(wslExe(), ['-d', DISTRO, '-u', USER, '--cd', '~'], {
+    const child = this.spawn(wslExe(), ['-d', DISTRO, '-u', USER, '--cd', '~'], {
       detached: true,
       windowsHide: false,
       stdio: 'ignore',
-    }).unref();
+      env: wslEnv(),
+    });
+    child.on('error', () => undefined);
+    child.unref();
   }
 }
