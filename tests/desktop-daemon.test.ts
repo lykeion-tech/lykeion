@@ -319,6 +319,11 @@ describe('desktop daemon manager', () => {
     expect(starts[0]![2].env.LYK_CONFIG).not.toBe(previewConfig);
     expect(starts[0]![2].env.LYK_DAEMON_HOME).not.toBe(starts[1]![2].env.LYK_DAEMON_HOME);
     expect(starts[0]![2].env.LYK_ENV_DIR).not.toBe(starts[1]![2].env.LYK_ENV_DIR);
+    // Reveal in Finder trusts the folders the current account's daemon was started with.
+    expect(manager.storageRoots().slice(0, 2)).toEqual([
+      starts[1]![2].env.LYK_DAEMON_HOME,
+      starts[1]![2].env.LYK_ENV_DIR,
+    ]);
     await manager.clearSession();
     expect(await readFile(previewConfig)).toEqual(before);
     expect(await readFile(standalone, 'utf8')).toBe('standalone sentinel');

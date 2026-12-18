@@ -831,16 +831,37 @@ export interface StorageCategory {
   error?: string;
   filesystem_id?: string;
 }
+// Servers and daemons before v0.2.9 send no items, totals or low-space flags.
+export interface StorageItem {
+  key: string;
+  kind: 'study' | 'attempt' | 'cache' | 'builds' | 'chats' | 'environment' | 'state' | 'other';
+  path: string;
+  bytes: number;
+  complete: boolean;
+  error?: string;
+  filesystem_id?: string;
+  in_use: boolean;
+  label?: string;
+}
+export interface StorageFilesystem {
+  id: string;
+  available_bytes: number;
+  total_bytes?: number;
+  paths: string[];
+  low_space?: boolean;
+}
 export interface StorageMachine {
   daemon_id: string;
   name: string;
   online: boolean;
   last_seen_at: string;
+  low_space?: boolean;
   snapshot: null | {
     measured_at: string;
     received_at: string;
     categories: StorageCategory[];
-    filesystems: { id: string; available_bytes: number; paths: string[] }[];
+    filesystems: StorageFilesystem[];
+    items?: StorageItem[];
   };
 }
 export interface StorageReport {

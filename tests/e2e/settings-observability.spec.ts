@@ -27,9 +27,10 @@ test('Storage uses live owner-only measurements and omits unsupported controls',
     )
     .toBe(true);
   await page.reload();
-  for (const category of ['Workspaces', 'Environments', 'Daemon state']) {
-    await expect(panel.locator('dt').filter({ hasText: category }).first()).toBeVisible();
-  }
+  // A current daemon reports items, so the panel shows each disk and a treemap.
+  await expect(panel.getByText(/ free of /).first()).toBeVisible();
+  await expect(panel.getByRole('group', { name: 'Lykeion’s storage items' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Copy path' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/settings-observability/storage.png',
     fullPage: true,

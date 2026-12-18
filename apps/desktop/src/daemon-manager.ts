@@ -97,6 +97,15 @@ async function readJSON(file: string): Promise<Record<string, unknown> | null> {
     throw new Error('Cannot read desktop daemon configuration');
   }
 }
+// Without a runtime these match the daemon's own defaults in server/internal/cli/daemon.go.
+const daemonHome = (runtime?: string) =>
+  path.join(
+    os.tmpdir(),
+    'lykeion-' + (process.getuid?.() ?? -1) + (runtime ? '-' + runtime : '') + '-workspaces',
+  );
+const envDir = (runtime?: string) =>
+  path.join(os.homedir(), '.lyk', runtime ? 'envs-' + runtime : 'envs');
+
 async function privateDirectory(directory: string): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const info = await lstat(directory);
@@ -342,6 +351,20 @@ export class DaemonManager {
       this.refreshingPrerequisites = false;
     }
   }
+  private runtime(): string | undefined {
+    return this.options.packaged && this.session
+      ? this.profile +
+          '-' +
+          createHash('sha256').update(this.session.userID).digest('hex').slice(0, 16)
+      : undefined;
+  }
+
+  // The folders the daemon writes to: Reveal in Finder opens nothing else.
+  storageRoots(): string[] {
+    const runtime = this.runtime();
+    return [daemonHome(runtime), envDir(runtime), path.join(this.directory, 'daemon')];
+  }
+
   private async command(
     action: 'status' | 'start' | 'stop',
     allowed?: () => boolean,
@@ -358,35 +381,23 @@ export class DaemonManager {
     }
     if (this.options.packaged) await this.requireCLI();
     if (allowed && !allowed()) throw new Error('Desktop daemon session changed');
-    const runtime =
-      this.options.packaged && this.session
-        ? this.profile +
-          '-' +
-          createHash('sha256').update(this.session.userID).digest('hex').slice(0, 16)
-        : undefined;
-    return this.execute(
-      binary,
-      ['daemon', action, ...(action === 'status' ? ['--json'] : [])],
-      {
-        env: {
-          ...process.env,
-          PATH: this.daemonPath(),
-          LYK_CONFIG: this.config,
-          LYK_DAEMON_PROFILE: this.profile,
-          ...(runtime
-            ? {
-                LYK_DAEMON_HOME: path.join(
-                  os.tmpdir(),
-                  'lykeion-' + process.getuid!() + '-' + runtime + '-workspaces',
-                ),
-                LYK_ENV_DIR: path.join(os.homedir(), '.lyk', 'envs-' + runtime),
-              }
-            : {}),
-          LYK_DESKTOP_SAFE_STOP: action === 'stop' ? (idleOnly ? 'idle' : '1') : '',
-        },
-        timeout: action === 'start' ? 60000 : action === 'stop' ? 15000 : 5000,
+    const runtime = this.runtime();
+    return this.execute(binary, ['daemon', action, ...(action === 'status' ? ['--json'] : [])], {
+      env: {
+        ...process.env,
+        PATH: this.daemonPath(),
+        LYK_CONFIG: this.config,
+        LYK_DAEMON_PROFILE: this.profile,
+        ...(runtime
+          ? {
+              LYK_DAEMON_HOME: daemonHome(runtime),
+              LYK_ENV_DIR: envDir(runtime),
+            }
+          : {}),
+        LYK_DESKTOP_SAFE_STOP: action === 'stop' ? (idleOnly ? 'idle' : '1') : '',
       },
-    );
+      timeout: action === 'start' ? 60000 : action === 'stop' ? 15000 : 5000,
+    });
   }
   private async prepare(): Promise<void> {
     await privateDirectory(this.options.configRoot);

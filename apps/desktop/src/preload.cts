@@ -61,6 +61,8 @@ contextBridge.exposeInMainWorld(
   Object.freeze({
     platform: process.platform,
     openDocumentation: () => ipcRenderer.invoke('lykeion:open-documentation') as Promise<void>,
+    revealPath: (path: string) =>
+      ipcRenderer.invoke('lykeion:reveal-path', path) as Promise<boolean>,
     updates: Object.freeze({
       check: () => ipcRenderer.invoke('lykeion:updates:check'),
       install: () => ipcRenderer.invoke('lykeion:updates:install') as Promise<boolean>,

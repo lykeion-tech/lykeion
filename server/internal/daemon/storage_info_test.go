@@ -60,7 +60,7 @@ func TestStorageReportIsIndependentAndOldServerIsNonfatal(t *testing.T) {
 	defer cancel()
 	reports := make(chan storageinfo.Report, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/daemon/storage" || r.Header.Get("Authorization") != "Bearer lyk_test" {
+		if r.URL.Path != "/api/daemon/storage" || r.Header.Get("Authorization") != "Bearer lyk_test" {
 			t.Errorf("unexpected request %s", r.URL.Path)
 		}
 		var in storageinfo.Report

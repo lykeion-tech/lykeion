@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
+	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/storageinfo"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -96,6 +99,11 @@ func (h *H) getStorage(w http.ResponseWriter, r *http.Request) {
 				if err = json.Unmarshal(data, &snapshot); err != nil {
 					return err
 				}
+				for i := range snapshot.Filesystems {
+					fs := &snapshot.Filesystems[i]
+					fs.LowSpace = storageinfo.LowSpace(fs.AvailableBytes, fs.TotalBytes)
+					m.LowSpace = m.LowSpace || fs.LowSpace
+				}
 				m.Snapshot = &snapshot
 			}
 			byDaemon[rt.DaemonID] = len(out.Machines)
@@ -103,9 +111,81 @@ func (h *H) getStorage(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	if err == nil {
+		owner := middleware.IdentityFrom(r.Context()).UserID
+		for _, m := range out.Machines {
+			if m.Snapshot != nil {
+				if err = h.labelStorageItems(r.Context(), owner, m.Snapshot); err != nil {
+					break
+				}
+			}
+		}
+	}
 	if err != nil {
 		fail(w, r, err)
 		return
 	}
 	writeJSON(w, 200, out)
+}
+
+var storageEnvironmentNames = map[string]string{"python": "Python", "r": "R", "julia": "Julia", "micromamba": "Conda", "lean": "Lean"}
+
+// labelStorageItems names each item for the viewer. A study's title is read
+// only inside a workspace the viewer belongs to, under that workspace's RLS.
+func (h *H) labelStorageItems(ctx context.Context, viewer uuid.UUID, s *storageinfo.Snapshot) error {
+	runs := map[uuid.UUID][]uuid.UUID{}
+	for _, it := range s.Items {
+		if it.Kind == storageinfo.KindStudy && it.WorkspaceID != nil && it.AgentRunID != nil {
+			runs[*it.WorkspaceID] = append(runs[*it.WorkspaceID], *it.AgentRunID)
+		}
+	}
+	titles := map[uuid.UUID]string{}
+	outside := map[uuid.UUID]bool{}
+	for ws, ids := range runs {
+		err := h.Store.InWorkspace(ctx, ws, viewer, func(tx *store.Tx) error {
+			if _, err := tx.Q.GetMember(ctx, db.GetMemberParams{WorkspaceID: ws, UserID: viewer}); err != nil {
+				return err
+			}
+			rows, err := tx.Q.StorageStudyLabels(ctx, db.StorageStudyLabelsParams{WorkspaceID: ws, AgentRunIds: ids})
+			for _, row := range rows {
+				titles[row.AgentRunID] = row.Title
+			}
+			return err
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			outside[ws] = true
+		} else if err != nil {
+			return err
+		}
+	}
+	for i := range s.Items {
+		it := &s.Items[i]
+		switch it.Kind {
+		case storageinfo.KindStudy:
+			it.Label = "Study folder"
+			if it.WorkspaceID != nil && outside[*it.WorkspaceID] {
+				it.Label = "Study in another workspace"
+			} else if it.AgentRunID != nil && titles[*it.AgentRunID] != "" {
+				it.Label = titles[*it.AgentRunID]
+			}
+		case storageinfo.KindAttempt:
+			it.Label = "Interrupted run"
+		case storageinfo.KindCache:
+			it.Label = "Download cache"
+		case storageinfo.KindBuilds:
+			it.Label = "Coresearch builds"
+		case storageinfo.KindChats:
+			it.Label = "Coresearch chats"
+		case storageinfo.KindEnvironment:
+			it.Label = "Study environment"
+			if name, ok := storageEnvironmentNames[filepath.Base(it.Path)]; ok {
+				it.Label = name + " environment"
+			}
+		case storageinfo.KindState:
+			it.Label = "Daemon state"
+		default:
+			it.Label = "Other files"
+		}
+	}
+	return nil
 }
