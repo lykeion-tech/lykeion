@@ -14,3 +14,6 @@ server/internal/workflow/bundle/** -text
 *.R linguist-detectable=false
 *.r linguist-detectable=false
 *.Rmd linguist-detectable=false
+
+# Piped to sh inside WSL; a CR would break every line.
+apps/desktop/resources/wsl/*.sh text eol=lf
