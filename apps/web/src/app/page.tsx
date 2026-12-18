@@ -34,7 +34,7 @@ const photos = [
   ['02-study.webp', 'Study activity with the Grounding Team’s research findings', { scale: '1.98', transformOrigin: '57% 25%' }],
   ['03-agents.webp', 'List of agents in the demo workspace', directoryFraming],
   ['04-teams.webp', 'Research teams in the demo workspace', directoryFraming],
-  ['05-aristotle.webp', 'Aristotle’s agent detail page', { scale: '1.6', transformOrigin: '54% 20%' }],
+  ['05-aristotle.webp', 'Aristotle’s agent detail page', { scale: '1.6', transformOrigin: '46% 20%' }],
   ['06-lab.webp', 'The Lykeion lab and its connected rooms'],
 ] as const;
 const roleVideos = [
