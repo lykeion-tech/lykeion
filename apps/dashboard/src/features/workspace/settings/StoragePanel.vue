@@ -11,7 +11,6 @@ function bytes(value: number) {
   const index = Math.min(4, Math.floor(Math.log(value) / Math.log(1024)));
   return `${(value / 1024 ** index).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][index]}`;
 }
-const date = (value: string) => new Date(value).toLocaleString();
 const total = (machine: StorageMachine) =>
   machine.snapshot?.categories.reduce((sum, item) => sum + item.bytes, 0) ?? 0;
 const complete = (machine: StorageMachine) =>
@@ -31,6 +30,8 @@ const kinds: Record<StorageItem['kind'], string> = {
 };
 const label = (item: StorageItem) => item.label || item.path.split('/').pop() || item.key;
 const groupBytes = (group: StorageItem[]) => group.reduce((sum, item) => sum + item.bytes, 0);
+// Too small to hold its name and size; the aria-label and the list still carry them.
+const tiny = (tile: Tile) => tile.w < 0.05 || tile.h < 0.18;
 const tileName = (tile: Tile) =>
   tile.item
     ? `${label(tile.item)}, ${bytes(tile.item.bytes)}`
@@ -153,10 +154,6 @@ async function copyPath(item: StorageItem) {
           }}
         </p>
         <template v-else-if="machine.snapshot.items">
-          <p class="description">
-            {{ machine.online ? 'Measured' : 'Last known measurement' }}
-            {{ date(machine.snapshot.measured_at) }}
-          </p>
           <div v-for="filesystem in machine.snapshot.filesystems" :key="filesystem.id" class="disk">
             <div class="disk-heading">
               <span>{{ diskName(filesystem) }}</span>
@@ -224,7 +221,10 @@ async function copyPath(item: StorageItem) {
                 class="tile"
                 :class="[
                   tile.item?.kind ?? 'group',
-                  { selected: tile.item && selected(machine)?.key === tile.item.key },
+                  {
+                    tiny: tiny(tile),
+                    selected: tile.item && selected(machine)?.key === tile.item.key,
+                  },
                 ]"
                 :style="{
                   left: `${tile.x * 100}%`,
@@ -236,10 +236,14 @@ async function copyPath(item: StorageItem) {
                 :aria-pressed="tile.item ? selected(machine)?.key === tile.item.key : undefined"
                 @click="choose(machine, tile)"
               >
-                <span class="tile-name">{{
-                  tile.item ? label(tile.item) : `${tile.group!.length} smaller items`
-                }}</span>
-                <strong>{{ bytes(tile.item ? tile.item.bytes : groupBytes(tile.group!)) }}</strong>
+                <template v-if="!tiny(tile)">
+                  <span class="tile-name">{{
+                    tile.item ? label(tile.item) : `${tile.group!.length} smaller items`
+                  }}</span>
+                  <strong>{{
+                    bytes(tile.item ? tile.item.bytes : groupBytes(tile.group!))
+                  }}</strong>
+                </template>
               </button>
             </div>
             <ol class="ranked">
@@ -288,10 +292,6 @@ async function copyPath(item: StorageItem) {
           </template>
         </template>
         <template v-else>
-          <p class="description">
-            {{ machine.online ? 'Measured' : 'Last known measurement' }}
-            {{ date(machine.snapshot.measured_at) }}
-          </p>
           <div
             v-if="complete(machine)"
             class="usage-bar"
@@ -546,6 +546,9 @@ h4 {
   gap: 2px;
   cursor: pointer;
   background: #5a5a62;
+}
+.tile.tiny {
+  padding: 0;
 }
 .tile:hover {
   filter: brightness(1.1);

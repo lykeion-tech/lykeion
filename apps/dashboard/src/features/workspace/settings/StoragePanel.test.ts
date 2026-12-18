@@ -154,3 +154,34 @@ it('shows no treemap and no NaN when every item is empty', async () => {
   expect(html).not.toContain('class="treemap"');
   expect(html).not.toContain('role="alert"');
 });
+
+it('shows no measurement time, in either view', async () => {
+  for (const machine of [
+    reported(),
+    reported({ items: undefined }),
+    { ...reported(), online: false },
+  ]) {
+    const html = await renderReport({ machines: [machine] });
+    expect(html).not.toContain('Measured 12');
+    expect(html).not.toContain('Last known measurement');
+  }
+});
+
+it('draws a sliver of a tile with no text that would spill out of it', async () => {
+  const machine = reported();
+  machine.snapshot!.items!.push({
+    key: 'state',
+    kind: 'state',
+    path: '/state',
+    bytes: 86,
+    complete: true,
+    filesystem_id: '1',
+    in_use: false,
+    label: 'Daemon state',
+  });
+  const html = await renderReport({ machines: [machine] });
+  const tile = html.match(/<button class="state[^"]*tile[^"]*"[^>]*>(.*?)<\/button>/s);
+  expect(tile?.[0]).toContain('aria-label="Daemon state, 86 B"');
+  expect(tile?.[0]).toContain('tiny');
+  expect(tile?.[1]).not.toContain('86 B');
+});
