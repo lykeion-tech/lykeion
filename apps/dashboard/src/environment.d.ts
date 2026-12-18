@@ -4,6 +4,8 @@ interface Window {
   lykeionDesktop?: {
     platform: string;
     openDocumentation(): Promise<void>;
+    // Older desktop builds lack it. Resolves false when the path is refused or gone.
+    revealPath?(path: string): Promise<boolean>;
     googleSignIn?(): Promise<void>;
     submitGoogleCode?(code: string): Promise<boolean>;
     cancelGoogleSignIn?(): void;

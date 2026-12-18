@@ -51,3 +51,106 @@ it.each([
   expect(html).toContain(notice);
   expect(html).toContain('Total measured');
 });
+
+const GiB = 1024 ** 3;
+async function renderReport(report: StorageReport) {
+  vi.stubGlobal('window', {});
+  workspaceId.value = 'workspace';
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(keys.me, { id: 'owner' });
+  client.setQueryData<StorageReport>([...keys.storage('workspace'), 'owner'], report);
+  const app = createSSRApp(StoragePanel);
+  app.use(VueQueryPlugin, { queryClient: client });
+  const html = await renderToString(app);
+  client.clear();
+  return html;
+}
+const reported = (
+  overrides: Partial<NonNullable<StorageMachine['snapshot']>> = {},
+): StorageMachine => ({
+  daemon_id: 'mac',
+  name: 'Mac.lan',
+  online: true,
+  last_seen_at: '2026-12-18T08:00:00Z',
+  low_space: true,
+  snapshot: {
+    measured_at: '2026-12-18T08:00:00Z',
+    received_at: '2026-12-18T08:00:00Z',
+    categories: [
+      { key: 'workspaces', path: '/work', bytes: 14 * GiB, complete: true, filesystem_id: '1' },
+      { key: 'environments', path: '/env', bytes: 0, complete: true, filesystem_id: '1' },
+      { key: 'state', path: '/state', bytes: 0, complete: true, filesystem_id: '1' },
+    ],
+    filesystems: [
+      {
+        id: '1',
+        available_bytes: 14 * GiB,
+        total_bytes: 494 * GiB,
+        paths: ['/Users'],
+        low_space: true,
+      },
+    ],
+    items: [
+      {
+        key: 'workspaces/scope-a',
+        kind: 'study',
+        path: '/work/scope-a',
+        bytes: 12.4 * GiB,
+        complete: true,
+        filesystem_id: '1',
+        in_use: false,
+        label: 'How does sleep affect memory consolidation?',
+      },
+      {
+        key: 'workspaces/.caches',
+        kind: 'cache',
+        path: '/work/.caches',
+        bytes: 1.5 * GiB,
+        complete: true,
+        filesystem_id: '1',
+        in_use: true,
+        label: 'Download cache',
+      },
+    ],
+    ...overrides,
+  },
+});
+
+it('draws a treemap with a detail panel, a low-space banner and Copy path on the web', async () => {
+  const html = await renderReport({ machines: [reported()] });
+  expect(html).toContain('aria-label="How does sleep affect memory consolidation?, 12.4 GiB"');
+  expect(html).toContain('Agents reopen this folder when the study runs again.');
+  expect(html).toContain(
+    'Only 14 GiB (3%) free on /Users. Agent runs may fail when the disk is full.',
+  );
+  expect(html).toContain('role="alert"');
+  expect(html).toContain('14 GiB free of 494 GiB');
+  expect(html).toContain('Copy path');
+  expect(html).not.toContain('Reveal in Finder');
+  expect(html).toContain('/work/scope-a');
+});
+
+it('marks an item a running agent holds', async () => {
+  const machine = reported();
+  machine.snapshot!.items = [machine.snapshot!.items![1]];
+  const html = await renderReport({ machines: [machine] });
+  expect(html).toContain('In use by a running agent');
+  expect(html).toContain('Safe to delete: recreated when needed.');
+});
+
+it('keeps the category view for daemons that send no items', async () => {
+  const html = await renderReport({ machines: [reported({ items: undefined })] });
+  expect(html).toContain('Total measured');
+  expect(html).not.toContain('class="treemap"');
+});
+
+it('shows no treemap and no NaN when every item is empty', async () => {
+  const machine = reported();
+  machine.low_space = false;
+  machine.snapshot!.filesystems[0].low_space = false;
+  machine.snapshot!.items = machine.snapshot!.items!.map((it) => ({ ...it, bytes: 0 }));
+  const html = await renderReport({ machines: [machine] });
+  expect(html).not.toContain('NaN');
+  expect(html).not.toContain('class="treemap"');
+  expect(html).not.toContain('role="alert"');
+});
