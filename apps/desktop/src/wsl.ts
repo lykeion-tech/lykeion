@@ -37,6 +37,14 @@ function output(result: { stdout: Buffer; stderr?: Buffer }): string {
   return `${decodeWslOutput(result.stdout)}\n${result.stderr ? decodeWslOutput(result.stderr) : ''}`;
 }
 
+// virtualizationOff spots wsl.exe's untranslated codes for a machine whose
+// virtualization is off; Task 5 uses it on --import failures too.
+export function virtualizationOff(text: string): boolean {
+  return /HCS_E_HYPERV_NOT_INSTALLED|HCS_E_SERVICE_NOT_AVAILABLE|0x80370102|HCS_E_VIRTUALIZATION|VIRTUAL_MACHINE_PLATFORM/i.test(
+    text,
+  );
+}
+
 const timedOut = (error: unknown) => (error as { code?: unknown })?.code === 'ETIMEDOUT';
 
 export function wslExe(): string {
@@ -135,8 +143,6 @@ export class WslDistro {
   // output and the Windows hypervisor flag, never from message text. A
   // timeout throws so a slow cold boot never looks like a stale distro.
   async state(): Promise<WslState> {
-    const virtualization =
-      /HCS_E_HYPERV_NOT_INSTALLED|0x80370102|HCS_E_VIRTUALIZATION|VIRTUAL_MACHINE_PLATFORM/i;
     const call = (args: string[]) =>
       this.wsl(args).catch((error: unknown) => {
         if (timedOut(error)) throw new Error('WSL did not respond');
@@ -145,7 +151,7 @@ export class WslDistro {
     const status = await call(['--status']);
     if (!status) return 'no-wsl';
     const text = output(status);
-    if (virtualization.test(text)) return 'no-virtualization';
+    if (virtualizationOff(text)) return 'no-virtualization';
     // With virtualization off wsl.exe reports no code at all, only prose.
     if (status.code !== 0) return (await this.hypervisorAbsent()) ? 'no-virtualization' : 'no-wsl';
     // ponytail: the default version is the only "<label>: 1" line of --status
@@ -155,7 +161,7 @@ export class WslDistro {
       // Side effect: this changes the user's default WSL version for new distros.
       const set = await call(['--set-default-version', '2']);
       if (!set || set.code !== 0)
-        return set && virtualization.test(output(set)) ? 'no-virtualization' : 'wsl1-only';
+        return set && virtualizationOff(output(set)) ? 'no-virtualization' : 'wsl1-only';
     }
     // --quiet prints bare names, one per line; with no distros it exits
     // nonzero with a localized message, which never equals the name.

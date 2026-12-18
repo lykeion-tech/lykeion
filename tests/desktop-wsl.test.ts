@@ -7,6 +7,7 @@ import {
   WslDistro,
   decodeWslOutput,
   execWsl,
+  virtualizationOff,
   linuxToUnc,
   uncToLinux,
   type Exec,
@@ -215,6 +216,17 @@ describe('WslDistro.state on captured Windows output', () => {
       [has('--status'), Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })],
     ]);
     await expect(new WslDistro(status_.exec).state()).rejects.toThrow('WSL did not respond');
+  });
+});
+
+describe('virtualizationOff', () => {
+  it('recognises the import failure captured with virtualization off', () => {
+    expect(
+      virtualizationOff(
+        'Codice errore: Wsl/Service/RegisterDistro/CreateVm/HCS/HCS_E_SERVICE_NOT_AVAILABLE',
+      ),
+    ).toBe(true);
+    expect(virtualizationOff('Codice errore: Wsl/Service/WSL_E_DISTRO_NOT_FOUND')).toBe(false);
   });
 });
 
