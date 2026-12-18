@@ -23,13 +23,48 @@ type Category struct {
 type Filesystem struct {
 	ID             string   `json:"id"`
 	AvailableBytes int64    `json:"available_bytes"`
+	TotalBytes     *int64   `json:"total_bytes,omitempty"` // nil from daemons before v0.2.9
 	Paths          []string `json:"paths"`
+	LowSpace       bool     `json:"low_space,omitempty"` // set by the server on read
+}
+
+type ItemKind string
+
+const (
+	KindStudy       ItemKind = "study"
+	KindAttempt     ItemKind = "attempt"
+	KindCache       ItemKind = "cache"
+	KindBuilds      ItemKind = "builds"
+	KindChats       ItemKind = "chats"
+	KindEnvironment ItemKind = "environment"
+	KindState       ItemKind = "state"
+	KindOther       ItemKind = "other"
+)
+
+// MaxItems bounds a report; the daemon sums the rest into one KindOther item.
+const MaxItems = 200
+
+// Item is one top-level entry of a measured folder, so a person can find what
+// to delete. WorkspaceID and AgentRunID let the server name the study.
+type Item struct {
+	Key          string     `json:"key"`
+	Kind         ItemKind   `json:"kind"`
+	Path         string     `json:"path"`
+	Bytes        int64      `json:"bytes"`
+	Complete     bool       `json:"complete"`
+	Error        string     `json:"error,omitempty"`
+	FilesystemID string     `json:"filesystem_id,omitempty"`
+	InUse        bool       `json:"in_use"`
+	WorkspaceID  *uuid.UUID `json:"workspace_id,omitempty"`
+	AgentRunID   *uuid.UUID `json:"agent_run_id,omitempty"`
+	Label        string     `json:"label,omitempty"` // set by the server on read
 }
 type Snapshot struct {
 	MeasuredAt  time.Time    `json:"measured_at"`
 	ReceivedAt  time.Time    `json:"received_at"`
 	Categories  []Category   `json:"categories"`
 	Filesystems []Filesystem `json:"filesystems"`
+	Items       []Item       `json:"items,omitempty"`
 }
 type Report struct {
 	WorkspaceID uuid.UUID `json:"workspace_id"`
@@ -56,7 +91,7 @@ func (s Snapshot) Validate() error {
 	seen := map[string]bool{}
 	fsIDs := map[string]bool{}
 	for _, f := range s.Filesystems {
-		if f.ID == "" || len(f.ID) > 128 || fsIDs[f.ID] || f.AvailableBytes < 0 || len(f.Paths) == 0 {
+		if f.ID == "" || len(f.ID) > 128 || fsIDs[f.ID] || f.AvailableBytes < 0 || len(f.Paths) == 0 || f.LowSpace || f.TotalBytes != nil && *f.TotalBytes < f.AvailableBytes {
 			return bad
 		}
 		fsIDs[f.ID] = true
@@ -81,7 +116,32 @@ func (s Snapshot) Validate() error {
 		}
 		seen[c.Key] = true
 	}
+	if len(s.Items) > MaxItems {
+		return bad
+	}
+	keys := map[string]bool{}
+	for _, it := range s.Items {
+		if it.Key == "" || len(it.Key) > 4096 || keys[it.Key] || !validKind(it.Kind) || it.Bytes < 0 || !validPath(it.Path) || len(it.Error) > 256 || it.Complete == (it.Error != "") || it.Label != "" || it.FilesystemID != "" && !fsIDs[it.FilesystemID] {
+			return bad
+		}
+		keys[it.Key] = true
+	}
 	return nil
+}
+
+func validKind(k ItemKind) bool {
+	switch k {
+	case KindStudy, KindAttempt, KindCache, KindBuilds, KindChats, KindEnvironment, KindState, KindOther:
+		return true
+	}
+	return false
+}
+
+// LowSpace reports a nearly full disk: under 20 GiB free and, when the size
+// is known, under 10% of it, so large disks don't warn with room to spare.
+func LowSpace(available int64, total *int64) bool {
+	const limit = 20 << 30
+	return available < limit && (total == nil || available*10 < *total || *total == 0)
 }
 func validPath(p string) bool {
 	return len(p) <= 4096 && filepath.IsAbs(p) && !strings.ContainsRune(p, 0)
@@ -96,6 +156,15 @@ func (c *Category) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*c = Category(value)
+	return nil
+}
+func (it *Item) UnmarshalJSON(data []byte) error {
+	type plain Item
+	var value plain
+	if err := decodeMeasurement(data, &value, "bytes", "complete"); err != nil {
+		return err
+	}
+	*it = Item(value)
 	return nil
 }
 func (f *Filesystem) UnmarshalJSON(data []byte) error {
