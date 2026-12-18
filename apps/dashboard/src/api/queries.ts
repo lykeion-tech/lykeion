@@ -451,7 +451,8 @@ export const useAutoresearchRun = (id: MaybeRefOrGetter<string>) =>
 // Adds a Team for the caller and answers the agents it created.
 export const addTeam = (id: string) => api<AgentDefinition[]>('POST', `/api/teams/${id}/add`);
 
-export const useStorage = () => {
+// The Storage page polls; the shell's low-space warnings refresh on mount and focus.
+export const useStorage = ({ poll = true } = {}) => {
   const me = useMe();
   return useQuery({
     queryKey: computed(() => [...keys.storage(ws.value), me.data.value?.id ?? '']),
@@ -461,7 +462,7 @@ export const useStorage = () => {
         signal,
       }),
     enabled: computed(() => inWorkspace.value && Boolean(me.data.value?.id)),
-    refetchInterval: 30_000,
+    refetchInterval: poll ? 30_000 : false,
   });
 };
 export const useAnalytics = (

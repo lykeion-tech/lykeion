@@ -8,6 +8,6 @@ export const lowSpaceMachines = (report: StorageReport | undefined) =>
     .map((machine) => ({ daemonId: machine.daemon_id, name: machine.name }));
 
 export function useLowSpaceMachines() {
-  const storage = useStorage();
+  const storage = useStorage({ poll: false });
   return computed(() => lowSpaceMachines(storage.data.value));
 }
