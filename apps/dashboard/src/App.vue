@@ -40,7 +40,6 @@ import { guardResourceDrafts } from './state/resource-draft';
 import { useCards, useMe, useWorkspace, useWorkspaces } from './api/queries';
 import { useRealtimeSync } from './api/realtime';
 import { notice, notify } from './state/notice';
-import { useLowSpaceMachines } from './features/workspace/settings/low-space';
 import { readText, writeText } from './storage';
 import { landedOn, rememberReturnLink, takeReturnLink } from './lib/return-link';
 import { usePins } from './state/pins';
@@ -824,7 +823,6 @@ async function sendFeedback() {
   }
 }
 
-const lowSpace = useLowSpaceMachines();
 function go(id: string) {
   void router.push('/' + id);
   workspaceMenu.value = false;
@@ -1063,15 +1061,6 @@ onUnmounted(() => {
         <span>{{ me.data.value?.email }}</span>
       </p>
       <button
-        v-for="machine in lowSpace"
-        :key="machine.daemonId"
-        role="menuitem"
-        class="disk-full"
-        @click="go('settings/storage')"
-      >
-        <Icon name="flag" :size="16" />Disk nearly full on {{ machine.name }}
-      </button>
-      <button
         role="menuitem"
         :class="{ selected: current === 'settings' }"
         :aria-current="current === 'settings' ? 'page' : undefined"
@@ -1205,29 +1194,14 @@ onUnmounted(() => {
           'machine-detail-shell-heading': current === 'machines' && route.params.machineId,
         }"
       >
-        <div
-          v-if="
-            (['studies', 'my-studies'].includes(current ?? '') && !cardId) ||
-            current === 'decisions'
-          "
-          class="study-heading"
-        >
+        <div v-if="(['studies', 'my-studies'].includes(current ?? '') && !cardId) || current === 'decisions'" class="study-heading">
           <h1>{{ heading }}</h1>
           <a
             class="header-doc-link"
-            :href="
-              current === 'decisions'
-                ? 'https://app.lykeion.tech/docs/decisions/'
-                : 'https://app.lykeion.tech/docs/scientific-stages/'
-            "
+            :href="current === 'decisions' ? 'https://app.lykeion.tech/docs/decisions/' : 'https://app.lykeion.tech/docs/scientific-stages/'"
             target="_blank"
             rel="noopener noreferrer"
-            >{{
-              current === 'decisions'
-                ? 'Learn about Decisions ↗'
-                : 'Learn about scientific stages ↗'
-            }}</a
-          >
+          >{{ current === 'decisions' ? 'Learn about Decisions ↗' : 'Learn about scientific stages ↗' }}</a>
         </div>
         <h1 v-else>{{ heading }}</h1>
         <span id="page-header-count" class="page-header-count" />
@@ -1278,16 +1252,8 @@ onUnmounted(() => {
     >
       <button role="menuitem" @click="documentation">
         <Icon name="book" />Docs<Icon name="external" :size="10" /></button
-      ><a
-        role="menuitem"
-        href="https://discord.gg/ed3jsMTs3"
-        target="_blank"
-        rel="noopener noreferrer"
-        @click="help = false"
-      >
-        <img class="discord-icon" :src="discordIcon" alt="" />Discord<Icon
-          name="external"
-          :size="10" /></a
+      ><a role="menuitem" href="https://discord.gg/ed3jsMTs3" target="_blank" rel="noopener noreferrer" @click="help = false">
+        <img class="discord-icon" :src="discordIcon" alt="" />Discord<Icon name="external" :size="10" /></a
       ><button
         role="menuitem"
         @click="
@@ -1349,9 +1315,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.workspace-popup .disk-full {
-  color: #b7832a;
-}
 .verification-dialog {
   position: fixed;
   inset: 0;
@@ -1380,7 +1343,7 @@ onUnmounted(() => {
   backdrop-filter: blur(12px);
 }
 .shell-popup > button,
-.shell-popup > a[role='menuitem'] {
+.shell-popup > a[role="menuitem"] {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1392,8 +1355,8 @@ onUnmounted(() => {
   font-size: 14px;
   line-height: 20px;
 }
-.shell-popup > a[role='menuitem']:hover,
-.shell-popup > a[role='menuitem']:focus-visible,
+.shell-popup > a[role="menuitem"]:hover,
+.shell-popup > a[role="menuitem"]:focus-visible,
 .shell-popup > button:hover:not(:disabled),
 .shell-popup > button:focus-visible {
   background: color-mix(in srgb, var(--surface) 28%, transparent);
@@ -1465,7 +1428,7 @@ onUnmounted(() => {
   bottom: 48px;
   width: max-content;
 }
-.help-popup > :is(button, a[role='menuitem']) {
+.help-popup > :is(button, a[role="menuitem"]) {
   padding-right: 16px;
 }
 .discord-icon {
@@ -1698,17 +1661,11 @@ onUnmounted(() => {
 .application .sidebar.cowrite-context-rail .task-sidebar :is(div, button, span, p, strong, small) {
   color: #666a6d;
 }
-[data-theme='dark']
-  .application
-  .sidebar.cowrite-context-rail
-  .task-sidebar
+[data-theme='dark'] .application .sidebar.cowrite-context-rail .task-sidebar
   :is(div, button, span, p, strong, small, .tsb-member-list) {
   color: var(--muted);
 }
-[data-theme='dark']
-  .application
-  .sidebar.cowrite-context-rail
-  .task-sidebar
+[data-theme='dark'] .application .sidebar.cowrite-context-rail .task-sidebar
   :is(
     .tsb-project-name,
     .tsb-members-title,

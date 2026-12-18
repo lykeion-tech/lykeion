@@ -180,8 +180,9 @@ it('draws a sliver of a tile with no text that would spill out of it', async () 
     label: 'Daemon state',
   });
   const html = await renderReport({ machines: [machine] });
-  const tile = html.match(/<button class="state[^"]*tile[^"]*"[^>]*>(.*?)<\/button>/s);
-  expect(tile?.[0]).toContain('aria-label="Daemon state, 86 B"');
-  expect(tile?.[0]).toContain('tiny');
-  expect(tile?.[1]).not.toContain('86 B');
+  const tile = [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/gs)].find((m) =>
+    m[1]!.includes('aria-label="Daemon state, 86 B"'),
+  );
+  expect(tile?.[1]).toMatch(/class="[^"]*\btiny\b/);
+  expect(tile?.[2]).not.toContain('86 B');
 });
