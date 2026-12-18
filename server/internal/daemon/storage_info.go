@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,6 +57,22 @@ func measureStorage(ctx context.Context, cfg Config) storageinfo.Snapshot {
 			continue
 		}
 		c.Complete = true
+		// Each file's size also goes to the item for its first path segment
+		// (the whole folder, for state), so people can see what is big.
+		items := map[string]int{}
+		item := func(name string) *storageinfo.Item {
+			top := strings.SplitN(name, "/", 2)[0]
+			key := c.Key + "/" + top
+			if c.Key == "state" {
+				key, top = "state", ""
+			}
+			if j, ok := items[key]; ok {
+				return &out.Items[j]
+			}
+			items[key] = len(out.Items)
+			out.Items = append(out.Items, storageinfo.Item{Key: key, Kind: storageKind(c.Key, top), Path: filepath.Join(c.Path, filepath.FromSlash(top)), Complete: true, FilesystemID: c.FilesystemID})
+			return &out.Items[len(out.Items)-1]
+		}
 		err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -63,6 +80,10 @@ func measureStorage(ctx context.Context, cfg Config) storageinfo.Snapshot {
 			if walkErr != nil {
 				c.Complete = false
 				c.Error = "some entries could not be measured"
+				if name != "." || c.Key == "state" {
+					it := item(name)
+					it.Complete, it.Error = false, c.Error
+				}
 				return nil
 			}
 			full := filepath.Join(c.Path, filepath.FromSlash(name))
@@ -91,7 +112,7 @@ func measureStorage(ctx context.Context, cfg Config) storageinfo.Snapshot {
 				return nil
 			}
 			if stat.IsDir() {
-				id, available, err := storageFilesystem(root, name, stat)
+				id, available, total, err := storageFilesystem(root, name, stat)
 				if err != nil {
 					c.Complete = false
 					c.Error = "filesystem capacity unavailable"
@@ -99,6 +120,11 @@ func measureStorage(ctx context.Context, cfg Config) storageinfo.Snapshot {
 				}
 				if name == "." {
 					c.FilesystemID = id
+					if c.Key == "state" {
+						item(name)
+					}
+				} else if !strings.Contains(name, "/") && c.Key != "state" {
+					item(name).FilesystemID = id
 				}
 				if index, ok := filesystems[id]; ok {
 					if name == "." {
@@ -106,10 +132,11 @@ func measureStorage(ctx context.Context, cfg Config) storageinfo.Snapshot {
 					}
 				} else {
 					filesystems[id] = len(out.Filesystems)
-					out.Filesystems = append(out.Filesystems, storageinfo.Filesystem{ID: id, AvailableBytes: available, Paths: []string{full}})
+					out.Filesystems = append(out.Filesystems, storageinfo.Filesystem{ID: id, AvailableBytes: available, TotalBytes: &total, Paths: []string{full}})
 				}
 			} else if stat.Mode().IsRegular() {
 				c.Bytes += stat.Size()
+				item(name).Bytes += stat.Size()
 			}
 			return nil
 		})
@@ -121,6 +148,44 @@ func measureStorage(ctx context.Context, cfg Config) storageinfo.Snapshot {
 	}
 	return out
 }
+
+// storageKind classifies a direct child of a measured folder.
+func storageKind(category, name string) storageinfo.ItemKind {
+	switch category {
+	case "state":
+		return storageinfo.KindState
+	case "environments":
+		return storageinfo.KindEnvironment
+	}
+	switch {
+	case validScopeScratch(name):
+		return storageinfo.KindStudy
+	case name == ".caches":
+		return storageinfo.KindCache
+	case name == "coresearch-builds":
+		return storageinfo.KindBuilds
+	case name == "coresearch":
+		return storageinfo.KindChats
+	}
+	if _, ok := attemptRun(name); ok {
+		return storageinfo.KindAttempt
+	}
+	return storageinfo.KindOther
+}
+
+// attemptRun reads the agent run from an attempt folder's name, "<run>-<n>".
+func attemptRun(name string) (uuid.UUID, bool) {
+	i := strings.LastIndexByte(name, '-')
+	if i < 0 {
+		return uuid.Nil, false
+	}
+	if _, err := strconv.Atoi(name[i+1:]); err != nil {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(name[:i])
+	return id, err == nil
+}
+
 func insideStorage(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && (rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
@@ -128,7 +193,12 @@ func insideStorage(root, path string) bool {
 
 func (d *daemon) storageLoop(ctx context.Context) {
 	// Reporting follows registration independently of heartbeats and claiming.
-	snapshot := measureStorage(ctx, d.cfg)
+	measure := func() storageinfo.Snapshot {
+		s := measureStorage(ctx, d.cfg)
+		d.describeItems(&s)
+		return s
+	}
+	snapshot := measure()
 	sent := map[uuid.UUID]bool{}
 	report := func() {
 		for _, ref := range d.references() {
@@ -153,7 +223,7 @@ func (d *daemon) storageLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-refresh.C:
-			snapshot = measureStorage(ctx, d.cfg)
+			snapshot = measure()
 			sent = map[uuid.UUID]bool{}
 			report()
 		case <-registration.C:
