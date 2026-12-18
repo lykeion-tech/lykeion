@@ -6,27 +6,40 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SETUP_VERSION, WslDistro, type Exec } from '../apps/desktop/src/wsl.js';
 import { ROOTFS } from '../apps/desktop/src/wsl-rootfs.js';
-import { setupDistro, type SetupStep } from '../apps/desktop/src/wsl-setup.js';
+import { WslSetupError, setupDistro, type SetupStep } from '../apps/desktop/src/wsl-setup.js';
 
 type Reply = { code: number; stdout?: string; stderr?: string };
 
 // fake answers wsl.exe and PowerShell calls; `marker` is what
 // `cat /etc/lykeion-setup` prints, `listed` whether the distro is registered.
-function fake(opts: { listed: boolean; marker?: string; importReply?: Reply }) {
+// `listedFrom` registers the distro from the nth `--list` on (a distro that
+// appears after state() looked); `importRegisters` registers it even when the
+// import fails.
+function fake(opts: {
+  listed: boolean;
+  marker?: string;
+  importReply?: Reply | Error;
+  listedFrom?: number;
+  importRegisters?: boolean;
+}) {
   const calls: { args: string[]; input?: Buffer | string }[] = [];
   let listed = opts.listed;
   let marker = opts.marker;
+  let lists = 0;
   const exec: Exec = async (_file, args, o) => {
     calls.push({ args, input: o.input });
     let reply: Reply = { code: 0 };
     if (args[0] === '--status') reply = { code: 0, stdout: 'Default Version: 2\n' };
-    else if (args[0] === '--list')
+    else if (args[0] === '--list') {
+      lists++;
+      if (opts.listedFrom !== undefined && lists >= opts.listedFrom) listed = true;
       reply = { code: 0, stdout: listed ? 'Ubuntu\nLykeion\n' : 'Ubuntu\n' };
-    else if (args.some((a) => a.includes('HypervisorPresent')))
+    } else if (args.some((a) => a.includes('HypervisorPresent')))
       reply = { code: 0, stdout: 'True\n' };
     else if (args[0] === '--import') {
+      if (opts.importReply instanceof Error) throw opts.importReply;
       reply = opts.importReply ?? { code: 0 };
-      if (reply.code === 0) listed = true;
+      if (reply.code === 0 || opts.importRegisters) listed = true;
     } else if (args.includes('cat') && args.includes('/etc/lykeion-setup'))
       reply = marker === undefined ? { code: 1 } : { code: 0, stdout: marker };
     else if (args.includes('sh') && args.includes('-s')) marker = `${SETUP_VERSION}\n`;
@@ -172,7 +185,11 @@ describe('setupDistro', () => {
   });
 
   it('cleans up a failed import', async () => {
-    const { exec, calls } = fake({ listed: false, importReply: { code: 1, stderr: 'Wsl/E_FAIL' } });
+    const { exec, calls } = fake({
+      listed: false,
+      importReply: { code: 1, stderr: 'Wsl/E_FAIL' },
+      importRegisters: true,
+    });
     const dir = dataDir();
     await expect(
       setupDistro({
@@ -188,6 +205,110 @@ describe('setupDistro', () => {
     expect(calls.some((c) => c.args[0] === '--unregister' && c.args[1] === 'Lykeion')).toBe(true);
     expect(calls.some((c) => c.args.includes('-s'))).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('keeps the WSL code as the cause of a failed import', async () => {
+    const { exec } = fake({ listed: false, importReply: { code: 1, stderr: 'Wsl/E_FAIL' } });
+    const error = (await setupDistro({
+      distro: new WslDistro(exec),
+      exec,
+      fetch: fetchOf(body),
+      dataDir: dataDir(),
+      setupScript: 'true',
+      onStep: () => {},
+      rootfs,
+    }).catch((e: unknown) => e)) as Error;
+    expect(error.message).toBe('Lykeion could not install Linux on this PC.');
+    expect(String(error.cause)).toContain('Wsl/E_FAIL');
+  });
+
+  it('never unregisters a distro that already exists', async () => {
+    const { exec, calls } = fake({
+      listed: false,
+      importReply: { code: 1, stderr: 'Wsl/Service/RegisterDistro/ERROR_ALREADY_EXISTS' },
+      importRegisters: true,
+    });
+    await expect(
+      setupDistro({
+        distro: new WslDistro(exec),
+        exec,
+        fetch: fetchOf(body),
+        dataDir: dataDir(),
+        setupScript: 'true',
+        onStep: () => {},
+        rootfs,
+      }),
+    ).rejects.toThrow();
+    expect(calls.some((c) => c.args[0] === '--unregister')).toBe(false);
+  });
+
+  it('does not unregister when the import did not register the distro', async () => {
+    const { exec, calls } = fake({ listed: false, importReply: { code: 1, stderr: 'Wsl/E_FAIL' } });
+    await expect(
+      setupDistro({
+        distro: new WslDistro(exec),
+        exec,
+        fetch: fetchOf(body),
+        dataDir: dataDir(),
+        setupScript: 'true',
+        onStep: () => {},
+        rootfs,
+      }),
+    ).rejects.toThrow();
+    expect(calls.some((c) => c.args[0] === '--unregister')).toBe(false);
+  });
+
+  it('reruns the script instead of importing over a distro that appeared', async () => {
+    const { exec, calls } = fake({ listed: false, listedFrom: 2 });
+    await setupDistro({
+      distro: new WslDistro(exec),
+      exec,
+      fetch: fetchOf(body),
+      dataDir: dataDir(),
+      setupScript: 'echo again',
+      onStep: () => {},
+      rootfs,
+    });
+    expect(calls.some((c) => c.args[0] === '--import')).toBe(false);
+    expect(calls.some((c) => c.args[0] === '--unregister')).toBe(false);
+    expect(calls.some((c) => c.args.includes('-s') && c.input === 'echo again')).toBe(true);
+  });
+
+  it('turns an import that never answers into the install error', async () => {
+    const timeout = Object.assign(new Error('WSL did not respond'), { code: 'ETIMEDOUT' });
+    const { exec, calls } = fake({ listed: false, importReply: timeout });
+    const error = (await setupDistro({
+      distro: new WslDistro(exec),
+      exec,
+      fetch: fetchOf(body),
+      dataDir: dataDir(),
+      setupScript: 'true',
+      onStep: () => {},
+      rootfs,
+    }).catch((e: unknown) => e)) as Error;
+    expect(error.message).toBe('Lykeion could not install Linux on this PC.');
+    expect(error.cause).toBe(timeout);
+    expect(calls.some((c) => c.args[0] === '--unregister')).toBe(false);
+  });
+
+  it('refuses a second setup while one is running', async () => {
+    const { exec } = fake({ listed: true, marker: '0\n' });
+    const run = () =>
+      setupDistro({
+        distro: new WslDistro(exec),
+        exec,
+        fetch: fetchOf(body),
+        dataDir: dataDir(),
+        setupScript: 'true',
+        onStep: () => {},
+        rootfs,
+      });
+    const first = run();
+    const second = run();
+    await expect(second).rejects.toThrow('Setup is already running.');
+    await expect(second).rejects.toBeInstanceOf(WslSetupError);
+    await first;
+    await run();
   });
 
   it('reports virtualization off when the import cannot start a VM', async () => {

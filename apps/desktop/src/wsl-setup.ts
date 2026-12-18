@@ -33,6 +33,7 @@ export class WslSetupError extends Error {
 const VIRTUALIZATION_OFF = 'Virtualization is off on this PC.';
 const NOT_VERIFIED =
   'Lykeion could not verify the Linux download. Check your connection and try again.';
+const NOT_INSTALLED = 'Lykeion could not install Linux on this PC.';
 const NOT_DOWNLOADED = 'Lykeion could not download Linux. Check your connection and try again.';
 
 // download streams the rootfs to `file` while hashing it, so the ~390 MB image
@@ -59,11 +60,7 @@ async function download(fetcher: typeof fetch, file: string) {
   return { sha256: hash.digest('hex'), bytes };
 }
 
-// setupDistro imports the Lykeion distro if it is missing, then runs the
-// setup script as root and restarts it so /etc/wsl.conf takes effect. A stale
-// distro (an unfinished or older setup) only reruns the script. `rootfs`
-// overrides the expected digest and size for tests.
-export async function setupDistro(opts: {
+type SetupOptions = {
   distro: WslDistro;
   exec: Exec;
   fetch: typeof fetch;
@@ -71,11 +68,38 @@ export async function setupDistro(opts: {
   setupScript: string;
   onStep: (s: SetupStep) => void;
   rootfs?: { sha256: string; bytes: number };
-}): Promise<void> {
+};
+
+let running = false;
+
+// setupDistro imports the Lykeion distro if it is missing, then runs the
+// setup script as root and restarts it so /etc/wsl.conf takes effect. A stale
+// distro (an unfinished or older setup) only reruns the script. Only one setup
+// runs at a time. `rootfs` overrides the expected digest and size for tests.
+export async function setupDistro(opts: SetupOptions): Promise<void> {
+  if (running) throw new WslSetupError('Setup is already running.');
+  running = true;
+  try {
+    await setup(opts);
+  } finally {
+    running = false;
+  }
+}
+
+async function setup(opts: SetupOptions): Promise<void> {
   const { distro, onStep } = opts;
   const expected = opts.rootfs ?? ROOTFS;
   const wsl = (args: string[], timeout: number) =>
     opts.exec(wslExe(), args, { timeout, env: { ...process.env, WSL_UTF8: '1' } });
+  // registered is null when wsl.exe gave no answer. --quiet prints bare
+  // names; with no distros it exits nonzero with prose that never equals one.
+  const registered = async () => {
+    const list = await wsl(['--list', '--quiet'], 30_000).catch(() => null);
+    if (!list) return null;
+    return decodeWslOutput(list.stdout)
+      .split(/\r?\n/)
+      .some((line) => line.trim() === DISTRO);
+  };
 
   const state = await distro.state();
   if (state === 'no-virtualization') throw new WslSetupError(VIRTUALIZATION_OFF, state);
@@ -91,22 +115,33 @@ export async function setupDistro(opts: {
       onStep('verify');
       if (got.sha256 !== expected.sha256 || got.bytes !== expected.bytes)
         throw new Error(NOT_VERIFIED);
-      onStep('import');
-      // The distro did not exist before, so whatever a failed import left
-      // registered is ours to remove.
-      const result = await wsl(
-        ['--import', DISTRO, opts.dataDir, tar, '--version', '2'],
-        10 * 60_000,
-      ).catch(async (error: unknown) => {
-        await wsl(['--unregister', DISTRO], 60_000).catch(() => {});
-        throw error;
-      });
-      if (result.code !== 0) {
-        await wsl(['--unregister', DISTRO], 60_000).catch(() => {});
-        const text = `${decodeWslOutput(result.stdout)}\n${result.stderr ? decodeWslOutput(result.stderr) : ''}`;
-        if (virtualizationOff(text))
-          throw new WslSetupError(VIRTUALIZATION_OFF, 'no-virtualization');
-        throw new Error('Lykeion could not install Linux on this PC.');
+      // state() can miss a distro (a failed list, a racing setup): one that
+      // is registered now is only set up again, never imported over.
+      const before = await registered();
+      if (before !== true) {
+        onStep('import');
+        const result = await wsl(
+          ['--import', DISTRO, opts.dataDir, tar, '--version', '2'],
+          10 * 60_000,
+        ).catch((error: unknown) => error as Error);
+        if (result instanceof Error || result.code !== 0) {
+          const text =
+            result instanceof Error
+              ? ''
+              : `${decodeWslOutput(result.stdout)}\n${result.stderr ? decodeWslOutput(result.stderr) : ''}`;
+          // Remove only a distro this import itself left behind.
+          if (
+            before === false &&
+            !/ERROR_ALREADY_EXISTS|WSL_E_DISTRO_ALREADY_EXISTS/i.test(text) &&
+            (await registered()) === true
+          )
+            await wsl(['--unregister', DISTRO], 60_000).catch(() => {});
+          if (virtualizationOff(text))
+            throw new WslSetupError(VIRTUALIZATION_OFF, 'no-virtualization');
+          throw new Error(NOT_INSTALLED, {
+            cause: result instanceof Error ? result : new Error(text.trim()),
+          });
+        }
       }
     } finally {
       await rm(tar, { force: true });
