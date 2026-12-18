@@ -21,6 +21,7 @@ import { DesktopAuthGate } from './desktop-auth-gate.js';
 import { DesktopGoogleAuth } from './desktop-google-auth.js';
 import { AuthenticationReload } from './desktop-auth-reload.js';
 import { DaemonRuntime } from './daemon-runtime.js';
+import { allowedRevealPath } from './reveal-path.js';
 import { startDesktopUpdater, type UpdateCheck } from './desktop-updater.js';
 import {
   clearAbandonedLogout,
@@ -397,6 +398,22 @@ void app.whenReady().then(async () => {
     )
       throw new Error('Invalid sender');
     await shell.openExternal('https://app.lykeion.tech/docs/');
+  });
+  ipcMain.handle('lykeion:reveal-path', (event, candidate: unknown) => {
+    if (
+      !window ||
+      !(developmentUrl
+        ? validDaemonSender(event, window.webContents)
+        : trustedDesktopFrame(event, window.webContents, apiOrigin))
+    )
+      throw new Error('Invalid sender');
+    const real =
+      typeof candidate === 'string' && daemon
+        ? allowedRevealPath(candidate, daemon.storageRoots())
+        : null;
+    if (!real) return false;
+    shell.showItemInFolder(real);
+    return true;
   });
   ipcMain.handle('lykeion:updates:check', async (event): Promise<UpdateCheck> => {
     if (
