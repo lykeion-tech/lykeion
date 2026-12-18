@@ -42,9 +42,9 @@ func TestRunRefusedWhenWSLInteropEnabled(t *testing.T) {
 }
 
 func TestSharedRunRefusedUnderWSL(t *testing.T) {
-	old := inWSL
-	inWSL = func() bool { return true }
-	defer func() { inWSL = old }()
+	oldIn, oldCheck := inWSL, checkWSL
+	inWSL, checkWSL = func() bool { return true }, func() error { return nil }
+	defer func() { inWSL, checkWSL = oldIn, oldCheck }()
 	called, report := wslRunReport(t, true)
 	if called || report.Kind != "fail" || report.Error != "shared runs are unavailable on Windows" {
 		t.Fatalf("called=%t report=%+v", called, report)

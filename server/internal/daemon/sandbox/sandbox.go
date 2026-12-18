@@ -256,6 +256,9 @@ func CheckSelectedHome() error {
 // runs under a policy for the person's home, and a file under a stand-in home
 // is unreadable. The error names what is missing.
 func Check(ctx context.Context) error {
+	if err := wslCheck(); err != nil {
+		return err
+	}
 	u, err := accountlookup.CurrentContext(ctx)
 	if err != nil {
 		return err
@@ -273,9 +276,12 @@ var ErrWSLInterop = errors.New("WSL Windows interop is enabled")
 // ErrWSLAutomount reports that Windows drives are mounted in a WSL distro.
 var ErrWSLAutomount = errors.New("WSL Windows drives are mounted")
 
+// wslCheck is CheckWSL, replaceable in tests.
+var wslCheck = CheckWSL
+
 // CheckForDesktop validates desktop prerequisites before launching its probe.
 func CheckForDesktop(ctx context.Context) error {
-	if err := CheckWSL(); err != nil {
+	if err := wslCheck(); err != nil {
 		return err
 	}
 	var account *user.User
