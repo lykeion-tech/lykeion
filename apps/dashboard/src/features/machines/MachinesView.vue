@@ -26,6 +26,7 @@ import {
 } from './machines';
 import type { DaemonSnapshot } from '../../../../desktop/src/daemon-types';
 import { timeAgo } from '../../lib/studies';
+import { useLowSpaceMachines } from '../workspace/settings/low-space';
 
 const props = defineProps<{ machineId?: string }>();
 const router = useRouter();
@@ -33,6 +34,8 @@ const client = useQueryClient();
 const runtimes = useRuntimes();
 const me = useMe();
 const members = useMembers();
+const lowSpace = useLowSpaceMachines();
+const diskFull = (id: string) => lowSpace.value.some((low) => low.daemonId === id);
 const nativeSnapshot = ref<DaemonSnapshot | null>(null);
 const bridge = typeof window !== 'undefined' ? window.lykeionDesktop?.daemon : undefined;
 let active = true;
@@ -296,6 +299,9 @@ async function remove(d: Daemon) {
                       machine.runtimes.length === 1 ? '' : 's'
                     }}</span
                   ><span v-if="owner(machine.ownerId)">{{ owner(machine.ownerId) }}</span>
+                  <RouterLink v-if="diskFull(machine.id)" class="disk-full" to="/settings/storage"
+                    ><Icon name="flag" :size="12" />Disk nearly full</RouterLink
+                  >
                   <span v-if="machine.online && machine.activeRuns">
                     {{ machine.activeRuns }} active run{{ machine.activeRuns === 1 ? '' : 's' }}
                   </span>
@@ -463,7 +469,10 @@ async function remove(d: Daemon) {
             <span class="square-icon"><Icon name="monitor" /></span>
             <div class="name">
               <b>{{ d.name }}</b
-              ><small v-if="owner(d.ownerId)">{{ owner(d.ownerId) }}</small>
+              ><small v-if="owner(d.ownerId)">{{ owner(d.ownerId) }}</small
+              ><small v-if="diskFull(d.id)" class="disk-full"
+                ><Icon name="flag" :size="12" />Disk nearly full</small
+              >
               <p v-if="removalError?.id === d.id" class="inline-error" role="alert">
                 {{ removalError.message }}
               </p>
