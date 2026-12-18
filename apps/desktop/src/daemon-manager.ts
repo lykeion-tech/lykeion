@@ -10,6 +10,7 @@ import type {
 } from './daemon-types.js';
 import { validPreferences, validSession } from './daemon-ipc.js';
 import type { DaemonRuntime } from './daemon-runtime.js';
+import { USER as WSL_USER } from './wsl.js';
 import { object, posixHost, type CommandOptions, type DaemonHost } from './daemon-host.js';
 
 export { executeDaemon } from './daemon-host.js';
@@ -34,6 +35,15 @@ export interface DaemonManagerOptions {
   // stays in configRoot on this computer.
   host?: DaemonHost;
 }
+type SandboxIssue = NonNullable<
+  Extract<DesktopPrerequisites, { cliAvailable: true }>['sandboxIssue']
+>;
+const sandboxIssues: SandboxIssue[] = [
+  'account_lookup',
+  'selected_home',
+  'wsl_interop',
+  'wsl_automount',
+];
 const defaults: DaemonPreferences = { autoStart: true, autoStop: false };
 export function desktopDaemonOptions(
   platform: string,
@@ -42,7 +52,15 @@ export function desktopDaemonOptions(
   directory: string,
   resourcesPath: string,
   developmentUrl?: string,
+  // runtimeSHA256 names the runtime copy of lyk inside the Lykeion WSL distro;
+  // Windows runs only a packaged daemon that has one.
+  runtimeSHA256?: string,
 ): { supported: boolean; cliPath: string } {
+  if (platform === 'win32' && packaged && runtimeSHA256 && /^[a-f0-9]{64}$/.test(runtimeSHA256))
+    return {
+      supported: ownsInstance && !developmentUrl,
+      cliPath: `/home/${WSL_USER}/.lyk/desktop-runtime/${runtimeSHA256}/lyk`,
+    };
   return {
     supported:
       ownsInstance &&
@@ -253,7 +271,7 @@ export class DaemonManager {
         ('sandbox_issue' in result &&
           (result.sandbox ||
             typeof result.sandbox_issue !== 'string' ||
-            !['account_lookup', 'selected_home'].includes(result.sandbox_issue)))
+            !sandboxIssues.includes(result.sandbox_issue as SandboxIssue)))
       )
         throw new Error('Invalid prerequisite response');
       return {
@@ -262,7 +280,7 @@ export class DaemonManager {
         claude: result.claude,
         codex: result.codex,
         ...('sandbox_issue' in result
-          ? { sandboxIssue: result.sandbox_issue as 'account_lookup' | 'selected_home' }
+          ? { sandboxIssue: result.sandbox_issue as SandboxIssue }
           : {}),
       };
     } finally {
@@ -307,22 +325,39 @@ export class DaemonManager {
     if (allowed && !allowed()) throw new Error('Desktop daemon session changed');
     const runtime = this.runtime();
     const system = this.host.system();
-    return this.execute(binary, ['daemon', action, ...(action === 'status' ? ['--json'] : [])], {
-      env: {
-        ...(this.host.inheritEnv ? process.env : { HOME: system.HOME, TMPDIR: system.TMPDIR }),
-        PATH: system.PATH,
-        LYK_CONFIG: this.config,
-        LYK_DAEMON_PROFILE: this.profile,
-        ...(runtime
-          ? {
-              LYK_DAEMON_HOME: this.host.daemonHome(runtime),
-              LYK_ENV_DIR: this.host.envDir(runtime),
-            }
-          : {}),
-        LYK_DESKTOP_SAFE_STOP: action === 'stop' ? (idleOnly ? 'idle' : '1') : '',
-      },
-      timeout: action === 'start' ? 60000 : action === 'stop' ? 15000 : 5000,
-    });
+    const env = {
+      ...(this.host.inheritEnv ? process.env : { HOME: system.HOME, TMPDIR: system.TMPDIR }),
+      PATH: system.PATH,
+      LYK_CONFIG: this.config,
+      LYK_DAEMON_PROFILE: this.profile,
+      ...(runtime
+        ? {
+            LYK_DAEMON_HOME: this.host.daemonHome(runtime),
+            LYK_ENV_DIR: this.host.envDir(runtime),
+          }
+        : {}),
+      LYK_DESKTOP_SAFE_STOP: action === 'stop' ? (idleOnly ? 'idle' : '1') : '',
+    };
+    const output = await this.execute(
+      binary,
+      ['daemon', action, ...(action === 'status' ? ['--json'] : [])],
+      { env, timeout: action === 'start' ? 60000 : action === 'stop' ? 15000 : 5000 },
+    );
+    // WSL stops a distro with no client attached, so a started daemon gets a
+    // holder. A failed one shows in the next status rather than failing start.
+    if (action === 'start' && this.host.afterStart) {
+      try {
+        this.host.afterStart(
+          binary,
+          Object.fromEntries(
+            Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'),
+          ),
+        );
+      } catch {
+        /* see above */
+      }
+    }
+    return output;
   }
   private async prepare(): Promise<void> {
     await this.host.privateDirectory(this.host.configRoot);

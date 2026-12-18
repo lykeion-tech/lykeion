@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { USER, linuxToUnc, type WslDistro } from './wsl.js';
 
 export type CommandOptions = { env: NodeJS.ProcessEnv; timeout: number };
 
@@ -132,5 +133,87 @@ export function posixHost(configRoot: string): DaemonHost {
     remove: (file) => rm(file, { recursive: true, force: true }),
     execute: executeDaemon,
     revealPath: (file) => file,
+  };
+}
+
+const environmentKey = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// wslHost runs the daemon as the distro's user. Commands get only the
+// environment the manager sets, passed through env(1) in argv, so secrets go
+// only through writePrivateJSON's stdin. uid is the distro user's.
+export function wslHost(
+  distro: Pick<
+    WslDistro,
+    'run' | 'readPrivate' | 'writePrivate' | 'privateDir' | 'exists' | 'spawnHold'
+  >,
+  uid: number,
+): DaemonHost {
+  const home = `/home/${USER}`;
+  const unreadable = () => new Error('Cannot read desktop daemon configuration');
+  return {
+    configRoot: `${home}/.config/lyk`,
+    // The daemon's own defaults (server/internal/cli/daemon.go) for the distro user.
+    daemonHome: (runtime) => `/tmp/lykeion-${uid}${runtime ? '-' + runtime : ''}-workspaces`,
+    envDir: (runtime) => `${home}/.lyk/${runtime ? 'envs-' + runtime : 'envs'}`,
+    system: () => ({
+      PATH: `${home}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+      HOME: home,
+      TMPDIR: '/tmp',
+    }),
+    inheritEnv: false,
+    async readPrivateJSON(file) {
+      let text: string | null;
+      try {
+        text = await distro.readPrivate(file);
+        if (text === null) return null;
+        return object(JSON.parse(text));
+      } catch {
+        // Parser errors can include token-bearing JSON.
+        throw unreadable();
+      }
+    },
+    async writePrivateJSON(file, value, allowed) {
+      await distro.privateDir(path.posix.dirname(file));
+      if (allowed && !allowed()) return false;
+      await distro.writePrivate(file, JSON.stringify(value));
+      return true;
+    },
+    privateDirectory: (dir) => distro.privateDir(dir),
+    exists: (file) => distro.exists(file),
+    // '/' never appears in a file name, so it separates them safely.
+    async list(dir) {
+      linuxToUnc(dir);
+      const out = await distro.run([
+        'find',
+        dir,
+        '-mindepth',
+        '1',
+        '-maxdepth',
+        '1',
+        '-printf',
+        '%f/',
+      ]);
+      return out.split('/').filter(Boolean);
+    },
+    async remove(file) {
+      linuxToUnc(file);
+      await distro.run(['rm', '-rf', '--', file]);
+    },
+    async execute(file, args, options) {
+      const pairs = Object.entries(options.env).flatMap(([key, value]) => {
+        if (value === undefined) return [];
+        if (!environmentKey.test(key) || value.includes('\0'))
+          throw new Error('Invalid daemon environment');
+        return [`${key}=${value}`];
+      });
+      if (!file.startsWith('/') || file.includes('=')) throw new Error('Invalid Linux path');
+      try {
+        return await distro.run(['env', ...pairs, file, ...args], { timeout: options.timeout });
+      } catch {
+        throw new Error('Daemon command failed or timed out');
+      }
+    },
+    afterStart: (cli, env) => distro.spawnHold(cli, env),
+    revealPath: linuxToUnc,
   };
 }

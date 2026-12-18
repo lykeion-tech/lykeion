@@ -29,7 +29,7 @@ export type DesktopPrerequisites =
       sandbox: boolean;
       claude: boolean;
       codex: boolean;
-      sandboxIssue?: 'account_lookup' | 'selected_home';
+      sandboxIssue?: 'account_lookup' | 'selected_home' | 'wsl_interop' | 'wsl_automount';
     };
 export interface DesktopDaemonBridge {
   refreshPrerequisites(): Promise<DesktopPrerequisites>;
