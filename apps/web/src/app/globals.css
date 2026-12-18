@@ -75,7 +75,6 @@
 
 .nav-download:hover{background:#f0d16f;border-color:#f0d16f}
 .demo-button:hover{background:#e9f4ff;border-color:var(--blue)}
-.product-landscape .hero .wrap>p.hero-tagline{margin-top:4px;font:600 16px/1.4 var(--sans);letter-spacing:0;color:#006dd5}
 .product-intro{position:relative;z-index:3}.product-intro .demo-button{min-height:48px;padding-inline:22px}
 .download-menu{position:relative;display:inline-flex;justify-content:center;z-index:3}.download-menu-split{display:inline-flex;align-items:stretch;height:48px;border-radius:999px;background:#fff;color:var(--ink);overflow:hidden}
 .download-menu-primary{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:0 18px 0 22px;font-size:15px;font-weight:500;line-height:1;white-space:nowrap;transition:opacity .16s}.download-menu-primary svg{flex:none;width:16px;height:16px}
