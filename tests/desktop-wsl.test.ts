@@ -1,0 +1,243 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import {
+  DISTRO,
+  SETUP_VERSION,
+  USER,
+  WslDistro,
+  decodeWslOutput,
+  linuxToUnc,
+  uncToLinux,
+  type Exec,
+} from '../apps/desktop/src/wsl.js';
+
+type Call = { file: string; args: string[]; input?: Buffer | string; env?: NodeJS.ProcessEnv };
+type Reply = { code: number; stdout: string | Buffer } | Error;
+
+// fake answers each call by the first matching rule and records every call.
+function fake(rules: [(args: string[]) => boolean, Reply][]) {
+  const calls: Call[] = [];
+  const exec: Exec = async (file, args, opts) => {
+    calls.push({ file, args, input: opts.input, env: opts.env });
+    const rule = rules.find(([match]) => match(args));
+    if (!rule) throw new Error(`unexpected call ${args.join(' ')}`);
+    const reply = rule[1];
+    if (reply instanceof Error) throw reply;
+    return { code: reply.code, stdout: Buffer.from(reply.stdout) };
+  };
+  return { exec, calls };
+}
+const has = (word: string) => (args: string[]) => args.includes(word);
+const utf16 = (text: string) =>
+  Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+const status = { code: 0, stdout: 'Default Distribution: Ubuntu\r\nDefault Version: 2\r\n' };
+const listed = {
+  code: 0,
+  stdout: '  NAME       STATE           VERSION\r\n* Lykeion    Stopped         2\r\n',
+};
+
+describe('decodeWslOutput', () => {
+  const text = '  NAME       STATE           VERSION\r\n* Lykeion    Running         2\r\n';
+  it('parses UTF-16LE output', () => {
+    expect(decodeWslOutput(Buffer.from(text))).toBe(text);
+    expect(decodeWslOutput(utf16(text))).toBe(text);
+    expect(decodeWslOutput(Buffer.from(text, 'utf16le'))).toBe(text);
+  });
+});
+
+describe('WslDistro.state', () => {
+  it('no-wsl when wsl.exe is missing', async () => {
+    const { exec } = fake([[() => true, Object.assign(new Error('spawn'), { code: 'ENOENT' })]]);
+    expect(await new WslDistro(exec).state()).toBe('no-wsl');
+  });
+  it('wsl1-only when WSL 2 cannot be made the default', async () => {
+    const { exec, calls } = fake([
+      [has('--status'), { code: 0, stdout: utf16('Default Version: 1\r\n') }],
+      [
+        has('--set-default-version'),
+        { code: 1, stdout: utf16('WSL 2 requires an update to its kernel component.\r\n') },
+      ],
+    ]);
+    expect(await new WslDistro(exec).state()).toBe('wsl1-only');
+    expect(calls[1].args).toEqual(['--set-default-version', '2']);
+  });
+  it('no-virtualization when Hyper-V or the Virtual Machine Platform is off', async () => {
+    const hcs = fake([
+      [has('--status'), { code: 1, stdout: 'Error code: Wsl/HCS_E_HYPERV_NOT_INSTALLED\r\n' }],
+    ]);
+    expect(await new WslDistro(hcs.exec).state()).toBe('no-virtualization');
+    const vmp = fake([
+      [has('--status'), { code: 0, stdout: 'Default Version: 1\r\n' }],
+      [
+        has('--set-default-version'),
+        {
+          code: 1,
+          stdout: utf16('Please enable the Virtual Machine Platform Windows feature.\r\n'),
+        },
+      ],
+    ]);
+    expect(await new WslDistro(vmp.exec).state()).toBe('no-virtualization');
+  });
+  it('no-distro when Lykeion is not listed', async () => {
+    const { exec } = fake([
+      [has('--status'), status],
+      [
+        has('--list'),
+        {
+          code: 0,
+          stdout: utf16(
+            '  NAME      STATE      VERSION\r\n* Ubuntu    Stopped    2\r\n* LykeionX  Stopped    2\r\n',
+          ),
+        },
+      ],
+    ]);
+    expect(await new WslDistro(exec).state()).toBe('no-distro');
+  });
+  it('stale-distro when the setup marker is older or missing', async () => {
+    const older = fake([
+      [has('--status'), status],
+      [has('--list'), listed],
+      [has('cat'), { code: 0, stdout: `${SETUP_VERSION - 1}\n` }],
+    ]);
+    expect(await new WslDistro(older.exec).state()).toBe('stale-distro');
+    const missing = fake([
+      [has('--status'), status],
+      [has('--list'), listed],
+      [has('cat'), { code: 1, stdout: '' }],
+    ]);
+    expect(await new WslDistro(missing.exec).state()).toBe('stale-distro');
+  });
+  it('ready when the setup marker matches', async () => {
+    const { exec, calls } = fake([
+      [has('--status'), status],
+      [has('--list'), listed],
+      [has('cat'), { code: 0, stdout: `${SETUP_VERSION}\n` }],
+    ]);
+    expect(await new WslDistro(exec).state()).toBe('ready');
+    expect(calls[2].args).toEqual([
+      '-d',
+      DISTRO,
+      '-u',
+      USER,
+      '--exec',
+      'cat',
+      '/etc/lykeion-setup',
+    ]);
+  });
+});
+
+describe('UNC paths', () => {
+  it('linuxToUnc / uncToLinux round-trip', () => {
+    expect(linuxToUnc('/home/lykeion/x')).toBe('\\\\wsl.localhost\\Lykeion\\home\\lykeion\\x');
+    expect(uncToLinux(linuxToUnc('/home/lykeion/x'))).toBe('/home/lykeion/x');
+    expect(uncToLinux('\\\\wsl$\\Lykeion\\home\\lykeion\\x')).toBe('/home/lykeion/x');
+    expect(uncToLinux('\\\\wsl.localhost\\Other\\x')).toBeNull();
+    expect(uncToLinux('C:\\x')).toBeNull();
+    expect(uncToLinux('\\\\wsl.localhost\\Lykeion\\home\\..\\etc')).toBeNull();
+    expect(() => linuxToUnc('home/x')).toThrow();
+  });
+});
+
+describe('WslDistro commands', () => {
+  it('run never builds a shell string', async () => {
+    const { exec, calls } = fake([[() => true, { code: 0, stdout: 'ok\n' }]]);
+    const distro = new WslDistro(exec);
+    expect(await distro.run(['ls', '-la', '/home/lykeion/a b; rm -rf /'])).toBe('ok\n');
+    expect(calls[0].args).toEqual([
+      '-d',
+      'Lykeion',
+      '-u',
+      'lykeion',
+      '--exec',
+      'ls',
+      '-la',
+      '/home/lykeion/a b; rm -rf /',
+    ]);
+    expect(calls[0].env?.WSL_UTF8).toBe('1');
+    await distro.run(['id'], { user: 'root' });
+    expect(calls[1].args.slice(0, 5)).toEqual(['-d', 'Lykeion', '-u', 'root', '--exec']);
+    const failing = fake([[() => true, { code: 2, stdout: '' }]]);
+    await expect(new WslDistro(failing.exec).run(['false'])).rejects.toThrow();
+  });
+  it('writePrivate sends data on stdin, not argv', async () => {
+    const { exec, calls } = fake([[() => true, { code: 0, stdout: '' }]]);
+    await new WslDistro(exec).writePrivate('/home/lykeion/.lyk/token', 'lyk_secret-token');
+    expect(calls[0].input).toBe('lyk_secret-token');
+    expect(calls[0].args.join(' ')).not.toContain('lyk_secret-token');
+    expect(calls[0].args.slice(0, 7)).toEqual([
+      '-d',
+      'Lykeion',
+      '-u',
+      'lykeion',
+      '--exec',
+      'sh',
+      '-c',
+    ]);
+    expect(calls[0].args.slice(-2)).toEqual(['sh', '/home/lykeion/.lyk/token']);
+  });
+  it('readPrivate rejects a world-readable file', async () => {
+    const { exec } = fake([
+      [() => true, { code: 0, stdout: '1000\n1000:644:1:5:regular file\nhello' }],
+    ]);
+    await expect(new WslDistro(exec).readPrivate('/home/lykeion/x')).rejects.toThrow(
+      'Invalid private desktop file',
+    );
+  });
+  it('readPrivate returns content and validates the stat line', async () => {
+    const read = (stdout: string, code = 0) =>
+      new WslDistro(fake([[() => true, { code, stdout }]]).exec).readPrivate('/home/lykeion/x');
+    expect(await read('1000\n1000:600:1:5:regular file\nhello')).toBe('hello');
+    expect(await read('', 3)).toBeNull();
+    for (const bad of [
+      '1000\n0:600:1:5:regular file\nhello', // owned by root
+      '1000\n1000:600:2:5:regular file\nhello', // hard link
+      '1000\n1000:600:1:70000:regular file\nhello', // too large
+      '1000\n1000:600:1:5:fifo\nhello', // not a regular file
+      '1000\n1000:600:1:9:regular file\nhello', // size changed while reading
+    ])
+      await expect(read(bad)).rejects.toThrow('Invalid private desktop file');
+    await expect(read('', 4)).rejects.toThrow('Invalid private desktop file');
+  });
+  it('exists, privateDir and spawnHold pass argv only', async () => {
+    const { exec, calls } = fake([
+      [has('-e'), { code: 1, stdout: '' }],
+      [() => true, { code: 0, stdout: '' }],
+    ]);
+    const spawned: { file: string; args: string[]; opts: object; unref: boolean }[] = [];
+    const spawn = (file: string, args: string[], opts: object) => {
+      const child = { file, args, opts, unref: false };
+      spawned.push(child);
+      return { unref: () => void (child.unref = true) };
+    };
+    const distro = new WslDistro(exec, spawn);
+    expect(await distro.exists('/home/lykeion/missing')).toBe(false);
+    await distro.privateDir('/home/lykeion/.lyk');
+    expect(calls[1].args.slice(5)).toEqual([
+      'install',
+      '-d',
+      '-m',
+      '700',
+      '--',
+      '/home/lykeion/.lyk',
+    ]);
+    distro.spawnHold('/home/lykeion/.lyk/bin/lyk', { LYK_SERVER_URL: 'https://app.lykeion.tech' });
+    expect(spawned[0].args).toEqual([
+      '-d',
+      'Lykeion',
+      '-u',
+      'lykeion',
+      '--exec',
+      'env',
+      'LYK_SERVER_URL=https://app.lykeion.tech',
+      '/home/lykeion/.lyk/bin/lyk',
+      'daemon',
+      'hold',
+    ]);
+    expect(spawned[0].opts).toMatchObject({ detached: true, windowsHide: true, stdio: 'ignore' });
+    expect(spawned[0].unref).toBe(true);
+    expect(() => distro.spawnHold('lyk', {})).toThrow();
+    expect(() => distro.spawnHold('/x/lyk', { 'A=B': 'c' })).toThrow();
+    distro.openTerminal();
+    expect(spawned[1].args).toEqual(['-d', 'Lykeion', '-u', 'lykeion', '--cd', '~']);
+  });
+});

@@ -1,0 +1,227 @@
+import { execFile, spawn as spawnProcess } from 'node:child_process';
+import path from 'node:path';
+
+export type WslState =
+  'no-wsl' | 'wsl1-only' | 'no-virtualization' | 'no-distro' | 'stale-distro' | 'ready';
+export type Exec = (
+  file: string,
+  args: string[],
+  opts: { input?: Buffer | string; timeout: number; env?: NodeJS.ProcessEnv },
+) => Promise<{ code: number; stdout: Buffer }>;
+type Spawn = (
+  file: string,
+  args: string[],
+  opts: { detached: true; windowsHide: boolean; stdio: 'ignore' },
+) => {
+  unref(): void;
+};
+
+export const DISTRO = 'Lykeion',
+  USER = 'lykeion',
+  SETUP_VERSION = 1;
+const MAX_PRIVATE = 64 * 1024;
+const MISSING = 3;
+
+export function wslExe(): string {
+  return path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wsl.exe');
+}
+
+// wsl.exe writes its own messages in UTF-16LE (UTF-8 under WSL_UTF8=1 on
+// recent builds), while Linux programs write UTF-8; accept both.
+export function decodeWslOutput(raw: Buffer): string {
+  if (raw[0] === 0xff && raw[1] === 0xfe) return raw.subarray(2).toString('utf16le');
+  if (raw.length >= 2 && raw[0] !== 0 && raw[1] === 0) return raw.toString('utf16le');
+  return raw.toString('utf8').replace(/^\uFEFF/, '');
+}
+
+function linuxPath(linux: string): string {
+  if (!linux.startsWith('/') || linux.includes('\0') || linux.split('/').includes('..'))
+    throw new Error('Invalid Linux path');
+  return linux;
+}
+
+export function linuxToUnc(linux: string): string {
+  return `\\\\wsl.localhost\\${DISTRO}${linuxPath(linux).replaceAll('/', '\\')}`;
+}
+
+export function uncToLinux(unc: string): string | null {
+  const match = /^\\\\(?:wsl\.localhost|wsl\$)\\([^\\]+)(\\.*)?$/i.exec(unc);
+  if (!match || match[1].toLowerCase() !== DISTRO.toLowerCase()) return null;
+  const linux = (match[2] ?? '\\').replaceAll('\\', '/');
+  return linux.split('/').includes('..') ? null : linux;
+}
+
+function execWsl(file: string, args: string[], opts: Parameters<Exec>[2]): ReturnType<Exec> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      file,
+      args,
+      {
+        ...opts,
+        encoding: 'buffer',
+        maxBuffer: 1024 * 1024,
+        killSignal: 'SIGKILL',
+        windowsHide: true,
+      },
+      (error, stdout) => {
+        // A numeric code is the program's exit status; anything else (ENOENT,
+        // timeout, overflow) means there is no trustworthy output.
+        if (error && typeof error.code !== 'number') reject(error);
+        else resolve({ code: error ? (error.code as number) : 0, stdout });
+      },
+    );
+    child.stdin?.end(opts.input);
+  });
+}
+
+// The scripts are constants and take their path as $1, so no value is ever
+// parsed by a shell. readPrivate opens the file once, checks the opened file
+// is the one at the path (not a symlink target), then prints the caller's uid,
+// the file's owner:mode:links:size:type and at most 64 KiB + 1 of content.
+const READ_PRIVATE = `f=$1
+[ -e "$f" ] || [ -L "$f" ] || exit ${MISSING}
+[ -f "$f" ] && [ ! -L "$f" ] || exit 4
+exec 3<"$f" || exit 4
+[ "$(stat -L -c %d:%i /dev/fd/3)" = "$(stat -c %d:%i -- "$f")" ] || exit 4
+id -u
+stat -L -c %u:%a:%h:%s:%F /dev/fd/3
+head -c ${MAX_PRIVATE + 1} <&3`;
+const WRITE_PRIVATE = `umask 077
+t=$(mktemp -- "$1.XXXXXX") || exit 1
+cat >"$t" && mv -f -T -- "$t" "$1" || { rm -f -- "$t"; exit 1; }`;
+
+export class WslDistro {
+  constructor(
+    private readonly exec: Exec = execWsl,
+    private readonly spawn: Spawn = spawnProcess,
+  ) {}
+
+  private wsl(args: string[], input?: Buffer | string, timeout = 30_000) {
+    return this.exec(wslExe(), args, { input, timeout, env: { ...process.env, WSL_UTF8: '1' } });
+  }
+  private inDistro(
+    args: string[],
+    opts: { user?: 'root' | 'lykeion'; input?: Buffer | string; timeout?: number } = {},
+  ) {
+    return this.wsl(
+      ['-d', DISTRO, '-u', opts.user ?? USER, '--exec', ...args],
+      opts.input,
+      opts.timeout,
+    );
+  }
+
+  async state(): Promise<WslState> {
+    const virtualization = /HCS_E_HYPERV_NOT_INSTALLED|Virtual Machine Platform/i;
+    let status;
+    try {
+      status = await this.wsl(['--status']);
+    } catch {
+      return 'no-wsl';
+    }
+    const text = decodeWslOutput(status.stdout);
+    if (virtualization.test(text)) return 'no-virtualization';
+    if (status.code !== 0) return 'no-wsl';
+    // ponytail: wsl --status is localized; "<label>: 1" on its own line is the
+    // default version. Any failure to switch to 2 means WSL 2 is unusable here.
+    if (/^[^:\r\n]*:\s*1\s*$/m.test(text)) {
+      const set = await this.wsl(['--set-default-version', '2']).catch(() => null);
+      if (!set || set.code !== 0)
+        return set && virtualization.test(decodeWslOutput(set.stdout))
+          ? 'no-virtualization'
+          : 'wsl1-only';
+    }
+    const list = await this.wsl(['--list', '--verbose']).catch(() => null);
+    const names = list
+      ? decodeWslOutput(list.stdout)
+          .split(/\r?\n/)
+          .map((line) => line.replace(/^\s*\*?\s*/, '').split(/\s+/)[0])
+      : [];
+    if (!names.includes(DISTRO)) return 'no-distro';
+    try {
+      const marker = await this.run(['cat', '/etc/lykeion-setup']);
+      return Number.parseInt(marker.trim(), 10) >= SETUP_VERSION ? 'ready' : 'stale-distro';
+    } catch {
+      return 'stale-distro';
+    }
+  }
+
+  async run(
+    args: string[],
+    opts?: { user?: 'root' | 'lykeion'; input?: Buffer | string; timeout?: number },
+  ): Promise<string> {
+    const result = await this.inDistro(args, opts);
+    if (result.code !== 0) throw new Error('Lykeion Linux command failed');
+    return decodeWslOutput(result.stdout);
+  }
+
+  async readPrivate(linux: string): Promise<string | null> {
+    const result = await this.inDistro(['sh', '-c', READ_PRIVATE, 'sh', linuxPath(linux)]);
+    if (result.code === MISSING) return null;
+    const invalid = new Error('Invalid private desktop file');
+    if (result.code !== 0) throw invalid;
+    const out = result.stdout;
+    const first = out.indexOf(0x0a);
+    const second = out.indexOf(0x0a, first + 1);
+    if (first < 0 || second < 0) throw invalid;
+    const self = out.subarray(0, first).toString('utf8');
+    const [owner, mode, links, size, ...type] = out
+      .subarray(first + 1, second)
+      .toString('utf8')
+      .split(':');
+    const content = out.subarray(second + 1);
+    if (
+      !/^\d+$/.test(self) ||
+      owner !== self ||
+      mode !== '600' ||
+      links !== '1' ||
+      !['regular file', 'regular empty file'].includes(type.join(':')) ||
+      Number(size) > MAX_PRIVATE ||
+      Number(size) !== content.length
+    )
+      throw invalid;
+    return content.toString('utf8');
+  }
+
+  async writePrivate(linux: string, data: string): Promise<void> {
+    const result = await this.inDistro(['sh', '-c', WRITE_PRIVATE, 'sh', linuxPath(linux)], {
+      input: data,
+    });
+    if (result.code !== 0) throw new Error('Lykeion could not save a private desktop file');
+  }
+
+  async privateDir(linux: string): Promise<void> {
+    await this.run(['install', '-d', '-m', '700', '--', linuxPath(linux)]);
+  }
+
+  async exists(linux: string): Promise<boolean> {
+    return (await this.inDistro(['test', '-e', linuxPath(linux)])).code === 0;
+  }
+
+  // Environment values travel in argv; never pass secrets here.
+  spawnHold(lyk: string, env: Record<string, string>): void {
+    if (linuxPath(lyk).includes('=')) throw new Error('Invalid Linux path');
+    const pairs = Object.entries(env).map(([key, value]) => {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || value.includes('\0'))
+        throw new Error('Invalid daemon environment');
+      return `${key}=${value}`;
+    });
+    this.spawn(
+      wslExe(),
+      ['-d', DISTRO, '-u', USER, '--exec', 'env', ...pairs, lyk, 'daemon', 'hold'],
+      {
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+      },
+    ).unref();
+  }
+
+  // Detached on Windows gives the child its own console window.
+  openTerminal(): void {
+    this.spawn(wslExe(), ['-d', DISTRO, '-u', USER, '--cd', '~'], {
+      detached: true,
+      windowsHide: false,
+      stdio: 'ignore',
+    }).unref();
+  }
+}
