@@ -250,6 +250,8 @@ func NewRouter(h *H) http.Handler {
 		r.Put("/api/me/typesafe-key", h.putTypesafeKey)
 		r.Delete("/api/me/typesafe-key", h.deleteTypesafeKey)
 		r.Post("/api/cli-token", h.cliToken)
+		r.With(personalOnly).Post("/api/daemon/storage", h.reportStorage)
+		// Daemons from before v0.2.9 post here; a proxy that forwards only /api/* drops it.
 		r.With(personalOnly).Post("/daemon/storage", h.reportStorage)
 		r.Get("/api/tokens", h.listTokens)
 		r.Post("/api/tokens", h.createToken)

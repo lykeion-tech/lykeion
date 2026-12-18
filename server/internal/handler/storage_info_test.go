@@ -20,8 +20,13 @@ func TestStorageOwnerDedupAndTelemetry(t *testing.T) {
 	}
 	snap := storageinfo.Snapshot{MeasuredAt: time.Now().UTC(), Categories: []storageinfo.Category{{Key: "workspaces", Path: "/work", Bytes: 4, Complete: true, FilesystemID: "1"}, {Key: "environments", Path: "/env", Complete: true, FilesystemID: "1"}, {Key: "state", Path: "/state", Complete: false, Error: "unavailable"}}, Filesystems: []storageinfo.Filesystem{{ID: "1", AvailableBytes: 100, Paths: []string{"/work", "/env"}}}}
 	in := storageinfo.Report{WorkspaceID: uuid.MustParse(f.ws), RuntimeID: uuid.MustParse(f.rt), DaemonID: "skills-daemon", Snapshot: snap}
-	if c := f.s.call(t, "POST", "/daemon/storage", f.token, "", in, nil); c != 204 {
+	// The production proxy forwards only /api/*: that is the path daemons use.
+	if c := f.s.call(t, "POST", "/api/daemon/storage", f.token, "", in, nil); c != 204 {
 		t.Fatalf("report: %d", c)
+	}
+	// Daemons from before the move still post the old path to direct servers.
+	if c := f.s.call(t, "POST", "/daemon/storage", f.token, "", in, nil); c != 204 {
+		t.Fatalf("legacy report: %d", c)
 	}
 	var got storageinfo.Response
 	if c := f.s.call(t, "GET", "/api/storage", f.jwt, f.ws, nil, &got); c != 200 || len(got.Machines) != 1 || got.Machines[0].Snapshot == nil || got.Machines[0].Snapshot.Categories[0].Bytes != 4 {

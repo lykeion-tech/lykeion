@@ -136,7 +136,7 @@ func (d *daemon) storageLoop(ctx context.Context) {
 				continue
 			}
 			in := storageinfo.Report{WorkspaceID: ref.WorkspaceID, RuntimeID: ref.RuntimeID, DaemonID: d.id, Snapshot: snapshot}
-			if err := d.api.Do(ctx, "POST", "/daemon/storage", in, nil); err != nil {
+			if err := d.api.Do(ctx, "POST", "/api/daemon/storage", in, nil); err != nil {
 				slog.Debug("storage report pending", "err", err)
 				continue
 			}
