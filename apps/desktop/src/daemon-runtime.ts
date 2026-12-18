@@ -12,11 +12,18 @@ async function digest(file: string): Promise<string> {
   return hash.digest('hex');
 }
 
+export interface DaemonRuntimeLike {
+  sha256: string;
+  install(): Promise<string>;
+  lastGood(): Promise<{ sha256: string; path: string } | null>;
+  started(hash: string): Promise<void>;
+}
+
 // The daemon runs from a copy of the bundled lyk, kept by its SHA-256 outside
 // the application. Replacing or unmounting the application on update never
 // touches a running daemon, and the last copy that started stays on disk to
 // fall back to when a new one fails to start.
-export class DaemonRuntime {
+export class DaemonRuntime implements DaemonRuntimeLike {
   constructor(
     private readonly root: string,
     private readonly bundled: string,
@@ -40,7 +47,11 @@ export class DaemonRuntime {
     const file = this.binary(hash);
     try {
       const info = await lstat(file);
-      if (!info.isFile() || (process.geteuid && info.uid !== process.geteuid()) || info.mode & 0o022)
+      if (
+        !info.isFile() ||
+        (process.geteuid && info.uid !== process.geteuid()) ||
+        info.mode & 0o022
+      )
         return null;
       return (await digest(file)) === hash ? file : null;
     } catch {
@@ -57,7 +68,10 @@ export class DaemonRuntime {
     const temporary = path.join(dir, `.lyk-${randomUUID()}`);
     try {
       // A stream copy carries no extended attributes from the bundle.
-      await pipeline(createReadStream(this.bundled), createWriteStream(temporary, { mode: 0o755, flags: 'wx' }));
+      await pipeline(
+        createReadStream(this.bundled),
+        createWriteStream(temporary, { mode: 0o755, flags: 'wx' }),
+      );
       if ((await digest(temporary)) !== this.sha256)
         throw new Error('The bundled Lykeion runtime is missing or invalid. Reinstall the app.');
       await rename(temporary, this.binary(this.sha256));

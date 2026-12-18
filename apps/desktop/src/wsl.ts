@@ -106,6 +106,9 @@ export function execWsl(file: string, args: string[], opts: Parameters<Exec>[2])
         else resolve({ code: error ? (error.code as number) : 0, stdout, stderr });
       },
     );
+    // A command that exits before reading all of a large input closes the
+    // pipe; the exit status reports the failure, so EPIPE must not throw.
+    child.stdin?.on('error', () => undefined);
     child.stdin?.end(opts.input);
   });
 }

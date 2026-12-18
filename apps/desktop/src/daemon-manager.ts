@@ -9,7 +9,7 @@ import type {
   DesktopPrerequisites,
 } from './daemon-types.js';
 import { validPreferences, validSession } from './daemon-ipc.js';
-import type { DaemonRuntime } from './daemon-runtime.js';
+import type { DaemonRuntimeLike } from './daemon-runtime.js';
 import { USER as WSL_USER } from './wsl.js';
 import { object, posixHost, type CommandOptions, type DaemonHost } from './daemon-host.js';
 
@@ -29,7 +29,7 @@ export interface DaemonManagerOptions {
   // runtime and revision are the packaged daemon's copies and the source
   // revision it was built from; a running daemon from another revision is
   // replaced once it is idle.
-  runtime?: DaemonRuntime;
+  runtime?: DaemonRuntimeLike;
   revision?: string;
   // host runs the daemon and keeps its private files; the preferences file
   // stays in configRoot on this computer.

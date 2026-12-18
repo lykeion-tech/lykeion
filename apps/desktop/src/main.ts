@@ -20,7 +20,9 @@ import { DesktopVerification } from './desktop-verification.js';
 import { DesktopAuthGate } from './desktop-auth-gate.js';
 import { DesktopGoogleAuth } from './desktop-google-auth.js';
 import { AuthenticationReload } from './desktop-auth-reload.js';
-import { DaemonRuntime } from './daemon-runtime.js';
+import { DaemonRuntime, type DaemonRuntimeLike } from './daemon-runtime.js';
+import { WslDaemonRuntime } from './daemon-runtime-wsl.js';
+import { WslDistro } from './wsl.js';
 import { allowedRevealPath } from './reveal-path.js';
 import { startDesktopUpdater, type UpdateCheck } from './desktop-updater.js';
 import {
@@ -325,7 +327,7 @@ void app.whenReady().then(async () => {
     );
   }
   let packagedCLI: (() => Promise<boolean>) | undefined;
-  let daemonRuntime: DaemonRuntime | undefined;
+  let daemonRuntime: DaemonRuntimeLike | undefined;
   let daemonRevision: string | undefined;
   let updater: ReturnType<typeof startDesktopUpdater> | undefined;
   if (app.isPackaged) {
@@ -342,13 +344,18 @@ void app.whenReady().then(async () => {
       /^[a-f0-9]{40}$/.test(build.commit) &&
       typeof build.daemonSHA256 === 'string' &&
       /^[a-f0-9]{64}$/.test(build.daemonSHA256) &&
-      ['darwin', 'linux'].includes(process.platform)
+      ['darwin', 'linux', 'win32'].includes(process.platform)
     ) {
-      daemonRuntime = new DaemonRuntime(
-        path.join(os.homedir(), '.lyk', 'desktop-runtime'),
-        path.join(process.resourcesPath, 'bin', 'lyk'),
-        build.daemonSHA256,
-      );
+      const bundled = path.join(process.resourcesPath, 'bin', 'lyk');
+      // On Windows the bundled linux lyk is installed and run inside WSL.
+      daemonRuntime =
+        process.platform === 'win32'
+          ? new WslDaemonRuntime(new WslDistro(), bundled, build.daemonSHA256)
+          : new DaemonRuntime(
+              path.join(os.homedir(), '.lyk', 'desktop-runtime'),
+              bundled,
+              build.daemonSHA256,
+            );
       daemonRevision = build.commit;
       updater = startDesktopUpdater(directory);
     }
@@ -370,6 +377,7 @@ void app.whenReady().then(async () => {
       directory,
       process.resourcesPath,
       developmentUrl,
+      daemonRuntime?.sha256,
     ),
   });
   installDaemonIPC(
