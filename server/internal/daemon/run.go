@@ -30,6 +30,7 @@ import (
 	studyarchive "lykeion/server/internal/archive"
 	"lykeion/server/internal/board"
 	"lykeion/server/internal/daemon/envs"
+	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/records"
 	"lykeion/server/internal/service"
@@ -40,6 +41,14 @@ import (
 var errFenceBreach = errors.New("tool call outside the fence")
 
 const finalOutputTool = "lykeion.final_output"
+
+// Package vars so tests can stub the WSL checks.
+var (
+	checkWSL = sandbox.CheckWSL
+	inWSL    = sandbox.InWSL
+)
+
+const wslSharedMessage = "shared runs are unavailable on Windows"
 
 func reservedFinalOutput(m agent.Message) bool {
 	return m.Type == "status" && m.Tool == finalOutputTool
@@ -117,6 +126,13 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		fail(agent.ErrHarnessRemoved)
 		return nil
 	}
+	if err := checkWSL(); err != nil {
+		if errors.Is(err, sandbox.ErrWSLInterop) {
+			err = errors.New("Windows interop is on in the Lykeion Linux environment, so agents could leave the sandbox. Run setup again from the Machines page.")
+		}
+		fail(err)
+		return nil
+	}
 	acp := agent.IsACP(c.AgentRun.Harness)
 	guest := ""
 	if c.AgentRun.ResponsibleUserID != owner {
@@ -136,6 +152,10 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	}
 	if lab && (guest != "" || c.OutputSchema == "") {
 		fail(errors.New("A lab question requires the asker's own machine and a structured hand-in."))
+		return nil
+	}
+	if guest != "" && inWSL() {
+		fail(errors.New(wslSharedMessage))
 		return nil
 	}
 	if guest != "" && runtime.GOOS != "linux" {

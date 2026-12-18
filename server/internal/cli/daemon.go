@@ -395,6 +395,10 @@ func prerequisiteFacts(sandboxErr error, tools map[string]string) prerequisiteRe
 		report.SandboxIssue = "account_lookup"
 	} else if errors.Is(sandboxErr, sandbox.ErrSelectedHome) {
 		report.SandboxIssue = "selected_home"
+	} else if errors.Is(sandboxErr, sandbox.ErrWSLInterop) {
+		report.SandboxIssue = "wsl_interop"
+	} else if errors.Is(sandboxErr, sandbox.ErrWSLAutomount) {
+		report.SandboxIssue = "wsl_automount"
 	}
 	return report
 }

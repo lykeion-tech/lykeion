@@ -68,6 +68,8 @@ func TestPrerequisiteFactsExposeOnlyAccountIssueCode(t *testing.T) {
 		{"account lookup", fmt.Errorf("private path: %w", accountlookup.ErrUnavailable), `{"sandbox":false,"claude":true,"codex":false,"providers":["claude"],"sandbox_issue":"account_lookup"}`},
 		{"other failure", errors.New("private: sensitive"), `{"sandbox":false,"claude":true,"codex":false,"providers":["claude"]}`},
 		{"selected home", sandbox.ErrSelectedHome, `{"sandbox":false,"claude":true,"codex":false,"providers":["claude"],"sandbox_issue":"selected_home"}`},
+		{"wsl interop", fmt.Errorf("x: %w", sandbox.ErrWSLInterop), `{"sandbox":false,"claude":true,"codex":false,"providers":["claude"],"sandbox_issue":"wsl_interop"}`},
+		{"wsl automount", fmt.Errorf("x: %w", sandbox.ErrWSLAutomount), `{"sandbox":false,"claude":true,"codex":false,"providers":["claude"],"sandbox_issue":"wsl_automount"}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			raw, err := json.Marshal(prerequisiteFacts(tt.failure, map[string]string{"claude": "/fixture"}))

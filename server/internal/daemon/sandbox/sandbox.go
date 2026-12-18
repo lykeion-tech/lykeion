@@ -266,8 +266,18 @@ func Check(ctx context.Context) error {
 	return checkHome(ctx, u.HomeDir, probeCommand(u.HomeDir))
 }
 
+// ErrWSLInterop reports that Windows interop is on in a WSL distro, which
+// would let an agent start Windows programs outside the sandbox.
+var ErrWSLInterop = errors.New("WSL Windows interop is enabled")
+
+// ErrWSLAutomount reports that Windows drives are mounted in a WSL distro.
+var ErrWSLAutomount = errors.New("WSL Windows drives are mounted")
+
 // CheckForDesktop validates desktop prerequisites before launching its probe.
 func CheckForDesktop(ctx context.Context) error {
+	if err := CheckWSL(); err != nil {
+		return err
+	}
 	var account *user.User
 	return checkDesktop(ctx, func() (*user.User, error) {
 		var err error

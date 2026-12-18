@@ -134,6 +134,10 @@ func (d *daemon) runRerun(ctx context.Context, c claimed) (localErr error) {
 		return nil
 	}
 	guest := c.AgentRun.ResponsibleUserID != owner
+	if guest && inWSL() {
+		fail(errors.New(wslSharedMessage))
+		return nil
+	}
 	if guest && runtime.GOOS != "linux" {
 		fail(errors.New("shared runs require Linux: process environment isolation is not enforced"))
 		return nil

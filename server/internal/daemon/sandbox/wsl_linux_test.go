@@ -1,0 +1,43 @@
+//go:build linux
+
+package sandbox
+
+import (
+	"errors"
+	"testing"
+)
+
+const wslRelease = "5.15.167.4-microsoft-standard-WSL2"
+
+func TestInWSLDetectsMicrosoftKernel(t *testing.T) {
+	if !inWSL(wslRelease) || inWSL("6.8.0-49-generic") {
+		t.Fatal("wrong detection")
+	}
+}
+
+func TestCheckWSLInteropEnabled(t *testing.T) {
+	if err := checkWSL(wslRelease, "enabled\ninterpreter /init\n", ""); !errors.Is(err, ErrWSLInterop) {
+		t.Fatalf("enabled: %v", err)
+	}
+	if err := checkWSL(wslRelease, "disabled\ninterpreter /init\n\n\n", ""); err != nil {
+		t.Fatalf("disabled: %v", err)
+	}
+	if err := checkWSL(wslRelease, "\n", ""); err != nil {
+		t.Fatalf("missing: %v", err)
+	}
+	if err := checkWSL("6.8.0-generic", "enabled\n", "C:\\134 /mnt/c 9p rw 0 0"); err != nil {
+		t.Fatalf("not WSL: %v", err)
+	}
+}
+
+func TestCheckWSLAutomount(t *testing.T) {
+	if err := checkWSL(wslRelease, "", "C:\\134 /mnt/c 9p rw,dirsync 0 0\n"); !errors.Is(err, ErrWSLAutomount) {
+		t.Fatalf("9p: %v", err)
+	}
+	if err := checkWSL(wslRelease, "", "drvfs /mnt/d drvfs rw 0 0\n"); !errors.Is(err, ErrWSLAutomount) {
+		t.Fatalf("drvfs: %v", err)
+	}
+	if err := checkWSL(wslRelease, "", "drivers /usr/lib/wsl/drivers 9p ro 0 0\n/dev/sdc / ext4 rw 0 0\n"); err != nil {
+		t.Fatalf("drivers: %v", err)
+	}
+}
