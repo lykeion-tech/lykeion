@@ -108,6 +108,12 @@ func ownerAlive(owner daemonOwner) bool {
 	return err == nil && started == owner.Started
 }
 
+// Package vars so tests can fake the owner and shorten the poll.
+var (
+	holdAlive = ownerAlive
+	holdEvery = 5 * time.Second
+)
+
 func writeOwner(path string, owner daemonOwner) error {
 	if owner.PID <= 0 || owner.Started == "" || owner.Nonce == "" {
 		return errors.New("invalid daemon ownership record")
@@ -369,7 +375,25 @@ func daemonCmd(e *env) *cobra.Command {
 			return json.NewEncoder(e.out).Encode(prerequisiteFacts(sandboxErr, tools))
 		},
 	}
-	d.AddCommand(run, start, stop, status, logs, prerequisites)
+	// WSL stops a distro with no attached client; the Windows app keeps one on this.
+	hold := &cobra.Command{
+		Use: "hold", Hidden: true, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			owner, err := readOwner(pidFile(e))
+			if err != nil || !holdAlive(owner) {
+				return errors.New("no daemon is running")
+			}
+			for holdAlive(owner) {
+				select {
+				case <-cmd.Context().Done():
+					return cmd.Context().Err()
+				case <-time.After(holdEvery):
+				}
+			}
+			return nil
+		},
+	}
+	d.AddCommand(run, start, stop, status, logs, prerequisites, hold)
 	return d
 }
 

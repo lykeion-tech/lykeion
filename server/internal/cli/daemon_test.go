@@ -610,3 +610,33 @@ func TestManagedDaemonLogPrivacyLocationContract(t *testing.T) {
 		}
 	}
 }
+
+func TestDaemonHoldExitsWhenOwnerGone(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("LYK_CONFIG", cfg)
+	if err := writeOwner(filepath.Join(filepath.Dir(cfg), "daemon.pid"), daemonOwner{PID: 1, Started: "s", Nonce: "n"}); err != nil {
+		t.Fatal(err)
+	}
+	checks := 0
+	oldAlive, oldEvery := holdAlive, holdEvery
+	holdAlive = func(daemonOwner) bool { checks++; return checks <= 2 }
+	holdEvery = time.Millisecond
+	t.Cleanup(func() { holdAlive, holdEvery = oldAlive, oldEvery })
+	cmd := Root(strings.NewReader(""), &bytes.Buffer{})
+	cmd.SetArgs([]string{"daemon", "hold"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if checks != 3 {
+		t.Fatalf("checked %d times, want 3", checks)
+	}
+}
+
+func TestDaemonHoldWithoutDaemon(t *testing.T) {
+	t.Setenv("LYK_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	cmd := Root(strings.NewReader(""), &bytes.Buffer{})
+	cmd.SetArgs([]string{"daemon", "hold"})
+	if err := cmd.Execute(); err == nil || err.Error() != "no daemon is running" {
+		t.Fatalf("got %v", err)
+	}
+}
