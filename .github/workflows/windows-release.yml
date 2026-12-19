@@ -11,8 +11,6 @@ on:
         required: true
   push:
     tags: ['v*']
-    # TEMPORARY: unsigned packaging test until Azure signing is set up.
-    branches: [feat/windows-desktop]
 
 permissions:
   contents: read
@@ -27,8 +25,6 @@ jobs:
     timeout-minutes: 60
     env:
       GOMAXPROCS: '2'
-      # TEMPORARY: only a push to this branch builds unsigned; a tag never does.
-      LYK_WIN_ALLOW_UNSIGNED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/windows-desktop' && '1' || '' }}
     steps:
       # The WSL setup scripts and embedded bytes must keep their committed line endings.
       - run: git config --global core.autocrlf false
@@ -49,7 +45,7 @@ jobs:
         shell: bash
         env:
           # A build fails before it starts when signing is not configured.
-          LYK_WIN_SIGN_REQUIRED: ${{ env.LYK_WIN_ALLOW_UNSIGNED == '1' && '0' || '1' }}
+          LYK_WIN_SIGN_REQUIRED: '1'
           LYK_WIN_SIGN_ENDPOINT: ${{ vars.WIN_SIGN_ENDPOINT }}
           LYK_WIN_SIGN_ACCOUNT: ${{ vars.WIN_SIGN_ACCOUNT }}
           LYK_WIN_SIGN_PROFILE: ${{ vars.WIN_SIGN_PROFILE }}
@@ -59,7 +55,6 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: npm run desktop:package -- win32 x64
       - name: Check every signature
-        if: env.LYK_WIN_ALLOW_UNSIGNED != '1'
         env:
           PUBLISHER: ${{ vars.WIN_SIGN_PUBLISHER }}
         run: |
@@ -101,8 +96,7 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "dir=$dir", "installer=$($installer.Name)", "commit=$commit"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # TEMPORARY: marks an unsigned test build.
-          name: lykeion-windows-x64-${{ steps.release.outputs.commit }}${{ env.LYK_WIN_ALLOW_UNSIGNED == '1' && '-UNSIGNED' || '' }}
+          name: lykeion-windows-x64-${{ steps.release.outputs.commit }}
           if-no-files-found: error
           path: |
             ${{ steps.release.outputs.dir }}/${{ steps.release.outputs.installer }}
