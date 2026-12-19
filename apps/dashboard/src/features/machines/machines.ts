@@ -67,10 +67,9 @@ export function desktopProfileMachine(
   };
 }
 
-export function computerStartCommands(server: string, platform: 'unix' | 'windows') {
-  const executable = platform === 'windows' ? '.\\lyk.exe' : './lyk';
+export function computerStartCommands(server: string) {
   const origin = new URL(server).origin;
-  const quoted = "'" + origin.replaceAll("'", platform === 'windows' ? "''" : "'\"'\"'") + "'";
-  return `${executable} login --server ${quoted} --email you@lab.org\n${executable} daemon ${platform === 'windows' ? 'run' : 'start'}`;
+  const quoted = "'" + origin.replaceAll("'", "'\"'\"'") + "'";
+  return `./lyk login --server ${quoted} --email you@lab.org\n./lyk daemon start`;
 }
 

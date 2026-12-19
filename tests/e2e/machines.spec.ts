@@ -537,13 +537,14 @@ test('computer setup offers supported platform commands, real clipboard, and det
     `./lyk login --server '${LAB}' --email you@lab.org\n./lyk daemon start`,
   );
   await dialog.getByRole('tab', { name: 'Windows', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Copy build command' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'go build -o lyk.exe ./cmd/lyk',
+  await expect(dialog.getByRole('button', { name: 'Copy build command' })).toHaveCount(0);
+  await expect(dialog.getByRole('link', { name: 'desktop app' })).toHaveAttribute(
+    'href',
+    'https://app.lykeion.tech/download/',
   );
-  await dialog.getByRole('button', { name: 'Copy start commands' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    `.\\lyk.exe login --server '${LAB}' --email you@lab.org\n.\\lyk.exe daemon run`,
+  await expect(dialog.getByRole('link', { name: 'Windows setup guide' })).toHaveAttribute(
+    'href',
+    'https://app.lykeion.tech/docs/windows-setup/',
   );
   await dialog.getByText('Can’t open a browser on that computer?', { exact: true }).click();
   await expect(dialog.getByText(/email code in the terminal/)).toBeVisible();

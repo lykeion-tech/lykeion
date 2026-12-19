@@ -6,16 +6,13 @@ import Icon from '../../ui/Icon.vue';
 import MachineCommand from './MachineCommand.vue';
 import { useRuntimes } from '../../api/queries';
 import { computerStartCommands, groupDaemons } from './machines';
+import { windowsSetupCopy } from './windows-setup-copy';
 
 const emit = defineEmits<{ close: [] }>();
 const runtimes = useRuntimes();
 const platform = ref<'unix' | 'windows'>('unix');
-const executable = computed(() => (platform.value === 'windows' ? '.\\lyk.exe' : './lyk'));
-const build = computed(
-  () => `go build -o ${platform.value === 'windows' ? 'lyk.exe' : 'lyk'} ./cmd/lyk`,
-);
 const server = import.meta.env.DEV ? __LYK_PUBLIC_API_ORIGIN__ : window.location.origin;
-const start = computed(() => computerStartCommands(server, platform.value));
+const start = computerStartCommands(server);
 const daemons = computed(() => groupDaemons(runtimes.data.value ?? []));
 const detected = computed(() =>
   baseline.value ? daemons.value.find((d) => d.online && !baseline.value!.has(d.id)) : undefined,
@@ -91,26 +88,39 @@ onUnmounted(() => {
             Windows
           </button>
         </div>
-        <p class="hint">
-          Requires Go 1.27.5 and a Lykeion source checkout. Run from its
-          <code>server/</code> directory.
-        </p>
+        <!-- A daemon built for Windows has no sandbox; Windows runs the Linux one in WSL. -->
         <div
+          v-if="platform === 'windows'"
           id="machine-commands"
           role="tabpanel"
-          :aria-labelledby="platform === 'unix' ? 'machine-unix-tab' : 'machine-windows-tab'"
+          aria-labelledby="machine-windows-tab"
         >
-          <MachineCommand :command="build" label="Copy build command" />
-          <h3 class="second-step">2. Sign in and start the daemon</h3>
-          <MachineCommand :command="start" label="Copy start commands" />
+          <p class="hint">
+            On Windows, install the
+            <a href="https://app.lykeion.tech/download/" target="_blank" rel="noopener noreferrer"
+              >desktop app</a
+            >. It runs agents in WSL; the
+            <a :href="windowsSetupCopy.guide.url" target="_blank" rel="noopener noreferrer"
+              >Windows setup guide</a
+            >
+            walks through it.
+          </p>
         </div>
-        <p class="hint">
-          Replace <code>you@lab.org</code> with your email and enter the emailed code.
-          <template v-if="platform === 'windows'"
-            >Use PowerShell and keep this terminal open; background control requires macOS or
-            Linux.</template
-          ><template v-else>The daemon then runs in the background.</template>
-        </p>
+        <template v-else>
+          <p class="hint">
+            Requires Go 1.27.5 and a Lykeion source checkout. Run from its
+            <code>server/</code> directory.
+          </p>
+          <div id="machine-commands" role="tabpanel" aria-labelledby="machine-unix-tab">
+            <MachineCommand command="go build -o lyk ./cmd/lyk" label="Copy build command" />
+            <h3 class="second-step">2. Sign in and start the daemon</h3>
+            <MachineCommand :command="start" label="Copy start commands" />
+          </div>
+          <p class="hint">
+            Replace <code>you@lab.org</code> with your email and enter the emailed code. The daemon
+            then runs in the background.
+          </p>
+        </template>
       </div>
       <div class="connection-status" role="status">
         <span class="health-dot" />{{
@@ -135,9 +145,8 @@ onUnmounted(() => {
         <summary>Can’t open a browser on that computer?</summary>
         <p>
           The commands above use an email code in the terminal, so no browser is needed. Use
-          <code>{{ executable }} daemon status</code> and
-          <code>{{ executable }} daemon logs</code> on macOS or Linux to check a background daemon.
-          On Windows, read the foreground terminal output.
+          <code>./lyk daemon status</code> and <code>./lyk daemon logs</code> on macOS or Linux to
+          check a background daemon.
         </p>
         <p v-if="server.includes('127.0.0.1') || server.includes('localhost')">
           This server address refers to this computer. For a different computer, replace it with the

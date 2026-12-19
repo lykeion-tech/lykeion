@@ -261,6 +261,25 @@ describe('Shared machines', () => {
       t.unmount();
     }
   });
+  it('points Windows to the desktop app instead of a native build', async () => {
+    fetching();
+    const t = await mount(MachinesView, () => ({}), '/', undefined, false);
+    try {
+      await t.click(/^Add a machine$/);
+      await t.click(/^Windows$/);
+      const text = t.text();
+      expect(text).not.toContain('lyk.exe');
+      expect(text).not.toContain('On Windows, read the foreground terminal output');
+      expect(t.button(/^Copy build command$/)).toBeUndefined();
+      const hrefs = t.all().map((n) => n.props.href);
+      expect(hrefs).toContain('https://app.lykeion.tech/download/');
+      expect(hrefs).toContain('https://app.lykeion.tech/docs/windows-setup/');
+      await t.click(/^macOS \/ Linux$/);
+      expect(t.button(/^Copy build command$/)).toBeTruthy();
+    } finally {
+      t.unmount();
+    }
+  });
   it('ends Personal settings with Storage; Updates lives in the sidebar', async () => {
     fetching();
     const t = await mount(SettingsView, () => ({ section: 'storage' }));

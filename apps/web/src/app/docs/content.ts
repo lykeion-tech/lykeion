@@ -660,7 +660,7 @@ Once \`lyk whoami\` shows your Lykeion account, install the [Lykeion CLI skill](
 
 ## Alternative: build from source
 
-The dashboard's Add a machine dialog also offers a source-build path. This alternative requires Go 1.27.5 and a Lykeion source checkout. Run its displayed build command from the checkout's server directory, then follow its login and daemon instructions. The dialog also displays Windows build commands, but a daemon built for Windows itself has no Windows sandbox and can't run agents. On Windows, use the desktop app, which runs the Linux daemon in WSL.
+The dashboard's Add a machine dialog also offers a source-build path. This alternative requires Go 1.27.5 and a Lykeion source checkout. Run its displayed build command from the checkout's server directory, then follow its login and daemon instructions. The dialog has no Windows build: a daemon built for Windows itself has no Windows sandbox and can't run agents. Its Windows tab points Windows users to the desktop app, which runs the Linux daemon in WSL, and to [set up Lykeion on Windows](/docs/windows-setup/).
 
 ## Confirm execution is ready
 
@@ -698,7 +698,7 @@ This guide takes you from download to a PC that can run agents. You don't need t
 
 ## What you need
 
-- Windows 11, or Windows 10 22H2. Windows 10 is expected to work, but we haven't tested it yet.
+- Windows 11, or Windows 10 22H2. Windows 10 22H2 is expected to work, not yet tested.
 - An x64 PC. Windows on ARM isn't supported yet.
 - About 5 GB of free disk space.
 - Administrator rights once, to turn on WSL. On a PC your organization manages, your IT team can do this step for you.
@@ -814,7 +814,23 @@ Lykeion supports these agents. The daemon looks for each one by its command name
 | Antigravity | \`agy\` |
 | Qwen Code | \`qwen\` |
 
-To install one, follow its own Linux instructions in the Lykeion terminal: for example the official [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://developers.openai.com/codex/cli/) guide. Hermes Agent must use its standard installer. Node.js 22 and \`npm\` are already installed. The daemon finds commands in \`~/.local/bin\`, \`/usr/local/bin\` and \`/usr/bin\`. The \`lykeion\` user has no password and can't use \`sudo\`. If an installer needs administrator rights inside Linux, run it as Linux's root user from PowerShell instead, with \`wsl -d Lykeion -u root\`. If the terminal can't find a command you just installed, close the terminal and open it again.
+The \`lykeion\` user has no password and can't use \`sudo\`, so install each agent into your own folder, \`~/.local/bin\`. The daemon looks for commands there first. Node.js 22 and \`npm\` are already installed.
+
+To install Claude Code, run its native installer, which puts \`claude\` in \`~/.local/bin\`:
+
+\`\`\`sh
+curl -fsSL https://claude.ai/install.sh | bash
+\`\`\`
+
+To install Codex, run:
+
+\`\`\`sh
+npm install -g --prefix ~/.local @openai/codex
+\`\`\`
+
+Keep \`--prefix ~/.local\`. A plain \`npm install -g\` tries to install for the whole system, which the \`lykeion\` user isn't allowed to do. If you see "permission denied" or \`EACCES\`, the command tried a system-wide install: run it again with \`--prefix ~/.local\`, or use an installer that writes to your home folder.
+
+For the other agents, follow their own Linux install instructions in the Lykeion terminal, and choose a per-user install. Hermes Agent must use its standard installer. The official [Claude Code](https://code.claude.com/docs/en/setup) and [Codex](https://developers.openai.com/codex/cli/) guides have more detail. If the terminal can't find a command you just installed, close the terminal and open it again.
 
 Then sign in. For Claude Code, run \`claude auth status\` to check, or \`claude auth login\` to sign in. For Codex, run \`codex login status\` to check, or \`codex login\` to sign in. Other agents print their sign-in steps when you run their command.
 
@@ -829,7 +845,7 @@ localhostForwarding=false
 
 Remove the \`localhostForwarding=false\` line, or ask whoever set it, then run \`wsl --shutdown\` in PowerShell and open the Lykeion terminal again. \`wsl --shutdown\` also stops the Lykeion daemon until the app starts it again.
 
-When at least one agent is signed in, the Machines page shows this computer and its agents online. Continue with [connect a machine](/docs/connect-machine/) to confirm it, then [your first study](/docs/quickstart/).
+Once an agent is installed, the Machines page lists it; check that it's signed in. Continue with [connect a machine](/docs/connect-machine/) to confirm it, then [your first study](/docs/quickstart/).
 
 ## Files
 
@@ -916,7 +932,7 @@ Find the message the Machines page shows.
 
 > Lykeion's Linux environment was changed so agents could reach Windows. Set it up again to restore the protection.
 
-Something turned interop or drive mounts back on, for example a change to \`/etc/wsl.conf\`. Lykeion stops running agents until it is fixed. Choose **Set up again**. It rewrites the settings and restarts the environment, and keeps your files and agents.
+Something turned interop back on, or a Windows drive is mounted under \`/mnt\`, for example after a change to \`/etc/wsl.conf\`. Lykeion stops running agents until it is fixed. Choose **Set up again**. It rewrites the settings and restarts the environment, and keeps your files and agents.
 
 ### Windows didn't answer in time
 

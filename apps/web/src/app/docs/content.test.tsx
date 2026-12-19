@@ -65,6 +65,17 @@ describe('Windows setup guide', () => {
     for (const text of strings(copy).filter(text => !Object.values(windowsSetupCopy.states).some(state => state.anchor === text)))
       expect(guide!.markdown, text).toContain(text);
   });
+  it('gives install commands that work without sudo, and plain status lines', () => {
+    for (const text of [
+      'curl -fsSL https://claude.ai/install.sh | bash',
+      'npm install -g --prefix ~/.local @openai/codex',
+      'EACCES',
+      'expected to work, not yet tested',
+      "Once an agent is installed, the Machines page lists it; check that it's signed in.",
+      'a Windows drive is mounted under `/mnt`',
+    ]) expect(guide!.markdown, text).toContain(text);
+    expect(getArticle('connect-machine')!.markdown).toContain('points Windows users to the desktop app');
+  });
   it('no longer calls Windows unsupported on any page', () => {
     for (const article of articles) expect(article.markdown, article.slug).not.toContain('Native Windows agent execution is not supported');
   });

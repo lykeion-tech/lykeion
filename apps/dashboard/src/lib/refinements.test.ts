@@ -187,29 +187,22 @@ describe('embedded Research study cache refresh', () => {
 });
 
 describe('computer setup shell arguments', () => {
-  it.each(['unix', 'windows'] as const)(
-    'quotes an IPv6 origin and strips non-origin input for %s',
-    async (platform) => {
-      const { computerStartCommands } = await import('../features/machines/machines');
-      const commands = computerStartCommands(
-        'http://person:secret@[::1]:8080/path?token=private#fragment',
-        platform,
-      );
-      expect(commands).toContain("login --server 'http://[::1]:8080' --email you@lab.org");
-      expect(commands).not.toMatch(/person|secret|private|fragment|path/);
-    },
-  );
+  it('quotes an IPv6 origin and strips non-origin input', async () => {
+    const { computerStartCommands } = await import('../features/machines/machines');
+    const commands = computerStartCommands(
+      'http://person:secret@[::1]:8080/path?token=private#fragment',
+    );
+    expect(commands).toContain("login --server 'http://[::1]:8080' --email you@lab.org");
+    expect(commands).not.toMatch(/person|secret|private|fragment|path/);
+  });
   it('starts the macOS and Linux command from ./lyk', async () => {
     const { computerStartCommands } = await import('../features/machines/machines');
-    expect(computerStartCommands('http://localhost:8080', 'unix')).toMatch(/^\.\/lyk /m);
+    expect(computerStartCommands('http://localhost:8080')).toMatch(/^\.\/lyk /m);
   });
-  it('escapes apostrophes for each shell without allowing argument injection', async () => {
+  it('escapes apostrophes without allowing argument injection', async () => {
     const { computerStartCommands } = await import('../features/machines/machines');
-    expect(computerStartCommands("https://lab'host.example/path", 'unix')).toContain(
+    expect(computerStartCommands("https://lab'host.example/path")).toContain(
       "'https://lab'\"'\"'host.example'",
-    );
-    expect(computerStartCommands("https://lab'host.example/path", 'windows')).toContain(
-      "'https://lab''host.example'",
     );
   });
 });
