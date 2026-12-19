@@ -143,8 +143,10 @@ export function windowsSigningOptions(platform, input) {
   const required = input.LYK_WIN_SIGN_REQUIRED === '1';
   if (!required && keys.every((key) => !input[key])) return undefined;
   if (platform !== 'win32') throw new Error('Windows signing applies only to a win32 build');
-  if (keys.some((key) => typeof input[key] !== 'string' || !input[key]))
+  if (keys.every((key) => !input[key]))
     throw new Error(`Windows signing is required: set ${keys.join(', ')}`);
+  if (keys.some((key) => typeof input[key] !== 'string' || !input[key]))
+    throw new Error(`Windows signing is partly configured: set all of ${keys.join(', ')}`);
   if (azureCredentials.some((key) => !input[key]))
     throw new Error(`Windows signing needs ${azureCredentials.join(', ')}`);
   let endpoint;

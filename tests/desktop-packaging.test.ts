@@ -260,6 +260,9 @@ describe('desktop release packaging', () => {
     });
 
     it('rejects partial, malformed or misplaced settings without echoing them', () => {
+      expect(() =>
+        windowsSigningOptions('win32', { LYK_WIN_SIGN_ENDPOINT: settings.LYK_WIN_SIGN_ENDPOINT }),
+      ).toThrow('Windows signing is partly configured');
       const { AZURE_CLIENT_SECRET: _secret, ...noSecret } = settings;
       for (const env of [
         { ...settings, LYK_WIN_SIGN_PUBLISHER: '' },
@@ -661,7 +664,7 @@ describe('desktop release packaging', () => {
       // On Windows, asar lists entries with backslashes.
       const windowsAsar = {
         ...asar,
-        listPackage: (file: string) => asar.listPackage(file).map((entry) => entry.replaceAll('/', '\\')),
+        listPackage: (...args: Parameters<typeof asar.listPackage>) => asar.listPackage(...args).map((entry) => entry.replaceAll('/', '\\')),
       };
       expect(() => verifyArchive(archive, expected, 'https://app.lykeion.tech', windowsAsar)).not.toThrow();
       writeFileSync(path.join(root, 'apps/desktop/out/electron-updater.cjs'), 'tampered');
