@@ -357,7 +357,14 @@ function main() {
       { cwd: source, env },
     );
     const asar = createRequire(path.join(source, 'package.json'))('@electron/asar');
-    run('npm', ['run', 'build'], { cwd: source, env: { ...env, LYK_API_URL: hostedOrigin } });
+    // Windows has only npm.cmd, which Node starts only through a shell; the
+    // arguments are fixed, so the shell sees no outside input.
+    const win = process.platform === 'win32';
+    run(win ? 'npm.cmd' : 'npm', ['run', 'build'], {
+      cwd: source,
+      env: { ...env, LYK_API_URL: hostedOrigin },
+      shell: win,
+    });
     run('node', ['scripts/desktop-dev.mjs', '--build-only'], {
       cwd: source,
       env: {
