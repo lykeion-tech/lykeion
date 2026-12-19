@@ -278,7 +278,8 @@ export function extractTrackedSnapshot(repo, destination) {
   const tarball = path.join(path.dirname(destination), `${path.basename(destination)}.tar`);
   try {
     run('git', ['-C', repo, 'archive', '--format=tar', `--output=${tarball}`, 'HEAD']);
-    run('tar', ['-xf', tarball, '-C', destination]);
+    // Relative: GNU tar, which Git for Windows puts on PATH, reads `C:` as a remote host.
+    run('tar', ['-xf', path.relative(destination, tarball)], { cwd: destination });
   } finally {
     rmSync(tarball, { force: true });
   }
@@ -362,6 +363,14 @@ function run(command, args, options = {}) {
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} exited with status ${result.status}`);
   return result.stdout?.toString().trim();
+}
+
+// Windows has only npm.cmd, which Node starts only through a shell that would
+// split paths with spaces; Node runs npm's own script there instead.
+function npm(args, options) {
+  if (process.platform !== 'win32') return run('npm', args, options);
+  const cli = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+  return run(process.execPath, [cli, ...args], options);
 }
 
 function revision() {
@@ -459,8 +468,7 @@ function main() {
     const globalConfig = path.join(temp, 'npm-global-config');
     writeFileSync(userConfig, '');
     writeFileSync(globalConfig, '');
-    run(
-      'npm',
+    npm(
       [
         'ci',
         '--ignore-scripts',
@@ -472,14 +480,7 @@ function main() {
       { cwd: source, env },
     );
     const asar = createRequire(path.join(source, 'package.json'))('@electron/asar');
-    // Windows has only npm.cmd, which Node starts only through a shell; the
-    // arguments are fixed, so the shell sees no outside input.
-    const win = process.platform === 'win32';
-    run(win ? 'npm.cmd' : 'npm', ['run', 'build'], {
-      cwd: source,
-      env: { ...env, LYK_API_URL: hostedOrigin },
-      shell: win,
-    });
+    npm(['run', 'build'], { cwd: source, env: { ...env, LYK_API_URL: hostedOrigin } });
     run('node', ['scripts/desktop-dev.mjs', '--build-only'], {
       cwd: source,
       env: {
