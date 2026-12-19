@@ -160,7 +160,8 @@ describe('Windows setup', () => {
         'Set up again',
         'protection',
       );
-      expect(t.ready).toHaveBeenLastCalledWith(false);
+      // Never ready on the way: the tools would flash before the warning.
+      expect(t.ready).not.toHaveBeenCalledWith(true);
       await t.click();
       expect(t.wsl.setup).toHaveBeenCalledOnce();
     },
@@ -304,7 +305,7 @@ describe('provider sign-in on Windows', () => {
     return root;
   }
   it('points to the Lykeion terminal and opens it', () => {
-    const openTerminal = vi.fn(async () => {});
+    const openTerminal = vi.fn(() => Promise.reject(new Error('no wsl.exe')));
     vi.stubGlobal('window', { lykeionDesktop: { platform: 'win32', wsl: { openTerminal } } });
     const root = check();
     expect(textOf(root)).toContain('Run these in the Lykeion terminal');

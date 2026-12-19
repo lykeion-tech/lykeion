@@ -27,7 +27,8 @@ export interface DaemonHost {
   execute(file: string, args: string[], options: CommandOptions): Promise<string>;
   afterStart?(cli: string, env: Record<string, string>): void;
   revealPath(linux: string): string;
-  // absent is true when the place the daemon lives in does not exist or cannot
+  // absent is true only when the place the daemon lives in, and the token
+  // kept there, no longer exists, so no daemon can be running there.
   // run, so no daemon is running there.
   absent?(): Promise<boolean>;
 }
@@ -222,6 +223,6 @@ export function wslHost(
     },
     afterStart: (cli, env) => distro.spawnHold(cli, { ...identity, ...env }),
     revealPath: linuxToUnc,
-    absent: async () => !['ready', 'stale-distro'].includes(await distro.state()),
+    absent: async () => (await distro.state()) === 'no-distro',
   };
 }

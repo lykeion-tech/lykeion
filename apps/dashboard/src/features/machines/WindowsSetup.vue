@@ -45,15 +45,14 @@ async function check() {
     ready.value = false;
     return;
   }
-  ready.value = true;
   // Only the daemon can tell that the distro lost its protection. It may not
   // be able to answer yet; its own status reports that.
   const found = await daemon?.refreshPrerequisites().catch(() => null);
-  if (own !== visit || !found?.cliAvailable) return;
-  if (found.sandboxIssue === 'wsl_interop' || found.sandboxIssue === 'wsl_automount') {
-    view.value = 'unprotected';
-    ready.value = false;
-  }
+  if (own !== visit) return;
+  // Ready only once the daemon's answer is in, so the tools never flash first.
+  const issue = found?.cliAvailable ? found.sandboxIssue : undefined;
+  if (issue === 'wsl_interop' || issue === 'wsl_automount') view.value = 'unprotected';
+  else ready.value = true;
 }
 
 // Setup restarts Linux, which stops a running daemon. On a new PC the account

@@ -259,12 +259,16 @@ describe('desktop daemon manager on Windows', () => {
   });
 
   it('logs out when the distro is not there, but not when it only fails to answer', async () => {
-    for (const [absent, outcome] of [
-      [true, 'resolves'],
-      [false, 'rejects'],
+    // Only a distro that is gone has no token left in it; with WSL or
+    // virtualization off the distro, and the token, may still be on disk.
+    for (const [state, outcome] of [
+      ['no-distro', 'resolves'],
+      ['ready', 'rejects'],
+      ['no-virtualization', 'rejects'],
+      ['no-wsl', 'rejects'],
+      ['wsl1-only', 'rejects'],
     ] as const) {
       const f = await fixture();
-      const state = absent ? 'no-distro' : 'ready';
       Object.assign(f.distro, {
         state: async () => state,
         readPrivate: () => Promise.reject(new Error('Invalid private desktop file')),
@@ -276,6 +280,18 @@ describe('desktop daemon manager on Windows', () => {
         });
       else await expect(f.manager.clearSession()).rejects.toThrow();
     }
+  });
+
+  it('quit reports a failed stop while virtualization is off', async () => {
+    const f = await fixture();
+    await f.manager.configureSession(session);
+    await f.manager.setPreferences({ autoStart: true, autoStop: true });
+    Object.assign(f.distro, {
+      state: async () => 'no-virtualization',
+      readPrivate: () => Promise.reject(new Error('Invalid private desktop file')),
+      privateDir: () => Promise.reject(new Error('Lykeion Linux command failed')),
+    });
+    await expect(f.manager.beforeQuit()).rejects.toThrow();
   });
 
   it('quits with auto-stop on when the distro is not there', async () => {

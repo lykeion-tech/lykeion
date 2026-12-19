@@ -20,6 +20,8 @@ const providers = [
 ] as const;
 // On Windows the tools live in the Lykeion Linux environment, not in PowerShell.
 const wsl = typeof window !== 'undefined' ? window.lykeionDesktop?.wsl : undefined;
+// The terminal is a separate window; a failure to open it shows nothing here.
+const openTerminal = () => void wsl?.openTerminal().catch(() => {});
 </script>
 <template>
   <p v-if="!hideIntro">
@@ -37,7 +39,7 @@ const wsl = typeof window !== 'undefined' ? window.lykeionDesktop?.wsl : undefin
     <template v-if="wsl">
       <p class="sign-in-title">{{ windowsSetupCopy.terminal.title }}</p>
       <p>
-        <button type="button" class="button" @click="wsl.openTerminal()">
+        <button type="button" class="button" @click="openTerminal">
           {{ windowsSetupCopy.terminal.open }}
         </button>
       </p>
