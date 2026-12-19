@@ -132,6 +132,14 @@ export function safeBuildEnvironment(input) {
     'GOPATH',
     'SYSTEMROOT',
     'WINDIR',
+    // Windows: Go's cache and home, temp folders, and what npm.cmd needs.
+    'LOCALAPPDATA',
+    'APPDATA',
+    'USERPROFILE',
+    'TEMP',
+    'TMP',
+    'COMSPEC',
+    'PATHEXT',
   ]) {
     if (input[key]) env[key] = input[key];
   }

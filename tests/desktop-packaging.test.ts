@@ -327,6 +327,14 @@ describe('desktop release packaging', () => {
         NODE_OPTIONS: '--require evil',
       });
       expect(env.PATH).toBe('/bin');
+      expect(env.LOCALAPPDATA).toBeUndefined();
+      const win = safeBuildEnvironment({
+        Path: 'C:\\Windows',
+        LOCALAPPDATA: 'C:\\L',
+        USERPROFILE: 'C:\\U',
+        COMSPEC: 'cmd.exe',
+      });
+      expect([win.LOCALAPPDATA, win.USERPROFILE, win.COMSPEC]).toEqual(['C:\\L', 'C:\\U', 'cmd.exe']);
       expect(env.VITE_SECRET).toBeUndefined();
       expect(env.NODE_OPTIONS).toBeUndefined();
     } finally {
