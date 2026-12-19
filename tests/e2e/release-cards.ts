@@ -12,6 +12,6 @@ const cards: Record<string, string[]> = {
   '0.2.6': ['Plans for your lab', 'Jev in the Lab plan'],
   '0.2.7': ['Plugins for your research apps', 'Manage billing in Settings'],
   '0.2.8': ['Share a chat', 'Findings first'],
-  '0.2.9': ['See what fills your disk', 'Updates in the sidebar', 'Times in chats'],
+  '0.2.9': ['Performance improvements and UI refinements'],
 };
 export const releaseCards = cards[version];
