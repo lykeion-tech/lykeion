@@ -9,12 +9,10 @@ on:
       ref:
         description: Branch, tag or commit to build
         required: true
-      allow_unsigned:
-        description: Build without signing to test packaging. The signature check still fails the job, so nothing is uploaded.
-        type: boolean
-        default: false
   push:
     tags: ['v*']
+    # TEMPORARY: unsigned packaging test until Azure signing is set up.
+    branches: [feat/windows-desktop]
 
 permissions:
   contents: read
@@ -29,6 +27,8 @@ jobs:
     timeout-minutes: 60
     env:
       GOMAXPROCS: '2'
+      # TEMPORARY: only a push to this branch builds unsigned; a tag never does.
+      LYK_WIN_ALLOW_UNSIGNED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/windows-desktop' && '1' || '' }}
     steps:
       # The WSL setup scripts and embedded bytes must keep their committed line endings.
       - run: git config --global core.autocrlf false
@@ -48,8 +48,8 @@ jobs:
       - name: Package and sign
         shell: bash
         env:
-          # A tag build or an ordinary dispatch fails before building when signing is not configured.
-          LYK_WIN_SIGN_REQUIRED: ${{ inputs.allow_unsigned && '0' || '1' }}
+          # A build fails before it starts when signing is not configured.
+          LYK_WIN_SIGN_REQUIRED: ${{ env.LYK_WIN_ALLOW_UNSIGNED == '1' && '0' || '1' }}
           LYK_WIN_SIGN_ENDPOINT: ${{ vars.WIN_SIGN_ENDPOINT }}
           LYK_WIN_SIGN_ACCOUNT: ${{ vars.WIN_SIGN_ACCOUNT }}
           LYK_WIN_SIGN_PROFILE: ${{ vars.WIN_SIGN_PROFILE }}
@@ -59,7 +59,7 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: npm run desktop:package -- win32 x64
       - name: Check every signature
-        id: release
+        if: env.LYK_WIN_ALLOW_UNSIGNED != '1'
         env:
           PUBLISHER: ${{ vars.WIN_SIGN_PUBLISHER }}
         run: |
@@ -86,13 +86,23 @@ jobs:
             }
           }
           if ($bad) { throw "$bad of $($files.Count) files are not validly signed by the publisher" }
+      - name: Record the SHA-256
+        id: release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $commit = git rev-parse HEAD
+          $dir = "dist/desktop-release/$commit/win32-x64"
+          $installer = @(Get-ChildItem -LiteralPath (Join-Path $PWD $dir) -Filter 'Lykeion-Setup-*.exe' -File)
+          if ($installer.Count -ne 1) { throw "Expected one installer, found $($installer.Count)" }
+          $installer = $installer[0]
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText("$($installer.FullName).sha256", "$hash  $($installer.Name)`n")
-          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Windows installer`n`n``$($installer.Name)```n`nSHA-256: ``$hash``"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Windows installer`n`n``$($installer.Name)```n`nSHA-256: ``$hash```n`nSize: $($installer.Length) bytes"
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "dir=$dir", "installer=$($installer.Name)", "commit=$commit"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lykeion-windows-x64-${{ steps.release.outputs.commit }}
+          # TEMPORARY: marks an unsigned test build.
+          name: lykeion-windows-x64-${{ steps.release.outputs.commit }}${{ env.LYK_WIN_ALLOW_UNSIGNED == '1' && '-UNSIGNED' || '' }}
           if-no-files-found: error
           path: |
             ${{ steps.release.outputs.dir }}/${{ steps.release.outputs.installer }}

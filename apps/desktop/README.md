@@ -98,6 +98,7 @@ validly signed by `WIN_SIGN_PUBLISHER`, and fails otherwise. It writes the
 installer's SHA-256 to `Lykeion-Setup-<version>.exe.sha256` and the job
 summary, and uploads the installer, its `.blockmap`, `latest.yml` and the
 `.sha256` file as a workflow artifact. It publishes nothing: attach those files
-to the GitHub release and put the SHA-256 in the release notes. To test
-packaging without signing settings, run it with `-f allow_unsigned=true`; the
-signature check then fails the job and nothing is uploaded.
+to the GitHub release and put the SHA-256 in the release notes. The workflow
+has no unsigned path. Locally, `LYK_WIN_ALLOW_UNSIGNED=1` builds unsigned even
+when some signing settings are present; the script refuses it together with
+`LYK_WIN_SIGN_REQUIRED=1`.

@@ -141,6 +141,10 @@ const azureCredentials = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SE
 export function windowsSigningOptions(platform, input) {
   const keys = Object.values(windowsSigningSettings);
   const required = input.LYK_WIN_SIGN_REQUIRED === '1';
+  if (input.LYK_WIN_ALLOW_UNSIGNED === '1') {
+    if (required) throw new Error('Windows signing is required; refusing LYK_WIN_ALLOW_UNSIGNED');
+    return undefined;
+  }
   if (!required && keys.every((key) => !input[key])) return undefined;
   if (platform !== 'win32') throw new Error('Windows signing applies only to a win32 build');
   if (keys.every((key) => !input[key]))

@@ -259,6 +259,35 @@ describe('desktop release packaging', () => {
       ).toEqual(signing);
     });
 
+    it('builds unsigned only when explicitly allowed, never when signing is required', () => {
+      const partial = { LYK_WIN_SIGN_ENDPOINT: settings.LYK_WIN_SIGN_ENDPOINT };
+      expect(windowsSigningOptions('win32', { ...partial, LYK_WIN_ALLOW_UNSIGNED: '1' })).toBeUndefined();
+      expect(windowsSigningOptions('win32', { ...settings, LYK_WIN_ALLOW_UNSIGNED: '1' })).toBeUndefined();
+      for (const env of [
+        { LYK_WIN_ALLOW_UNSIGNED: '1', LYK_WIN_SIGN_REQUIRED: '1' },
+        { ...settings, LYK_WIN_ALLOW_UNSIGNED: '1', LYK_WIN_SIGN_REQUIRED: '1' },
+      ])
+        expect(() => windowsSigningOptions('win32', env)).toThrow('Windows signing is required');
+      expect(() => windowsSigningOptions('win32', partial)).toThrow('partly configured');
+    });
+
+    it('lets no tag run of the release workflow build unsigned', () => {
+      const workflow = readFileSync(path.resolve('.github/workflows/windows-release.yml'), 'utf8');
+      expect(workflow).toMatch(/push:\n {4}tags: \['v\*'\]/);
+      const values = (name: string) =>
+        [...workflow.matchAll(new RegExp(`^\\s+${name}: (.+)$`, 'gm'))].map((match) => match[1]);
+      // Signing is required unless the unsigned mode is on, and that mode needs a branch push.
+      expect(values('LYK_WIN_SIGN_REQUIRED')).toHaveLength(1);
+      expect(["'1'", "${{ env.LYK_WIN_ALLOW_UNSIGNED == '1' && '0' || '1' }}"]).toContain(
+        values('LYK_WIN_SIGN_REQUIRED')[0],
+      );
+      for (const value of values('LYK_WIN_ALLOW_UNSIGNED'))
+        expect(value).toMatch(
+          /^\$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/[^']+' && '1' \|\| '' \}\}$/,
+        );
+      expect(workflow).not.toContain('allow_unsigned');
+    });
+
     it('rejects partial, malformed or misplaced settings without echoing them', () => {
       expect(() =>
         windowsSigningOptions('win32', { LYK_WIN_SIGN_ENDPOINT: settings.LYK_WIN_SIGN_ENDPOINT }),
