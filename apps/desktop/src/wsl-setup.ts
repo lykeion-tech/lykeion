@@ -50,8 +50,10 @@ async function download(fetcher: typeof fetch, file: string, stallMs: number) {
   try {
     watch();
     let res = await fetcher(ROOTFS.url, { signal: abort.signal }).catch(() => null);
-    if (res?.status === 404)
+    if (res?.status === 404) {
+      watch();
       res = await fetcher(ROOTFS.fallbackUrl, { signal: abort.signal }).catch(() => null);
+    }
     if (!res?.ok || !res.body) throw new Error(NOT_DOWNLOADED);
     const hash = createHash('sha256');
     let bytes = 0;
