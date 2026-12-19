@@ -166,6 +166,33 @@ const notFound = utf16(
 );
 const probe = (args: string[]) => args.join(' ').includes('HypervisorPresent');
 
+describe('WslDistro.missing', () => {
+  const enter = (args: string[]) => args.join(' ') === `-d ${DISTRO} --exec true`;
+  it('is true only on WSL_E_DISTRO_NOT_FOUND from entering the distro', async () => {
+    const { exec, calls } = fake([[enter, { code: 1, stdout: notFound }]]);
+    expect(await new WslDistro(exec).missing()).toBe(true);
+    expect(calls.map((call) => call.args)).toEqual([['-d', DISTRO, '--exec', 'true']]);
+  });
+  it('is false when --list fails but the distro is there', async () => {
+    const { exec } = fake([
+      [has('--list'), { code: 1, stdout: '' }],
+      [enter, { code: 0, stdout: '' }],
+    ]);
+    expect(await new WslDistro(exec).missing()).toBe(false);
+  });
+  it('is false on any other failure', async () => {
+    for (const reply of [
+      { code: 1, stdout: utf16('Errore imprevisto.\r\nCodice errore: Wsl/Service/E_UNEXPECTED\r\n') },
+      { code: 1, stdout: '' },
+      Object.assign(new Error('WSL did not respond'), { code: 'ETIMEDOUT' }),
+      Object.assign(new Error('spawn'), { code: 'ENOENT' }),
+    ]) {
+      const { exec } = fake([[enter, reply]]);
+      expect(await new WslDistro(exec).missing()).toBe(false);
+    }
+  });
+});
+
 describe('WslDistro.state on captured Windows output', () => {
   for (const code of [0, 1]) {
     it(`no-virtualization when --status exits ${code} and no hypervisor is present`, async () => {

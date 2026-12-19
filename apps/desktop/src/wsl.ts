@@ -196,6 +196,13 @@ export class WslDistro {
       : 'stale-distro';
   }
 
+  // missing is true only on wsl.exe's untranslated proof that the distro is
+  // gone; a timeout, a missing wsl.exe or any other failure is not proof.
+  async missing(): Promise<boolean> {
+    const result = await this.wsl(['-d', DISTRO, '--exec', 'true']).catch(() => null);
+    return !!result && result.code !== 0 && /WSL_E_DISTRO_NOT_FOUND/.test(output(result));
+  }
+
   // hypervisorAbsent is true only when Windows answers False; a failed probe
   // keeps the caller's answer.
   private async hypervisorAbsent(): Promise<boolean> {

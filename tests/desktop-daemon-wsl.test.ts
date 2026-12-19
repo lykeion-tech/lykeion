@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { DaemonManager, desktopDaemonOptions } from '../apps/desktop/src/daemon-manager.js';
 import { wslHost } from '../apps/desktop/src/daemon-host.js';
-import type { WslState } from '../apps/desktop/src/wsl.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -71,8 +70,8 @@ function fakeDistro(prerequisites = '{"sandbox":true,"claude":true,"codex":false
       files.set(file, data);
     },
     async privateDir() {},
-    async state(): Promise<WslState> {
-      return 'ready';
+    async missing() {
+      return false;
     },
     async exists(file: string) {
       return files.has(file);
@@ -259,18 +258,15 @@ describe('desktop daemon manager on Windows', () => {
   });
 
   it('logs out when the distro is not there, but not when it only fails to answer', async () => {
-    // Only a distro that is gone has no token left in it; with WSL or
-    // virtualization off the distro, and the token, may still be on disk.
-    for (const [state, outcome] of [
-      ['no-distro', 'resolves'],
-      ['ready', 'rejects'],
-      ['no-virtualization', 'rejects'],
-      ['no-wsl', 'rejects'],
-      ['wsl1-only', 'rejects'],
+    // Only a distro that is gone has no token left in it; a WSL that fails
+    // to answer may still have the distro, and the token, on disk.
+    for (const [missing, outcome] of [
+      [true, 'resolves'],
+      [false, 'rejects'],
     ] as const) {
       const f = await fixture();
       Object.assign(f.distro, {
-        state: async () => state,
+        missing: async () => missing,
         readPrivate: () => Promise.reject(new Error('Invalid private desktop file')),
         privateDir: () => Promise.reject(new Error('Lykeion Linux command failed')),
       });
@@ -287,7 +283,7 @@ describe('desktop daemon manager on Windows', () => {
     await f.manager.configureSession(session);
     await f.manager.setPreferences({ autoStart: true, autoStop: true });
     Object.assign(f.distro, {
-      state: async () => 'no-virtualization',
+      missing: async () => false,
       readPrivate: () => Promise.reject(new Error('Invalid private desktop file')),
       privateDir: () => Promise.reject(new Error('Lykeion Linux command failed')),
     });
@@ -299,7 +295,7 @@ describe('desktop daemon manager on Windows', () => {
     await f.manager.configureSession(session);
     await f.manager.setPreferences({ autoStart: true, autoStop: true });
     Object.assign(f.distro, {
-      state: async () => 'no-distro',
+      missing: async () => true,
       readPrivate: () => Promise.reject(new Error('Invalid private desktop file')),
       privateDir: () => Promise.reject(new Error('Lykeion Linux command failed')),
     });

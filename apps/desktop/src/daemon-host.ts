@@ -148,7 +148,7 @@ const environmentKey = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export function wslHost(
   distro: Pick<
     WslDistro,
-    'run' | 'readPrivate' | 'writePrivate' | 'privateDir' | 'exists' | 'spawnHold' | 'state'
+    'run' | 'readPrivate' | 'writePrivate' | 'privateDir' | 'exists' | 'spawnHold' | 'missing'
   >,
   uid: number,
 ): DaemonHost {
@@ -222,6 +222,6 @@ export function wslHost(
     },
     afterStart: (cli, env) => distro.spawnHold(cli, { ...identity, ...env }),
     revealPath: linuxToUnc,
-    absent: async () => (await distro.state()) === 'no-distro',
+    absent: () => distro.missing(),
   };
 }
