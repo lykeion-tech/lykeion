@@ -373,7 +373,8 @@ void app.whenReady().then(async () => {
     cliAvailable: packagedCLI,
     runtime: daemonRuntime,
     revision: daemonRevision,
-    // setup.sh creates the distro's first regular user, which gets uid 1000.
+    // 1000 only names the daemon's folder, which is always passed as
+    // LYK_DAEMON_HOME; it need not be the lykeion user's real uid.
     // It only names the workspace folder, which the daemon is always told.
     host: distro && wslHost(distro, 1000),
     authorizeBrowser: app.isPackaged

@@ -30,4 +30,7 @@ appendWindowsPath=false
 enabled=false
 CONF
 
+# Ubuntu's first-run prompt would take over the Lykeion terminal.
+rm -f /etc/wsl-distribution.conf
+
 echo 1 > /etc/lykeion-setup

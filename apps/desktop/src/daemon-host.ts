@@ -29,7 +29,6 @@ export interface DaemonHost {
   revealPath(linux: string): string;
   // absent is true only when the place the daemon lives in, and the token
   // kept there, no longer exists, so no daemon can be running there.
-  // run, so no daemon is running there.
   absent?(): Promise<boolean>;
 }
 

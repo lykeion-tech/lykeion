@@ -30,14 +30,6 @@ func CheckWSL() error {
 	if !inWSL(string(rel)) {
 		return nil
 	}
-	interop := ""
-	for _, name := range []string{"WSLInterop", "WSLInterop-late"} {
-		s, err := os.ReadFile("/proc/sys/fs/binfmt_misc/" + name)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%w: %v", ErrWSLInterop, err)
-		}
-		interop += string(s) + "\n\n"
-	}
 	mounts, err := os.ReadFile("/proc/mounts")
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrWSLAutomount, err)
@@ -46,23 +38,20 @@ func CheckWSL() error {
 	if err != nil {
 		return fmt.Errorf("%w: /etc/wsl.conf: %v", ErrWSLInterop, err)
 	}
-	return checkWSL(string(rel), interop, string(mounts), string(conf))
+	return checkWSL(string(rel), string(mounts), string(conf))
 }
 
 func inWSL(osrelease string) bool {
 	return strings.Contains(strings.ToLower(osrelease), "microsoft")
 }
 
-// checkWSL takes file contents; interop is the WSLInterop files joined by
-// blank lines. wsl.conf must switch interop and automount off.
-func checkWSL(osrelease, interop, mounts, wslConf string) error {
+// checkWSL takes file contents. wsl.conf must switch interop and automount
+// off. The binfmt WSLInterop entry is not consulted: WSL keeps it "enabled"
+// even with interop off, and interop=false alone stops Windows programs from
+// starting (checked on a real PC, WSL 2 with kernel 6.18).
+func checkWSL(osrelease, mounts, wslConf string) error {
 	if !inWSL(osrelease) {
 		return nil
-	}
-	for _, f := range strings.Split(interop, "\n\n") {
-		if strings.TrimSpace(strings.SplitN(strings.TrimSpace(f), "\n", 2)[0]) == "enabled" {
-			return ErrWSLInterop
-		}
 	}
 	for _, line := range strings.Split(mounts, "\n") {
 		f := strings.Fields(line)
