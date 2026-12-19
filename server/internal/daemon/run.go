@@ -127,8 +127,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		return nil
 	}
 	if err := checkWSL(); err != nil {
-		if errors.Is(err, sandbox.ErrWSLInterop) {
-			err = errors.New("Windows interop is on in the Lykeion Linux environment, so agents could leave the sandbox. Run setup again from the Machines page.")
+		// Also reaches people running the Linux CLI in their own WSL distro.
+		if errors.Is(err, sandbox.ErrWSLInterop) || errors.Is(err, sandbox.ErrWSLAutomount) {
+			err = errors.New("Windows interop or drive mounts are on in this WSL distro, so agents could leave the sandbox. In the Lykeion app, run setup again from the Machines page; elsewhere, turn off [interop] and [automount] in /etc/wsl.conf.")
 		}
 		fail(err)
 		return nil

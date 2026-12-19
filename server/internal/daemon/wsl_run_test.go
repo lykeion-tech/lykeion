@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -31,13 +32,16 @@ func wslRunReport(t *testing.T, guest bool) (called bool, report Report) {
 	return called, report
 }
 
-func TestRunRefusedWhenWSLInteropEnabled(t *testing.T) {
-	old := checkWSL
-	checkWSL = func() error { return sandbox.ErrWSLInterop }
-	defer func() { checkWSL = old }()
-	called, report := wslRunReport(t, false)
-	if called || report.Kind != "fail" || report.Error != "Windows interop is on in the Lykeion Linux environment, so agents could leave the sandbox. Run setup again from the Machines page." {
-		t.Fatalf("called=%t report=%+v", called, report)
+func TestRunRefusedWhenWSLInteropOrAutomountEnabled(t *testing.T) {
+	const want = "Windows interop or drive mounts are on in this WSL distro, so agents could leave the sandbox. In the Lykeion app, run setup again from the Machines page; elsewhere, turn off [interop] and [automount] in /etc/wsl.conf."
+	for _, refusal := range []error{sandbox.ErrWSLInterop, fmt.Errorf("%w: /proc/mounts: denied", sandbox.ErrWSLAutomount)} {
+		old := checkWSL
+		checkWSL = func() error { return refusal }
+		called, report := wslRunReport(t, false)
+		checkWSL = old
+		if called || report.Kind != "fail" || report.Error != want {
+			t.Fatalf("%v: called=%t report=%+v", refusal, called, report)
+		}
 	}
 }
 

@@ -4,6 +4,8 @@ package sandbox
 
 import (
 	"errors"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -57,5 +59,16 @@ func TestCheckWSLConf(t *testing.T) {
 		if err := checkWSL(wslRelease, "", tt.conf); !errors.Is(err, tt.want) || (tt.want == nil) != (err == nil) {
 			t.Errorf("%s: got %v want %v", tt.name, err, tt.want)
 		}
+	}
+}
+
+// The release comes from uname(2), so a host that hides /proc/sys is not refused.
+func TestKernelReleaseFromUname(t *testing.T) {
+	rel := kernelRelease()
+	if rel == "" {
+		t.Fatal("empty kernel release")
+	}
+	if b, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil && strings.TrimSpace(string(b)) != rel {
+		t.Fatalf("uname %q, osrelease %q", rel, b)
 	}
 }

@@ -3,31 +3,31 @@
 package sandbox
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
-// InWSL reports whether this Linux kernel is the WSL2 one.
-func InWSL() bool {
-	b, _ := os.ReadFile("/proc/sys/kernel/osrelease")
-	return inWSL(string(b))
+// kernelRelease comes from uname(2), which works where /proc/sys is hidden.
+func kernelRelease() string {
+	var u unix.Utsname
+	if unix.Uname(&u) != nil {
+		return ""
+	}
+	return unix.ByteSliceToString(u.Release[:])
 }
+
+// InWSL reports whether this Linux kernel is the WSL2 one.
+func InWSL() bool { return inWSL(kernelRelease()) }
 
 // CheckWSL returns nil outside WSL; inside, it refuses a distro where Windows
 // interop or drive mounts could let an agent leave the sandbox. A file that
-// cannot be read for a reason other than absence refuses too.
+// cannot be read refuses too.
 func CheckWSL() error {
-	rel, err := os.ReadFile("/proc/sys/kernel/osrelease")
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("%w: cannot tell whether this is WSL: %v", ErrWSLInterop, err)
-	}
-	if !inWSL(string(rel)) {
+	rel := kernelRelease()
+	if !inWSL(rel) {
 		return nil
 	}
 	mounts, err := os.ReadFile("/proc/mounts")
@@ -38,7 +38,7 @@ func CheckWSL() error {
 	if err != nil {
 		return fmt.Errorf("%w: /etc/wsl.conf: %v", ErrWSLInterop, err)
 	}
-	return checkWSL(string(rel), string(mounts), string(conf))
+	return checkWSL(rel, string(mounts), string(conf))
 }
 
 func inWSL(osrelease string) bool {

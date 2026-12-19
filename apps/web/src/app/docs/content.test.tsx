@@ -73,6 +73,8 @@ describe('Windows setup guide', () => {
       'expected to work, not yet tested',
       "Once an agent is installed, the Machines page lists it; check that it's signed in.",
       'a Windows drive is mounted under `/mnt`',
+      'Windows interop or drive mounts are on in this WSL distro, so agents could leave the sandbox. In the Lykeion app, run setup again from the Machines page; elsewhere, turn off [interop] and [automount] in /etc/wsl.conf.',
+      'The same refusal applies to the Linux `lyk` CLI in any other WSL distribution',
     ]) expect(guide!.markdown, text).toContain(text);
     expect(getArticle('connect-machine')!.markdown).toContain('points Windows users to the desktop app');
   });

@@ -917,6 +917,8 @@ enabled=false
 
 With interop off, nothing in the distribution can start a Windows program. With automount off, Windows drives are not mounted under \`/mnt\`. Setup also removes Ubuntu's first-run prompt (\`/etc/wsl-distribution.conf\`). The daemon refuses to run agents when \`/etc/wsl.conf\` doesn't turn interop and automount off, or when a Windows drive is mounted under \`/mnt\`. The app passes no Windows environment variables into the distribution. Agents run in the same bubblewrap sandbox as on Linux. A Windows PC runs only its owner's agents: runs that other people share to it are refused.
 
+The same refusal applies to the Linux \`lyk\` CLI in any other WSL distribution: set \`enabled=false\` under \`[interop]\` and \`[automount]\` in its \`/etc/wsl.conf\`, then run \`wsl --terminate <distribution>\` so the change takes effect.
+
 **Signing.** The installer is unsigned for now. Verify a download against the SHA-256 in the GitHub release notes with \`Get-FileHash -Algorithm SHA256\`, as shown in [Unsigned](#unsigned).
 
 **Remove everything.**
@@ -989,8 +991,7 @@ Closing the app leaves the daemon running, unless **Auto-stop on quit** is on. F
 ### My run didn't start
 
 - Check that this computer and the agent you chose are online on the Machines page, and that the agent is signed in. See [Agent sign-in](#agent-sign-in).
-- "Windows interop is on in the Lykeion Linux environment, so agents could leave the sandbox. Run setup again from the Machines page." means the protection is off: see [Protection](#protection).
-- "WSL Windows drives are mounted" means a Windows drive is mounted inside Lykeion's Linux. Choose **Set up again** on the Machines page.
+- "Windows interop or drive mounts are on in this WSL distro, so agents could leave the sandbox. In the Lykeion app, run setup again from the Machines page; elsewhere, turn off [interop] and [automount] in /etc/wsl.conf." means the protection is off: see [Protection](#protection).
 - "shared runs are unavailable on Windows" means someone else tried to run work on your PC. A Windows PC runs only its owner's agents. They need a Linux machine of their own or a shared Linux machine.
 
 For problems that aren't about Windows, see [runs](/docs/runs/) and [troubleshooting](/docs/troubleshooting/).
