@@ -19,6 +19,9 @@ import { createRequire } from 'node:module';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function desktopTarget(platform, arch) {
+  // Windows runs the bundled Linux daemon inside WSL2, so it ships linux/amd64.
+  if (platform === 'win32' && arch === 'x64')
+    return { goos: 'linux', goarch: 'amd64', builder: ['--win', '--x64'] };
   if (!['darwin', 'linux'].includes(platform) || !['x64', 'arm64'].includes(arch))
     throw new Error('Unsupported desktop target');
   return {
@@ -423,7 +426,9 @@ function main() {
     const unpacked =
       platform === 'darwin'
         ? `mac${arch === 'arm64' ? '-arm64' : ''}/Lykeion.app/Contents/Resources`
-        : `linux${arch === 'arm64' ? '-arm64' : ''}-unpacked/resources`;
+        : platform === 'win32'
+          ? 'win-unpacked/resources'
+          : `linux${arch === 'arm64' ? '-arm64' : ''}-unpacked/resources`;
     const resources = path.join(source, 'dist/desktop-release', unpacked);
     verifyArchive(path.join(resources, 'app.asar'), manifest, hostedOrigin, asar);
     verifyBundledBinary(path.join(source, 'apps/desktop/out/lyk'), path.join(resources, 'bin/lyk'));

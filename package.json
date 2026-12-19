@@ -122,6 +122,18 @@
       ],
       "category": "Science"
     },
+    "win": {
+      "icon": "apps/desktop/resources/icon.png",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "artifactName": "Lykeion-Setup-${version}.${ext}",
+      "include": "apps/desktop/resources/nsis/uninstall.nsh"
+    },
     "publish": null
   },
   "overrides": {

@@ -185,8 +185,53 @@ describe('desktop release packaging', () => {
       goarch: 'amd64',
       builder: ['--linux', '--x64'],
     });
-    expect(() => desktopTarget('win32', 'x64')).toThrow();
     expect(() => desktopTarget('linux', 'ia32')).toThrow();
+  });
+
+  it('desktopTarget win32 x64 bundles linux/amd64', () => {
+    expect(desktopTarget('win32', 'x64')).toEqual({
+      goos: 'linux',
+      goarch: 'amd64',
+      builder: ['--win', '--x64'],
+    });
+  });
+
+  it('desktopTarget win32 arm64 throws Unsupported desktop target', () => {
+    expect(() => desktopTarget('win32', 'arm64')).toThrow('Unsupported desktop target');
+  });
+
+  it('builder args for win32 use --win --x64 and the github publish config', async () => {
+    const { getConfig, validateConfiguration } = createRequire(import.meta.url)(
+      'app-builder-lib/out/util/config/config',
+    );
+    const { createYargs, configureBuildCommand, normalizeOptions } = createRequire(import.meta.url)(
+      'electron-builder/out/builder',
+    );
+    for (const intermediate of [true, false]) {
+      const args = desktopBuilderArgs(desktopTarget('win32', 'x64'), intermediate, undefined, undefined);
+      expect(args.slice(1, 3)).toEqual(['--win', '--x64']);
+      const parsed = normalizeOptions(configureBuildCommand(createYargs()).parse(args.slice(1)));
+      expect(parsed.publish).toBe('never');
+      const effective = await getConfig(process.cwd(), undefined, parsed.config);
+      expect(effective.publish).toEqual({ provider: 'github', owner: 'lykeion-tech', repo: 'lykeion', releaseType: 'release' });
+      expect(effective.win.target).toEqual(['nsis']);
+      expect(effective.nsis).toMatchObject({ oneClick: false, perMachine: false });
+      expect(effective.nsis.artifactName).toBe('Lykeion-Setup-${version}.${ext}');
+      await expect(validateConfiguration(effective, { isEnabled: false })).resolves.toBeUndefined();
+    }
+  });
+
+  it('the nsis include never unregisters on a silent uninstall', () => {
+    const config = JSON.parse(readFileSync('package.json', 'utf8')).build.nsis;
+    const script = readFileSync(path.resolve(config.include), 'utf8');
+    const body = script.slice(script.indexOf('!macro customUnInstall'));
+    expect(body.indexOf('IfSilent')).toBeGreaterThan(-1);
+    expect(body.indexOf('IfSilent')).toBeLessThan(body.indexOf('--unregister Lykeion'));
+    expect(script).toContain(
+      "Also remove Lykeion's Linux environment? This deletes local study environments and outputs stored there.",
+    );
+    expect(script).toMatch(/MB_YESNO[^\n]*MB_DEFBUTTON2/);
+    expect(script).toContain('wsl.exe');
   });
 
   it('rejects a binary from a different revision or platform', () => {
