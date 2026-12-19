@@ -20,7 +20,10 @@ exit 1`;
 // the Lykeion distro, with the same rules as DaemonRuntime.
 export class WslDaemonRuntime implements DaemonRuntimeLike {
   constructor(
-    private readonly distro: Pick<WslDistro, 'run' | 'readPrivate' | 'writePrivate' | 'privateDir'>,
+    private readonly distro: Pick<
+      WslDistro,
+      'run' | 'readPrivate' | 'writePrivate' | 'privateDir' | 'exists'
+    >,
     private readonly bundled: string,
     readonly sha256: string,
   ) {
@@ -56,6 +59,19 @@ export class WslDaemonRuntime implements DaemonRuntimeLike {
       return out.split(' ')[0] === hash ? file : null;
     } catch {
       return null;
+    }
+  }
+  // ready makes sure a copy is there for the commands that run before the
+  // first start, such as status. start still verifies it through install.
+  async ready(): Promise<boolean> {
+    try {
+      if (await this.distro.exists(this.binary(this.sha256))) return true;
+      // Without the distro or its user, stop before reading the whole binary.
+      if (!(await this.distro.exists(`/home/${USER}`))) return false;
+      await this.install();
+      return true;
+    } catch {
+      return false;
     }
   }
   async install(): Promise<string> {

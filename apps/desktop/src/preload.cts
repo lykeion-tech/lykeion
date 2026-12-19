@@ -5,6 +5,8 @@ import type {
   DaemonSnapshot,
   DesktopDaemonBridge,
   DesktopPrerequisites,
+  DesktopWslBridge,
+  WslSetupFailure,
 } from './daemon-types.js';
 
 const startup =
@@ -55,6 +57,22 @@ const daemon: DesktopDaemonBridge = Object.freeze({
       ipcRenderer.removeListener('lykeion:daemon:status', receive);
     };
   },
+});
+const wsl: DesktopWslBridge = Object.freeze({
+  state: () => ipcRenderer.invoke('lykeion:wsl:state') as ReturnType<DesktopWslBridge['state']>,
+  setup: async (onStep: Parameters<DesktopWslBridge['setup']>[0]) => {
+    const receive = (_event: Electron.IpcRendererEvent, step: Parameters<typeof onStep>[0]) =>
+      onStep(step);
+    ipcRenderer.on('lykeion:wsl:setup-step', receive);
+    try {
+      const failure = (await ipcRenderer.invoke('lykeion:wsl:setup')) as WslSetupFailure | null;
+      // A plain object: the context bridge strips an Error down to its message.
+      if (failure) throw failure;
+    } finally {
+      ipcRenderer.removeListener('lykeion:wsl:setup-step', receive);
+    }
+  },
+  openTerminal: () => ipcRenderer.invoke('lykeion:wsl:open-terminal') as Promise<void>,
 });
 contextBridge.exposeInMainWorld(
   'lykeionDesktop',
@@ -114,5 +132,6 @@ contextBridge.exposeInMainWorld(
         }
       : {}),
     daemon,
+    ...(process.platform === 'win32' ? { wsl } : {}),
   }),
 );

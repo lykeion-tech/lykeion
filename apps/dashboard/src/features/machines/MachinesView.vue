@@ -9,6 +9,7 @@ import Modal from '../../ui/Modal.vue';
 import MachineSharing from './MachineSharing.vue';
 import DaemonSettings from './DaemonSettings.vue';
 import LocalSetupCheck from './LocalSetupCheck.vue';
+import WindowsSetup from './WindowsSetup.vue';
 import { useMe } from '../../api/queries';
 import { backendLabel } from '../../lib/backends';
 import AddComputerDialog from './AddComputerDialog.vue';
@@ -35,6 +36,9 @@ const me = useMe();
 const members = useMembers();
 const nativeSnapshot = ref<DaemonSnapshot | null>(null);
 const bridge = typeof window !== 'undefined' ? window.lykeionDesktop?.daemon : undefined;
+// On Windows the daemon runs in Linux, which needs setting up first.
+const wsl = typeof window !== 'undefined' ? window.lykeionDesktop?.wsl : undefined;
+const linuxReady = ref(!wsl);
 let active = true;
 let revision = 0;
 const acceptSnapshot = (value: DaemonSnapshot) => {
@@ -436,7 +440,8 @@ async function remove(d: Daemon) {
       <section
         v-if="
           me.data.value?.id &&
-          nativeSnapshot?.availability === 'available' &&
+          nativeSnapshot &&
+          (wsl || nativeSnapshot.availability === 'available') &&
           !registeredLocal &&
           bridge
         "
@@ -444,7 +449,8 @@ async function remove(d: Daemon) {
         aria-labelledby="local-setup-heading"
       >
         <h3 id="local-setup-heading">Set up this computer</h3>
-        <LocalSetupCheck />
+        <WindowsSetup v-if="wsl" v-model:ready="linuxReady" :account-id="me.data.value.id" />
+        <LocalSetupCheck v-if="linuxReady" />
       </section>
       <ul v-if="daemons.length" class="machine-rows">
         <li

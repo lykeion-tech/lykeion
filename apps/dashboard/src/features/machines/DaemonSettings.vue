@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import LocalSetupCheck from './LocalSetupCheck.vue';
+import WindowsSetup from './WindowsSetup.vue';
+import { windowsSetupCopy } from './windows-setup-copy';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { desktopMachineID, desktopProfileReady, localPlaceholderID } from './machines';
 import type { DaemonPreferences, DaemonSnapshot } from '../../../../desktop/src/daemon-types';
@@ -11,6 +13,9 @@ const props = defineProps<{
   localProfile?: boolean;
 }>();
 const bridge = typeof window !== 'undefined' ? window.lykeionDesktop?.daemon : undefined;
+// On Windows the daemon runs in Linux, which needs setting up first.
+const wsl = typeof window !== 'undefined' ? window.lykeionDesktop?.wsl : undefined;
+const linuxReady = ref(!wsl);
 const snapshot = ref<DaemonSnapshot | null>(null);
 const preferences = ref<DaemonPreferences | null>(null);
 const error = ref('');
@@ -186,23 +191,40 @@ defineExpose({
 });
 </script>
 <template>
-  <section class="daemon-settings" :aria-labelledby="available ? 'daemon-settings-heading' : undefined">
+  <section
+    class="daemon-settings"
+    :aria-labelledby="available ? 'daemon-settings-heading' : undefined"
+  >
     <template v-if="available">
-      <h2 id="daemon-settings-heading">Set up an agent tool</h2>
-      <p class="daemon-intro">
+      <h2 id="daemon-settings-heading">
+        {{ linuxReady ? 'Set up an agent tool' : windowsSetupCopy.heading }}
+      </h2>
+      <p v-if="linuxReady" class="daemon-intro">
         Install and sign in to at least one tool on this computer using the official
-        <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener noreferrer">Claude Code</a>
+        <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener noreferrer"
+          >Claude Code</a
+        >
         or
-        <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noopener noreferrer">Codex</a>
+        <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noopener noreferrer"
+          >Codex</a
+        >
         guide.
       </p>
     </template>
-    <p v-if="explanation" class="daemon-explanation">{{ explanation }}</p>
-    <p v-if="error || (matches && snapshot?.error)" class="inline-error" role="alert">
+    <WindowsSetup
+      v-if="wsl && available"
+      v-model:ready="linuxReady"
+      class="tool-setup"
+      :account-id="accountId"
+    />
+    <p v-if="explanation && (linuxReady || !available)" class="daemon-explanation">
+      {{ explanation }}
+    </p>
+    <p v-if="error || (matches && linuxReady && snapshot?.error)" class="inline-error" role="alert">
       {{ error || snapshot?.error }}
     </p>
     <section
-      v-if="available"
+      v-if="available && linuxReady"
       class="tool-setup"
       aria-labelledby="daemon-settings-heading"
     >

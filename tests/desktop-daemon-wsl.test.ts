@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DaemonManager, desktopDaemonOptions } from '../apps/desktop/src/daemon-manager.js';
 import { wslHost } from '../apps/desktop/src/daemon-host.js';
+import type { WslState } from '../apps/desktop/src/wsl.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -70,6 +71,9 @@ function fakeDistro(prerequisites = '{"sandbox":true,"claude":true,"codex":false
       files.set(file, data);
     },
     async privateDir() {},
+    async state(): Promise<WslState> {
+      return 'ready';
+    },
     async exists(file: string) {
       return files.has(file);
     },
@@ -252,5 +256,43 @@ describe('desktop daemon manager on Windows', () => {
       host: wslHost(fakeDistro().distro, 1000),
     });
     await expect(fresh.getPreferences()).resolves.toEqual({ autoStart: false, autoStop: true });
+  });
+
+  it('logs out when the distro is not there, but not when it only fails to answer', async () => {
+    for (const [absent, outcome] of [
+      [true, 'resolves'],
+      [false, 'rejects'],
+    ] as const) {
+      const f = await fixture();
+      const state = absent ? 'no-distro' : 'ready';
+      Object.assign(f.distro, {
+        state: async () => state,
+        readPrivate: () => Promise.reject(new Error('Invalid private desktop file')),
+        privateDir: () => Promise.reject(new Error('Lykeion Linux command failed')),
+      });
+      if (outcome === 'resolves')
+        await expect(f.manager.clearSession()).resolves.toMatchObject({
+          authenticatedUserID: null,
+        });
+      else await expect(f.manager.clearSession()).rejects.toThrow();
+    }
+  });
+
+  it('quits with auto-stop on when the distro is not there', async () => {
+    const f = await fixture();
+    await f.manager.configureSession(session);
+    await f.manager.setPreferences({ autoStart: true, autoStop: true });
+    Object.assign(f.distro, {
+      state: async () => 'no-distro',
+      readPrivate: () => Promise.reject(new Error('Invalid private desktop file')),
+      privateDir: () => Promise.reject(new Error('Lykeion Linux command failed')),
+    });
+    await expect(f.manager.beforeQuit()).resolves.toBeUndefined();
+  });
+
+  it('refuses to reveal what is not a path inside the distro', async () => {
+    const f = await fixture();
+    for (const candidate of ['', 'C:\\Windows', '/tmp/../etc', '/etc'])
+      expect(f.manager.revealTarget(candidate)).toBeNull();
   });
 });

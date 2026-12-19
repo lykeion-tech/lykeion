@@ -27,6 +27,9 @@ export interface DaemonHost {
   execute(file: string, args: string[], options: CommandOptions): Promise<string>;
   afterStart?(cli: string, env: Record<string, string>): void;
   revealPath(linux: string): string;
+  // absent is true when the place the daemon lives in does not exist or cannot
+  // run, so no daemon is running there.
+  absent?(): Promise<boolean>;
 }
 
 export function object(value: unknown): Record<string, unknown> {
@@ -145,7 +148,7 @@ const environmentKey = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export function wslHost(
   distro: Pick<
     WslDistro,
-    'run' | 'readPrivate' | 'writePrivate' | 'privateDir' | 'exists' | 'spawnHold'
+    'run' | 'readPrivate' | 'writePrivate' | 'privateDir' | 'exists' | 'spawnHold' | 'state'
   >,
   uid: number,
 ): DaemonHost {
@@ -219,5 +222,6 @@ export function wslHost(
     },
     afterStart: (cli, env) => distro.spawnHold(cli, { ...identity, ...env }),
     revealPath: linuxToUnc,
+    absent: async () => !['ready', 'stale-distro'].includes(await distro.state()),
   };
 }

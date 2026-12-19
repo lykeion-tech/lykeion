@@ -1,3 +1,6 @@
+import type { SetupStep } from './wsl-setup.js';
+import type { WslState } from './wsl.js';
+
 export interface DaemonPreferences {
   autoStart: boolean;
   autoStop: boolean;
@@ -42,4 +45,15 @@ export interface DesktopDaemonBridge {
   stop(): Promise<DaemonSnapshot>;
   restart(): Promise<DaemonSnapshot>;
   onStatusChange(listener: (snapshot: DaemonSnapshot) => void): () => void;
+}
+// What a failed setup() rejects with; state is the WSL state it revealed.
+export interface WslSetupFailure {
+  message: string;
+  state?: WslState;
+}
+// Exposed only on Windows, where agents run in the Lykeion WSL distro.
+export interface DesktopWslBridge {
+  state(): Promise<WslState>;
+  setup(onStep: (step: SetupStep) => void): Promise<void>;
+  openTerminal(): Promise<void>;
 }

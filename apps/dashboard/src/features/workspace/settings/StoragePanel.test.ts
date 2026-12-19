@@ -5,6 +5,7 @@ import { createSSRApp } from 'vue';
 import { keys } from '../../../api/keys';
 import { workspaceId } from '../../../api/session';
 import type { StorageMachine, StorageReport } from '../../../api/types';
+import { all, createTreeApp, node, textOf } from '../../../../../../tests/daemon-tree';
 import StoragePanel from './StoragePanel.vue';
 
 afterEach(() => {
@@ -185,4 +186,34 @@ it('draws a sliver of a tile with no text that would spill out of it', async () 
   );
   expect(tile?.[1]).toMatch(/class="[^"]*\btiny\b/);
   expect(tile?.[2]).not.toContain('86 B');
+});
+
+it.each([
+  ['win32', 'Show in Explorer'],
+  ['darwin', 'Reveal in Finder'],
+])('names the file manager on %s', async (platform, label) => {
+  const revealPath = vi.fn(async () => true);
+  vi.stubGlobal('window', {
+    lykeionDesktop: {
+      platform,
+      revealPath,
+      daemon: { getSnapshot: async () => ({ daemonID: 'mac' }) },
+    },
+  });
+  workspaceId.value = 'workspace';
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(keys.me, { id: 'owner' });
+  client.setQueryData<StorageReport>([...keys.storage('workspace'), 'owner'], {
+    machines: [reported()],
+  });
+  const root = node('root');
+  const app = createTreeApp(StoragePanel);
+  app.use(VueQueryPlugin, { queryClient: client });
+  app.mount(root);
+  const reveal = () => all(root).find((n) => n.tag === 'button' && textOf(n).trim() === label);
+  await vi.waitFor(() => expect(reveal()).toBeTruthy());
+  (reveal()!.props.onClick as () => void)();
+  expect(revealPath).toHaveBeenCalledWith('/work/scope-a');
+  app.unmount();
+  client.clear();
 });

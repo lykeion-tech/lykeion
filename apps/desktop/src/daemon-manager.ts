@@ -11,6 +11,7 @@ import type {
 import { validPreferences, validSession } from './daemon-ipc.js';
 import type { DaemonRuntimeLike } from './daemon-runtime.js';
 import { USER as WSL_USER } from './wsl.js';
+import { allowedRevealPath } from './reveal-path.js';
 import { object, posixHost, type CommandOptions, type DaemonHost } from './daemon-host.js';
 
 export { executeDaemon } from './daemon-host.js';
@@ -307,6 +308,22 @@ export class DaemonManager {
       this.host.envDir(runtime),
       path.posix.join(this.directory, 'daemon'),
     ].map((root) => this.host.revealPath(root));
+  }
+
+  // revealTarget maps a path the daemon reported to one this computer can open.
+  revealTarget(candidate: string): string | null {
+    try {
+      return allowedRevealPath(this.host.revealPath(candidate), this.storageRoots());
+    } catch {
+      return null;
+    }
+  }
+
+  // Without its host no daemon runs, so a failed stop must not block logging
+  // out or quitting. Asked only after a failure: a running daemon always
+  // answers first, and an unanswered question counts as present.
+  private async hostAbsent(): Promise<boolean> {
+    return (await this.host.absent?.().catch(() => false)) ?? false;
   }
 
   private async command(
@@ -663,7 +680,13 @@ export class DaemonManager {
     this.session = null;
     if (!this.options.supported) return this.getSnapshot();
     return this.enqueue(async () => {
-      const configured = await this.host.readPrivateJSON(this.config);
+      let configured: Record<string, unknown> | null;
+      try {
+        configured = await this.host.readPrivateJSON(this.config);
+      } catch (error) {
+        if (await this.hostAbsent()) return this.snapshot();
+        throw error;
+      }
       if (!configured && this.options.packaged && !(await this.available())) {
         // Only the empty directories created by status polling can be cleared without a working CLI.
         await this.prepare();
@@ -810,7 +833,12 @@ export class DaemonManager {
     }
     if (!this.options.supported) return;
     await this.enqueue(async () => {
-      if ((await this.loadPreferences()).autoStop) await this.stopManaged();
+      if (!(await this.loadPreferences()).autoStop) return;
+      try {
+        await this.stopManaged();
+      } catch (error) {
+        if (!(await this.hostAbsent())) throw error;
+      }
     });
   }
   resumeAfterQuit(): void {

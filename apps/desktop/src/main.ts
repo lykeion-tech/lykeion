@@ -22,8 +22,10 @@ import { DesktopGoogleAuth } from './desktop-google-auth.js';
 import { AuthenticationReload } from './desktop-auth-reload.js';
 import { DaemonRuntime, type DaemonRuntimeLike } from './daemon-runtime.js';
 import { WslDaemonRuntime } from './daemon-runtime-wsl.js';
-import { WslDistro } from './wsl.js';
-import { allowedRevealPath } from './reveal-path.js';
+import { WslDistro, execWsl } from './wsl.js';
+import { wslHost } from './daemon-host.js';
+import { setupDistro } from './wsl-setup.js';
+import { installWslIPC } from './wsl-ipc.js';
 import { startDesktopUpdater, type UpdateCheck } from './desktop-updater.js';
 import {
   clearAbandonedLogout,
@@ -326,6 +328,7 @@ void app.whenReady().then(async () => {
       },
     );
   }
+  const distro = process.platform === 'win32' ? new WslDistro() : undefined;
   let packagedCLI: (() => Promise<boolean>) | undefined;
   let daemonRuntime: DaemonRuntimeLike | undefined;
   let daemonRevision: string | undefined;
@@ -348,14 +351,17 @@ void app.whenReady().then(async () => {
     ) {
       const bundled = path.join(process.resourcesPath, 'bin', 'lyk');
       // On Windows the bundled linux lyk is installed and run inside WSL.
-      daemonRuntime =
-        process.platform === 'win32'
-          ? new WslDaemonRuntime(new WslDistro(), bundled, build.daemonSHA256)
-          : new DaemonRuntime(
-              path.join(os.homedir(), '.lyk', 'desktop-runtime'),
-              bundled,
-              build.daemonSHA256,
-            );
+      if (distro) {
+        const runtime = new WslDaemonRuntime(distro, bundled, build.daemonSHA256);
+        const verified = packagedCLI;
+        packagedCLI = async () => (await verified()) && runtime.ready();
+        daemonRuntime = runtime;
+      } else
+        daemonRuntime = new DaemonRuntime(
+          path.join(os.homedir(), '.lyk', 'desktop-runtime'),
+          bundled,
+          build.daemonSHA256,
+        );
       daemonRevision = build.commit;
       updater = startDesktopUpdater(directory);
     }
@@ -367,6 +373,9 @@ void app.whenReady().then(async () => {
     cliAvailable: packagedCLI,
     runtime: daemonRuntime,
     revision: daemonRevision,
+    // setup.sh creates the distro's first regular user, which gets uid 1000.
+    // It only names the workspace folder, which the daemon is always told.
+    host: distro && wslHost(distro, 1000),
     authorizeBrowser: app.isPackaged
       ? () => verification!.daemonAuthorization(() => !verificationIntent!.exists())
       : undefined,
@@ -415,14 +424,39 @@ void app.whenReady().then(async () => {
         : trustedDesktopFrame(event, window.webContents, apiOrigin))
     )
       throw new Error('Invalid sender');
-    const real =
-      typeof candidate === 'string' && daemon
-        ? allowedRevealPath(candidate, daemon.storageRoots())
-        : null;
+    const real = typeof candidate === 'string' && daemon ? daemon.revealTarget(candidate) : null;
     if (!real) return false;
     shell.showItemInFolder(real);
     return true;
   });
+  if (distro)
+    installWslIPC(
+      ipcMain,
+      (event) =>
+        !!window &&
+        (developmentUrl
+          ? validDaemonSender(event, window.webContents)
+          : trustedDesktopFrame(event, window.webContents, apiOrigin)),
+      distro,
+      async (onStep) =>
+        setupDistro({
+          distro,
+          exec: execWsl,
+          fetch,
+          dataDir: path.join(
+            process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
+            'Lykeion',
+            'wsl',
+          ),
+          setupScript: await readFile(
+            app.isPackaged
+              ? path.join(process.resourcesPath, 'wsl', 'setup.sh')
+              : path.join(directory, '..', 'resources', 'wsl', 'setup.sh'),
+            'utf8',
+          ),
+          onStep,
+        }),
+    );
   ipcMain.handle('lykeion:updates:check', async (event): Promise<UpdateCheck> => {
     if (
       !window ||

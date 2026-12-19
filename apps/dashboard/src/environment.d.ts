@@ -27,5 +27,7 @@ interface Window {
     releaseAuth?(token: string): void;
     retryLogout?(): Promise<boolean>;
     daemon?: import('../../desktop/src/daemon-types.js').DesktopDaemonBridge;
+    // Only on Windows.
+    wsl?: import('../../desktop/src/daemon-types.js').DesktopWslBridge;
   };
 }

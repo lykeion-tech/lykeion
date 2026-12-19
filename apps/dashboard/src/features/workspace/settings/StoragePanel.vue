@@ -94,7 +94,7 @@ const lykeionOn = (machine: StorageMachine, filesystem: StorageFilesystem) =>
 const share = (part: number, filesystem: StorageFilesystem) =>
   `${Math.max(0, Math.min(100, (part / (filesystem.total_bytes || 1)) * 100))}%`;
 
-// Reveal in Finder works only for this computer's own daemon.
+// Revealing a folder works only for this computer's own daemon.
 const localDaemon = ref<string | null>(null);
 onMounted(async () => {
   localDaemon.value =
@@ -102,6 +102,8 @@ onMounted(async () => {
 });
 const canReveal = (machine: StorageMachine) =>
   Boolean(window.lykeionDesktop?.revealPath) && localDaemon.value === machine.daemon_id;
+const revealLabel =
+  desktop && window.lykeionDesktop?.platform === 'win32' ? 'Show in Explorer' : 'Reveal in Finder';
 const revealFailed = ref('');
 async function reveal(item: StorageItem) {
   revealFailed.value = (await window.lykeionDesktop?.revealPath?.(item.path)) ? '' : item.key;
@@ -279,7 +281,7 @@ async function copyPath(item: StorageItem) {
                   class="button compact"
                   @click="reveal(selected(machine)!)"
                 >
-                  Reveal in Finder
+                  {{ revealLabel }}
                 </button>
                 <button class="button compact" @click="copyPath(selected(machine)!)">
                   {{ copied === selected(machine)!.key ? 'Copied' : 'Copy path' }}

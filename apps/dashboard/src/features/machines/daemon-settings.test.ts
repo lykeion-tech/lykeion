@@ -49,6 +49,7 @@ async function mount(
     collection?: boolean;
     desktopProfile?: boolean;
     platform?: 'darwin' | 'linux';
+    wsl?: 'no-distro' | 'ready';
   } = {},
 ) {
   const listeners = new Set<(s: DaemonSnapshot) => void>();
@@ -91,7 +92,13 @@ async function mount(
     'window',
     options.browser
       ? {}
-      : { lykeionDesktop: { daemon: bridge, platform: options.platform ?? 'darwin' } },
+      : {
+          lykeionDesktop: {
+            daemon: bridge,
+            platform: options.platform ?? 'darwin',
+            ...(options.wsl ? { wsl: { state: async () => options.wsl } } : {}),
+          },
+        },
   );
   const id = ref<string | undefined>(options.collection ? undefined : (options.id ?? 'managed-id'));
   const own = ref(options.own ?? true);
@@ -178,6 +185,26 @@ async function mount(
   };
 }
 describe('Daemon settings mounted section', () => {
+  it.each<[string, { machine?: boolean; empty?: boolean; collection?: boolean }]>([
+    ['the Machines page', { machine: true, empty: true, collection: true }],
+    ['the machine page', {}],
+  ])('on Windows, %s sets up Linux before the agent tools', async (_page, options) => {
+    const unset = await mount({
+      ...options,
+      wsl: 'no-distro',
+      snapshot: snapshot({ ...(options.machine ? { authenticatedUserID: null } : {}) }),
+    });
+    await vi.waitFor(() => expect(unset.text()).toContain('about 390 MB'));
+    expect(unset.text()).toContain('Set up this computer');
+    expect(unset.text()).not.toContain('Run these in the Lykeion terminal');
+    const ready = await mount({
+      ...options,
+      wsl: 'ready',
+      snapshot: snapshot({ ...(options.machine ? { authenticatedUserID: null } : {}) }),
+    });
+    await vi.waitFor(() => expect(ready.text()).toContain('Run these in the Lykeion terminal'));
+    expect(ready.text()).not.toContain('about 390 MB');
+  });
   it('shows only provider sign-in commands, with no setup check', async () => {
     const t = await mount({
       machine: true,

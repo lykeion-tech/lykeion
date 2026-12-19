@@ -69,6 +69,9 @@ function fakeDistro() {
       files.set(file, data);
     },
     async privateDir() {},
+    async exists(file: string) {
+      return file === '/home/lykeion' || files.has(file);
+    },
   };
   return { distro, files, calls };
 }
@@ -138,6 +141,24 @@ describe('WslDaemonRuntime', () => {
       'The bundled Lykeion runtime is missing or invalid. Reinstall the app.',
     );
     expect(files.size).toBe(0);
+  });
+
+  it('ready installs a missing copy once, so status works before the first start', async () => {
+    const b = await bundle('linux lyk');
+    const { distro, files, calls } = fakeDistro();
+    const runtime = new WslDaemonRuntime(distro, b.file, b.sha256);
+    expect(await runtime.ready()).toBe(true);
+    expect(files.get(`${root}/${b.sha256}/lyk`)?.toString()).toBe('linux lyk');
+    expect(await runtime.ready()).toBe(true);
+    expect(calls.filter((c) => c.args[0] === 'env')).toHaveLength(1);
+  });
+
+  it('ready is false without a distro, and installs nothing', async () => {
+    const b = await bundle('linux lyk');
+    const { distro, calls } = fakeDistro();
+    distro.exists = async () => false;
+    expect(await new WslDaemonRuntime(distro, b.file, b.sha256).ready()).toBe(false);
+    expect(calls).toEqual([]);
   });
 
   it('lastGood and started keep only the previous and current copies', async () => {

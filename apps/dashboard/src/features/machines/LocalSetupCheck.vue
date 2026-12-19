@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { windowsSetupCopy } from './windows-setup-copy';
+
 defineProps<{ hideIntro?: boolean }>();
 const providers = [
   {
@@ -16,6 +18,8 @@ const providers = [
     reference: 'https://developers.openai.com/codex/cli/reference/',
   },
 ] as const;
+// On Windows the tools live in the Lykeion Linux environment, not in PowerShell.
+const wsl = typeof window !== 'undefined' ? window.lykeionDesktop?.wsl : undefined;
 </script>
 <template>
   <p v-if="!hideIntro">
@@ -30,7 +34,15 @@ const providers = [
     guide.
   </p>
   <div class="sign-in-check">
-    <p class="sign-in-title">Check provider sign-in in your terminal</p>
+    <template v-if="wsl">
+      <p class="sign-in-title">{{ windowsSetupCopy.terminal.title }}</p>
+      <p>
+        <button type="button" class="button" @click="wsl.openTerminal()">
+          {{ windowsSetupCopy.terminal.open }}
+        </button>
+      </p>
+    </template>
+    <p v-else class="sign-in-title">Check provider sign-in in your terminal</p>
     <p v-for="provider in providers" :key="provider.id">
       For {{ provider.name }}, run <code>{{ provider.status }}</code> to check or
       <code>{{ provider.login }}</code> to sign in.<br />
