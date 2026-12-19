@@ -60,7 +60,7 @@ Sign in and follow onboarding. Add your research profile after Welcome, then cho
 
 ## 2. Connect a machine
 
-Use the [download page](/download/) to install the desktop app, which includes the daemon. Sign in to your lab account and install and sign in to a supported agent CLI (Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent) on that computer. For a remote computer, use the prebuilt CLI instructions on the same page, choose your workspace and start the daemon. Linux also needs bubblewrap. Open the Machines page to confirm the computer and intended runtime are online. See [connect a machine](/docs/connect-machine/) for the complete setup.
+Use the [download page](/download/) to install the desktop app, which includes the daemon. Sign in to your lab account and install and sign in to a supported agent CLI (Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent) on that computer. On Windows, the app runs agents in WSL: follow [set up Lykeion on Windows](/docs/windows-setup/). For a remote computer, use the prebuilt CLI instructions on the same page, choose your workspace and start the daemon. Linux also needs bubblewrap. Open the Machines page to confirm the computer and intended runtime are online. See [connect a machine](/docs/connect-machine/) for the complete setup.
 
 ## 3. Create the study
 
@@ -174,7 +174,7 @@ This capture shows the setup form, before submitting another workspace. Existing
 
 ## 2. Connect execution
 
-Install the desktop app from the [download page](/download/) for your own computer, or follow its prebuilt CLI instructions for a remote macOS / Linux machine. Install and sign in to a supported agent CLI there (see [connect a machine](/docs/connect-machine/) for the list); Linux also needs bubblewrap. For the CLI, sign in to Lykeion, choose your workspace and start the daemon. Then open the Machines page to check runtime availability. See [connect a machine](/docs/connect-machine/) for the steps; the source-build dialog is an alternative. Keep credentials in the terminal flow; do not paste them into a study.
+Install the desktop app from the [download page](/download/) for your own computer, or follow its prebuilt CLI instructions for a remote macOS / Linux machine. On Windows, follow [set up Lykeion on Windows](/docs/windows-setup/). Install and sign in to a supported agent CLI there (see [connect a machine](/docs/connect-machine/) for the list); Linux also needs bubblewrap. For the CLI, sign in to Lykeion, choose your workspace and start the daemon. Then open the Machines page to check runtime availability. See [connect a machine](/docs/connect-machine/) for the steps; the source-build dialog is an alternative. Keep credentials in the terminal flow; do not paste them into a study.
 
 [![Actual Claude Code and Codex runtime rows marked Online](/docs/machine-runtimes-detail.jpg)](/docs/machine-runtimes.jpg)
 
@@ -624,7 +624,7 @@ If no model is available, inspect [machine connection](/docs/connect-machine/) a
     section: 'Machine and execution',
     markdown: `# Connect a machine
 
-A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS or Linux execution machine and install and sign in to a supported agent CLI there: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent. Native Windows agent execution is not supported: the daemon has no Windows sandbox. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
+A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS, Linux or Windows computer and install and sign in to a supported agent CLI there: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent. On Windows, the desktop app runs agents in WSL, a Linux environment built into Windows, with Windows programs and drives out of reach; [set up Lykeion on Windows](/docs/windows-setup/) walks through it, and the agent CLIs are installed inside that environment. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
 
 Driving agent CLIs you already use is what sets Lykeion apart from hosted workbenches. See how this compares with [Claude Science](/compare/claude-science/).
 
@@ -633,7 +633,7 @@ Hermes Agent must be installed with its standard installer (the \`~/.hermes/herm
 ## Connect with the desktop app
 
 1. Open the [download page](/download/) and choose the desktop app for your platform.
-2. Install it and sign in to your lab account. The app includes the agent daemon.
+2. Install it and sign in to your lab account. The app includes the agent daemon. On Windows, then follow the Machines page and [set up Lykeion on Windows](/docs/windows-setup/).
 3. Check the Machines page for this computer and its detected runtimes. Use its daemon controls to start execution when needed.
 4. Confirm that the intended agent runtime is online and healthy before assigning work.
 
@@ -660,7 +660,7 @@ Once \`lyk whoami\` shows your Lykeion account, install the [Lykeion CLI skill](
 
 ## Alternative: build from source
 
-The dashboard's Add a machine dialog also offers a source-build path. This alternative requires Go 1.27.5 and a Lykeion source checkout. Run its displayed build command from the checkout's server directory, then follow its login and daemon instructions. The dialog also displays Windows build commands, but building or starting a daemon does not supply the missing Windows sandbox. Use a macOS or Linux execution machine for agent runs.
+The dashboard's Add a machine dialog also offers a source-build path. This alternative requires Go 1.27.5 and a Lykeion source checkout. Run its displayed build command from the checkout's server directory, then follow its login and daemon instructions. The dialog also displays Windows build commands, but a daemon built for Windows itself has no Windows sandbox and can't run agents. On Windows, use the desktop app, which runs the Linux daemon in WSL.
 
 ## Confirm execution is ready
 
@@ -679,9 +679,305 @@ lyk daemon status
 lyk daemon logs
 \`\`\`
 
+On Windows, see the troubleshooting in [set up Lykeion on Windows](/docs/windows-setup/#troubleshooting).
+
 If no computer appears, check the account, hosted server address and network reachability. An address containing localhost refers to the computer running the command, so it cannot identify a remote hosted server.
 
 Do not paste login codes or provider credentials into studies. Once the desired runtime is usable, return to [your first study](/docs/quickstart/). Use [runs](/docs/runs/) and [troubleshooting](/docs/troubleshooting/) when a connected machine still cannot execute work.
+`,
+  },
+  {
+    slug: 'windows-setup',
+    title: 'Set up Lykeion on Windows',
+    description:
+      'Install the desktop app on a Windows PC, turn on WSL, set up its Linux environment and sign in to your agents.',
+    section: 'Machine and execution',
+    markdown: `# Set up Lykeion on Windows
+
+This guide takes you from download to a PC that can run agents. You don't need to know Linux. Each step below matches a message on the Machines page, word for word, so you can find your place. The desktop app shows these messages under **Set up this computer**, next to a **Read the Windows setup guide** link.
+
+## What you need
+
+- Windows 11, or Windows 10 22H2. Windows 10 is expected to work, but we haven't tested it yet.
+- An x64 PC. Windows on ARM isn't supported yet.
+- About 5 GB of free disk space.
+- Administrator rights once, to turn on WSL. On a PC your organization manages, your IT team can do this step for you.
+- A Lykeion account, and an account with at least one supported agent, such as Claude Code or Codex.
+
+## Why Lykeion uses WSL
+
+WSL (Windows Subsystem for Linux) is a Linux environment built into Windows. Lykeion runs your agents in its own sealed copy of it, named Lykeion, inside the same sandbox it uses on Linux computers. Lykeion turns off the two links between that environment and Windows: it can't start Windows programs, and it can't see your Windows drives. So an agent can't reach your Windows files or programs. Lykeion checks this before every run.
+
+## Install
+
+1. Open the [download page](/download/) and choose **Download for Windows x64**. You get a file named like \`Lykeion-Setup-<version>.exe\`.
+2. Open the file. The installer puts Lykeion in your own user folder, so it doesn't ask for administrator rights.
+3. Open Lykeion and sign in to your lab account.
+4. Open the **Machines** page. Under **Set up this computer**, the app shows \`Checking this PC\`, then tells you the next step.
+
+### Unsigned
+
+When you open the installer, Windows may show **Windows protected your PC**. Choose **More info**, then **Run anyway**. On Windows in another language, these labels are in your language.
+
+The warning appears because this first Windows release is not signed with a code-signing certificate yet. It doesn't mean Windows found a problem in the file.
+
+To check that your file is the one we published, compare its SHA-256 checksum with the one in the release notes on GitHub. In PowerShell, in the folder with the download, run:
+
+\`\`\`powershell
+Get-FileHash -Algorithm SHA256 .\\Lykeion-Setup-<version>.exe
+\`\`\`
+
+Replace \`<version>\` with the version in your file name. The \`Hash\` it prints must match the release notes exactly. If it doesn't, delete the file and don't run it.
+
+## Turn on WSL
+
+If WSL is off, the Machines page shows:
+
+> Lykeion runs agents in WSL, the Linux environment built into Windows. Turn it on once: open PowerShell as administrator, run \`wsl --install --no-distribution\`, then restart your PC.
+
+1. Open the Start menu and type **PowerShell**.
+2. Right-click **Windows PowerShell** and choose **Run as administrator**.
+3. Run the command below. It turns on WSL and the Virtual Machine Platform feature that WSL needs, without installing a Linux of its own.
+4. Restart your PC, open Lykeion and choose **Check again**.
+
+\`\`\`powershell
+wsl --install --no-distribution
+\`\`\`
+
+If you aren't an administrator, ask your IT team: "Please turn on WSL 2 on my PC with \`wsl --install --no-distribution\`." Once WSL is on, the rest of the setup needs no administrator rights.
+
+### Update WSL
+
+If your PC has WSL 1 only, the Machines page shows:
+
+> Your PC has an older WSL. Run \`wsl --update\` in PowerShell, then come back.
+
+Run \`wsl --update\` in PowerShell, then choose **Check again**. Lykeion needs WSL 2. If WSL's default version is 1, Lykeion changes it to 2 for you, which affects only Linux environments you add later.
+
+### Virtualization
+
+WSL 2 runs a small virtual machine, so the PC must allow virtualization. When it doesn't, the Machines page shows:
+
+> WSL needs virtualization, which is off on this PC. Turn on Virtual Machine Platform, or ask your IT team to enable virtualization.
+
+Two things must be on:
+
+1. **Virtual Machine Platform**, a Windows feature. \`wsl --install --no-distribution\`, run as administrator, turns it on. Restart afterwards.
+2. **Virtualization in the PC's firmware** (the BIOS or UEFI settings). This setting is outside Windows. On a managed PC, ask your IT team: "Please enable hardware virtualization in the firmware and the Virtual Machine Platform feature, so WSL 2 can run."
+
+Then choose **Check again**. If you run WSL commands yourself, Windows prints its messages in your language. Look for the error code instead: with virtualization off, WSL reports \`HCS_E_SERVICE_NOT_AVAILABLE\`.
+
+## Set up
+
+Once WSL works, the Machines page shows:
+
+> Set up Lykeion's Linux environment. This downloads about 390 MB and takes a few minutes.
+
+Choose **Set up**. The app shows each step as it goes:
+
+1. \`Downloading Linux\`: the official Ubuntu 24.04 image for WSL, from Ubuntu's servers.
+2. \`Checking the download\`: the file must match the exact size and SHA-256 checksum built into the app. A file that doesn't match is never installed.
+3. \`Installing\`: the image becomes a WSL environment named Lykeion. Its files go in \`%LOCALAPPDATA%\\Lykeion\\wsl\` on your PC.
+4. \`Installing tools\`: the sandbox and the tools agents need, including Node.js 22, and a Linux user named \`lykeion\`.
+5. \`Securing\`: turns off the links to Windows, so the environment can't start Windows programs or see your drives.
+6. \`Restarting\`: restarts the environment so those settings apply.
+7. \`Done\`.
+
+You can leave the Machines page while it runs. When you come back, it shows the progress again. The downloaded file is deleted once it is installed.
+
+After a Lykeion update, the Machines page may show:
+
+> Lykeion's Linux environment needs an update.
+
+Choose **Update**. This runs the tool and security steps again on the environment you have, without downloading Linux again or touching your files. Restarting the environment stops the daemon; the app starts it again afterwards.
+
+## Agent sign-in
+
+Agents such as Claude Code run inside Lykeion's Linux environment, not in Windows. An agent you already installed in Windows can't be used: install it again inside Lykeion's Linux. When setup is done, the Machines page shows:
+
+> **Run these in the Lykeion terminal**
+
+Choose **Open Lykeion terminal**. A terminal window opens in Lykeion's Linux, in the home folder of the \`lykeion\` user. Type the commands there, not in PowerShell.
+
+Lykeion supports these agents. The daemon looks for each one by its command name:
+
+| Agent | Command |
+| --- | --- |
+| Claude Code | \`claude\` |
+| Codex | \`codex\` |
+| OpenCode | \`opencode\` |
+| Kimi Code | \`kimi\` |
+| Kiro | \`kiro-cli\` |
+| Devin | \`devin\` |
+| Hermes Agent | \`hermes\` |
+| GitHub Copilot | \`copilot\` |
+| Antigravity | \`agy\` |
+| Qwen Code | \`qwen\` |
+
+To install one, follow its own Linux instructions in the Lykeion terminal: for example the official [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://developers.openai.com/codex/cli/) guide. Hermes Agent must use its standard installer. Node.js 22 and \`npm\` are already installed. The daemon finds commands in \`~/.local/bin\`, \`/usr/local/bin\` and \`/usr/bin\`. The \`lykeion\` user has no password and can't use \`sudo\`. If an installer needs administrator rights inside Linux, run it as Linux's root user from PowerShell instead, with \`wsl -d Lykeion -u root\`. If the terminal can't find a command you just installed, close the terminal and open it again.
+
+Then sign in. For Claude Code, run \`claude auth status\` to check, or \`claude auth login\` to sign in. For Codex, run \`codex login status\` to check, or \`codex login\` to sign in. Other agents print their sign-in steps when you run their command.
+
+**Sign-in links don't open by themselves.** Lykeion's Linux can't start Windows programs, so it can't open your browser. When an agent prints a sign-in link, select it in the terminal, copy it, and paste it into your browser on Windows. Finish signing in there.
+
+Some sign-ins then send your browser back to a \`localhost\` address, where the agent waits in the terminal. This works because WSL forwards \`localhost\` between Windows and Linux by default. If your PC has a \`.wslconfig\` file in your user folder (\`%UserProfile%\\.wslconfig\`) with these lines, forwarding is off, and that kind of sign-in can't finish:
+
+\`\`\`ini
+[wsl2]
+localhostForwarding=false
+\`\`\`
+
+Remove the \`localhostForwarding=false\` line, or ask whoever set it, then run \`wsl --shutdown\` in PowerShell and open the Lykeion terminal again. \`wsl --shutdown\` also stops the Lykeion daemon until the app starts it again.
+
+When at least one agent is signed in, the Machines page shows this computer and its agents online. Continue with [connect a machine](/docs/connect-machine/) to confirm it, then [your first study](/docs/quickstart/).
+
+## Files
+
+Lykeion's Linux keeps its own files. In File Explorer, its home folder is:
+
+\`\`\`text
+\\\\wsl.localhost\\Lykeion\\home\\lykeion
+\`\`\`
+
+Paste that into File Explorer's address bar to open it. Study working folders are under \`\\\\wsl.localhost\\Lykeion\\tmp\`, in folders named like \`lykeion-<number>-workspaces\`. To open the folder of something Lykeion stored, open **Settings → Storage**, select it, and choose **Show in Explorer**.
+
+Agents can't see \`C:\\\` or any other Windows drive, and Lykeion refuses to run agents if a Windows drive is mounted inside its Linux. To give an agent a file, attach it to the study in Lykeion.
+
+## Updates
+
+The app updates itself. It downloads a new version in the background, then shows **Lykeion <version> is ready** and installs it when you quit Lykeion. Running work is not interrupted.
+
+Closing the Lykeion window quits the app, but the daemon keeps running, so your agents keep working. When a new version starts, it moves the daemon to its new version only when no work is running. If work is running, it waits and tries again later.
+
+If the Machines page shows "This computer is still running the runtime from an earlier Lykeion. Restart it here once no work is running to finish the update.", wait for the work to finish, then restart the daemon from the Machines page.
+
+Updates never ask about, or remove, Lykeion's Linux environment.
+
+## Uninstall
+
+Before you uninstall, stop the daemon on the Machines page, or wait for work to finish. Then open Windows **Settings → Apps**, find Lykeion and choose **Uninstall**.
+
+The uninstaller asks: "Also remove Lykeion's Linux environment? This deletes local study environments and outputs stored there."
+
+- **No** (the default): Windows keeps Lykeion's Linux with your agents, their sign-ins and any study files stored there. If you install Lykeion again, it uses them.
+- **Yes**: Windows deletes Lykeion's Linux and everything in it. Files already sent to your lab, such as hand-ins, stay in your workspace.
+
+Either way, the app's own settings stay in \`%APPDATA%\\Lykeion\`. You can delete that folder.
+
+## IT admins
+
+This section is for IT administrators who manage Windows PCs.
+
+**What gets installed, and where.**
+
+- The app, per user, in \`%LOCALAPPDATA%\\Programs\\Lykeion\`. Settings in \`%APPDATA%\\Lykeion\`.
+- A WSL 2 distribution named \`Lykeion\`, imported with \`wsl --import\` into \`%LOCALAPPDATA%\\Lykeion\\wsl\`. It is Canonical's Ubuntu 24.04.5 WSL image, pinned in the app by SHA-256 and size. Setup adds the packages \`bubblewrap\`, \`fuse2fs\`, \`ca-certificates\` and \`curl\`, Node.js 22 from NodeSource, and a user \`lykeion\` without a password or \`sudo\`.
+- The agent daemon is the Linux \`lyk\` bundled with the app. The app copies it into the distribution and checks its SHA-256 there before it runs.
+
+**What needs administrator rights.** Only turning on WSL 2 and virtualization: \`wsl --install --no-distribution\` (followed by a restart), and hardware virtualization in the firmware. Installing the app, importing the distribution and running setup need no administrator rights. If WSL's default version is 1, the app runs \`wsl --set-default-version 2\`.
+
+**Network endpoints.**
+
+- \`app.lykeion.tech\`: the Lykeion service.
+- \`github.com\` (releases of \`lykeion-tech/lykeion\`) and the GitHub download servers it redirects to: the installer and app updates.
+- \`releases.ubuntu.com\`, with \`old-releases.ubuntu.com\` as a fallback: the Ubuntu image, during setup.
+- \`archive.ubuntu.com\` and \`security.ubuntu.com\`: Ubuntu packages, during setup.
+- \`deb.nodesource.com\`: Node.js 22, during setup.
+- Each agent provider's own sign-in and service endpoints, and whatever their installers download.
+
+**Hardening.** Setup writes \`/etc/wsl.conf\`:
+
+\`\`\`ini
+[user]
+default=lykeion
+
+[interop]
+enabled=false
+appendWindowsPath=false
+
+[automount]
+enabled=false
+\`\`\`
+
+With interop off, nothing in the distribution can start a Windows program. With automount off, Windows drives are not mounted under \`/mnt\`. Setup also removes Ubuntu's first-run prompt (\`/etc/wsl-distribution.conf\`). The daemon refuses to run agents when \`/etc/wsl.conf\` doesn't turn interop and automount off, or when a Windows drive is mounted under \`/mnt\`. The app passes no Windows environment variables into the distribution. Agents run in the same bubblewrap sandbox as on Linux. A Windows PC runs only its owner's agents: runs that other people share to it are refused.
+
+**Signing.** The installer is unsigned for now. Verify a download against the SHA-256 in the GitHub release notes with \`Get-FileHash -Algorithm SHA256\`, as shown in [Unsigned](#unsigned).
+
+**Remove everything.**
+
+1. Run the uninstaller and answer **Yes**, or remove the distribution yourself: \`wsl --unregister Lykeion\`. This deletes everything inside it.
+2. Delete \`%LOCALAPPDATA%\\Lykeion\` and \`%APPDATA%\\Lykeion\` if they remain.
+
+## Troubleshooting
+
+Find the message the Machines page shows.
+
+### Protection
+
+> Lykeion's Linux environment was changed so agents could reach Windows. Set it up again to restore the protection.
+
+Something turned interop or drive mounts back on, for example a change to \`/etc/wsl.conf\`. Lykeion stops running agents until it is fixed. Choose **Set up again**. It rewrites the settings and restarts the environment, and keeps your files and agents.
+
+### Windows didn't answer in time
+
+> Windows didn't answer in time.
+
+WSL can be slow to start, for example right after Windows starts. Choose **Try again**.
+
+### Lykeion could not download Linux
+
+> Lykeion could not download Linux. Check your connection and try again.
+
+The app couldn't reach Ubuntu's download servers. Check your internet connection. On a managed network, ask IT to allow the endpoints in [IT admins](#it-admins). Then choose **Try again**.
+
+### Lykeion could not verify the Linux download
+
+> Lykeion could not verify the Linux download. Check your connection and try again.
+
+The download was incomplete or changed on the way. The app deleted it. Choose **Try again**. If it keeps failing on a managed network, a proxy may be changing downloads: ask IT.
+
+### Lykeion could not install Linux on this PC
+
+> Lykeion could not install Linux on this PC.
+
+WSL couldn't create the environment. Check that you have about 5 GB free, then choose **Try again**. If the Machines page then asks you to turn on virtualization, follow [Virtualization](#virtualization).
+
+### Lykeion Linux command failed
+
+> Lykeion Linux command failed
+
+Installing the tools failed, often because the environment couldn't reach Ubuntu's or NodeSource's servers. Check your connection and choose **Try again**. Setup continues with the environment you have.
+
+### Lykeion could not restart Linux
+
+> Lykeion could not restart Linux.
+
+Choose **Try again**. If it happens again, restart your PC.
+
+### Lykeion could not finish setting up Linux
+
+> Lykeion could not finish setting up Linux.
+
+The environment restarted but isn't ready. Choose **Try again**, which runs the setup steps again.
+
+### Setup is already running
+
+> Setup is already running.
+
+Another setup is still going, for example from a window you reloaded. Wait for it to finish; the Machines page then shows what is left.
+
+### The daemon stopped after I closed the app
+
+Closing the app leaves the daemon running, unless **Auto-stop on quit** is on. Find it in the daemon settings for this computer on the Machines page, and turn it off. The daemon also stops when Windows restarts or shuts down, or after \`wsl --shutdown\`. Open Lykeion again: with **Auto-start on launch** on, which is the default, the daemon starts when you sign in.
+
+### My run didn't start
+
+- Check that this computer and the agent you chose are online on the Machines page, and that the agent is signed in. See [Agent sign-in](#agent-sign-in).
+- "Windows interop is on in the Lykeion Linux environment, so agents could leave the sandbox. Run setup again from the Machines page." means the protection is off: see [Protection](#protection).
+- "WSL Windows drives are mounted" means a Windows drive is mounted inside Lykeion's Linux. Choose **Set up again** on the Machines page.
+- "shared runs are unavailable on Windows" means someone else tried to run work on your PC. A Windows PC runs only its owner's agents. They need a Linux machine of their own or a shared Linux machine.
+
+For problems that aren't about Windows, see [runs](/docs/runs/) and [troubleshooting](/docs/troubleshooting/).
 `,
   },
   {

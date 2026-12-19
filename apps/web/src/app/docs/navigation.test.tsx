@@ -15,6 +15,11 @@ describe('documentation navigation', () => {
     for (const article of articles) expect(html).toContain(`href="/docs/${article.slug}/"`);
     expect(html).toContain('aria-current="page"');
   });
+  it('lists the Windows setup guide with the machine guides', () => {
+    const html = renderToStaticMarkup(<DocsShell articles={articles} currentSlug="windows-setup"><p>Article</p></DocsShell>);
+    expect(html).toMatch(/<a href="\/docs\/windows-setup\/" aria-current="page">Set up Lykeion on Windows<\/a>/);
+    expect(articles.find(article => article.slug === 'windows-setup')?.section).toBe('Machine and execution');
+  });
   it('links the brand to overview and offers the website and repository in navigation', () => {
     const html = renderToStaticMarkup(<DocsShell articles={articles}><p>Article</p></DocsShell>);
     expect(html).toMatch(/<a\b(?=[^>]*class="docs-brand")(?=[^>]*href="\/docs\/?")[^>]*>/);

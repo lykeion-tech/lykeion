@@ -3,6 +3,13 @@ import { articles, getArticle } from './content';
 import { articleContent } from './docs-shell';
 import ArticlePage, { generateStaticParams as articleParams } from './[slug]/page';
 import { GET, generateStaticParams as markdownParams } from './[slug]/markdown/route';
+import { windowsSetupCopy } from '../../../../dashboard/src/features/machines/windows-setup-copy';
+
+// Every string the Windows setup shows, so the guide can't drift from the app.
+function strings(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  return Object.values(value as object).flatMap(strings);
+}
 
 describe('documentation source and static routes', () => {
   it('has a nonempty registry with unique slugs and exact lookups', () => {
@@ -35,5 +42,30 @@ describe('documentation source and static routes', () => {
     expect(html).toContain('<a href="/docs/welcome/">Welcome</a>');
     expect(html).toContain('<pre tabindex="0" role="region" aria-label="Code example"><code class="language-sh">lyk --help\n</code></pre>');
     expect(articleContent('[unsafe](javascript:alert(1))').html).not.toContain('href="javascript:');
+  });
+});
+
+describe('Windows setup guide', () => {
+  const guide = getArticle('windows-setup');
+  it('is published at /docs/windows-setup/', () => {
+    expect(guide?.title).toBe('Set up Lykeion on Windows');
+    expect(articleParams()).toContainEqual({ slug: 'windows-setup' });
+  });
+  it('has a heading for every anchor the app and download page link to', () => {
+    const ids = articleContent(guide!.markdown).headings.map(heading => heading.id);
+    const anchors = [
+      ...Object.values(windowsSetupCopy.states).map(state => state.anchor),
+      'unsigned', 'agent-sign-in', 'files', 'updates', 'uninstall', 'it-admins',
+    ];
+    for (const anchor of anchors) expect(ids, anchor).toContain(anchor);
+  });
+  it('quotes every message of the Windows setup verbatim', () => {
+    const { guide: link, ...copy } = windowsSetupCopy;
+    expect(link.url).toBe('https://app.lykeion.tech/docs/windows-setup/');
+    for (const text of strings(copy).filter(text => !Object.values(windowsSetupCopy.states).some(state => state.anchor === text)))
+      expect(guide!.markdown, text).toContain(text);
+  });
+  it('no longer calls Windows unsupported on any page', () => {
+    for (const article of articles) expect(article.markdown, article.slug).not.toContain('Native Windows agent execution is not supported');
   });
 });

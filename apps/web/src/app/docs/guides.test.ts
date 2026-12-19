@@ -21,6 +21,7 @@ const required = [
   'skills',
   'aristotle',
   'connect-machine',
+  'windows-setup',
   'runs',
   'troubleshooting',
   'coresearch',
@@ -98,10 +99,11 @@ describe('hosted setup and actual study controls', () => {
   });
 });
 
-it('does not present native Windows commands as supported agent execution', () => {
+it('sends Windows users to the WSL guide, not native Windows commands', () => {
   const machine = getArticle('connect-machine')!.markdown;
-  expect(machine).toContain('Native Windows agent execution is not supported');
-  expect(machine).toContain('macOS or Linux execution machine');
+  expect(machine).not.toContain('Native Windows agent execution is not supported');
+  expect(machine).toContain('](/docs/windows-setup/)');
+  expect(getArticle('quickstart')!.markdown).toContain('](/docs/windows-setup/)');
   expect(machine).not.toContain('keep the foreground daemon terminal open');
   expect(machine).not.toContain('On Windows, read the foreground output');
 });
