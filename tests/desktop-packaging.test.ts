@@ -234,6 +234,21 @@ describe('desktop release packaging', () => {
     expect(script).toContain('wsl.exe');
   });
 
+  it('the nsis include stops a kept distro and reports a failed removal', () => {
+    const config = JSON.parse(readFileSync('package.json', 'utf8')).build.nsis;
+    const script = readFileSync(path.resolve(config.include), 'utf8');
+    const body = script.slice(script.indexOf('!macro customUnInstall'));
+    const at = (text: string) => body.indexOf(text);
+    // "No" (and the silent default) keeps the distro; interactive "No" stops it.
+    expect(body).toMatch(/MessageBox[^\n]*\/SD IDNO IDYES lykeion_remove/);
+    expect(at('IfSilent')).toBeLessThan(at('--terminate Lykeion'));
+    expect(at('MessageBox')).toBeLessThan(at('--terminate Lykeion'));
+    expect(at('--terminate Lykeion')).toBeLessThan(at('lykeion_remove:'));
+    expect(at('lykeion_remove:')).toBeLessThan(at('--unregister Lykeion'));
+    const report = body.slice(at('--unregister Lykeion'));
+    expect(report).toMatch(/Pop \$0\s+DetailPrint "[^"\n]*\$0[^"\n]*"/);
+  });
+
   it('rejects a binary from a different revision or platform', () => {
     const info =
       'build\tGOOS=darwin\nbuild\tGOARCH=arm64\nbuild\tvcs.revision=abc123\nbuild\tvcs.modified=false';

@@ -373,9 +373,9 @@ void app.whenReady().then(async () => {
     cliAvailable: packagedCLI,
     runtime: daemonRuntime,
     revision: daemonRevision,
-    // 1000 only names the daemon's folder, which is always passed as
-    // LYK_DAEMON_HOME; it need not be the lykeion user's real uid.
-    // It only names the workspace folder, which the daemon is always told.
+    // 1000 only labels the workspace folder the app passes as LYK_DAEMON_HOME
+    // while signed in; it need not be the lykeion user's real uid. Signed out,
+    // the daemon uses its real uid, so Show in Explorer may find nothing.
     host: distro && wslHost(distro, 1000),
     authorizeBrowser: app.isPackaged
       ? () => verification!.daemonAuthorization(() => !verificationIntent!.exists())
