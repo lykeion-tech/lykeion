@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectOS, downloadPlatform } from './platform';
+import { detectOS, downloadPlatform, userAgentPlatform } from './platform';
 
 describe('download platform', () => {
   it('matches supported operating systems and architectures without guessing', () => {
@@ -25,4 +25,15 @@ it.each([
   ['Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/140.0.0.0', 0, null],
 ])('detects the desktop OS of %s', (userAgent, touchPoints, os) => {
   expect(detectOS(userAgent, touchPoints)).toBe(os);
+});
+
+it.each([
+  ['Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0', 'win-x64'],
+  ['Mozilla/5.0 (Windows NT 10.0; WOW64; rv:140.0) Gecko/20100101 Firefox/140.0', 'win-x64'],
+  ['Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0', null],
+  ['Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/140.0', 'linux-x64'],
+  ['Mozilla/5.0 (Linux; Android 15) Mobile', null],
+  ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15', null],
+])('guesses the download platform from the user agent %s', (userAgent, id) => {
+  expect(userAgentPlatform(userAgent)).toBe(id);
 });

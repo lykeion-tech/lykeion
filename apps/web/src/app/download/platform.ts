@@ -29,3 +29,11 @@ export function detectOS(userAgent: string, touchPoints: number): DesktopOS | nu
   if (/Macintosh/i.test(userAgent)) return touchPoints > 1 ? null : 'macOS';
   return /Linux/i.test(userAgent) ? 'Linux' : null;
 }
+
+// Browsers without client hints (Firefox, Safari) only name the CPU on Linux and 64-bit Windows.
+export function userAgentPlatform(userAgent: string): DownloadPlatform | null {
+  if (/Android/i.test(userAgent)) return null;
+  if (/Windows NT/i.test(userAgent)) return /Win64|WOW64/i.test(userAgent) ? downloadPlatform('windows', 'x64') : null;
+  if (/Linux/i.test(userAgent)) return downloadPlatform('linux', userAgent.match(/\b(x86_64|aarch64)\b/i)?.[0] || '');
+  return null;
+}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { detectOS, downloadPlatform, type DownloadPlatform } from './platform';
+import { detectOS, downloadPlatform, userAgentPlatform, type DownloadPlatform } from './platform';
 import { parseRelease, releaseApi } from './release';
 
 type ClientHints = { platform?: string; getHighEntropyValues?: (hints: string[]) => Promise<{ platform?: string; architecture?: string; bitness?: string }> };
@@ -28,9 +28,9 @@ export function useDownloadPlatform() {
         if (info.bitness !== '64') return;
         setCurrent(downloadPlatform(info.platform || hints.platform || '', info.architecture || ''));
       }).catch(() => {});
-    } else if (/Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)) {
-      const cpu = navigator.userAgent.match(/\b(x86_64|aarch64)\b/i)?.[0] || '';
-      void Promise.resolve().then(() => setCurrent(downloadPlatform('linux', cpu)));
+    } else {
+      const guess = userAgentPlatform(navigator.userAgent);
+      if (guess) void Promise.resolve().then(() => setCurrent(guess));
     }
   }, []);
   return current;

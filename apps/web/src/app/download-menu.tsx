@@ -82,7 +82,8 @@ export default function DownloadMenu() {
       <button className="download-menu-trigger" type="button" ref={trigger} aria-label="Choose download platform" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)} onKeyDown={onKeyDown}><ChevronDown aria-hidden="true"/></button>
     </div>
     {open && <div className="download-menu-list" id={id} ref={menu} role="menu" aria-label="Download platforms" onKeyDown={onKeyDown}>
-      {downloads.map(item => <a className="download-menu-item" key={item.id} role="menuitem" tabIndex={-1} href={href(item.id)} data-selected={selected === item.id || undefined} onClick={() => { setPicked(item.id); setOpen(false); trigger.current?.focus(); }}><Logo name={logoFor(item.id)}/><span>{labels[item.id]}</span><small>Available</small></a>)}
+      {downloads.filter(item => item.id !== 'win-x64' || latest?.files['win-x64']?.['.exe']).map(item => <a className="download-menu-item" key={item.id} role="menuitem" tabIndex={-1} href={href(item.id)} data-selected={selected === item.id || undefined} onClick={() => { setPicked(item.id); setOpen(false); trigger.current?.focus(); }}><Logo name={logoFor(item.id)}/><span>{labels[item.id]}</span><small>Available</small></a>)}
+      {!latest?.files['win-x64']?.['.exe'] && <span className="download-menu-item" role="menuitem" aria-disabled="true" tabIndex={-1}><Logo name="windows"/><span>Windows</span><small>Coming soon</small></span>}
       <hr/>
       <span className="download-menu-label" aria-hidden="true">Phone apps</span>
       {phoneApps.map(([name, logo]) => <span className="download-menu-item" key={name} role="menuitem" aria-disabled="true" tabIndex={-1}><Logo name={logo}/><span>{name}</span><small>Coming soon</small></span>)}
