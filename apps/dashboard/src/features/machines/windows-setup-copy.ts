@@ -62,7 +62,7 @@ export const windowsSetupCopy = {
     download: 'Lykeion could not download Linux. Check your connection and try again.',
     verify: 'Lykeion could not verify the Linux download. Check your connection and try again.',
     import: 'Lykeion could not install Linux on this PC.',
-    packages: 'Lykeion Linux command failed',
+    packages: 'Lykeion could not install its tools. Check your connection and try again.',
     restart: 'Lykeion could not restart Linux.',
     unfinished: 'Lykeion could not finish setting up Linux.',
     running: 'Setup is already running.',

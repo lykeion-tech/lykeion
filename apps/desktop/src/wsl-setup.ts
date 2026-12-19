@@ -35,29 +35,51 @@ const NOT_VERIFIED =
   'Lykeion could not verify the Linux download. Check your connection and try again.';
 const NOT_INSTALLED = 'Lykeion could not install Linux on this PC.';
 const NOT_DOWNLOADED = 'Lykeion could not download Linux. Check your connection and try again.';
+const NO_TOOLS = 'Lykeion could not install its tools. Check your connection and try again.';
 
 // download streams the rootfs to `file` while hashing it, so the ~390 MB image
-// is never held in memory. It resolves to the digest and size it saw.
-async function download(fetcher: typeof fetch, file: string) {
-  let res = await fetcher(ROOTFS.url).catch(() => null);
-  if (res?.status === 404) res = await fetcher(ROOTFS.fallbackUrl).catch(() => null);
-  if (!res?.ok || !res.body) throw new Error(NOT_DOWNLOADED);
-  const hash = createHash('sha256');
-  let bytes = 0;
-  await pipeline(
-    Readable.fromWeb(res.body as ReadableStream<Uint8Array>),
-    async function* (source: AsyncIterable<Buffer>) {
-      for await (const chunk of source) {
-        hash.update(chunk);
-        bytes += chunk.length;
-        yield chunk;
-      }
-    },
-    createWriteStream(file),
-  ).catch(() => {
-    throw new Error(NOT_DOWNLOADED);
-  });
-  return { sha256: hash.digest('hex'), bytes };
+// is never held in memory. It resolves to the digest and size it saw. A
+// connection that sends nothing for stallMs is aborted.
+async function download(fetcher: typeof fetch, file: string, stallMs: number) {
+  const abort = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const watch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => abort.abort(), stallMs);
+  };
+  try {
+    watch();
+    let res = await fetcher(ROOTFS.url, { signal: abort.signal }).catch(() => null);
+    if (res?.status === 404)
+      res = await fetcher(ROOTFS.fallbackUrl, { signal: abort.signal }).catch(() => null);
+    if (!res?.ok || !res.body) throw new Error(NOT_DOWNLOADED);
+    const hash = createHash('sha256');
+    let bytes = 0;
+    await pipeline(
+      Readable.fromWeb(res.body as ReadableStream<Uint8Array>),
+      async function* (source: AsyncIterable<Buffer>) {
+        for await (const chunk of source) {
+          watch();
+          hash.update(chunk);
+          bytes += chunk.length;
+          yield chunk;
+        }
+      },
+      createWriteStream(file),
+      { signal: abort.signal },
+    ).catch(() => {
+      throw new Error(NOT_DOWNLOADED);
+    });
+    return { sha256: hash.digest('hex'), bytes };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// importFailure names wsl.exe's untranslated error code, if it gave one.
+function importFailure(text: string): string {
+  const code = /Wsl\/[\w/]+|WSL_E_\w+|HCS_E_\w+|0x8[0-9a-f]{7}/i.exec(text)?.[0];
+  return code ? `${NOT_INSTALLED} (${code})` : NOT_INSTALLED;
 }
 
 type SetupOptions = {
@@ -68,6 +90,7 @@ type SetupOptions = {
   setupScript: string;
   onStep: (s: SetupStep) => void;
   rootfs?: { sha256: string; bytes: number };
+  stallMs?: number;
 };
 
 let running = false;
@@ -75,7 +98,8 @@ let running = false;
 // setupDistro imports the Lykeion distro if it is missing, then runs the
 // setup script as root and restarts it so /etc/wsl.conf takes effect. A stale
 // distro (an unfinished or older setup) only reruns the script. Only one setup
-// runs at a time. `rootfs` overrides the expected digest and size for tests.
+// runs at a time. `rootfs` overrides the expected digest and size, and
+// `stallMs` the download's stall timeout, for tests.
 export async function setupDistro(opts: SetupOptions): Promise<void> {
   if (running) throw new WslSetupError('Setup is already running.');
   running = true;
@@ -111,7 +135,7 @@ async function setup(opts: SetupOptions): Promise<void> {
     const tar = path.join(opts.dataDir, 'rootfs.download');
     try {
       onStep('download');
-      const got = await download(opts.fetch, tar);
+      const got = await download(opts.fetch, tar, opts.stallMs ?? 60_000);
       onStep('verify');
       if (got.sha256 !== expected.sha256 || got.bytes !== expected.bytes)
         throw new Error(NOT_VERIFIED);
@@ -138,7 +162,7 @@ async function setup(opts: SetupOptions): Promise<void> {
             await wsl(['--unregister', DISTRO], 60_000).catch(() => {});
           if (virtualizationOff(text))
             throw new WslSetupError(VIRTUALIZATION_OFF, 'no-virtualization');
-          throw new Error(NOT_INSTALLED, {
+          throw new Error(importFailure(text), {
             cause: result instanceof Error ? result : new Error(text.trim()),
           });
         }
@@ -151,7 +175,13 @@ async function setup(opts: SetupOptions): Promise<void> {
   // setup.sh installs the packages, then hardens /etc/wsl.conf; it reports
   // both only when it exits.
   onStep('packages');
-  await distro.run(['sh', '-s'], { user: 'root', input: opts.setupScript, timeout: 20 * 60_000 });
+  // Its usual failure is apt or NodeSource being out of reach.
+  await distro
+    .run(['sh', '-s'], { user: 'root', input: opts.setupScript, timeout: 20 * 60_000 })
+    .catch((cause: unknown) => {
+      if ((cause as Error)?.message === 'WSL did not respond') throw cause;
+      throw new Error(NO_TOOLS, { cause });
+    });
   onStep('harden');
   onStep('restart');
   const stopped = await wsl(['--terminate', DISTRO], 60_000);

@@ -958,11 +958,11 @@ The download was incomplete or changed on the way. The app deleted it. Choose **
 
 > Lykeion could not install Linux on this PC.
 
-WSL couldn't create the environment. Check that you have about 5 GB free, then choose **Try again**. If the Machines page then asks you to turn on virtualization, follow [Virtualization](#virtualization).
+WSL couldn't create the environment. The message ends with WSL's error code in brackets, when WSL gave one; quote it if you ask for help. Check that you have about 5 GB free, then choose **Try again**. If the Machines page then asks you to turn on virtualization, follow [Virtualization](#virtualization).
 
-### Lykeion Linux command failed
+### Lykeion could not install its tools
 
-> Lykeion Linux command failed
+> Lykeion could not install its tools. Check your connection and try again.
 
 Installing the tools failed, often because the environment couldn't reach Ubuntu's or NodeSource's servers. Check your connection and choose **Try again**. Setup continues with the environment you have.
 

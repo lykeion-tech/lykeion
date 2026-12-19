@@ -218,8 +218,79 @@ describe('setupDistro', () => {
       onStep: () => {},
       rootfs,
     }).catch((e: unknown) => e)) as Error;
-    expect(error.message).toBe('Lykeion could not install Linux on this PC.');
+    expect(error.message).toBe('Lykeion could not install Linux on this PC. (Wsl/E_FAIL)');
     expect(String(error.cause)).toContain('Wsl/E_FAIL');
+  });
+
+  it('names the WSL code of a failed import in its message', async () => {
+    for (const [stdout, code] of [
+      ['Errore.\r\nCodice errore: Wsl/Service/RegisterDistro/HCS_E_INVALID_STATE\r\n', 'Wsl/Service/RegisterDistro/HCS_E_INVALID_STATE'],
+      ['Failed: WSL_E_IMPORT_FAILED\n', 'WSL_E_IMPORT_FAILED'],
+      ['Error 0x80070070\n', '0x80070070'],
+      ['nessun codice\n', ''],
+    ]) {
+      const { exec } = fake({ listed: false, importReply: { code: 1, stdout } });
+      const error = (await setupDistro({
+        distro: new WslDistro(exec),
+        exec,
+        fetch: fetchOf(body),
+        dataDir: dataDir(),
+        setupScript: 'true',
+        onStep: () => {},
+        rootfs,
+      }).catch((e: unknown) => e)) as Error;
+      expect(error.message).toBe(
+        `Lykeion could not install Linux on this PC.${code ? ` (${code})` : ''}`,
+      );
+    }
+  });
+
+  it('fails a download that stalls, and removes the partial file', async () => {
+    const { exec, calls } = fake({ listed: false });
+    const dir = dataDir();
+    const stalled = (async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(body.subarray(0, 4)));
+          },
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+    await expect(
+      setupDistro({
+        distro: new WslDistro(exec),
+        exec,
+        fetch: stalled,
+        dataDir: dir,
+        setupScript: 'true',
+        onStep: () => {},
+        rootfs,
+        stallMs: 50,
+      }),
+    ).rejects.toThrow('Lykeion could not download Linux. Check your connection and try again.');
+    expect(calls.some((c) => c.args[0] === '--import')).toBe(false);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('fails a download whose server never answers', async () => {
+    const { exec } = fake({ listed: false });
+    const silent = ((_url: string, init?: RequestInit) =>
+      new Promise((_resolve, reject) =>
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+      )) as unknown as typeof fetch;
+    await expect(
+      setupDistro({
+        distro: new WslDistro(exec),
+        exec,
+        fetch: silent,
+        dataDir: dataDir(),
+        setupScript: 'true',
+        onStep: () => {},
+        rootfs,
+        stallMs: 50,
+      }),
+    ).rejects.toThrow('Lykeion could not download Linux. Check your connection and try again.');
   });
 
   it('never unregisters a distro that already exists', async () => {
@@ -350,7 +421,7 @@ describe('setupDistro', () => {
         onStep: () => {},
         rootfs,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow('Lykeion could not install its tools. Check your connection and try again.');
     expect(calls.some((c) => c.args[0] === '--terminate')).toBe(false);
   });
 });
