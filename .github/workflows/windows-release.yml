@@ -15,6 +15,8 @@ on:
         default: false
   push:
     tags: ['v*']
+    # TEMPORARY: test packaging from this branch until the workflow is on main.
+    branches: [feat/windows-desktop]
 
 permissions:
   contents: read
@@ -49,7 +51,7 @@ jobs:
         shell: bash
         env:
           # A tag build or an ordinary dispatch fails before building when signing is not configured.
-          LYK_WIN_SIGN_REQUIRED: ${{ inputs.allow_unsigned && '0' || '1' }}
+          LYK_WIN_SIGN_REQUIRED: ${{ (inputs.allow_unsigned || github.ref == 'refs/heads/feat/windows-desktop') && '0' || '1' }}
           LYK_WIN_SIGN_ENDPOINT: ${{ vars.WIN_SIGN_ENDPOINT }}
           LYK_WIN_SIGN_ACCOUNT: ${{ vars.WIN_SIGN_ACCOUNT }}
           LYK_WIN_SIGN_PROFILE: ${{ vars.WIN_SIGN_PROFILE }}
