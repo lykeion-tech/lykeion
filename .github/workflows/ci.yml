@@ -43,22 +43,24 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # Not a required check yet: the Windows desktop is new.
+  # Not a required check yet: the Windows desktop is new. It runs the tests
+  # of the code the Windows app uses; the POSIX daemon host, runtime and
+  # packaging tests stay on Linux and macOS.
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx vitest run tests/desktop-*.test.ts
+      - run: >-
+          npx vitest run
+          tests/desktop-wsl.test.ts tests/desktop-wsl-setup.test.ts tests/desktop-wsl-ipc.test.ts
+          tests/desktop-daemon-wsl.test.ts tests/desktop-daemon-runtime-wsl.test.ts
+          --config apps/dashboard/vite.config.ts --root .
         shell: bash
 
   website:

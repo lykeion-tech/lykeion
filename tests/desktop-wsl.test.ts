@@ -259,7 +259,8 @@ describe('virtualizationOff', () => {
 });
 
 describe('execWsl', () => {
-  it('captures stderr and reports timeouts distinguishably', async () => {
+  // sh and sleep stand in for wsl.exe; Windows has neither.
+  it.skipIf(process.platform === 'win32')('captures stderr and reports timeouts distinguishably', async () => {
     const done = await execWsl('sh', ['-c', 'cat; echo err >&2; exit 2'], {
       input: 'in',
       timeout: 5000,
@@ -270,6 +271,8 @@ describe('execWsl', () => {
     await expect(execWsl('sleep', ['5'], { timeout: 100 })).rejects.toMatchObject({
       code: 'ETIMEDOUT',
     });
+  });
+  it('rejects a missing program as ENOENT', async () => {
     await expect(execWsl('/nonexistent/wsl.exe', [], { timeout: 1000 })).rejects.toMatchObject({
       code: 'ENOENT',
     });

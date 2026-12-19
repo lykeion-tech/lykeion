@@ -100,15 +100,19 @@ describe('packaged daemon on Windows', () => {
     expect(await verify(manifest('linux', sha('linux lyk')))).toBe(false);
   });
 
-  it('execWsl streams a large input and survives a command that stops reading it', async () => {
-    const input = Buffer.alloc(64 * 1024 * 1024, 1);
-    const read = await execWsl('/bin/sh', ['-c', 'wc -c'], { input, timeout: 30_000 });
-    expect(read.stdout.toString().trim()).toBe(String(input.length));
-    const early = await execWsl('/bin/sh', ['-c', 'exit 0'], { input, timeout: 30_000 });
-    expect(early.code).toBe(0);
-    // Give a late EPIPE time to surface as an uncaught error.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  });
+  // /bin/sh stands in for wsl.exe; Windows has none.
+  it.skipIf(process.platform === 'win32')(
+    'execWsl streams a large input and survives a command that stops reading it',
+    async () => {
+      const input = Buffer.alloc(64 * 1024 * 1024, 1);
+      const read = await execWsl('/bin/sh', ['-c', 'wc -c'], { input, timeout: 30_000 });
+      expect(read.stdout.toString().trim()).toBe(String(input.length));
+      const early = await execWsl('/bin/sh', ['-c', 'exit 0'], { input, timeout: 30_000 });
+      expect(early.code).toBe(0);
+      // Give a late EPIPE time to surface as an uncaught error.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    },
+  );
 });
 
 describe('WslDaemonRuntime', () => {
