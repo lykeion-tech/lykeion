@@ -10,11 +10,14 @@ allowed.delete('module');
 allowed.delete('node:module');
 
 export async function readPackageFile(directory, name) {
-  if (!/^[A-Za-z0-9._-]+$/.test(name) || typeof constants.O_NOFOLLOW !== 'number')
+  // Windows has no O_NOFOLLOW or O_NONBLOCK; the lstat, inode and realpath
+  // checks below still refuse a link there.
+  const windows = process.platform === 'win32';
+  if (!/^[A-Za-z0-9._-]+$/.test(name) || (!windows && typeof constants.O_NOFOLLOW !== 'number'))
     throw new Error('Invalid updater dependency file');
   const parent = await realpath(directory);
   const filename = path.join(parent, name);
-  const handle = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await open(filename, windows ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = await handle.stat({ bigint: true });
     const named = await lstat(filename, { bigint: true });

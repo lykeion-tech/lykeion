@@ -658,6 +658,12 @@ describe('desktop release packaging', () => {
           asar,
         ),
       ).not.toThrow();
+      // On Windows, asar lists entries with backslashes.
+      const windowsAsar = {
+        ...asar,
+        listPackage: (file: string) => asar.listPackage(file).map((entry) => entry.replaceAll('/', '\\')),
+      };
+      expect(() => verifyArchive(archive, expected, 'https://app.lykeion.tech', windowsAsar)).not.toThrow();
       writeFileSync(path.join(root, 'apps/desktop/out/electron-updater.cjs'), 'tampered');
       await asar.createPackage(root, archive);
       expect(() => verifyArchive(archive, expected, 'https://app.lykeion.tech', asar)).toThrow('Packaged updater mismatch');

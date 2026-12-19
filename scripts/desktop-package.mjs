@@ -287,7 +287,8 @@ export function extractTrackedSnapshot(repo, destination) {
 
 export function verifyArchive(archive, expected, hostedOrigin, asar) {
   asar.uncache(archive);
-  const entries = asar.listPackage(archive);
+  // asar joins entries with the host's separator, a backslash on Windows.
+  const entries = asar.listPackage(archive).map((entry) => entry.replaceAll('\\', '/'));
   for (const file of [
     '/apps/desktop/out/main.js',
     '/apps/desktop/out/preload.cjs',
