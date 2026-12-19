@@ -55,5 +55,6 @@ export function verifyArchive(
   expected: { version: string; commit: string; platform: string; arch: string; updaterSHA256: string },
   hostedOrigin: string,
   asar: typeof import('@electron/asar'),
+  sep?: string,
 ): void;
 export function macFeedRename(platform: string, arch: string): [string, string] | null;

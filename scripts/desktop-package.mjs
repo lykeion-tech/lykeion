@@ -291,7 +291,9 @@ export function extractTrackedSnapshot(repo, destination) {
   }
 }
 
-export function verifyArchive(archive, expected, hostedOrigin, asar) {
+export function verifyArchive(archive, expected, hostedOrigin, asar, sep = path.sep) {
+  // asar looks entries up by the host's separator.
+  const read = (name) => asar.extractFile(archive, name.split('/').join(sep));
   asar.uncache(archive);
   // asar joins entries with the host's separator, a backslash on Windows.
   const entries = asar.listPackage(archive).map((entry) => entry.replaceAll('\\', '/'));
@@ -315,25 +317,25 @@ export function verifyArchive(archive, expected, hostedOrigin, asar) {
   )
     throw new Error('Unexpected packaged file');
   const manifest = JSON.parse(
-    asar.extractFile(archive, 'apps/desktop/out/desktop-build.json').toString(),
+    read('apps/desktop/out/desktop-build.json').toString(),
   );
   if (JSON.stringify(manifest) !== JSON.stringify(expected))
     throw new Error('Package metadata mismatch');
   for (const [name, expectedHash] of [
     ['electron-updater.cjs', expected.updaterSHA256],
   ]) {
-    const actual = createHash('sha256').update(asar.extractFile(archive, `apps/desktop/out/${name}`)).digest('hex');
+    const actual = createHash('sha256').update(read(`apps/desktop/out/${name}`)).digest('hex');
     if (typeof expectedHash !== 'string' || actual !== expectedHash) throw new Error('Packaged updater mismatch');
   }
   if (
-    asar.extractFile(archive, 'apps/desktop/out/desktop-hosted-origin.txt').toString() !==
+    read('apps/desktop/out/desktop-hosted-origin.txt').toString() !==
     hostedOrigin
   )
     throw new Error('Packaged server origin mismatch');
   for (const entry of entries.filter(
     (item) => item.startsWith('/dist/dashboard/') && item.endsWith('.js'),
   )) {
-    const content = asar.extractFile(archive, entry.slice(1)).toString('utf8');
+    const content = read(entry.slice(1)).toString('utf8');
     if (
       ['http://127.0.0.1:8080', 'http://127.0.0.1:1430', 'http://localhost:1430'].some((value) =>
         content.includes(value),

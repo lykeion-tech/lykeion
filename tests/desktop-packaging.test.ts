@@ -690,12 +690,16 @@ describe('desktop release packaging', () => {
           asar,
         ),
       ).not.toThrow();
-      // On Windows, asar lists entries with backslashes.
+      // On Windows, asar lists and looks up entries with backslashes.
       const windowsAsar = {
         ...asar,
         listPackage: (...args: Parameters<typeof asar.listPackage>) => asar.listPackage(...args).map((entry) => entry.replaceAll('/', '\\')),
+        extractFile: (file: string, name: string) => {
+          if (name.includes('/')) throw new Error(`"${name}" was not found in this archive`);
+          return asar.extractFile(file, name.replaceAll('\\', '/'));
+        },
       };
-      expect(() => verifyArchive(archive, expected, 'https://app.lykeion.tech', windowsAsar)).not.toThrow();
+      expect(() => verifyArchive(archive, expected, 'https://app.lykeion.tech', windowsAsar, '\\')).not.toThrow();
       writeFileSync(path.join(root, 'apps/desktop/out/electron-updater.cjs'), 'tampered');
       await asar.createPackage(root, archive);
       expect(() => verifyArchive(archive, expected, 'https://app.lykeion.tech', asar)).toThrow('Packaged updater mismatch');
