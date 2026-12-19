@@ -31,11 +31,21 @@ describe('Windows download', () => {
     expect(html).toContain('Windows may warn that this app is unrecognized: choose More info, then Run anyway.');
     expect(html).toContain('#unsigned">Why?</a>');
   });
-  it('shows neither a broken link nor the warning when the release has no .exe', () => {
+  it('behaves as before Windows when the release has no .exe: no Windows heading or row', () => {
     const html = render('win-x64', { 'mac-arm64': { '.dmg': 'https://example.com/a.dmg' } });
     expect(html).not.toContain('unrecognized');
     expect(html).not.toContain('.exe');
-    expect(html).toContain('href="https://github.com/lykeion-tech/lykeion/releases"');
+    expect(html).not.toContain('Windows');
+    expect(html).toContain('Choose your download');
+    expect(html).toContain('href="#all-downloads"');
+  });
+  it('hides the Windows row from other platforms while the release has no .exe', () => {
+    const html = render('mac-arm64', { 'mac-arm64': { '.dmg': 'https://example.com/a.dmg' } });
+    expect(html).not.toContain('Windows x64');
+  });
+  it('lists the Windows row once the release has the .exe', () => {
+    const html = render('mac-arm64', { 'win-x64': { '.exe': exe } });
+    expect(html).toContain('Windows x64');
   });
   it('does not show the warning on other platforms', () => {
     const html = render('mac-arm64', { 'win-x64': { '.exe': exe }, 'mac-arm64': { '.dmg': 'https://example.com/a.dmg' } });
