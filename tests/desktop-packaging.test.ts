@@ -549,6 +549,29 @@ describe('desktop release packaging', () => {
     }
   }, 30000);
 
+  it('builds a packaging lock helper for a Windows host, which has no flock', () => {
+    const temp = mkdtempSync(path.join(tmpdir(), 'desktop-lock-windows-'));
+    try {
+      const script = readFileSync(path.resolve('scripts/desktop-package.mjs'), 'utf8');
+      expect(script).toContain("'scripts/desktop-package-lock-windows.go'");
+      execFileSync(
+        'go',
+        ['build', '-o', path.join(temp, 'lock.exe'), 'scripts/desktop-package-lock-windows.go'],
+        {
+          env: {
+            ...safeBuildEnvironment(process.env),
+            GOOS: 'windows',
+            GOARCH: 'amd64',
+            GOCACHE: process.env.GOCACHE || path.join(temp, 'go-cache'),
+          },
+        },
+      );
+      expect(existsSync(path.join(temp, 'lock.exe'))).toBe(true);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  }, 60000);
+
   it.each([false, true])(
     'serializes competing builds when the first helper is killed: %s',
     async (killHelper) => {

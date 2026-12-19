@@ -401,7 +401,12 @@ function main() {
       'go',
       [
         'run',
-        path.join(root, 'scripts/desktop-package-lock.go'),
+        path.join(
+          root,
+          process.platform === 'win32'
+            ? 'scripts/desktop-package-lock-windows.go'
+            : 'scripts/desktop-package-lock.go',
+        ),
         `${output}.lock`,
         process.execPath,
         fileURLToPath(import.meta.url),
