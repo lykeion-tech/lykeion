@@ -4,11 +4,8 @@ name: Windows release
 # every signature and uploads the release files as a workflow artifact. It
 # publishes nothing: the release recipe attaches the files to the release.
 on:
+  # Run by hand on a v* tag or main: gh workflow run windows-release.yml --ref v1.2.3
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch, tag or commit to build
-        required: true
   push:
     tags: ['v*']
 
@@ -16,12 +13,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-release-${{ inputs.ref || github.ref }}
+  group: windows-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   package:
     runs-on: windows-latest
+    # Holds the AZURE_* secrets and deploys only to v* tags and main. The job builds the
+    # ref it runs on, so no input can point the secrets at other code.
+    environment: windows-signing
     timeout-minutes: 60
     env:
       GOMAXPROCS: '2'
@@ -30,7 +30,6 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -57,30 +56,7 @@ jobs:
       - name: Check every signature
         env:
           PUBLISHER: ${{ vars.WIN_SIGN_PUBLISHER }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $commit = git rev-parse HEAD
-          $dir = "dist/desktop-release/$commit/win32-x64"
-          $out = Join-Path $PWD $dir
-          $installer = @(Get-ChildItem -LiteralPath $out -Filter 'Lykeion-Setup-*.exe' -File)
-          if ($installer.Count -ne 1) { throw "Expected one installer, found $($installer.Count)" }
-          $installer = $installer[0]
-          $files = @($installer) + @(Get-ChildItem -LiteralPath (Join-Path $out 'win-unpacked') -Recurse -File |
-            Where-Object { $_.Extension -in '.exe', '.dll', '.node' })
-          $bad = 0
-          foreach ($file in $files) {
-            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
-            $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
-            $name = [IO.Path]::GetRelativePath($out, $file.FullName)
-            # electron-updater accepts an update only from this exact publisher.
-            if ($signature.Status -ne 'Valid' -or $signer -cne $env:PUBLISHER) {
-              $bad++
-              Write-Output "::error::$name is not validly signed by the publisher ($($signature.Status))"
-            } else {
-              Write-Output "Valid  $name"
-            }
-          }
-          if ($bad) { throw "$bad of $($files.Count) files are not validly signed by the publisher" }
+        run: ./scripts/windows-signature-check.ps1 -Directory "dist/desktop-release/$(git rev-parse HEAD)/win32-x64" -Publisher $env:PUBLISHER
       - name: Record the SHA-256
         id: release
         run: |

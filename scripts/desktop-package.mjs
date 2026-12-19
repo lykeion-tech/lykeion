@@ -1,10 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
   existsSync,
+  openSync,
+  readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -198,6 +202,91 @@ export function windowsBuilderSigningArgs(signing, intermediate) {
   ];
 }
 
+// Smart App Control checks every PE file Windows loads, whatever its name.
+export function portableExecutables(directory) {
+  const found = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) found.push(...portableExecutables(file));
+    else if (entry.isFile()) {
+      const header = Buffer.alloc(2);
+      const fd = openSync(file, 'r');
+      try {
+        if (readSync(fd, header, 0, 2, 0) === 2 && header.toString('latin1') === 'MZ')
+          found.push(file);
+      } finally {
+        closeSync(fd);
+      }
+    }
+  }
+  return found;
+}
+
+// electron-builder signs the app, elevate.exe, the uninstaller and the installer, but
+// not the NSIS plugin DLLs the installer unpacks into $PLUGINSDIR. This signs them the
+// way electron-builder's Azure signing does, before makensis embeds them.
+export function trustedSigningScript(signing, files) {
+  if (!files.length) throw new Error('No NSIS plugins to sign');
+  const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+  const params = [
+    ['Endpoint', signing.endpoint],
+    ['CodeSigningAccountName', signing.codeSigningAccountName],
+    ['CertificateProfileName', signing.certificateProfileName],
+    ['TimestampRfc3161', 'http://timestamp.acs.microsoft.com'],
+    ['TimestampDigest', 'SHA256'],
+    ['FileDigest', 'SHA256'],
+  ]
+    .map(([name, value]) => `-${name} ${quote(value)}`)
+    .join(' ');
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    'try { Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null } catch {}',
+    'Install-Module -Name TrustedSigning -MinimumVersion 0.5.0 -Force -Repository PSGallery -Scope CurrentUser',
+    `foreach ($file in @(${files.map(quote).join(', ')})) {`,
+    `  Invoke-TrustedSigning ${params} -Files $file`,
+    '  $signature = Get-AuthenticodeSignature -LiteralPath $file',
+    '  if ($signature.Status -ne \'Valid\' -or $null -eq $signature.TimeStamperCertificate) { throw "Signing failed: $file" }',
+    '}',
+  ].join('\n');
+}
+
+// The 32-bit Unicode plugins are the ones electron-builder's NSIS script loads.
+export function nsisPluginDirectories(nsis, resources) {
+  return [
+    path.join(nsis, 'Plugins', 'x86-unicode'),
+    path.join(resources, 'plugins', 'x86-unicode'),
+  ];
+}
+
+export function nsisToolsetEnvironment(nsis, resources) {
+  return { ELECTRON_BUILDER_NSIS_DIR: nsis, ELECTRON_BUILDER_NSIS_RESOURCES_DIR: resources };
+}
+
+async function signedNsisToolsets(source, temp, signing, env) {
+  const toolsets = createRequire(path.join(source, 'package.json'))(
+    'app-builder-lib/out/toolsets/windows',
+  );
+  const makensis = await toolsets.getMakeNsisPath(undefined, undefined);
+  if (!makensis.env?.NSISDIR) throw new Error('Unexpected NSIS toolset');
+  const nsis = path.join(temp, 'nsis');
+  const resources = path.join(temp, 'nsis-resources');
+  cpSync(makensis.env.NSISDIR, nsis, { recursive: true });
+  cpSync(await toolsets.getNsisPluginsPath(undefined, undefined), path.join(resources, 'plugins'), {
+    recursive: true,
+  });
+  const files = nsisPluginDirectories(nsis, resources).flatMap((directory) =>
+    portableExecutables(directory),
+  );
+  run(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', trustedSigningScript(signing, files)],
+    {
+      env,
+    },
+  );
+  return nsisToolsetEnvironment(nsis, resources);
+}
+
 export function safeBuildEnvironment(input, platform) {
   const env = {};
   for (const key of [
@@ -316,21 +405,17 @@ export function verifyArchive(archive, expected, hostedOrigin, asar, sep = path.
     )
   )
     throw new Error('Unexpected packaged file');
-  const manifest = JSON.parse(
-    read('apps/desktop/out/desktop-build.json').toString(),
-  );
+  const manifest = JSON.parse(read('apps/desktop/out/desktop-build.json').toString());
   if (JSON.stringify(manifest) !== JSON.stringify(expected))
     throw new Error('Package metadata mismatch');
-  for (const [name, expectedHash] of [
-    ['electron-updater.cjs', expected.updaterSHA256],
-  ]) {
-    const actual = createHash('sha256').update(read(`apps/desktop/out/${name}`)).digest('hex');
-    if (typeof expectedHash !== 'string' || actual !== expectedHash) throw new Error('Packaged updater mismatch');
+  for (const [name, expectedHash] of [['electron-updater.cjs', expected.updaterSHA256]]) {
+    const actual = createHash('sha256')
+      .update(read(`apps/desktop/out/${name}`))
+      .digest('hex');
+    if (typeof expectedHash !== 'string' || actual !== expectedHash)
+      throw new Error('Packaged updater mismatch');
   }
-  if (
-    read('apps/desktop/out/desktop-hosted-origin.txt').toString() !==
-    hostedOrigin
-  )
+  if (read('apps/desktop/out/desktop-hosted-origin.txt').toString() !== hostedOrigin)
     throw new Error('Packaged server origin mismatch');
   for (const entry of entries.filter(
     (item) => item.startsWith('/dist/dashboard/') && item.endsWith('.js'),
@@ -388,7 +473,7 @@ function revision() {
   return run('git', ['rev-parse', 'HEAD'], { stdio: 'pipe' });
 }
 
-function main() {
+async function main() {
   const input = process.argv.slice(2);
   const lockedCommit = input[0] === '--locked-build' ? input[1] : undefined;
   const [platform = process.platform, arch = process.arch, ...args] = lockedCommit
@@ -411,54 +496,69 @@ function main() {
   const output = path.join(root, 'dist/desktop-release', commit, `${platform}-${arch}`);
   const env = safeBuildEnvironment(process.env);
   env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
-  // Only the locked re-run and electron-builder get the Azure credentials.
+  // The Azure credentials reach only the lock helper, which passes them to the locked
+  // build; there only electron-builder and the NSIS plugin signing receive them.
   const builderEnv = () => ({ ...safeBuildEnvironment(process.env, platform), ...env });
   if (!lockedCommit) {
     mkdirSync(path.dirname(output), { recursive: true });
-    run(
-      'go',
-      [
-        'run',
-        path.join(
-          root,
-          process.platform === 'win32'
-            ? 'scripts/desktop-package-lock-windows.go'
-            : 'scripts/desktop-package-lock.go',
-        ),
-        `${output}.lock`,
-        process.execPath,
-        fileURLToPath(import.meta.url),
-        '--locked-build',
-        commit,
-        platform,
-        arch,
-        ...args,
-      ],
-      {
-        env: {
-          ...builderEnv(),
-          LYK_HOSTED_API_URL: hostedOrigin,
-          ...(maintainer ? { LYK_DEB_MAINTAINER: maintainer } : {}),
-          ...(signing
-            ? {
-                LYK_MAC_SIGNING_IDENTITY: signing.identity,
-                ...(signing.keychainProfile
-                  ? { APPLE_KEYCHAIN_PROFILE: signing.keychainProfile }
-                  : {}),
-                ...(signing.keychain ? { APPLE_KEYCHAIN: signing.keychain } : {}),
-              }
-            : {}),
-          ...(windowsSigning
-            ? {
-                LYK_WIN_SIGN_ENDPOINT: windowsSigning.endpoint,
-                LYK_WIN_SIGN_ACCOUNT: windowsSigning.codeSigningAccountName,
-                LYK_WIN_SIGN_PROFILE: windowsSigning.certificateProfileName,
-                LYK_WIN_SIGN_PUBLISHER: windowsSigning.publisherName,
-              }
-            : {}),
+    const helperDirectory = mkdtempSync(path.join(os.tmpdir(), 'lykeion-package-lock-'));
+    try {
+      const helper = path.join(helperDirectory, process.platform === 'win32' ? 'lock.exe' : 'lock');
+      run(
+        'go',
+        [
+          'build',
+          '-o',
+          helper,
+          path.join(
+            root,
+            process.platform === 'win32'
+              ? 'scripts/desktop-package-lock-windows.go'
+              : 'scripts/desktop-package-lock.go',
+          ),
+        ],
+        { env },
+      );
+      run(
+        helper,
+        [
+          `${output}.lock`,
+          process.execPath,
+          fileURLToPath(import.meta.url),
+          '--locked-build',
+          commit,
+          platform,
+          arch,
+          ...args,
+        ],
+        {
+          env: {
+            ...builderEnv(),
+            LYK_HOSTED_API_URL: hostedOrigin,
+            ...(maintainer ? { LYK_DEB_MAINTAINER: maintainer } : {}),
+            ...(signing
+              ? {
+                  LYK_MAC_SIGNING_IDENTITY: signing.identity,
+                  ...(signing.keychainProfile
+                    ? { APPLE_KEYCHAIN_PROFILE: signing.keychainProfile }
+                    : {}),
+                  ...(signing.keychain ? { APPLE_KEYCHAIN: signing.keychain } : {}),
+                }
+              : {}),
+            ...(windowsSigning
+              ? {
+                  LYK_WIN_SIGN_ENDPOINT: windowsSigning.endpoint,
+                  LYK_WIN_SIGN_ACCOUNT: windowsSigning.codeSigningAccountName,
+                  LYK_WIN_SIGN_PROFILE: windowsSigning.certificateProfileName,
+                  LYK_WIN_SIGN_PUBLISHER: windowsSigning.publisherName,
+                }
+              : {}),
+          },
         },
-      },
-    );
+      );
+    } finally {
+      rmSync(helperDirectory, { recursive: true, force: true });
+    }
     return;
   }
   if (lockedCommit !== commit)
@@ -571,11 +671,13 @@ function main() {
       target.goarch,
     );
     if (!args.includes('--dir')) {
-      run(
-        'node',
-        desktopBuilderArgs(target, false, signing, false, maintainer, windowsSigning),
-        { cwd: source, env: builderEnv() },
-      );
+      const nsisEnv = windowsSigning
+        ? await signedNsisToolsets(source, temp, windowsSigning, builderEnv())
+        : {};
+      run('node', desktopBuilderArgs(target, false, signing, false, maintainer, windowsSigning), {
+        cwd: source,
+        env: { ...builderEnv(), ...nsisEnv },
+      });
       verifyArchive(path.join(resources, 'app.asar'), manifest, hostedOrigin, asar);
       verifyBundledBinary(
         path.join(source, 'apps/desktop/out/lyk'),
@@ -603,5 +705,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     replaceOutput(process.argv[3], process.argv[4]);
   else if (process.argv[2] === '--recover-output' && process.argv.length === 4)
     recoverOutput(process.argv[3]);
-  else main();
+  else await main();
 }

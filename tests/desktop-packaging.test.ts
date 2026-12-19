@@ -30,6 +30,10 @@ import {
   macBuilderSigningArgs,
   windowsSigningOptions,
   windowsBuilderSigningArgs,
+  portableExecutables,
+  trustedSigningScript,
+  nsisToolsetEnvironment,
+  nsisPluginDirectories,
   desktopBuilderArgs,
   macFeedRename,
 } from '../scripts/desktop-package.mjs';
@@ -271,21 +275,88 @@ describe('desktop release packaging', () => {
       expect(() => windowsSigningOptions('win32', partial)).toThrow('partly configured');
     });
 
-    it('lets no tag run of the release workflow build unsigned', () => {
+    it('lets no run of the release workflow build unsigned or reach the secrets off main and tags', () => {
       const workflow = readFileSync(path.resolve('.github/workflows/windows-release.yml'), 'utf8');
       expect(workflow).toMatch(/push:\n {4}tags: \['v\*'\]/);
+      expect(workflow).not.toMatch(/branches:/);
       const values = (name: string) =>
         [...workflow.matchAll(new RegExp(`^\\s+${name}: (.+)$`, 'gm'))].map((match) => match[1]);
-      // Signing is required unless the unsigned mode is on, and that mode needs a branch push.
-      expect(values('LYK_WIN_SIGN_REQUIRED')).toHaveLength(1);
-      expect(["'1'", "${{ env.LYK_WIN_ALLOW_UNSIGNED == '1' && '0' || '1' }}"]).toContain(
-        values('LYK_WIN_SIGN_REQUIRED')[0],
-      );
-      for (const value of values('LYK_WIN_ALLOW_UNSIGNED'))
-        expect(value).toMatch(
-          /^\$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/[^']+' && '1' \|\| '' \}\}$/,
-        );
+      expect(values('LYK_WIN_SIGN_REQUIRED')).toEqual(["'1'"]);
+      expect(workflow).not.toContain('LYK_WIN_ALLOW_UNSIGNED');
       expect(workflow).not.toContain('allow_unsigned');
+      expect(workflow).not.toContain('continue-on-error');
+      // The environment admits only main and v* tags; a ref input would let a run from main
+      // build any branch with its secrets.
+      expect(values('environment')).toEqual(['windows-signing']);
+      expect(workflow).not.toContain('inputs.ref');
+      const check = workflow.slice(workflow.indexOf('- name: Check every signature'));
+      expect(check.slice(0, check.indexOf('\n      - '))).not.toMatch(/^\s+if:/m);
+      expect(check).toContain('scripts/windows-signature-check.ps1');
+    });
+
+    it('checks every PE in the installer and the app, with a timestamp from the publisher', () => {
+      const gate = readFileSync(path.resolve('scripts/windows-signature-check.ps1'), 'utf8');
+      // The installer and the 7z app payload inside it are both unpacked.
+      expect(gate).toMatch(/7z/);
+      expect(gate).toContain("'*.7z'");
+      // PE files are found by their MZ header, not their extension.
+      expect(gate).toContain('0x4D');
+      expect(gate).toContain('0x5A');
+      expect(gate).not.toMatch(/\.dll'|\.node'|'\.exe'/);
+      expect(gate).toContain('TimeStamperCertificate');
+      expect(gate).toContain("-ne 'Valid'");
+      expect(gate).toContain('-cne $Publisher');
+      expect(gate).toContain('win-unpacked');
+    });
+
+    it('finds PE files by their MZ header', () => {
+      const temp = mkdtempSync(path.join(tmpdir(), 'desktop-pe-'));
+      try {
+        mkdirSync(path.join(temp, 'sub'));
+        writeFileSync(path.join(temp, 'plugin.dll'), 'MZ\x90\x00');
+        writeFileSync(path.join(temp, 'sub', 'no-extension'), 'MZ');
+        writeFileSync(path.join(temp, 'fake.dll'), 'ZM');
+        writeFileSync(path.join(temp, 'empty.exe'), '');
+        writeFileSync(path.join(temp, 'M'), 'M');
+        expect(portableExecutables(temp).map((file) => path.relative(temp, file)).sort()).toEqual([
+          'plugin.dll',
+          path.join('sub', 'no-extension'),
+        ]);
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    });
+
+    it('signs NSIS plugins with the same Artifact Signing call and checks each one', () => {
+      const script = trustedSigningScript(signing, ["C:\\Users\\O'Neil\\Temp\\nsis\\System.dll", 'C:\\b.dll']);
+      expect(script).toContain('Install-Module -Name TrustedSigning -MinimumVersion 0.5.0');
+      for (const part of [
+        "-Endpoint 'https://weu.codesigning.azure.net/'",
+        "-CodeSigningAccountName 'lykeion-signing'",
+        "-CertificateProfileName 'lykeion-public'",
+        "-TimestampRfc3161 'http://timestamp.acs.microsoft.com'",
+        "-TimestampDigest 'SHA256'",
+        "-FileDigest 'SHA256'",
+        "'C:\\Users\\O''Neil\\Temp\\nsis\\System.dll'",
+        "'C:\\b.dll'",
+      ])
+        expect(script).toContain(part);
+      expect(script).toContain("$ErrorActionPreference = 'Stop'");
+      expect(script).toContain('Get-AuthenticodeSignature');
+      expect(script).toContain('TimeStamperCertificate');
+      expect(script).not.toContain('Example Research');
+      expect(() => trustedSigningScript(signing, [])).toThrow();
+    });
+
+    it('points makensis at signed copies of both NSIS bundles', () => {
+      expect(nsisToolsetEnvironment('C:\\t\\nsis', 'C:\\t\\nsis-resources')).toEqual({
+        ELECTRON_BUILDER_NSIS_DIR: 'C:\\t\\nsis',
+        ELECTRON_BUILDER_NSIS_RESOURCES_DIR: 'C:\\t\\nsis-resources',
+      });
+      expect(nsisPluginDirectories('C:\\t\\nsis', 'C:\\t\\nsis-resources')).toEqual([
+        path.join('C:\\t\\nsis', 'Plugins', 'x86-unicode'),
+        path.join('C:\\t\\nsis-resources', 'plugins', 'x86-unicode'),
+      ]);
     });
 
     it('rejects partial, malformed or misplaced settings without echoing them', () => {

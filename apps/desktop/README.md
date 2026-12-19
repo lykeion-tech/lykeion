@@ -61,44 +61,60 @@ DLLs, so releases are signed.
 Releases are built and signed by the `Windows release` workflow
 (`.github/workflows/windows-release.yml`) on a GitHub `windows-latest` runner,
 with Azure Artifact Signing (formerly Trusted Signing). It runs on a pushed
-`v*` tag, or by hand:
+`v*` tag, or by hand on a tag or `main`:
 
 ```sh
-gh workflow run windows-release.yml --ref <branch> -f ref=<branch, tag or commit>
+gh workflow run windows-release.yml --ref v<version>
 ```
 
-It needs these repository settings:
+The job runs in the `windows-signing` GitHub Environment, which deploys only to
+`v*` tags and `main`. The job builds the ref it runs on and takes no ref input,
+so the signing secrets never reach code from another branch.
 
-| Setting | Kind | Value |
+| Setting | Where | Value |
 | --- | --- | --- |
-| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | secrets | The Entra app registration allowed to sign with the certificate profile |
-| `WIN_SIGN_ENDPOINT` | variable | The account's regional endpoint, such as `https://weu.codesigning.azure.net/` |
-| `WIN_SIGN_ACCOUNT` | variable | The Artifact Signing account name |
-| `WIN_SIGN_PROFILE` | variable | The certificate profile name |
-| `WIN_SIGN_PUBLISHER` | variable | The certificate's subject CN, exactly |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | secrets of the `windows-signing` environment | The Entra app registration allowed to sign with the certificate profile |
+| `WIN_SIGN_ENDPOINT` | repository variable | The account's regional endpoint, such as `https://weu.codesigning.azure.net/` |
+| `WIN_SIGN_ACCOUNT` | repository variable | The Artifact Signing account name |
+| `WIN_SIGN_PROFILE` | repository variable | The certificate profile name |
+| `WIN_SIGN_PUBLISHER` | repository variable | The certificate's subject CN, exactly |
 
 The workflow passes them to the packaging script as `LYK_WIN_SIGN_ENDPOINT`,
 `LYK_WIN_SIGN_ACCOUNT`, `LYK_WIN_SIGN_PROFILE`, `LYK_WIN_SIGN_PUBLISHER` and
 the `AZURE_*` variables, and sets `LYK_WIN_SIGN_REQUIRED=1`, so a build without
-signing settings fails before it starts. electron-builder signs through the
-`TrustedSigning` PowerShell module, which authenticates with the `AZURE_*`
-variables; it signs the app, its `.dll` and `.node` files, the uninstaller and
-the installer. Only electron-builder receives the Azure credentials, and only
-in a win32 build. The intermediate unpacked build, which is discarded, is not
-signed. Signing runs only on a Windows host.
+complete signing settings fails before it starts. Signing runs only on a
+Windows host, through the `TrustedSigning` PowerShell module, which
+authenticates with the `AZURE_*` variables. The packaging script builds its
+lock helper without them; the helper passes them to the locked build, where
+only electron-builder and the NSIS plugin signing receive them.
+
+- electron-builder signs the app, its `.dll` and `.node` files, `elevate.exe`,
+  the uninstaller and the installer. The intermediate unpacked build, which is
+  discarded, is not signed.
+- electron-builder doesn't sign the NSIS plugin DLLs that the installer unpacks
+  into `$PLUGINSDIR`. The script copies both NSIS bundles, signs their
+  `x86-unicode` plugins with the same `Invoke-TrustedSigning` settings, checks
+  each signature, and points makensis at the copies through
+  `ELECTRON_BUILDER_NSIS_DIR` and `ELECTRON_BUILDER_NSIS_RESOURCES_DIR`.
+- Every signature is timestamped by `http://timestamp.acs.microsoft.com`.
+  Artifact Signing certificates last only a few days; a timestamp keeps the
+  signature valid after the certificate expires.
 
 The publisher name is written into the app's update configuration:
 electron-updater installs an update only when it is signed by that exact
 publisher, so `WIN_SIGN_PUBLISHER` must not change between releases without a
 transition.
 
-After packaging, the workflow checks with `Get-AuthenticodeSignature` that the
-installer and every `.exe`, `.dll` and `.node` file in `win-unpacked` is
-validly signed by `WIN_SIGN_PUBLISHER`, and fails otherwise. It writes the
+After packaging, `scripts/windows-signature-check.ps1` extracts the installer
+and the app archive inside it with 7-Zip. It finds every PE file there and in
+`win-unpacked` by its `MZ` header, whatever its extension, and fails the job,
+naming each file, unless `Get-AuthenticodeSignature` reports it `Valid`,
+signed by `WIN_SIGN_PUBLISHER`, with a timestamp. The workflow then writes the
 installer's SHA-256 to `Lykeion-Setup-<version>.exe.sha256` and the job
 summary, and uploads the installer, its `.blockmap`, `latest.yml` and the
 `.sha256` file as a workflow artifact. It publishes nothing: attach those files
-to the GitHub release and put the SHA-256 in the release notes. The workflow
-has no unsigned path. Locally, `LYK_WIN_ALLOW_UNSIGNED=1` builds unsigned even
-when some signing settings are present; the script refuses it together with
-`LYK_WIN_SIGN_REQUIRED=1`.
+to the GitHub release and put the SHA-256 in the release notes.
+
+The workflow has no unsigned path. Locally, `LYK_WIN_ALLOW_UNSIGNED=1` builds
+unsigned even when some signing settings are present; the script refuses it
+together with `LYK_WIN_SIGN_REQUIRED=1`.

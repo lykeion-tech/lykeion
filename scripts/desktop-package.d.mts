@@ -58,3 +58,10 @@ export function verifyArchive(
   sep?: string,
 ): void;
 export function macFeedRename(platform: string, arch: string): [string, string] | null;
+export function portableExecutables(directory: string): string[];
+export function trustedSigningScript(signing: WindowsSigning, files: string[]): string;
+export function nsisPluginDirectories(nsis: string, resources: string): [string, string];
+export function nsisToolsetEnvironment(
+  nsis: string,
+  resources: string,
+): { ELECTRON_BUILDER_NSIS_DIR: string; ELECTRON_BUILDER_NSIS_RESOURCES_DIR: string };
