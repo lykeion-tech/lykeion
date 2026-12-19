@@ -11,6 +11,32 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.9': [
+    {
+      title: 'See what fills your disk',
+      description:
+        'Settings, Storage now maps each machine’s biggest items with their paths and warns when a disk is nearly full, so you can tell what to clear before agent runs fail. In the desktop app, Reveal in Finder opens an item on this computer.',
+      icon: 'database',
+      color: 'green',
+      details: ['Biggest items first', 'Disk space left', 'Reveal in Finder'],
+    },
+    {
+      title: 'Updates in the sidebar',
+      description:
+        'Updates now has its own place in the sidebar. In the desktop app, once Check now has downloaded a new version, Restart and update installs it and reopens Lykeion.',
+      icon: 'download',
+      color: 'blue',
+      details: ['In the sidebar', 'Check now', 'Restart and update'],
+    },
+    {
+      title: 'Times in chats',
+      description:
+        'Coresearch chats show when each message was sent, in your time zone, and how old each chat is, so you can follow a long conversation and find an earlier one.',
+      icon: 'clock',
+      color: 'violet',
+      details: ['Message times', 'Your time zone', 'Chat age'],
+    },
+  ],
   '0.2.8': [
     {
       title: 'Share a chat',
