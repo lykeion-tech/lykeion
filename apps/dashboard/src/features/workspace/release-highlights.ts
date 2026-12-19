@@ -11,6 +11,16 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.9': [
+    {
+      title: 'Performance improvements and UI refinements',
+      description:
+        'Lykeion opens faster and stays connected through brief network hiccups. Settings, Storage maps what fills each disk, Updates has moved to the sidebar, and Coresearch chats show when each message was sent.',
+      icon: 'sparkles',
+      color: 'blue',
+      details: ['Faster loading', 'Storage map', 'Updates in the sidebar'],
+    },
+  ],
   '0.2.8': [
     {
       title: 'Share a chat',
