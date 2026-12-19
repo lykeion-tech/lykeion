@@ -1,10 +1,11 @@
-export type DownloadPlatform = 'mac-arm64' | 'mac-x64' | 'linux-arm64' | 'linux-x64';
+export type DownloadPlatform = 'mac-arm64' | 'mac-x64' | 'linux-arm64' | 'linux-x64' | 'win-x64';
 
 export const downloads: { id: DownloadPlatform; name: string; formats: string[] }[] = [
   { id: 'mac-arm64', name: 'macOS Apple Silicon', formats: ['.dmg', '.zip'] },
   { id: 'mac-x64', name: 'macOS Intel', formats: ['.dmg', '.zip'] },
   { id: 'linux-x64', name: 'Linux x64', formats: ['.AppImage', '.deb'] },
   { id: 'linux-arm64', name: 'Linux ARM64', formats: ['.AppImage', '.deb'] },
+  { id: 'win-x64', name: 'Windows x64', formats: ['.exe'] },
 ];
 
 export function downloadPlatform(platform: string, architecture: string): DownloadPlatform | null {
@@ -14,6 +15,7 @@ export function downloadPlatform(platform: string, architecture: string): Downlo
   if (!arch) return null;
   if (os === 'macos' || os === 'mac') return `mac-${arch}`;
   if (os === 'linux') return `linux-${arch}`;
+  if (os === 'windows' && arch === 'x64') return 'win-x64';
   return null;
 }
 

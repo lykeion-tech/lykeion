@@ -8,7 +8,9 @@ describe('download platform', () => {
     expect(downloadPlatform('Linux', 'aarch64')).toBe('linux-arm64');
     expect(downloadPlatform('Linux', 'x86_64')).toBe('linux-x64');
     expect(downloadPlatform('macOS', '')).toBeNull();
-    expect(downloadPlatform('Windows', 'x86')).toBeNull();
+    expect(downloadPlatform('Windows', 'x86')).toBe('win-x64');
+    expect(downloadPlatform('Windows', 'x86_64')).toBe('win-x64');
+    expect(downloadPlatform('Windows', 'arm64')).toBeNull();
     expect(downloadPlatform('Linux', 'unknown')).toBeNull();
   });
 });

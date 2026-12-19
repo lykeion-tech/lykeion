@@ -17,11 +17,12 @@ const labels: Record<DownloadPlatform, string> = {
   'mac-x64': 'macOS · Intel',
   'linux-x64': 'Linux · x64',
   'linux-arm64': 'Linux · ARM64',
+  'win-x64': 'Windows · x64',
 };
 
 const phoneApps = [['iPhone', 'apple'], ['Android · Google Play', 'android']] as const;
 const osLogos = { macOS: 'apple', Windows: 'windows', Linux: 'linux' } as const;
-const logoFor = (id: DownloadPlatform) => id.startsWith('mac') ? 'apple' : 'linux';
+const logoFor = (id: DownloadPlatform) => id.startsWith('mac') ? 'apple' : id.startsWith('win') ? 'windows' : 'linux';
 
 function Logo({ name }: { name: keyof typeof logos }) {
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d={logos[name]}/></svg>;
@@ -39,8 +40,8 @@ export default function DownloadMenu() {
   const menu = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef<'first' | 'last' | null>(null);
   const selected = picked ?? detected;
-  const os = selected ? (selected.startsWith('mac') ? 'macOS' : 'Linux') : detectedOS;
-  // Until the release loads, when the CPU is unknown (Safari hides it), or on Windows (no build yet), the download page decides.
+  const os = selected ? (selected.startsWith('mac') ? 'macOS' : selected.startsWith('win') ? 'Windows' : 'Linux') : detectedOS;
+  // Until the release loads, or when the CPU is unknown (Safari hides it), the download page decides.
   const href = (platform: DownloadPlatform | null) => {
     const item = downloads.find(download => download.id === platform);
     return (item && latest?.files[item.id]?.[item.formats[0]]) ?? '/download/';
@@ -82,7 +83,6 @@ export default function DownloadMenu() {
     </div>
     {open && <div className="download-menu-list" id={id} ref={menu} role="menu" aria-label="Download platforms" onKeyDown={onKeyDown}>
       {downloads.map(item => <a className="download-menu-item" key={item.id} role="menuitem" tabIndex={-1} href={href(item.id)} data-selected={selected === item.id || undefined} onClick={() => { setPicked(item.id); setOpen(false); trigger.current?.focus(); }}><Logo name={logoFor(item.id)}/><span>{labels[item.id]}</span><small>Available</small></a>)}
-      <span className="download-menu-item" role="menuitem" aria-disabled="true" tabIndex={-1}><Logo name="windows"/><span>Windows</span><small>Coming soon</small></span>
       <hr/>
       <span className="download-menu-label" aria-hidden="true">Phone apps</span>
       {phoneApps.map(([name, logo]) => <span className="download-menu-item" key={name} role="menuitem" aria-disabled="true" tabIndex={-1}><Logo name={logo}/><span>{name}</span><small>Coming soon</small></span>)}

@@ -16,6 +16,7 @@ export function parseRelease(value: unknown): Release | null {
     'mac-x64': { '.dmg': `Lykeion-${version}.dmg`, '.zip': `Lykeion-${version}-mac.zip` },
     'linux-x64': { '.AppImage': `Lykeion-${version}.AppImage`, '.deb': `lykeion_${version}_amd64.deb` },
     'linux-arm64': { '.AppImage': `Lykeion-${version}-arm64.AppImage`, '.deb': `lykeion_${version}_arm64.deb` },
+    'win-x64': { '.exe': `Lykeion-Setup-${version}.exe` },
   };
   const uploaded = new Set(data.assets.filter(a => a && a.state === 'uploaded' && typeof a.name === 'string').map(a => a.name));
   const files: Release['files'] = {};
