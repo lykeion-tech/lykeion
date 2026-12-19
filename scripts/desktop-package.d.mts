@@ -12,6 +12,7 @@ export function desktopBuilderArgs(
   signing: { identity: string; keychainProfile?: string; keychain?: string } | undefined,
   signingIntermediate?: boolean,
   maintainer?: string,
+  windowsSigning?: WindowsSigning,
 ): string[];
 export function releaseOrigin(value?: string): string;
 export function debianMaintainer(
@@ -21,7 +22,24 @@ export function debianMaintainer(
 ): string | undefined;
 export function verifyGoBuild(info: string, commit: string, goos: string, goarch: string): void;
 export function verifyBundledBinary(built: string, bundled: string): void;
-export function safeBuildEnvironment(input: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+export function safeBuildEnvironment(
+  input: NodeJS.ProcessEnv,
+  platform?: string,
+): NodeJS.ProcessEnv;
+export type WindowsSigning = {
+  endpoint: string;
+  codeSigningAccountName: string;
+  certificateProfileName: string;
+  publisherName: string;
+};
+export function windowsSigningOptions(
+  platform: string,
+  input: NodeJS.ProcessEnv,
+): WindowsSigning | undefined;
+export function windowsBuilderSigningArgs(
+  signing: WindowsSigning | undefined,
+  intermediate: boolean,
+): string[];
 export function macSigningOptions(
   platform: string,
   input: NodeJS.ProcessEnv,

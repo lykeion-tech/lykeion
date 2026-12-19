@@ -55,7 +55,7 @@ describe('Windows setup guide', () => {
     const ids = articleContent(guide!.markdown).headings.map(heading => heading.id);
     const anchors = [
       ...Object.values(windowsSetupCopy.states).map(state => state.anchor),
-      'unsigned', 'agent-sign-in', 'files', 'updates', 'uninstall', 'it-admins',
+      'install', 'agent-sign-in', 'files', 'updates', 'uninstall', 'it-admins',
     ];
     for (const anchor of anchors) expect(ids, anchor).toContain(anchor);
   });

@@ -1,0 +1,101 @@
+name: Windows release
+
+# Builds and signs the Windows installer with Azure Artifact Signing, checks
+# every signature and uploads the release files as a workflow artifact. It
+# publishes nothing: the release recipe attaches the files to the release.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+      allow_unsigned:
+        description: Build without signing to test packaging. The signature check still fails the job, so nothing is uploaded.
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GOMAXPROCS: '2'
+    steps:
+      # The WSL setup scripts and embedded bytes must keep their committed line endings.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Package and sign
+        shell: bash
+        env:
+          # A tag build or an ordinary dispatch fails before building when signing is not configured.
+          LYK_WIN_SIGN_REQUIRED: ${{ inputs.allow_unsigned && '0' || '1' }}
+          LYK_WIN_SIGN_ENDPOINT: ${{ vars.WIN_SIGN_ENDPOINT }}
+          LYK_WIN_SIGN_ACCOUNT: ${{ vars.WIN_SIGN_ACCOUNT }}
+          LYK_WIN_SIGN_PROFILE: ${{ vars.WIN_SIGN_PROFILE }}
+          LYK_WIN_SIGN_PUBLISHER: ${{ vars.WIN_SIGN_PUBLISHER }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: npm run desktop:package -- win32 x64
+      - name: Check every signature
+        id: release
+        env:
+          PUBLISHER: ${{ vars.WIN_SIGN_PUBLISHER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $commit = git rev-parse HEAD
+          $dir = "dist/desktop-release/$commit/win32-x64"
+          $out = Join-Path $PWD $dir
+          $installer = @(Get-ChildItem -LiteralPath $out -Filter 'Lykeion-Setup-*.exe' -File)
+          if ($installer.Count -ne 1) { throw "Expected one installer, found $($installer.Count)" }
+          $installer = $installer[0]
+          $files = @($installer) + @(Get-ChildItem -LiteralPath (Join-Path $out 'win-unpacked') -Recurse -File |
+            Where-Object { $_.Extension -in '.exe', '.dll', '.node' })
+          $bad = 0
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
+            $name = [IO.Path]::GetRelativePath($out, $file.FullName)
+            # electron-updater accepts an update only from this exact publisher.
+            if ($signature.Status -ne 'Valid' -or $signer -cne $env:PUBLISHER) {
+              $bad++
+              Write-Output "::error::$name is not validly signed by the publisher ($($signature.Status))"
+            } else {
+              Write-Output "Valid  $name"
+            }
+          }
+          if ($bad) { throw "$bad of $($files.Count) files are not validly signed by the publisher" }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$($installer.FullName).sha256", "$hash  $($installer.Name)`n")
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Windows installer`n`n``$($installer.Name)```n`nSHA-256: ``$hash``"
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "dir=$dir", "installer=$($installer.Name)", "commit=$commit"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lykeion-windows-x64-${{ steps.release.outputs.commit }}
+          if-no-files-found: error
+          path: |
+            ${{ steps.release.outputs.dir }}/${{ steps.release.outputs.installer }}
+            ${{ steps.release.outputs.dir }}/${{ steps.release.outputs.installer }}.blockmap
+            ${{ steps.release.outputs.dir }}/${{ steps.release.outputs.installer }}.sha256
+            ${{ steps.release.outputs.dir }}/latest.yml

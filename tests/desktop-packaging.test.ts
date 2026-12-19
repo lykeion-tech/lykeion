@@ -28,6 +28,8 @@ import {
   debianMaintainer,
   macSigningOptions,
   macBuilderSigningArgs,
+  windowsSigningOptions,
+  windowsBuilderSigningArgs,
   desktopBuilderArgs,
   macFeedRename,
 } from '../scripts/desktop-package.mjs';
@@ -219,6 +221,111 @@ describe('desktop release packaging', () => {
       expect(effective.nsis.artifactName).toBe('Lykeion-Setup-${version}.${ext}');
       await expect(validateConfiguration(effective, { isEnabled: false })).resolves.toBeUndefined();
     }
+  });
+
+  describe('Windows signing with Azure Artifact Signing', () => {
+    const settings = {
+      LYK_WIN_SIGN_ENDPOINT: 'https://weu.codesigning.azure.net/',
+      LYK_WIN_SIGN_ACCOUNT: 'lykeion-signing',
+      LYK_WIN_SIGN_PROFILE: 'lykeion-public',
+      LYK_WIN_SIGN_PUBLISHER: 'Example Research, S.L.',
+      AZURE_TENANT_ID: 'tenant',
+      AZURE_CLIENT_ID: 'client',
+      AZURE_CLIENT_SECRET: 'do-not-print',
+    };
+    const signing = {
+      endpoint: 'https://weu.codesigning.azure.net/',
+      codeSigningAccountName: 'lykeion-signing',
+      certificateProfileName: 'lykeion-public',
+      publisherName: 'Example Research, S.L.',
+    };
+
+    it('reads complete settings, and builds unsigned without them', () => {
+      expect(windowsSigningOptions('win32', settings)).toEqual(signing);
+      expect(windowsSigningOptions('win32', {})).toBeUndefined();
+      expect(windowsSigningOptions('win32', { LYK_WIN_SIGN_REQUIRED: '0' })).toBeUndefined();
+      // GitHub Actions sets an unset repository variable to an empty string.
+      expect(windowsSigningOptions('win32', { LYK_WIN_SIGN_ENDPOINT: '' })).toBeUndefined();
+      expect(windowsSigningOptions('darwin', {})).toBeUndefined();
+      expect(windowsSigningOptions('linux', {})).toBeUndefined();
+    });
+
+    it('fails a build that requires signing when it is not configured', () => {
+      expect(() => windowsSigningOptions('win32', { LYK_WIN_SIGN_REQUIRED: '1' })).toThrow(
+        'Windows signing is required',
+      );
+      expect(
+        windowsSigningOptions('win32', { ...settings, LYK_WIN_SIGN_REQUIRED: '1' }),
+      ).toEqual(signing);
+    });
+
+    it('rejects partial, malformed or misplaced settings without echoing them', () => {
+      const { AZURE_CLIENT_SECRET: _secret, ...noSecret } = settings;
+      for (const env of [
+        { ...settings, LYK_WIN_SIGN_PUBLISHER: '' },
+        { ...settings, LYK_WIN_SIGN_ACCOUNT: undefined },
+        { ...settings, LYK_WIN_SIGN_ENDPOINT: 'http://weu.codesigning.azure.net/' },
+        { ...settings, LYK_WIN_SIGN_ENDPOINT: 'https://evil.example/' },
+        { ...settings, LYK_WIN_SIGN_ENDPOINT: 'https://weu.codesigning.azure.net/x?y' },
+        { ...settings, LYK_WIN_SIGN_ACCOUNT: "a'; Remove-Item" },
+        { ...settings, LYK_WIN_SIGN_PROFILE: '-profile' },
+        { ...settings, LYK_WIN_SIGN_PUBLISHER: ' Example' },
+        { ...settings, LYK_WIN_SIGN_PUBLISHER: 'Example\nInc' },
+        noSecret,
+      ]) {
+        expect(() => windowsSigningOptions('win32', env)).toThrow();
+        try {
+          windowsSigningOptions('win32', env);
+        } catch (error) {
+          expect(String(error)).not.toContain('do-not-print');
+          expect(String(error)).not.toContain('Remove-Item');
+        }
+      }
+      expect(() => windowsSigningOptions('darwin', settings)).toThrow();
+      expect(() => windowsSigningOptions('linux', { LYK_WIN_SIGN_REQUIRED: '1' })).toThrow();
+    });
+
+    it('signs DLLs and native modules too, but not the discarded intermediate app', async () => {
+      expect(windowsBuilderSigningArgs(undefined, false)).toEqual([]);
+      expect(windowsBuilderSigningArgs(signing, true)).toEqual([]);
+      const args = desktopBuilderArgs(desktopTarget('win32', 'x64'), false, undefined, false, undefined, signing);
+      expect(args).toEqual(
+        expect.arrayContaining([...windowsBuilderSigningArgs(signing, false), '--publish']),
+      );
+      const { getConfig, validateConfiguration } = createRequire(import.meta.url)(
+        'app-builder-lib/out/util/config/config',
+      );
+      const { createYargs, configureBuildCommand, normalizeOptions } = createRequire(import.meta.url)(
+        'electron-builder/out/builder',
+      );
+      const parsed = normalizeOptions(configureBuildCommand(createYargs()).parse(args.slice(1)));
+      const effective = await getConfig(process.cwd(), undefined, parsed.config);
+      expect(effective.win.azureSignOptions).toEqual(signing);
+      expect(effective.win.signExts).toEqual(['.dll', '.node']);
+      expect(String(effective.forceCodeSigning)).toBe('true');
+      expect(effective.win.target).toEqual(['nsis']);
+      await expect(validateConfiguration(effective, { isEnabled: false })).resolves.toBeUndefined();
+      // Mac and Linux builds never get Windows signing arguments.
+      for (const platform of ['darwin', 'linux'])
+        expect(desktopBuilderArgs(desktopTarget(platform, 'arm64'), false, undefined, false, undefined, undefined)).toEqual(
+          desktopBuilderArgs(desktopTarget(platform, 'arm64'), false, undefined, false, undefined),
+        );
+    });
+
+    it('passes the Azure credentials only to a Windows build', () => {
+      expect(safeBuildEnvironment(settings).AZURE_CLIENT_SECRET).toBeUndefined();
+      expect(safeBuildEnvironment(settings, 'darwin')).toEqual(safeBuildEnvironment(settings));
+      expect(safeBuildEnvironment(settings, 'linux')).toEqual(safeBuildEnvironment(settings));
+      const win = safeBuildEnvironment({ ...settings, ProgramFiles: 'C:\\Program Files' }, 'win32');
+      expect([win.AZURE_TENANT_ID, win.AZURE_CLIENT_ID, win.AZURE_CLIENT_SECRET]).toEqual([
+        'tenant',
+        'client',
+        'do-not-print',
+      ]);
+      // PowerShellGet, which installs the signing module, reads ProgramFiles.
+      expect(win.ProgramFiles).toBe('C:\\Program Files');
+      expect(win.LYK_WIN_SIGN_ENDPOINT).toBeUndefined();
+    });
   });
 
   it('the nsis include never unregisters on a silent uninstall', () => {

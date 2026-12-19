@@ -28,8 +28,8 @@ describe('Windows download', () => {
   it('links the installer and explains the unrecognized-app warning', () => {
     const html = render('win-x64', { 'win-x64': { '.exe': exe } });
     expect(html).toContain(`href="${exe}"`);
-    expect(html).toContain('Windows may warn that this app is unrecognized: choose More info, then Run anyway.');
-    expect(html).toContain('#unsigned">Why?</a>');
+    expect(html).toContain('Windows may warn that this new app is unrecognized: choose More info, check the publisher, then Run anyway.');
+    expect(html).toContain('#install">How to check</a>');
   });
   it('behaves as before Windows when the release has no .exe: no Windows heading or row', () => {
     const html = render('win-x64', { 'mac-arm64': { '.dmg': 'https://example.com/a.dmg' } });

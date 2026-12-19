@@ -31,13 +31,21 @@ export function desktopTarget(platform, arch) {
   };
 }
 
-export function desktopBuilderArgs(target, directory, signing, signingIntermediate, maintainer) {
+export function desktopBuilderArgs(
+  target,
+  directory,
+  signing,
+  signingIntermediate,
+  maintainer,
+  windowsSigning,
+) {
   return [
     'node_modules/electron-builder/cli.js',
     ...target.builder,
     ...(directory ? ['--dir'] : []),
     ...(maintainer ? [`--config.linux.maintainer=${maintainer}`] : []),
     ...macBuilderSigningArgs(signing, signingIntermediate),
+    ...windowsBuilderSigningArgs(windowsSigning, signingIntermediate),
     '--config.publish.provider=github',
     '--config.publish.owner=lykeion-tech',
     '--config.publish.repo=lykeion',
@@ -120,7 +128,71 @@ export function macBuilderSigningArgs(signing, intermediate) {
   ];
 }
 
-export function safeBuildEnvironment(input) {
+const windowsSigningSettings = {
+  endpoint: 'LYK_WIN_SIGN_ENDPOINT',
+  codeSigningAccountName: 'LYK_WIN_SIGN_ACCOUNT',
+  certificateProfileName: 'LYK_WIN_SIGN_PROFILE',
+  publisherName: 'LYK_WIN_SIGN_PUBLISHER',
+};
+// Azure's EnvironmentCredential, which the TrustedSigning module uses.
+const azureCredentials = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET'];
+
+// Errors name the variables, never their values.
+export function windowsSigningOptions(platform, input) {
+  const keys = Object.values(windowsSigningSettings);
+  const required = input.LYK_WIN_SIGN_REQUIRED === '1';
+  if (!required && keys.every((key) => !input[key])) return undefined;
+  if (platform !== 'win32') throw new Error('Windows signing applies only to a win32 build');
+  if (keys.some((key) => typeof input[key] !== 'string' || !input[key]))
+    throw new Error(`Windows signing is required: set ${keys.join(', ')}`);
+  if (azureCredentials.some((key) => !input[key]))
+    throw new Error(`Windows signing needs ${azureCredentials.join(', ')}`);
+  let endpoint;
+  try {
+    endpoint = new URL(input.LYK_WIN_SIGN_ENDPOINT);
+  } catch {
+    throw new Error('Invalid LYK_WIN_SIGN_ENDPOINT');
+  }
+  if (
+    endpoint.protocol !== 'https:' ||
+    !endpoint.hostname.endsWith('.codesigning.azure.net') ||
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.port ||
+    endpoint.pathname !== '/' ||
+    endpoint.search ||
+    endpoint.hash
+  )
+    throw new Error('Invalid LYK_WIN_SIGN_ENDPOINT');
+  for (const key of ['LYK_WIN_SIGN_ACCOUNT', 'LYK_WIN_SIGN_PROFILE'])
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/.test(input[key]))
+      throw new Error(`Invalid ${key}`);
+  const publisher = input.LYK_WIN_SIGN_PUBLISHER;
+  if (
+    publisher.length > 256 ||
+    publisher.trim() !== publisher ||
+    [...publisher].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
+  )
+    throw new Error('Invalid LYK_WIN_SIGN_PUBLISHER');
+  return Object.fromEntries(
+    Object.entries(windowsSigningSettings).map(([option, key]) => [option, input[key]]),
+  );
+}
+
+export function windowsBuilderSigningArgs(signing, intermediate) {
+  if (!signing || intermediate) return [];
+  return [
+    '--config.forceCodeSigning=true',
+    ...Object.entries(signing).map(
+      ([option, value]) => `--config.win.azureSignOptions.${option}=${value}`,
+    ),
+    // Smart App Control checks the DLLs and native modules an app loads, too.
+    '--config.win.signExts=.dll',
+    '--config.win.signExts=.node',
+  ];
+}
+
+export function safeBuildEnvironment(input, platform) {
   const env = {};
   for (const key of [
     'PATH',
@@ -143,6 +215,23 @@ export function safeBuildEnvironment(input) {
   ]) {
     if (input[key]) env[key] = input[key];
   }
+  if (platform === 'win32')
+    for (const key of [
+      ...azureCredentials,
+      // PowerShell and PowerShellGet, which install and run the signing module.
+      'ProgramFiles',
+      'ProgramFiles(x86)',
+      'ProgramW6432',
+      'ProgramData',
+      'ALLUSERSPROFILE',
+      'CommonProgramFiles',
+      'PSModulePath',
+      'SystemDrive',
+      'HOMEDRIVE',
+      'HOMEPATH',
+      'PUBLIC',
+    ])
+      if (input[key]) env[key] = input[key];
   env.GOENV = 'off';
   return env;
 }
@@ -294,6 +383,9 @@ function main() {
   const signing = macSigningOptions(platform, process.env);
   if (signing && process.platform !== 'darwin')
     throw new Error('macOS signing requires a macOS host');
+  const windowsSigning = windowsSigningOptions(platform, process.env);
+  if (windowsSigning && process.platform !== 'win32')
+    throw new Error('Windows signing requires a Windows host');
   const commit = revision();
   const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
   if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version))
@@ -301,6 +393,8 @@ function main() {
   const output = path.join(root, 'dist/desktop-release', commit, `${platform}-${arch}`);
   const env = safeBuildEnvironment(process.env);
   env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
+  // Only the locked re-run and electron-builder get the Azure credentials.
+  const builderEnv = () => ({ ...safeBuildEnvironment(process.env, platform), ...env });
   if (!lockedCommit) {
     mkdirSync(path.dirname(output), { recursive: true });
     run(
@@ -319,7 +413,7 @@ function main() {
       ],
       {
         env: {
-          ...env,
+          ...builderEnv(),
           LYK_HOSTED_API_URL: hostedOrigin,
           ...(maintainer ? { LYK_DEB_MAINTAINER: maintainer } : {}),
           ...(signing
@@ -329,6 +423,14 @@ function main() {
                   ? { APPLE_KEYCHAIN_PROFILE: signing.keychainProfile }
                   : {}),
                 ...(signing.keychain ? { APPLE_KEYCHAIN: signing.keychain } : {}),
+              }
+            : {}),
+          ...(windowsSigning
+            ? {
+                LYK_WIN_SIGN_ENDPOINT: windowsSigning.endpoint,
+                LYK_WIN_SIGN_ACCOUNT: windowsSigning.codeSigningAccountName,
+                LYK_WIN_SIGN_PROFILE: windowsSigning.certificateProfileName,
+                LYK_WIN_SIGN_PUBLISHER: windowsSigning.publisherName,
               }
             : {}),
         },
@@ -435,8 +537,8 @@ function main() {
     );
     run(
       'node',
-      desktopBuilderArgs(target, true, signing, !args.includes('--dir')),
-      { cwd: source, env },
+      desktopBuilderArgs(target, true, signing, !args.includes('--dir'), undefined, windowsSigning),
+      { cwd: source, env: builderEnv() },
     );
     const unpacked =
       platform === 'darwin'
@@ -456,8 +558,8 @@ function main() {
     if (!args.includes('--dir')) {
       run(
         'node',
-        desktopBuilderArgs(target, false, signing, false, maintainer),
-        { cwd: source, env },
+        desktopBuilderArgs(target, false, signing, false, maintainer, windowsSigning),
+        { cwd: source, env: builderEnv() },
       );
       verifyArchive(path.join(resources, 'app.asar'), manifest, hostedOrigin, asar);
       verifyBundledBinary(

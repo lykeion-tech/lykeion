@@ -715,11 +715,13 @@ WSL (Windows Subsystem for Linux) is a Linux environment built into Windows. Lyk
 3. Open Lykeion and sign in to your lab account.
 4. Open the **Machines** page. Under **Set up this computer**, the app shows \`Checking this PC\`, then tells you the next step.
 
-### Unsigned
+### Check the installer
 
-When you open the installer, Windows may show **Windows protected your PC**. Choose **More info**, then **Run anyway**. On Windows in another language, these labels are in your language.
+The installer and the app it installs are signed with a code-signing certificate issued to the organization that publishes Lykeion.
 
-The warning appears because this first Windows release is not signed with a code-signing certificate yet. It doesn't mean Windows found a problem in the file.
+When you open the installer, Windows SmartScreen may still show **Windows protected your PC**. It does this for a new app until the app builds a reputation; it doesn't mean Windows found a problem in the file. Choose **More info** and check that **Publisher** shows the organization that publishes Lykeion, not **Unknown publisher**. Then choose **Run anyway**. If the publisher is unknown or a different name, don't run the file. On Windows in another language, these labels are in your language.
+
+To check the signature yourself, right-click the file, choose **Properties** and open the **Digital Signatures** tab. The signer must be the same organization. Select it and choose **Details**: Windows shows **This digital signature is OK**. If the tab is missing, the file isn't signed: delete it and don't run it.
 
 To check that your file is the one we published, compare its SHA-256 checksum with the one in the release notes on GitHub. In PowerShell, in the folder with the download, run:
 
@@ -919,7 +921,7 @@ With interop off, nothing in the distribution can start a Windows program. With 
 
 The same refusal applies to the Linux \`lyk\` CLI in any other WSL distribution: set \`enabled=false\` under \`[interop]\` and \`[automount]\` in its \`/etc/wsl.conf\`, then run \`wsl --terminate <distribution>\` so the change takes effect.
 
-**Signing.** The installer is unsigned for now. Verify a download against the SHA-256 in the GitHub release notes with \`Get-FileHash -Algorithm SHA256\`, as shown in [Unsigned](#unsigned).
+**Signing.** The installer, the app and its DLLs are signed with Azure Artifact Signing. Check a download's signature and its SHA-256 against the GitHub release notes, as shown in [Install](#install).
 
 **Remove everything.**
 
