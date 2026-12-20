@@ -19,15 +19,18 @@ const target = ref<{
   field = ref<HTMLTextAreaElement>(),
   root = ref<HTMLElement>();
 // The bar sits above the passage; the comment box opens below it so the
-// passage stays readable, kept inside the window at narrow widths.
+// passage stays readable, or above it when there is no room below. It is kept
+// inside the window at narrow widths.
+// The box is about 170px tall; the margin leaves room for a longer comment.
+const editorRoom = 200;
 const place = computed(() => {
   const at = target.value!;
   if (!kind.value) return { top: `${Math.max(8, at.top - 48)}px`, left: `${at.left}px` };
   const half = Math.min(170, window.innerWidth / 2 - 8);
-  return {
-    top: `${at.bottom + 8}px`,
-    left: `${Math.min(Math.max(at.left, half + 8), window.innerWidth - half - 8)}px`,
-  };
+  const left = `${Math.min(Math.max(at.left, half + 8), window.innerWidth - half - 8)}px`;
+  return at.bottom + 8 + editorRoom <= window.innerHeight
+    ? { top: `${at.bottom + 8}px`, left }
+    : { bottom: `${window.innerHeight - Math.max(at.top, editorRoom) + 8}px`, left, top: 'auto' };
 });
 const labels = { challenge: 'Challenge', ask: 'Ask' } as const;
 function reply(node: Node | null) {

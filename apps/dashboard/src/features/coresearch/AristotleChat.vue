@@ -430,10 +430,9 @@ async function send(prompt?: string, capabilities?: { skills: string[]; connecto
     !agent.value
   )
     return;
-  if (quotes.value.length) {
-    draft.value = composeQuotes(quotes.value, draft.value);
-    quotes.value = [];
-  }
+  // Chips stay until the turn is accepted, so a failed send can be retried.
+  const sent = quotes.value,
+    body = composeQuotes(sent, draft.value);
   const ws = workspaceId.value,
     member = state.member.value,
     scope = state.scope.value,
@@ -459,7 +458,7 @@ async function send(prompt?: string, capabilities?: { skills: string[]; connecto
       ? { attachments: attachments.value.map((file) => ({ ...file })) }
       : {}),
   };
-  const request = acceptanceRequest(pending, draft.value.trim(), target, JSON.stringify(options));
+  const request = acceptanceRequest(pending, body, target, JSON.stringify(options));
   pending = request;
   busy.value = true;
   error.value = '';
@@ -492,6 +491,7 @@ async function send(prompt?: string, capabilities?: { skills: string[]; connecto
       draft.value = '';
       pending = null;
       attachments.value = [];
+      quotes.value = quotes.value.filter((quote) => !sent.includes(quote));
       await router.push(
         options.mode === 'cowrite'
           ? `/coresearch/${accepted.conversation.project_id}/${accepted.conversation.chat_id}`
@@ -753,7 +753,9 @@ async function stop() {
             <div v-else-if="conversation" class="aristotle-transcript">
               <ReplyQuoteToolbar
                 :enabled="conversation.mode !== 'cowrite'"
-                :can-send="!activeRun && !busy && !uploading"
+                :can-send="
+                  !activeRun && !busy && !uploading && !historyUnavailable && !blocker && !!agent
+                "
                 @quote="quoteReply"
                 ><ChatTranscript
                   :project-id="conversation.project_id"
