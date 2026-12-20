@@ -3,13 +3,16 @@ package handler
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"lykeion/server/internal/share"
 	"lykeion/server/internal/store"
 	"lykeion/server/migrations"
 )
@@ -284,5 +287,92 @@ func TestStudyRunMessagesCurrentAttemptOnly(t *testing.T) {
 	}
 	if !slices.Equal(texts, []string{"new one", "new two"}) {
 		t.Fatalf("got %q", texts)
+	}
+}
+
+func stepsLab(t *testing.T) (*teamLab, teamRun, func(run string, attempt, seq int, typ, tool, content string, at time.Time)) {
+	l, lead := groundingLab(t)
+	msg := func(run string, attempt, seq int, typ, tool, content string, at time.Time) {
+		t.Helper()
+		if _, err := l.s.Env.Owner.Exec(t.Context(), `INSERT INTO agent_run_message(workspace_id,agent_run_id,attempt,seq,type,tool,content,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8)`,
+			l.ws, run, attempt, seq, typ, tool, content, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return l, lead, msg
+}
+
+func TestMobileStudyRunStepsNewestTwenty(t *testing.T) {
+	l, lead, msg := stepsLab(t)
+	start := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	for i := 1; i <= 25; i++ {
+		title := fmt.Sprintf("Step number %d", i)
+		// A titles record holds at most 20, so each step names itself.
+		msg(lead.id, 1, 100+i, "status", "", fmt.Sprintf(`{"type":"tool_step_titles","version":1,"titles":[{"seq":%d,"tool_use_id":"t%d","title":%q}]}`, i, i, title), start.Add(time.Hour))
+		msg(lead.id, 1, i, "tool_use", "Bash", fmt.Sprintf(`{"type":"tool_use","id":"t%d","name":"Bash","input":{"command":"ls"}}`, i), start.Add(time.Duration(i)*time.Minute))
+	}
+	var out struct{ Steps []share.Step }
+	if c := l.s.call(t, "GET", "/api/mobile/study-runs/"+l.card.ID+"/grounding/1/steps", l.jwt, l.ws, nil, &out); c != 200 {
+		t.Fatal(c)
+	}
+	if len(out.Steps) != 20 || out.Steps[0].Text != "Step number 6" || out.Steps[19].Text != "Step number 25" {
+		t.Fatalf("steps %+v", out.Steps)
+	}
+	for i, s := range out.Steps {
+		if s.Type != "step" || (i > 0 && !s.At.After(out.Steps[i-1].At)) {
+			t.Fatalf("step %d %+v", i, s)
+		}
+	}
+}
+
+func TestMobileStudyRunStepsMergesRuns(t *testing.T) {
+	l, lead, msg := stepsLab(t)
+	var member string
+	if err := l.s.Env.Owner.QueryRow(t.Context(), `INSERT INTO agent_run(workspace_id,card_id,responsible_user_id,board_column,round,role,harness,prompt,agent_id,attempt)
+ SELECT workspace_id,card_id,responsible_user_id,board_column,round,'member',harness,prompt,agent_id,1 FROM agent_run WHERE id=$1 RETURNING id`, lead.id).Scan(&member); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	msg(lead.id, 1, 1, "text", "", `"Lead first"`, at)
+	msg(member, 1, 1, "text", "", `"Member second"`, at.Add(time.Minute))
+	msg(lead.id, 1, 2, "text", "", `"Lead third"`, at.Add(2*time.Minute))
+	var out struct{ Steps []share.Step }
+	if c := l.s.call(t, "GET", "/api/mobile/study-runs/"+l.card.ID+"/grounding/1/steps", l.jwt, l.ws, nil, &out); c != 200 || len(out.Steps) != 3 {
+		t.Fatal(c, out)
+	}
+	for i, want := range []string{"Lead first", "Member second", "Lead third"} {
+		if out.Steps[i].Text != want || out.Steps[i].Type != "text" {
+			t.Fatalf("steps %+v", out.Steps)
+		}
+	}
+}
+
+func TestMobileStudyRunStepsHidesRawContent(t *testing.T) {
+	l, lead, msg := stepsLab(t)
+	at := time.Now().UTC()
+	msg(lead.id, 1, 1, "tool_use", "Bash", `{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cat SECRET-INPUT"}}`, at)
+	msg(lead.id, 1, 2, "tool_result", "", `{"tool_use_id":"t1","content":"SECRET-OUTPUT"}`, at.Add(time.Second))
+	req, _ := http.NewRequest("GET", l.s.URL+"/api/mobile/study-runs/"+l.card.ID+"/grounding/1/steps", nil)
+	req.Header.Set("Authorization", "Bearer "+l.jwt)
+	req.Header.Set("X-Workspace-ID", l.ws)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || strings.Contains(string(body), "SECRET") || !strings.Contains(string(body), `"step"`) {
+		t.Fatal(res.StatusCode, string(body))
+	}
+}
+
+func TestMobileStudyRunStepsNotFound(t *testing.T) {
+	l, _, _ := stepsLab(t)
+	other := l.s.workspace(t, l.jwt, "other").ID
+	for _, c := range []struct{ card, ws string }{{uuid.NewString(), l.ws}, {l.card.ID, other}} {
+		var e struct{ Error string }
+		if code := l.s.call(t, "GET", "/api/mobile/study-runs/"+c.card+"/grounding/1/steps", l.jwt, c.ws, nil, &e); code != 404 || e.Error != "study run not found" {
+			t.Fatal(c, code, e)
+		}
 	}
 }

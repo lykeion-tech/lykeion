@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/board"
+	"lykeion/server/internal/share"
 	"lykeion/server/internal/store"
 )
 
@@ -233,6 +235,52 @@ func (h *H) studyRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, d)
+}
+
+// mobileStudyRunSteps is the phone's live card: the newest 20 readable steps of
+// a round, merged across its runs. Raw tool input and output never leave here.
+func (h *H) mobileStudyRunSteps(w http.ResponseWriter, r *http.Request) {
+	g, ok := studyRunGroup(w, r)
+	if !ok {
+		return
+	}
+	steps := []share.Step{}
+	found := true
+	err := h.inWS(r, func(tx *store.Tx, _, _ uuid.UUID) error {
+		rows, err := tx.StudyRunGroups(r.Context(), nil, &g, nil, store.RunGroup{}, 1)
+		if err != nil || len(rows) == 0 {
+			found = err != nil
+			return err
+		}
+		msgs, err := tx.StudyRunMessages(r.Context(), g)
+		if err != nil {
+			return err
+		}
+		// RunSteps reads one run's one attempt, so walk the runs one by one.
+		byRun := map[uuid.UUID][]share.Message{}
+		meta := map[uuid.UUID]store.StudyRunMessage{}
+		for _, m := range msgs {
+			byRun[m.RunID] = append(byRun[m.RunID], share.Message{Attempt: m.Attempt, Seq: m.Seq, Type: m.Type, Tool: m.Tool, Content: m.Content, At: m.CreatedAt})
+			meta[m.RunID] = m
+		}
+		for id, run := range byRun {
+			m := meta[id]
+			steps = append(steps, share.RunSteps(run, m.Attempt, m.Harness != "claude" && m.Harness != "codex")...)
+		}
+		return nil
+	})
+	if !found {
+		writeErr(w, 404, "study run not found")
+		return
+	}
+	if !answer(w, r, err) {
+		return
+	}
+	sort.SliceStable(steps, func(i, j int) bool { return steps[i].At.Before(steps[j].At) })
+	if len(steps) > 20 {
+		steps = steps[len(steps)-20:]
+	}
+	writeJSON(w, 200, map[string]any{"steps": steps})
 }
 
 func (h *H) previewStudyRunOutput(w http.ResponseWriter, r *http.Request) {

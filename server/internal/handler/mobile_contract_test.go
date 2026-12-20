@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"lykeion/server/internal/share"
 	"lykeion/server/internal/store"
 )
 
@@ -28,6 +29,9 @@ func TestStudyWireFixtures(t *testing.T) {
 			NextCursor *string             `json:"next_cursor"`
 		}),
 		"study-run-detail": new(studyRunDetail),
+		"study-run-steps": new(struct {
+			Steps []share.Step `json:"steps"`
+		}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := os.ReadFile("testdata/studies/" + name + ".json")

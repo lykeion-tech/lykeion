@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,6 +63,12 @@ func TestMobileSession(t *testing.T) {
 			t.Fatalf("%s: %d", path, got)
 		}
 	}
+	if got := s.call(t, "GET", "/api/mobile/study-runs/"+uuid.NewString()+"/grounding/1/steps", out.Token, "", nil, nil); got == 403 {
+		t.Fatal("study steps not admitted on mobile")
+	}
+	if got := s.call(t, "GET", "/api/agent-runs/00000000-0000-0000-0000-000000000001/messages", out.Token, "", nil, nil); got != 403 {
+		t.Fatal("raw run messages reachable on mobile", got)
+	}
 	if _, _, err := s.H.JWT.Parse(out.Token); err == nil {
 		t.Fatal("mobile bearer accepted by general issuer")
 	}
@@ -92,7 +99,7 @@ func TestMobileStudyAcrossClients(t *testing.T) {
 		Harnesses    []string
 		Capabilities []string
 	}
-	if code := s.call(t, "GET", "/api/mobile/availability", native, ws, nil, &availability); code != 200 || len(availability.Harnesses) != 0 || len(availability.Capabilities) == 0 {
+	if code := s.call(t, "GET", "/api/mobile/availability", native, ws, nil, &availability); code != 200 || len(availability.Harnesses) != 0 || len(availability.Capabilities) == 0 || !slices.Contains(availability.Capabilities, "study-transcript") {
 		t.Fatal(code, availability)
 	}
 	input := map[string]any{"revision": 0, "title": "Calibration", "priority": "high", "description": "Check calibration across cohorts", "stage": "validation", "assignee": map[string]string{"type": "team", "pack_id": team}}

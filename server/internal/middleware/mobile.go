@@ -27,6 +27,7 @@ var mobileRoutes = func() chi.Router {
 	r.Get("/api/mobile/machines", http.NotFound)
 	r.Patch("/api/mobile/machines/{id}/name", http.NotFound)
 	r.Get("/api/mobile/studies", http.NotFound)
+	r.Get("/api/mobile/study-runs/{card}/{stage}/{round}/steps", http.NotFound)
 	r.Get("/api/mobile/coresearch", http.NotFound)
 	r.Get("/api/mobile/coresearch/{conversation}/messages", http.NotFound)
 	r.Get("/api/workspaces/{id}/members/{user}/research-profile", http.NotFound)

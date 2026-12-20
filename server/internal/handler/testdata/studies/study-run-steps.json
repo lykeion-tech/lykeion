@@ -1,0 +1,7 @@
+{
+  "steps": [
+    {"type": "step", "text": "Read the dataset", "at": "2026-11-23T09:02:10Z"},
+    {"type": "text", "text": "The cohorts look balanced; checking calibration next.", "at": "2026-11-23T09:03:00Z"},
+    {"type": "step", "text": "Fit calibration curve", "at": "2026-11-23T09:04:30Z"}
+  ]
+}
