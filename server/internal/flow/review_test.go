@@ -346,8 +346,8 @@ func TestNoKeyAsksTheOwnerToApproveTheColumn(t *testing.T) {
 		t.Fatalf("held: %s %s round %d", got.BoardColumn, got.State, got.Round)
 	}
 	if items := l.inbox(t, c.ID, "needs_decision"); len(items) != 1 ||
-		!strings.Contains(items[0], "Server checks ran at ") ||
-		!strings.Contains(items[0], "Recall search ran. 0 candidate(s) were not screened.") {
+		!strings.Contains(items[0], "Lykeion checked it on ") ||
+		!strings.Contains(items[0], "A recall search found no related papers left unscreened.") {
 		t.Fatalf("needs_decision items: %q", items)
 	}
 	var item uuid.UUID
