@@ -23,13 +23,13 @@ defineProps<{ text: string; working?: boolean }>();
   flex: none;
   width: 16px;
   height: 16px;
+  perspective: 800px;
 }
 .run-status-ring {
   position: absolute;
   inset: 0;
-  border: 1.6px solid var(--primary-text);
+  border: 2px solid var(--primary-text);
   border-radius: 50%;
-  opacity: 0.4;
   animation: 2s linear infinite;
 }
 .run-status-ring-right {

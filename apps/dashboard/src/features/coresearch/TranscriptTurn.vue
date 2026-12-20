@@ -144,7 +144,7 @@ const copy = computed(() =>
   </section>
   <div v-if="active" class="run-line" role="status">
     <RunStatus
-      :working="turn.status !== 'queued'"
+      working
       :text="
         turn.status === 'queued'
           ? 'Queued'

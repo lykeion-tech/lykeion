@@ -319,16 +319,10 @@ async function mountReport(extras: string) {
   return root;
 }
 
-it('links the report header to the study paper draft once processed', async () => {
-  const root = await mountReport('ready');
-  const link = all(root).find((n) => n.tag === 'a' && textOf(n).trim() === 'Draft paper');
-  expect(link?.props.href).toBe('/studies/c#paper-draft');
-});
-it('disables the Draft paper button while the report processes', async () => {
-  const root = await mountReport('pending');
-  const button = all(root).find((n) => n.tag === 'button' && textOf(n).includes('Draft paper'))!;
-  expect('disabled' in button.props).toBe(true);
-  expect(button.props['aria-describedby']).toBe('draft-paper-note');
-  const note = all(root).find((n) => n.props.id === 'draft-paper-note')!;
-  expect(textOf(note)).toBe('Available when the report finishes processing');
+it('offers no Draft paper button or notice, processed or not', async () => {
+  for (const state of ['ready', 'pending'] as const) {
+    const root = await mountReport(state);
+    expect(all(root).some((n) => textOf(n).includes('Draft paper')), state).toBe(false);
+    expect(all(root).some((n) => textOf(n).includes('Available when the report finishes processing')), state).toBe(false);
+  }
 });
