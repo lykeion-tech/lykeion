@@ -61,8 +61,6 @@ import { readJSON, writeJSON } from '../../storage';
 import { notify } from '../../state/notice';
 import { useStudyComposer } from '../../state/study-composer';
 
-const smokePreview = import.meta.env.DEV && import.meta.env.VITE_LYK_SMOKE_PREVIEW === '1';
-const scoringUnavailable = 'Waiting for scoring: it is unavailable. Lykeion keeps retrying.';
 
 const metadataObservers = new WeakMap<
   HTMLElement,
@@ -931,11 +929,6 @@ onUnmounted(() => {
               class="card-question"
               >{{ card.question }}</span
             >
-            <span
-              v-if="card.waiting && !(smokePreview && card.waiting === scoringUnavailable)"
-              class="card-waiting"
-              >{{ card.waiting }}</span
-            >
             <div v-metadata-rows class="card-metadata">
               <span
                 v-if="display.properties.includes('Assignee') && card.assignee_id"
@@ -1381,17 +1374,6 @@ onUnmounted(() => {
   margin-top: 5px;
   color: var(--muted);
   font-size: 13px;
-}
-/* Why the study waits, from the machine's open wait: two lines at most. */
-.card-waiting {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  margin-top: 5px;
-  font-size: 13px;
-  color: var(--muted);
 }
 .card-metadata:empty {
   display: none;

@@ -303,6 +303,7 @@ const lastActive = computed(
           {{ reportSummary.text }}
           <RouterLink
             v-if="reportSummary.done"
+            class="report-link"
             :to="`/decisions/report/${encodeURIComponent(studyId)}`"
             >Open the report</RouterLink
           >
@@ -453,6 +454,14 @@ const lastActive = computed(
   </section>
 </template>
 <style scoped>
+.report-link {
+  color: var(--primary-text);
+  text-decoration: none;
+}
+.report-link:hover,
+.report-link:focus-visible {
+  text-decoration: underline;
+}
 :deep(.step-heading .step-chevron) {
   display: none;
 }

@@ -385,7 +385,7 @@ describe('Coresearch workspace', () => {
     expect(quote).toBeTruthy();
     expect(all(quote!).filter((n) => n.props.class === 'code-block')).toHaveLength(1);
   });
-  it('shows the same ring spinner for active chat turns, and not queued or finished turns', async () => {
+  it('shows the same ring spinner while a chat turn is queued or active, and not once it finished', async () => {
     for (const status of ['running', 'dispatched', 'queued', 'completed']) {
       const { root } = await mount(ChatTranscript, {
         projectId: 'p',
@@ -395,7 +395,7 @@ describe('Coresearch workspace', () => {
       const spinner = all(root).find((node) =>
         String(node.props.class).includes('run-status-spinner'),
       );
-      expect(Boolean(spinner), status).toBe(status === 'running' || status === 'dispatched');
+      expect(Boolean(spinner), status).toBe(status !== 'completed');
     }
   });
   it('hides run logs and status entries while retaining real tool steps', async () => {
