@@ -1,7 +1,12 @@
 import { invalidationsFor } from '../../api/realtime';
 import { keys } from '../../api/keys';
 import { describe, it, expect } from 'vitest';
-import { acceptanceRequest, defaultStarters, restoreConversation } from './aristotle';
+import {
+  acceptanceRequest,
+  defaultStarters,
+  composeQuotes,
+  restoreConversation,
+} from './aristotle';
 import { stripChatTitle } from './assistant-paths';
 describe('Aristotle request and restoration state', () => {
   it('retains a UUID on transport retry, replaces it after edits or target changes', () => {
@@ -52,5 +57,30 @@ describe('stripChatTitle', () => {
       'Use:\n```chat-title\nx\n```\nthen more',
     );
     expect(stripChatTitle('  Plain reply  ')).toBe('  Plain reply  ');
+  });
+});
+describe('quoting an agent reply into the message', () => {
+  it('quotes each line, labels the kind and adds the comment', () => {
+    expect(
+      composeQuotes(
+        [
+          {
+            kind: 'challenge',
+            passage: '  The effect is large.\n\nn = 12  ',
+            comment: ' Too small. ',
+          },
+          { kind: 'ask', passage: 'p < 0.05', comment: '' },
+        ],
+        '',
+      ),
+    ).toBe(
+      '> The effect is large.\n>\n> n = 12\n\nChallenge: Too small.\n\n> p < 0.05\n\nQuestion',
+    );
+  });
+  it('puts the quotes before what the researcher typed', () => {
+    expect(composeQuotes([{ kind: 'ask', passage: 'x', comment: 'Why?' }], 'Also this.\n')).toBe(
+      '> x\n\nQuestion: Why?\n\nAlso this.',
+    );
+    expect(composeQuotes([], ' Plain. ')).toBe('Plain.');
   });
 });

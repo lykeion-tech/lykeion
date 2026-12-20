@@ -7,7 +7,8 @@ import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import type { RuntimeModel, SkillSummary } from '../../api/types';
 import type { SessionMode } from './types';
-import { connectorLabel, type ComposerAttachment } from './aristotle';
+import { connectorLabel, type ComposerAttachment, type ReplyQuote } from './aristotle';
+import Icon from '../../ui/Icon.vue';
 import ComposerPlusMenu from './cowrite/ComposerPlusMenu.vue';
 import ComposerModeStrip from './cowrite/ComposerModeStrip.vue';
 import ModelSwitcher from './cowrite/ModelSwitcher.vue';
@@ -26,6 +27,7 @@ const props = withDefaults(
     cli?: string;
     clis?: string[];
     attachments?: ComposerAttachment[];
+    quotes?: ReplyQuote[];
     initialCapabilities?: { skills: string[]; connectors: string[] };
   }>(),
   {
@@ -34,6 +36,7 @@ const props = withDefaults(
     models: () => [],
     selectedModel: '',
     attachments: () => [],
+    quotes: () => [],
   },
 );
 const emit = defineEmits<{
@@ -46,6 +49,7 @@ const emit = defineEmits<{
   'update:cli': [string];
   files: [File[]];
   remove: [string];
+  'remove-quote': [number];
   manage: [string];
   capabilities: [{ skills: string[]; connectors: string[] }];
 }>();
@@ -55,6 +59,14 @@ const plusOpen = ref(false),
   textarea = ref<HTMLTextAreaElement>(),
   card = ref<HTMLElement>(),
   room = ref<number>();
+defineExpose({
+  submit,
+  focusEnd() {
+    const el = textarea.value;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
+  },
+});
 const capabilities = ref<{ skills: string[]; connectors: string[] }>({
   skills: [...(props.initialCapabilities?.skills ?? [])],
   connectors: [...(props.initialCapabilities?.connectors ?? [])],
@@ -133,8 +145,9 @@ function outside(e: Event) {
 function escape(e: KeyboardEvent) {
   if (e.key === 'Escape') plusOpen.value = false;
 }
+const sendable = computed(() => !!props.modelValue.trim() || props.quotes.length > 0);
 function submit() {
-  if (!props.busy && !props.blocker && !props.activeRun && props.modelValue.trim())
+  if (!props.busy && !props.blocker && !props.activeRun && sendable.value)
     emit('send', {
       skills: [...capabilities.value.skills],
       connectors: [...capabilities.value.connectors],
@@ -249,6 +262,25 @@ const inline = (text?: string) =>
             :title="`Remove ${file.name}`"
             :disabled="busy"
             @click="emit('remove', file.upload_id)"
+          >
+            ×
+          </button></span
+        >
+      </div>
+      <div v-if="quotes.length" class="composer-attachments">
+        <span
+          v-for="(quote, index) in quotes"
+          :key="index"
+          class="composer-attachment composer-quote"
+          :title="quote.comment ? `${quote.passage}\n\n${quote.comment}` : quote.passage"
+          ><Icon :name="quote.kind" :size="13" /><span class="composer-quote-text">{{
+            quote.passage
+          }}</span
+          ><button
+            class="composer-chip-x"
+            type="button"
+            :aria-label="`Remove quote: ${quote.passage.slice(0, 40)}`"
+            @click="emit('remove-quote', index)"
           >
             ×
           </button></span
@@ -419,7 +451,7 @@ const inline = (text?: string) =>
             class="composer-send"
             :aria-label="cowrite ? 'Start paper' : 'Send'"
             :title="cowrite ? 'Start paper' : 'Send'"
-            :disabled="busy || !!blocker || !modelValue.trim()"
+            :disabled="busy || !!blocker || !sendable"
             @click="submit"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">

@@ -610,3 +610,132 @@ test('Coresearch replies use readable and safe Markdown while a turn is active',
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await reply.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test('a passage selected in an agent reply can be copied and quoted into the composer', async ({
+  page,
+}) => {
+  await installAristotleFixture(page, true);
+  await page.route(
+    '**/api/coresearch/projects/private-project/chats/accepted-chat/messages',
+    (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: 'turn',
+            chat_id: 'accepted-chat',
+            kind: 'turn',
+            body: 'Question',
+            agent_run_id: 'current-run',
+            status: 'running',
+          },
+          {
+            id: 'reply',
+            chat_id: 'accepted-chat',
+            kind: 'reply',
+            body: 'The effect is large.\n\nIt held in every cohort.',
+            agent_run_id: 'current-run',
+          },
+        ],
+      }),
+  );
+  await page.goto('/#/coresearch/new');
+  await page.getByRole('button', { name: 'Ground a research question' }).click();
+  const reply = page.locator('.turn-reply .msg--assistant').last();
+  await expect(reply).toContainText('every cohort');
+  await expect(reply).toHaveCSS('user-select', 'text');
+  const input = page.getByRole('textbox', { name: 'Message the agent' });
+  await input.fill('First point.');
+
+  await reply.getByText('The effect is large.').click({ clickCount: 3 });
+  const bar = page.getByRole('toolbar', { name: 'Quote the passage' });
+  await bar.getByRole('button', { name: 'Challenge' }).click();
+  const editor = page.getByRole('dialog', { name: 'Challenge' });
+  const comment = editor.getByRole('textbox', { name: 'Comment' });
+  await expect(comment).toBeFocused();
+  await expect(input).toHaveValue('First point.');
+  // The run is still going, so the comment can be saved but not sent yet.
+  await expect(editor.getByRole('button', { name: /Send/ })).toBeDisabled();
+  await comment.fill('Only twelve subjects.');
+  await comment.press('Enter');
+  await expect(editor).toBeHidden();
+  await expect(input).toHaveValue('First point.');
+  await expect(page.locator('.composer-quote')).toHaveText(/The effect is large\./);
+
+  await reply.getByText('It held in every cohort.').click({ clickCount: 3 });
+  await bar.getByRole('button', { name: 'Ask' }).click();
+  await page.getByRole('dialog', { name: 'Ask' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.composer-quote')).toHaveCount(1);
+
+  await reply.getByText('It held in every cohort.').click({ clickCount: 3 });
+  await expect(bar).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bar).toBeHidden();
+
+  await page.getByText('Question', { exact: true }).click({ clickCount: 3 });
+  await expect(bar).toBeHidden();
+
+  await page.getByRole('button', { name: /^Remove quote/ }).click();
+  await expect(page.locator('.composer-quote')).toHaveCount(0);
+
+  // Near the bottom of a short window the comment box opens above the passage.
+  await page.setViewportSize({ width: 900, height: 420 });
+  await reply.getByText('It held in every cohort.').scrollIntoViewIfNeeded();
+  await reply.getByText('It held in every cohort.').click({ clickCount: 3 });
+  await bar.getByRole('button', { name: 'Ask' }).click();
+  const ask = page.getByRole('dialog', { name: 'Ask' });
+  await expect(ask).toBeInViewport({ ratio: 1 });
+  const box = (await ask.boundingBox())!;
+  const line = (await reply.getByText('It held in every cohort.').boundingBox())!;
+  expect(box.y + box.height <= line.y || box.y >= line.y + line.height).toBe(true);
+});
+
+test('quote chips survive a failed send and go out with the retry', async ({ page }) => {
+  const fixture = await installAristotleFixture(page, true);
+  await page.route(
+    '**/api/coresearch/projects/private-project/chats/accepted-chat/messages',
+    (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: 'turn',
+            chat_id: 'accepted-chat',
+            kind: 'turn',
+            body: 'Question',
+            agent_run_id: 'current-run',
+            status: 'completed',
+          },
+          {
+            id: 'reply',
+            chat_id: 'accepted-chat',
+            kind: 'reply',
+            body: 'The effect is large.',
+            agent_run_id: 'current-run',
+          },
+        ],
+      }),
+  );
+  await page.goto('/#/coresearch/new');
+  await page.getByRole('button', { name: 'Ground a research question' }).click();
+  const reply = page.locator('.turn-reply .msg--assistant').last();
+  await reply.getByText('The effect is large.').click({ clickCount: 3 });
+  await page
+    .getByRole('toolbar', { name: 'Quote the passage' })
+    .getByRole('button', { name: 'Ask' })
+    .click();
+  const comment = page
+    .getByRole('dialog', { name: 'Ask' })
+    .getByRole('textbox', { name: 'Comment' });
+  await comment.fill('How many subjects?');
+  fixture.failNext(1);
+  await comment.press('Meta+Enter');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('.composer-quote')).toHaveCount(1);
+  const input = page.getByRole('textbox', { name: 'Message the agent' });
+  await expect(input).toHaveValue('');
+
+  const before = fixture.requests.length;
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.composer-quote')).toHaveCount(0);
+  const turn = fixture.requests.slice(before).find((r) => r.path.endsWith('/turns'));
+  expect(turn?.body.body).toBe('> The effect is large.\n\nQuestion: How many subjects?');
+});
