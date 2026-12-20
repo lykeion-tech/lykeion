@@ -279,7 +279,7 @@ func loadApprovalSnapshot(ctx context.Context, tx *store.Tx, c db.Card, decision
 }
 
 func checkedText(checks string, checkedAt time.Time) string {
-	return fmt.Sprintf("Server checks ran at %s. %s", checkedAt.UTC().Format("2 Jan 2006 15:04:05 UTC"), checks)
+	return fmt.Sprintf("Lykeion checked it on %s. %s", checkedAt.UTC().Format("2 Jan 2006 at 15:04 UTC"), checks)
 }
 
 func refreshApprovalChecks(ctx context.Context, tx *store.Tx, c db.Card, item uuid.UUID) error {

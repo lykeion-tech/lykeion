@@ -1178,9 +1178,16 @@ func stopsBeforeApproval(r review.Result) bool {
 func checkSummary(r review.Result) string {
 	switch r.Column {
 	case board.Grounding:
-		text := "Source existence and retraction checks ran on the submitted items."
+		text := "It confirmed each submitted source exists and looked for retractions."
 		if r.Recall != nil {
-			text += fmt.Sprintf(" Recall search ran. %d candidate(s) were not screened.", len(r.Recall.Unscreened))
+			switch n := len(r.Recall.Unscreened); n {
+			case 0:
+				text += " A recall search found no related papers left unscreened."
+			case 1:
+				text += " A recall search found 1 related paper that wasn't screened."
+			default:
+				text += fmt.Sprintf(" A recall search found %d related papers that weren't screened.", n)
+			}
 		}
 		return text
 	case board.Hypotheses:

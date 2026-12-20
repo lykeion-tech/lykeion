@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"lykeion/server/pkg/agent"
@@ -19,6 +20,7 @@ type Message struct {
 	Type    string
 	Tool    string
 	Content json.RawMessage
+	At      time.Time `json:"-"` // when the row was recorded; zero where not needed
 }
 
 // Entry is assistant text, or the titles of a group of consecutive tool calls.
@@ -34,6 +36,46 @@ type Entry struct {
 // calls. Tool inputs, outputs, reasoning, status and re-ask notices are never
 // copied. It never returns nil.
 func RunEntries(msgs []Message, attempt int32, joinChunks bool) []Entry {
+	entries := []Entry{}
+	for _, b := range walkRun(msgs, attempt, joinChunks) {
+		entries = append(entries, b.Entry)
+	}
+	return entries
+}
+
+// Step is one readable line of a run: a tool's title, or a block of assistant text.
+type Step struct {
+	Type string    `json:"type"` // "step" or "text"
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+// RunSteps is RunEntries flattened: one "step" per tool title, stamped with its
+// tool_use message's time, and one "text" per text block, stamped with its last
+// chunk. It never returns nil.
+func RunSteps(msgs []Message, attempt int32, joinChunks bool) []Step {
+	steps := []Step{}
+	for _, b := range walkRun(msgs, attempt, joinChunks) {
+		if b.Type == "text" {
+			steps = append(steps, Step{"text", b.Text, b.at})
+			continue
+		}
+		for i, t := range b.Titles {
+			steps = append(steps, Step{"step", t, b.ats[i]})
+		}
+	}
+	return steps
+}
+
+// runBlock is an Entry plus the times RunSteps needs.
+type runBlock struct {
+	Entry
+	at  time.Time   // text: the last chunk's
+	ats []time.Time // steps: one per title
+}
+
+// walkRun is the walk both RunEntries and RunSteps share.
+func walkRun(msgs []Message, attempt int32, joinChunks bool) []runBlock {
 	var ms []Message
 	for _, m := range msgs {
 		if m.Attempt == attempt && m.Type != "thinking" && visible(m) {
@@ -68,11 +110,11 @@ func RunEntries(msgs []Message, attempt int32, joinChunks bool) []Entry {
 		}
 	}
 
-	entries := []Entry{}
+	entries := []runBlock{}
 	// The kind of the last transcript block: "text", "activity" or "reask".
 	// A block's entry is appended once it holds something to show.
 	last := ""
-	var block *Entry
+	var block *runBlock
 	flush := func() {
 		if block != nil {
 			if block.Type == "text" {
@@ -98,12 +140,13 @@ func RunEntries(msgs []Message, attempt int32, joinChunks bool) []Entry {
 		switch {
 		case isText && joinChunks && last == "text":
 			block.Text += s
+			block.at = m.At
 		case isText:
 			flush()
-			block = &Entry{Type: "text", Text: s}
+			block = &runBlock{Entry: Entry{Type: "text", Text: s}, at: m.At}
 		case last != "activity":
 			flush()
-			block = &Entry{Type: "steps"}
+			block = &runBlock{Entry: Entry{Type: "steps"}}
 		}
 		if isText {
 			last = "text"
@@ -112,6 +155,7 @@ func RunEntries(msgs []Message, attempt int32, joinChunks bool) []Entry {
 		last = "activity"
 		if m.Type == "tool_use" {
 			block.Titles = append(block.Titles, stepTitle(m, stored))
+			block.ats = append(block.ats, m.At)
 		}
 	}
 	flush()

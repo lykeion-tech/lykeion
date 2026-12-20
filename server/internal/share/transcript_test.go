@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fixtureCase struct {
@@ -124,5 +126,79 @@ func TestToolStepTitleMatchesFixture(t *testing.T) {
 		if got := ToolStepTitle(c.Tool, c.Input); got != c.Want {
 			t.Errorf("ToolStepTitle(%q, %v) = %q, want %q", c.Tool, c.Input, got, c.Want)
 		}
+	}
+}
+
+// stamped gives every message a time of its own, from its seq.
+func stamped(c fixtureCase) []Message {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	ms := slices.Clone(c.Messages)
+	for i := range ms {
+		ms[i].At = base.Add(time.Duration(ms[i].Seq) * time.Second)
+	}
+	return ms
+}
+
+func TestRunStepsFlattenEntries(t *testing.T) {
+	for _, c := range loadFixture(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			msgs := stamped(c)
+			var want, got []string
+			for _, e := range RunEntries(msgs, c.Attempt, c.JoinChunks) {
+				if e.Type == "steps" {
+					want = append(want, e.Titles...)
+				} else {
+					want = append(want, "text:"+e.Text)
+				}
+			}
+			for _, s := range RunSteps(msgs, c.Attempt, c.JoinChunks) {
+				if s.Type == "step" {
+					got = append(got, s.Text)
+				} else {
+					got = append(got, "text:"+s.Text)
+				}
+				if s.At.IsZero() {
+					t.Fatalf("step without time: %+v", s)
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("got %q want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestRunStepsLeakNoInput(t *testing.T) {
+	forbidden := []string{"sk-secret", "analyze.py", "--token"}
+	for _, c := range loadFixture(t) {
+		for _, m := range c.Messages {
+			if m.Type != "tool_result" {
+				continue
+			}
+			var v any
+			json.Unmarshal(m.Content, &v)
+			var s []string
+			leaves(v, &s)
+			for _, x := range s {
+				if len(x) >= 8 {
+					forbidden = append(forbidden, x)
+				}
+			}
+		}
+	}
+	for _, c := range loadFixture(t) {
+		for _, s := range RunSteps(stamped(c), c.Attempt, c.JoinChunks) {
+			for _, f := range forbidden {
+				if strings.Contains(s.Text, f) {
+					t.Errorf("%s: step contains %q: %q", c.Name, f, s.Text)
+				}
+			}
+		}
+	}
+}
+
+func TestRunStepsEmptyIsNotNil(t *testing.T) {
+	if s := RunSteps(nil, 1, false); s == nil || len(s) != 0 {
+		t.Fatalf("got %#v", s)
 	}
 }

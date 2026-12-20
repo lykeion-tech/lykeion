@@ -8,9 +8,7 @@ const emit = defineEmits<{ close: [] }>();
 const state = useAristotle();
 const entries = computed<PaletteEntry[]>(() =>
   (state.conversations.data.value ?? []).map((c) => {
-    const subtitle = c.shared
-      ? 'Shared paper'
-      : c.preview || (c.is_welcome ? 'Your research companion' : 'New conversation');
+    const subtitle = c.shared ? 'Shared paper' : 'Conversation';
     return {
       id: c.shared ? `shared:${c.project_id}` : c.id,
       kind: 'conversation',
@@ -21,7 +19,7 @@ const entries = computed<PaletteEntry[]>(() =>
         c.mode === 'cowrite'
           ? `/coresearch/${c.project_id}/${c.chat_id}`
           : `/coresearch/conversations/${c.id}`,
-      updated: c.shared ? c.updated_at : undefined,
+      updated: c.updated_at,
       search: `${c.title} ${c.preview ?? ''}`,
     };
   }),

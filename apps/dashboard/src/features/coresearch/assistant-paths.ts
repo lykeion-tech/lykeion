@@ -29,3 +29,10 @@ export function cleanAssistantText(text: string): string {
     }).join('');
   }).join('');
 }
+
+// The agent's trailing chat-title block names the conversation. coresearch_settle
+// strips it from the stored reply with the same rule, so the live text matches it.
+export function stripChatTitle(text: string): string {
+  const stripped = text.replace(/(^|\n)```chat-title\n[^`]*\n```\s*$/, '');
+  return stripped === text ? text : stripped.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') || '(no reply)';
+}

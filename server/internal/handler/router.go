@@ -309,6 +309,7 @@ func NewRouter(h *H) http.Handler {
 			r.Get("/api/mobile/machines", h.mobileMachines)
 			r.Patch("/api/mobile/machines/{id}/name", h.renameMobileMachine)
 			r.Get("/api/mobile/studies", h.mobileStudies)
+			r.Get("/api/mobile/study-runs/{card}/{stage}/{round}/steps", h.mobileStudyRunSteps)
 			r.Get("/api/mobile/coresearch", h.mobileAristotleConversations)
 			r.Get("/api/mobile/coresearch/{conversation}/messages", h.mobileAristotleMessages)
 			r.Get("/api/mobile/availability", h.mobileAvailability)

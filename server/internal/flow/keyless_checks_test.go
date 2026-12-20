@@ -189,8 +189,8 @@ func TestServerChecksWithOwnerJevAbsent(t *testing.T) {
 					t.Errorf("expected owner gate in original round; got %+v", got)
 				}
 				if messages := l.inbox(t, c.ID, "needs_decision"); len(messages) != 1 ||
-					!strings.Contains(messages[0], "Server checks ran at ") ||
-					!strings.Contains(messages[0], "Recall search ran. 0 candidate(s) were not screened.") {
+					!strings.Contains(messages[0], "Lykeion checked it on ") ||
+					!strings.Contains(messages[0], "A recall search found no related papers left unscreened.") {
 					t.Errorf("expected the ordinary missing-key decision; got %q", messages)
 				}
 				offered, err := tryCheckApproval(t, l, c.ID, inbox, src)

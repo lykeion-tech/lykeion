@@ -149,7 +149,7 @@ func TestAllowanceAsksTheOwner(t *testing.T) {
 				t.Fatalf("held: %s %s", got.BoardColumn, got.State)
 			}
 			items := l.inbox(t, c.ID, "needs_decision")
-			if len(items) != 1 || !strings.HasSuffix(items[0], "Jev did not judge this work because this lab's monthly Jev allowance is used up. It resets on 1 January 2027. Read the work, then approve the column or send it back.") {
+			if len(items) != 1 || !strings.Contains(items[0], "Jev didn't review this work because this lab's monthly Jev allowance is used up. It resets on 1 January 2027. Lykeion checked it on ") || !strings.HasSuffix(items[0], "Read the work, then approve the column or send it back.") {
 				t.Fatalf("decision: %q", items)
 			}
 			var item uuid.UUID

@@ -221,3 +221,34 @@ func (t *Tx) StudyRunActivity(ctx context.Context, g RunGroup) ([]StudyActivity,
 		return e, err
 	})
 }
+
+// StudyRunMessage is one agent_run_message row of a study run, with the run's harness.
+type StudyRunMessage struct {
+	RunID     uuid.UUID
+	Harness   string
+	Attempt   int32
+	Seq       int32
+	Type      string
+	Tool      string
+	Content   json.RawMessage
+	CreatedAt time.Time
+}
+
+// StudyRunMessages returns the group's newest 400 messages in all, oldest
+// first, across its study runs, from each run's current attempt only.
+// ponytail: a fixed 400-row window; a cursor if a round needs more from further back.
+func (t *Tx) StudyRunMessages(ctx context.Context, g RunGroup) ([]StudyRunMessage, error) {
+	rows, err := t.raw.Query(ctx, `SELECT * FROM (
+ SELECT m.agent_run_id,r.harness,m.attempt,m.seq,m.type,m.tool,COALESCE(m.raw_content,m.content::json)::json,m.created_at
+ FROM agent_run_message m JOIN agent_run r ON r.workspace_id=m.workspace_id AND r.id=m.agent_run_id AND r.attempt=m.attempt
+ WHERE r.workspace_id=$1 AND r.card_id=$2 AND r.board_column=$3 AND r.round=$4 AND r.kind IN ('role','rerun','report','reply')
+ ORDER BY m.created_at DESC,m.seq DESC LIMIT 400) newest ORDER BY created_at,seq`, t.WS, g.CardID, g.Stage, g.Round)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (StudyRunMessage, error) {
+		var m StudyRunMessage
+		err := row.Scan(&m.RunID, &m.Harness, &m.Attempt, &m.Seq, &m.Type, &m.Tool, &m.Content, &m.CreatedAt)
+		return m, err
+	})
+}

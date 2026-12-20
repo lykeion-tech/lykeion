@@ -117,11 +117,11 @@ func doneText(number int32, column string) string {
 
 // noJevText asks the owner to judge in Jev's place, saying why they must.
 func noJevText(number int32, column, checks string, cause error, now time.Time) string {
-	why := "you have saved no TypeSafe key."
+	why := "you haven't saved a TypeSafe key."
 	if errors.Is(cause, jev.ErrAllowance) {
 		why = "this lab's monthly Jev allowance is used up. It resets on " + plan.NextMonth(now).Format("2 January 2006") + "."
 	}
-	return fmt.Sprintf("Study #%d, %s. %s Jev did not judge this work because %s Read the work, then approve the column or send it back.", number, title(column), checks, why)
+	return fmt.Sprintf("Study #%d, %s: Jev didn't review this work because %s %s Read the work, then approve the column or send it back.", number, title(column), why, checks)
 }
 
 func unavailableText(number int32, column string) string {
