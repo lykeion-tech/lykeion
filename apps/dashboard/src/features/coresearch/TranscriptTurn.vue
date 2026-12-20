@@ -7,7 +7,7 @@ import { isActiveTurn, useCoresearchSteps } from './api';
 import type { MessageRow } from './types';
 import AssistantMessage from './AssistantMessage.vue';
 import CopyButton from './CopyButton.vue';
-import { cleanAssistantText } from './assistant-paths';
+import { cleanAssistantText, stripChatTitle } from './assistant-paths';
 import ExperimentFileCard from './ExperimentFileCard.vue';
 import StudyDraftCard from './StudyDraftCard.vue';
 import type { TranscriptFile } from './transcript-files';
@@ -37,13 +37,15 @@ const blocks = computed(() =>
     visibleTranscriptMessages(steps.data.value ?? []).map((m) =>
       m.type === 'thinking' && typeof m.content === 'string' ? { ...m, type: 'text' as const } : m,
     ),
-  ).filter(
-    (b) =>
-      !(
-        b.kind === 'text' &&
-        (props.settledReplies ?? replies.value.map((m) => m.body)).includes(b.text)
-      ),
-  ),
+  )
+    .map((b) => (b.kind === 'text' ? { ...b, text: stripChatTitle(b.text) } : b))
+    .filter(
+      (b) =>
+        !(
+          b.kind === 'text' &&
+          (props.settledReplies ?? replies.value.map((m) => m.body)).includes(b.text)
+        ),
+    ),
 );
 const timelineBlocks = computed(() => [
   ...blocks.value,

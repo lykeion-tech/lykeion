@@ -2,6 +2,7 @@ import { invalidationsFor } from '../../api/realtime';
 import { keys } from '../../api/keys';
 import { describe, it, expect } from 'vitest';
 import { acceptanceRequest, defaultStarters, restoreConversation } from './aristotle';
+import { stripChatTitle } from './assistant-paths';
 describe('Aristotle request and restoration state', () => {
   it('retains a UUID on transport retry, replaces it after edits or target changes', () => {
     const first = acceptanceRequest(null, 'question', '');
@@ -40,5 +41,16 @@ describe('Aristotle request and restoration state', () => {
         payload: { project_id: 'private-project' },
       } as never),
     ).toContainEqual(keys.coresearchConversations('lab'));
+  });
+});
+
+describe('stripChatTitle', () => {
+  it('removes the trailing chat-title block the way the stored reply does', () => {
+    expect(stripChatTitle('Hi Diego.\n\n```chat-title\nGetting started\n```\n')).toBe('Hi Diego.');
+    expect(stripChatTitle('```chat-title\nOnly a title\n```')).toBe('(no reply)');
+    expect(stripChatTitle('Use:\n```chat-title\nx\n```\nthen more')).toBe(
+      'Use:\n```chat-title\nx\n```\nthen more',
+    );
+    expect(stripChatTitle('  Plain reply  ')).toBe('  Plain reply  ');
   });
 });
