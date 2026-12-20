@@ -2221,6 +2221,10 @@
 .coresearch .msg:has(.msg-actions) {
   margin-bottom: var(--msg-actions-h, 27px);
 }
+.coresearch .msg {
+  user-select: text;
+  cursor: text;
+}
 .coresearch.msg--user,
 .coresearch .msg--user {
   align-self: flex-end;
@@ -2244,8 +2248,9 @@
 }
 .coresearch .msg-time {
   align-self: center;
-  color: var(--ink-muted);
-  font-size: 12px;
+  color: var(--ink-subtle);
+  font-size: var(--type-meta);
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -4825,6 +4830,99 @@
   line-height: 1.5;
   letter-spacing: 0;
   user-select: text;
+}
+.coresearch .reply-quote .ms-sel-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.coresearch .reply-quote-editor {
+  width: min(340px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  background: var(--surface-1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.coresearch .reply-quote-kind {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--type-small);
+  font-weight: 500;
+}
+.coresearch .reply-quote-passage {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+.coresearch .reply-quote-field {
+  width: 100%;
+  resize: none;
+  padding: 6px 8px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  line-height: 1.5;
+  user-select: text;
+}
+.coresearch .reply-quote-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.coresearch .reply-quote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.coresearch .reply-quote-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.coresearch .reply-quote-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.coresearch .reply-quote-btn--primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.coresearch .reply-quote-btn--primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+.coresearch .reply-quote-btn kbd {
+  font-family: inherit;
+  font-size: var(--type-meta);
+  opacity: 0.75;
+}
+.coresearch .composer-quote .icon {
+  flex: none;
+}
+.coresearch .composer-quote-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .coresearch.home-chat,
 .coresearch .home-chat {

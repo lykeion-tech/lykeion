@@ -75,6 +75,25 @@ export interface ComposerCapabilities {
   skills: string[];
   connectors: string[];
 }
+// A passage of an agent reply the researcher challenged or asked about, held
+// as a chip in the composer until the message is sent.
+export interface ReplyQuote {
+  kind: 'challenge' | 'ask';
+  passage: string;
+  comment: string;
+}
+export function composeQuotes(quotes: ReplyQuote[], draft: string) {
+  const blocks = quotes.map((q) => {
+    const quote = q.passage
+      .trim()
+      .split('\n')
+      .map((line) => `> ${line.trim()}`.trimEnd())
+      .join('\n');
+    const label = q.kind === 'challenge' ? 'Challenge' : 'Question';
+    return `${quote}\n\n${label}${q.comment.trim() ? `: ${q.comment.trim()}` : ''}`;
+  });
+  return [...blocks, draft.trim()].filter(Boolean).join('\n\n');
+}
 export function connectorLabel(value: string) {
   return value.startsWith('workspace:') ? value.slice(value.indexOf(':', 10) + 1) : value;
 }

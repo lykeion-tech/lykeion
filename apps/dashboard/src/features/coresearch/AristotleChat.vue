@@ -16,6 +16,8 @@ import {
   holdComposerContinuation,
   takeComposerContinuation,
   clearComposerContinuation,
+  composeQuotes,
+  type ReplyQuote,
 } from './aristotle';
 import { readText, writeText } from '../../storage';
 import { workspaceId } from '../../api/session';
@@ -44,6 +46,7 @@ import ChatAgentAvatar from './ChatAgentAvatar.vue';
 import ShareMenu from '../share/ShareMenu.vue';
 import Icon from '../../ui/Icon.vue';
 import ChatTranscript from './ChatTranscript.vue';
+import ReplyQuoteToolbar from './ReplyQuoteToolbar.vue';
 import type { TranscriptFile } from './transcript-files';
 import AristotleComposer from './AristotleComposer.vue';
 import './l2.css';
@@ -297,6 +300,7 @@ const blocker = computed(() =>
 );
 const composerCapabilities = ref({ skills: [] as string[], connectors: [] as string[] });
 const draft = ref(''),
+  quotes = ref<ReplyQuote[]>([]),
   busy = ref(false),
   error = ref('');
 let pending: AcceptanceRequest | null = null;
@@ -317,6 +321,7 @@ watch(
   () => {
     viewGeneration++;
     draft.value = '';
+    quotes.value = [];
     composerCapabilities.value = { skills: [], connectors: [] };
     error.value = '';
     busy.value = false;
@@ -406,10 +411,17 @@ watch(
   },
   { immediate: true },
 );
+const composer = ref<InstanceType<typeof AristotleComposer>>();
+async function quoteReply(quote: ReplyQuote, sendNow: boolean) {
+  quotes.value = [...quotes.value, quote];
+  await nextTick();
+  if (sendNow) composer.value?.submit();
+  else composer.value?.focusEnd();
+}
 async function send(prompt?: string, capabilities?: { skills: string[]; connectors: string[] }) {
   if (prompt) draft.value = prompt;
   if (
-    !draft.value.trim() ||
+    (!draft.value.trim() && !quotes.value.length) ||
     busy.value ||
     uploading.value ||
     historyUnavailable.value ||
@@ -418,6 +430,10 @@ async function send(prompt?: string, capabilities?: { skills: string[]; connecto
     !agent.value
   )
     return;
+  if (quotes.value.length) {
+    draft.value = composeQuotes(quotes.value, draft.value);
+    quotes.value = [];
+  }
   const ws = workspaceId.value,
     member = state.member.value,
     scope = state.scope.value,
@@ -735,13 +751,17 @@ async function stop() {
               </div>
             </div>
             <div v-else-if="conversation" class="aristotle-transcript">
-              <ChatTranscript
-                :project-id="conversation.project_id"
-                :chat-id="conversation.chat_id"
-                :research-id="conversation.research_id"
-                :messages="messages.data.value ?? []"
-                @open-file="openTranscriptFile"
-              />
+              <ReplyQuoteToolbar
+                :enabled="conversation.mode !== 'cowrite'"
+                :can-send="!activeRun && !busy && !uploading"
+                @quote="quoteReply"
+                ><ChatTranscript
+                  :project-id="conversation.project_id"
+                  :chat-id="conversation.chat_id"
+                  :research-id="conversation.research_id"
+                  :messages="messages.data.value ?? []"
+                  @open-file="openTranscriptFile"
+              /></ReplyQuoteToolbar>
             </div>
             <AristotleComposer
               v-if="isDraft"
@@ -771,6 +791,7 @@ async function stop() {
           </div>
           <AristotleComposer
             v-if="!isDraft"
+            ref="composer"
             v-model="draft"
             v-model:mode="mode"
             v-model:template="template"
@@ -785,6 +806,7 @@ async function stop() {
             :blocker="historyUnavailable ? 'Load conversation history before sending.' : blocker"
             :error="error"
             :active-run="activeRun ?? undefined"
+            :quotes="quotes"
             @capabilities="composerCapabilities = $event"
             @send="send(undefined, $event)"
             @stop="stop"
@@ -793,6 +815,7 @@ async function stop() {
             @files="uploadFiles"
             @manage="manageComposer"
             @remove="attachments = attachments.filter((file) => file.upload_id !== $event)"
+            @remove-quote="quotes = quotes.filter((_, i) => i !== $event)"
           ></AristotleComposer
         ></template>
       </div>
