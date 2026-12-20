@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -311,16 +312,44 @@ func TestMobileStudyRunStepsNewestTwenty(t *testing.T) {
 		msg(lead.id, 1, 100+i, "status", "", fmt.Sprintf(`{"type":"tool_step_titles","version":1,"titles":[{"seq":%d,"tool_use_id":"t%d","title":%q}]}`, i, i, title), start.Add(time.Hour))
 		msg(lead.id, 1, i, "tool_use", "Bash", fmt.Sprintf(`{"type":"tool_use","id":"t%d","name":"Bash","input":{"command":"ls"}}`, i), start.Add(time.Duration(i)*time.Minute))
 	}
-	var out struct{ Steps []share.Step }
+	// One agent text between steps 12 and 13, so the newest 20 hold a text entry.
+	msg(lead.id, 1, 200, "text", "", `"The cohorts look balanced; checking calibration next."`, start.Add(12*time.Minute+30*time.Second))
+	var out struct {
+		Steps []share.Step `json:"steps"`
+	}
 	if c := l.s.call(t, "GET", "/api/mobile/study-runs/"+l.card.ID+"/grounding/1/steps", l.jwt, l.ws, nil, &out); c != 200 {
 		t.Fatal(c)
 	}
-	if len(out.Steps) != 20 || out.Steps[0].Text != "Step number 6" || out.Steps[19].Text != "Step number 25" {
+	if len(out.Steps) != 20 || out.Steps[0].Text != "Step number 7" || out.Steps[19].Text != "Step number 25" || out.Steps[6].Type != "text" {
 		t.Fatalf("steps %+v", out.Steps)
 	}
+	guardStepsFixture(t, out.Steps)
 	for i, s := range out.Steps {
-		if s.Type != "step" || (i > 0 && !s.At.After(out.Steps[i-1].At)) {
+		if (s.Type != "step" && i != 6) || (i > 0 && !s.At.After(out.Steps[i-1].At)) {
 			t.Fatalf("step %d %+v", i, s)
+		}
+	}
+}
+
+// guardStepsFixture keeps testdata/studies/study-run-steps.json equal to the live
+// response; only the instants of `at` are compared, not the DB session's offset.
+func guardStepsFixture(t *testing.T, got []share.Step) {
+	raw, err := os.ReadFile("testdata/studies/study-run-steps.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want struct {
+		Steps []share.Step `json:"steps"`
+	}
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if len(want.Steps) != len(got) {
+		t.Fatalf("fixture has %d steps, response %d", len(want.Steps), len(got))
+	}
+	for i := range got {
+		if want.Steps[i].Type != got[i].Type || want.Steps[i].Text != got[i].Text || !want.Steps[i].At.Equal(got[i].At) {
+			t.Fatalf("fixture step %d %+v differs from response %+v", i, want.Steps[i], got[i])
 		}
 	}
 }
@@ -336,7 +365,9 @@ func TestMobileStudyRunStepsMergesRuns(t *testing.T) {
 	msg(lead.id, 1, 1, "text", "", `"Lead first"`, at)
 	msg(member, 1, 1, "text", "", `"Member second"`, at.Add(time.Minute))
 	msg(lead.id, 1, 2, "text", "", `"Lead third"`, at.Add(2*time.Minute))
-	var out struct{ Steps []share.Step }
+	var out struct {
+		Steps []share.Step `json:"steps"`
+	}
 	if c := l.s.call(t, "GET", "/api/mobile/study-runs/"+l.card.ID+"/grounding/1/steps", l.jwt, l.ws, nil, &out); c != 200 || len(out.Steps) != 3 {
 		t.Fatal(c, out)
 	}
