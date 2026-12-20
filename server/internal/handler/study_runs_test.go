@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -237,5 +238,51 @@ func TestStudyRunPreMigrationAttribution(t *testing.T) {
 	p := d.Participants[0]
 	if p.ID.String() != lead.id || p.AgentID == nil || p.Name != "" || p.Role != "leader" || d.Worker != "" || d.TeamName != nil {
 		t.Fatalf("legacy attribution: %+v", d)
+	}
+}
+
+func TestStudyRunMessagesCurrentAttemptOnly(t *testing.T) {
+	l, lead := groundingLab(t)
+	ctx := t.Context()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := l.s.Env.Owner.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	msg := func(run string, attempt, seq int, text string) {
+		exec(`INSERT INTO agent_run_message(workspace_id,agent_run_id,attempt,seq,type,content) VALUES ($1,$2,$3,$4,'text',$5)`,
+			l.ws, run, attempt, seq, fmt.Sprintf("%q", text))
+	}
+	msg(lead.id, 1, 1, "old")
+	msg(lead.id, 2, 1, "new one")
+	msg(lead.id, 2, 2, "new two")
+	// A run of another round of the same card is not part of this group.
+	var other string
+	if err := l.s.Env.Owner.QueryRow(ctx, `INSERT INTO agent_run(workspace_id,card_id,responsible_user_id,board_column,round,role,harness,prompt,agent_id)
+ SELECT workspace_id,card_id,responsible_user_id,board_column,round+1,role,harness,prompt,agent_id FROM agent_run WHERE id=$1 RETURNING id`, lead.id).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	msg(other, 1, 1, "elsewhere")
+	exec("UPDATE agent_run SET attempt=2 WHERE id=$1", lead.id)
+	var got []store.StudyRunMessage
+	if err := l.s.H.Store.InWorkspace(ctx, uuid.MustParse(l.ws), uuid.Nil, func(tx *store.Tx) error {
+		var err error
+		got, err = tx.StudyRunMessages(ctx, store.RunGroup{CardID: uuid.MustParse(l.card.ID), Stage: "grounding", Round: 1})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, m := range got {
+		var s string
+		json.Unmarshal(m.Content, &s)
+		texts = append(texts, s)
+		if m.Harness == "" || m.RunID.String() != lead.id {
+			t.Fatalf("row %+v", m)
+		}
+	}
+	if !slices.Equal(texts, []string{"new one", "new two"}) {
+		t.Fatalf("got %q", texts)
 	}
 }
