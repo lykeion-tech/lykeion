@@ -257,13 +257,19 @@ func (h *H) mobileStudyRunSteps(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		// RunSteps reads one run's one attempt, so walk the runs one by one.
+		// Runs go in order of first message, so equal-time steps sort the same way every time.
+		var order []uuid.UUID
 		byRun := map[uuid.UUID][]share.Message{}
 		meta := map[uuid.UUID]store.StudyRunMessage{}
 		for _, m := range msgs {
+			if _, seen := byRun[m.RunID]; !seen {
+				order = append(order, m.RunID)
+			}
 			byRun[m.RunID] = append(byRun[m.RunID], share.Message{Attempt: m.Attempt, Seq: m.Seq, Type: m.Type, Tool: m.Tool, Content: m.Content, At: m.CreatedAt})
 			meta[m.RunID] = m
 		}
-		for id, run := range byRun {
+		for _, id := range order {
+			run := byRun[id]
 			m := meta[id]
 			steps = append(steps, share.RunSteps(run, m.Attempt, m.Harness != "claude" && m.Harness != "codex")...)
 		}

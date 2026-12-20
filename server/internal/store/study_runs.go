@@ -234,8 +234,8 @@ type StudyRunMessage struct {
 	CreatedAt time.Time
 }
 
-// StudyRunMessages returns the newest 400 messages, oldest first, of each study
-// run in the group, from that run's current attempt only.
+// StudyRunMessages returns the group's newest 400 messages in all, oldest
+// first, across its study runs, from each run's current attempt only.
 // ponytail: a fixed 400-row window; a cursor if a round needs more from further back.
 func (t *Tx) StudyRunMessages(ctx context.Context, g RunGroup) ([]StudyRunMessage, error) {
 	rows, err := t.raw.Query(ctx, `SELECT * FROM (
