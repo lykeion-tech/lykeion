@@ -71,16 +71,11 @@ async function startDraft(event: MouseEvent) {
             class="conversation-link"
             active-class="selected"
           >
-            <time
-              v-if="c.updated_at"
-              class="conversation-age"
-              :datetime="c.updated_at"
-              >{{ chatAge(c.updated_at, prefs.timeZone) }}</time
-            ><span
+            <span
               >{{ c.title }}<small v-if="c.shared">Shared</small
-              ><small>{{
-                c.preview || (c.is_welcome ? 'Your research companion' : 'New conversation')
-              }}</small></span
+              ><time v-if="c.updated_at" class="conversation-age" :datetime="c.updated_at">{{
+                chatAge(c.updated_at, prefs.timeZone)
+              }}</time></span
             ></RouterLink
           >
           <ConversationActions
@@ -147,19 +142,6 @@ async function startDraft(event: MouseEvent) {
   position: relative;
   padding-right: 44px;
 }
-.conversation-age {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.conversation-item:hover .conversation-age,
-.conversation-item:focus-within .conversation-age,
-.conversation-item:has(.conversation-link.selected) .conversation-age {
-  visibility: hidden;
-}
 .conversation-actions {
   position: absolute;
   right: 6px;
@@ -183,10 +165,6 @@ async function startDraft(event: MouseEvent) {
   .conversation-item .conversation-link {
     padding-right: 72px;
   }
-  .conversation-item .conversation-age {
-    visibility: visible;
-    right: 36px;
-  }
 }
 .conversation-link > span {
   display: block;
@@ -194,7 +172,8 @@ async function startDraft(event: MouseEvent) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.conversation-link small {
+.conversation-link small,
+.conversation-age {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
