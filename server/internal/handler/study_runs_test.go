@@ -303,11 +303,40 @@ func stepsLab(t *testing.T) (*teamLab, teamRun, func(run string, attempt, seq in
 	return l, lead, msg
 }
 
+// stepTitles reads like a real grounding run, so the fixture doubles as demo data.
+var stepTitles = []string{
+	"Read the study brief",
+	"Listed the lab's prior studies",
+	"Searched PubMed for sleep reviews",
+	"Opened the Nature Reviews paper",
+	"Searched memory reactivation trials",
+	"Read the Rasch and Born review",
+	"Noted spindle density findings",
+	"Searched slow-wave sleep studies",
+	"Opened the meta-analysis on naps",
+	"Extracted effect sizes",
+	"Checked sample sizes across the cohorts",
+	"Compared adult and adolescent cohorts",
+	"Searched REM sleep and emotion",
+	"Read the 2021 replication study",
+	"Flagged two studies with small samples",
+	"Checked citations against Crossref",
+	"Verified DOIs for the shortlist",
+	"Searched sleep deprivation counterevidence",
+	"Read the consolidation critique",
+	"Summarised evidence for and against",
+	"Ranked sources by quality",
+	"Drafted the grounding summary",
+	"Wrote sources to grounding.md",
+	"Checked summary against sources",
+	"Saved the grounding notes",
+}
+
 func TestMobileStudyRunStepsNewestTwenty(t *testing.T) {
 	l, lead, msg := stepsLab(t)
 	start := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
 	for i := 1; i <= 25; i++ {
-		title := fmt.Sprintf("Step number %d", i)
+		title := stepTitles[i-1]
 		// A titles record holds at most 20, so each step names itself.
 		msg(lead.id, 1, 100+i, "status", "", fmt.Sprintf(`{"type":"tool_step_titles","version":1,"titles":[{"seq":%d,"tool_use_id":"t%d","title":%q}]}`, i, i, title), start.Add(time.Hour))
 		msg(lead.id, 1, i, "tool_use", "Bash", fmt.Sprintf(`{"type":"tool_use","id":"t%d","name":"Bash","input":{"command":"ls"}}`, i), start.Add(time.Duration(i)*time.Minute))
@@ -320,7 +349,7 @@ func TestMobileStudyRunStepsNewestTwenty(t *testing.T) {
 	if c := l.s.call(t, "GET", "/api/mobile/study-runs/"+l.card.ID+"/grounding/1/steps", l.jwt, l.ws, nil, &out); c != 200 {
 		t.Fatal(c)
 	}
-	if len(out.Steps) != 20 || out.Steps[0].Text != "Step number 7" || out.Steps[19].Text != "Step number 25" || out.Steps[6].Type != "text" {
+	if len(out.Steps) != 20 || out.Steps[0].Text != stepTitles[6] || out.Steps[19].Text != stepTitles[24] || out.Steps[6].Type != "text" {
 		t.Fatalf("steps %+v", out.Steps)
 	}
 	guardStepsFixture(t, out.Steps)

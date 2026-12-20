@@ -2,32 +2,32 @@
   "steps": [
     {
       "type": "step",
-      "text": "Step number 7",
+      "text": "Noted spindle density findings",
       "at": "2026-12-20T10:07:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 8",
+      "text": "Searched slow-wave sleep studies",
       "at": "2026-12-20T10:08:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 9",
+      "text": "Opened the meta-analysis on naps",
       "at": "2026-12-20T10:09:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 10",
+      "text": "Extracted effect sizes",
       "at": "2026-12-20T10:10:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 11",
+      "text": "Checked sample sizes across the cohorts",
       "at": "2026-12-20T10:11:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 12",
+      "text": "Compared adult and adolescent cohorts",
       "at": "2026-12-20T10:12:00+01:00"
     },
     {
@@ -37,67 +37,67 @@
     },
     {
       "type": "step",
-      "text": "Step number 13",
+      "text": "Searched REM sleep and emotion",
       "at": "2026-12-20T10:13:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 14",
+      "text": "Read the 2021 replication study",
       "at": "2026-12-20T10:14:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 15",
+      "text": "Flagged two studies with small samples",
       "at": "2026-12-20T10:15:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 16",
+      "text": "Checked citations against Crossref",
       "at": "2026-12-20T10:16:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 17",
+      "text": "Verified DOIs for the shortlist",
       "at": "2026-12-20T10:17:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 18",
+      "text": "Searched sleep deprivation counterevidence",
       "at": "2026-12-20T10:18:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 19",
+      "text": "Read the consolidation critique",
       "at": "2026-12-20T10:19:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 20",
+      "text": "Summarised evidence for and against",
       "at": "2026-12-20T10:20:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 21",
+      "text": "Ranked sources by quality",
       "at": "2026-12-20T10:21:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 22",
+      "text": "Drafted the grounding summary",
       "at": "2026-12-20T10:22:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 23",
+      "text": "Wrote sources to grounding.md",
       "at": "2026-12-20T10:23:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 24",
+      "text": "Checked summary against sources",
       "at": "2026-12-20T10:24:00+01:00"
     },
     {
       "type": "step",
-      "text": "Step number 25",
+      "text": "Saved the grounding notes",
       "at": "2026-12-20T10:25:00+01:00"
     }
   ]
