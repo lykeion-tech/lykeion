@@ -21,8 +21,8 @@ func TestManagedPluginAvailabilityTogglePersists(t *testing.T) {
 		{`INSERT INTO "user"(id,email) VALUES($1,'avail-plugin@lab.org')`, []any{user}},
 		{`INSERT INTO workspace(id,slug,name) VALUES($1,'avail-plugin','avail-plugin')`, []any{ws}},
 		{`INSERT INTO member(workspace_id,user_id,role) VALUES($1,$2,'owner')`, []any{ws, user}},
-		{`INSERT INTO workspace_mcp_server(workspace_id,id,name,transport,config_ciphertext,created_by,plugin_slug,auth_kind) VALUES($1,$2,'google-docs','url',$3,$4,'google-docs','oauth')`, []any{ws, pluginID, []byte("sealed"), user}},
-		{`INSERT INTO workspace_mcp_server(workspace_id,id,name,transport,config_ciphertext,created_by) VALUES($1,$2,'custom-srv','url',$3,$4)`, []any{ws, customID, []byte("sealed"), user}},
+		{`INSERT INTO workspace_mcp_server(workspace_id,id,name,transport,config_ciphertext,created_by,plugin_slug,auth_kind) VALUES($1,$2,'google-docs','url',$3,$4,'google-docs','oauth')`, []any{ws, pluginID, make([]byte, 32), user}},
+		{`INSERT INTO workspace_mcp_server(workspace_id,id,name,transport,config_ciphertext,created_by) VALUES($1,$2,'custom-srv','url',$3,$4)`, []any{ws, customID, make([]byte, 32), user}},
 	} {
 		if _, err := env.Owner.Exec(ctx, seed.sql, seed.args...); err != nil {
 			t.Fatal(err)

@@ -43,7 +43,12 @@ func Get(ctx context.Context, tx *store.Tx, kind, id string) (Policy, error) {
 	// whereas managed plugins expose a live workspace availability switch.
 	if kind == "mcp" {
 		if uid, parseErr := uuid.Parse(id); parseErr == nil {
-			if srv, srvErr := tx.Q.GetWorkspaceMCPServerSealed(ctx, db.GetWorkspaceMCPServerSealedParams{WorkspaceID: tx.WS, ID: uid}); srvErr == nil && srv.PluginSlug != nil {
+			srv, srvErr := tx.Q.GetWorkspaceMCPServerSealed(ctx, db.GetWorkspaceMCPServerSealedParams{WorkspaceID: tx.WS, ID: uid})
+			if srvErr != nil && !errors.Is(srvErr, pgx.ErrNoRows) {
+				// Fail closed: a transient DB or context error must not re-enable a disabled plugin.
+				return Policy{}, srvErr
+			}
+			if srvErr == nil && srv.PluginSlug != nil && *srv.PluginSlug != "" {
 				return Policy{Enabled: row.Enabled, Revision: row.Revision}, nil
 			}
 		}

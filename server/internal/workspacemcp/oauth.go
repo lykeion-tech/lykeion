@@ -155,7 +155,7 @@ func (r *refresher) refresh(ctx context.Context, c Config, revision int64) (stri
 		if cur, rev, reconnect, lerr := r.load(ctx); lerr == nil && !reconnect && rev != revision && cur.OAuth != nil && cur.OAuth.ExpiresAt.Sub(r.now()) > refreshWindow {
 			return cur.OAuth.AccessToken, nil
 		}
-		slog.Warn("workspace MCP oauth save failed", "plugin", r.name, "operation", "oauth_save", "err", err.Error())
+		slog.Warn("workspace MCP oauth save failed", "plugin", r.name, "operation", "oauth_save", "err", scrubError(err, c))
 		return "", ErrBroker
 	}
 	return o.AccessToken, nil
