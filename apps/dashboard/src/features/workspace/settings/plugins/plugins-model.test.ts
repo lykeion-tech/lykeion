@@ -3,6 +3,9 @@ import {
   actionLabel,
   filterApps,
   findPluginApp,
+  isGoogleApp,
+  isGoogleUnconfigured,
+  otherUnconnectedGoogleApps,
   messageFor,
   normalizeTenant,
   pluginApps,
@@ -19,7 +22,7 @@ it('lists the 13 research apps in catalog order without Slack or GitHub', () => 
     'notion',
     'google-drive',
     'wandb',
-    'gmail',
+    'google-docs',
     'google-calendar',
     'dropbox',
     'linear',
@@ -96,4 +99,25 @@ it('maps every server code to a message', () => {
   expect(messageFor(notion, 'secret_missing', 503)).toBe(
     'Plugins are unavailable because this server has no LYK_SECRET_KEY set.',
   );
+});
+
+it('identifies Google apps and remaining unconnected Google apps', () => {
+  expect(isGoogleApp(app('google-drive'))).toBe(true);
+  expect(isGoogleApp(app('google-docs'))).toBe(true);
+  expect(isGoogleApp(app('google-calendar'))).toBe(true);
+  expect(isGoogleApp(app('notion'))).toBe(false);
+  expect(isGoogleUnconfigured(app('google-docs'), false)).toBe(true);
+  expect(isGoogleUnconfigured(app('google-docs'), true)).toBe(false);
+  expect(isGoogleUnconfigured(app('notion'), false)).toBe(false);
+  const none = new Map();
+  expect(otherUnconnectedGoogleApps('google-drive', none).map((a) => a.slug)).toEqual([
+    'google-docs',
+    'google-calendar',
+  ]);
+  const oneConnected = new Map([
+    ['google-docs', { slug: 'google-docs', status: 'connected' as const }],
+  ]);
+  expect(otherUnconnectedGoogleApps('google-drive', oneConnected).map((a) => a.slug)).toEqual([
+    'google-calendar',
+  ]);
 });

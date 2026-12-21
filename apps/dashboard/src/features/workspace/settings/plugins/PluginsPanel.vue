@@ -10,6 +10,7 @@ import {
   categoryLabels,
   categoryOrder,
   filterApps,
+  isGoogleUnconfigured,
   isManager,
   pluginApps,
   pluginPath,
@@ -32,10 +33,13 @@ function setQuery(name: 'q' | 'category', value: string) {
   void router.replace({ query: { ...route.query, [name]: value || undefined } });
 }
 const states = computed(() => new Map((plugins.data.value?.plugins ?? []).map((p) => [p.slug, p])));
+const googleConfigured = computed(() => plugins.data.value?.google_configured);
 const rows = computed(() =>
   filterApps(pluginApps, q.value, category.value).map((app) => {
     const status = statusOf(app, states.value.get(app.slug));
-    return { app, status, label: actionLabel(app, status, manager.value) };
+    const unconfigured =
+      isGoogleUnconfigured(app, googleConfigured.value) && status === 'not_connected';
+    return { app, status, unconfigured, label: actionLabel(app, status, manager.value) };
   }),
 );
 const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\//, '')}`;
@@ -82,10 +86,23 @@ const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\
         <RouterLink class="name" :to="pluginPath(row.app.slug)"
           >{{ row.app.name }}<small>{{ row.app.tagline }}</small></RouterLink
         >
-        <span class="status" :data-status="row.status"
-          ><i class="dot" aria-hidden="true" />{{ statusText(row.status) }}</span
+        <span class="status" :data-status="row.unconfigured ? 'unconfigured' : row.status"
+          ><i class="dot" aria-hidden="true" />{{
+            row.unconfigured ? 'Not configured' : statusText(row.status)
+          }}</span
         >
+        <button
+          v-if="row.unconfigured && manager"
+          type="button"
+          class="button"
+          :disabled="true"
+          :aria-label="`${row.label} ${row.app.name} (unavailable)`"
+          title="This server has no Google sign-in app configured."
+        >
+          {{ row.label }}
+        </button>
         <RouterLink
+          v-else
           class="button"
           :to="pluginPath(row.app.slug)"
           :aria-label="`${row.label} ${row.app.name}`"

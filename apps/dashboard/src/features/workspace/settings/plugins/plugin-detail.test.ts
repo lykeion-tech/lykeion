@@ -370,3 +370,31 @@ it.each(['javascript:alert(1)', 'http://example.com/auth', 'not a url'])(
     expect(button(root, 'Connect Notion')!.props.disabled).toBe(false);
   },
 );
+
+it('prompts to connect remaining unconnected Google apps after ?connected=1 on a Google plugin', async () => {
+  state = [{ slug: 'google-drive', status: 'connected', revision: 1, auth_kind: 'oauth' }];
+  const { root } = await mount('google-drive', '?connected=1');
+  expect(textOf(root)).toContain('Connect other Google apps:');
+  const links = all(root)
+    .filter(
+      (n) =>
+        n.tag === 'a' && String(n.props.href ?? '').startsWith('/settings/connections/plugins/'),
+    )
+    .map((n) => ({ href: n.props.href, text: textOf(n).trim() }));
+  expect(links).toEqual([
+    { href: '/settings/connections/plugins/google-docs', text: 'Connect Google Docs' },
+    { href: '/settings/connections/plugins/google-calendar', text: 'Connect Google Calendar' },
+  ]);
+});
+it('omits already-connected Google apps and hides the prompt for non-Google plugins', async () => {
+  state = [
+    { slug: 'google-drive', status: 'connected', revision: 1, auth_kind: 'oauth' },
+    { slug: 'google-docs', status: 'connected', revision: 1, auth_kind: 'oauth' },
+    { slug: 'google-calendar', status: 'connected', revision: 1, auth_kind: 'oauth' },
+  ];
+  const { root } = await mount('google-drive', '?connected=1');
+  expect(textOf(root)).not.toContain('Connect other Google apps:');
+
+  const { root: notionRoot } = await mount('notion', '?connected=1');
+  expect(textOf(notionRoot)).not.toContain('Connect other Google apps:');
+});

@@ -36,6 +36,22 @@ export const pluginsPath = '/settings/plugins';
 
 export const isManager = (role: string | undefined) => role === 'owner' || role === 'admin';
 
+export const isGoogleApp = (app: App) =>
+  app.connection.kind === 'oauth' && app.connection.client === 'google';
+export const isGoogleUnconfigured = (app: App, googleConfigured: boolean | undefined) =>
+  isGoogleApp(app) && googleConfigured === false;
+export function otherUnconnectedGoogleApps(
+  currentSlug: string,
+  states: ReadonlyMap<string, PluginState>,
+): readonly App[] {
+  return pluginApps.filter(
+    (a) =>
+      isGoogleApp(a) &&
+      a.slug !== currentSlug &&
+      statusOf(a, states.get(a.slug)) === 'not_connected',
+  );
+}
+
 // An app the server has not connected, and every cli-guided app, is "not connected".
 export function statusOf(app: App, state: PluginState | undefined): PluginStatus {
   if (app.connection.kind === 'cli-guided') return 'not_connected';

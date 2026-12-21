@@ -276,3 +276,48 @@ func TestCustomConnectorsCannotCarryOAuthOrTenant(t *testing.T) {
 		t.Fatalf("a refused call must not store anything: %+v %v", rows, err)
 	}
 }
+
+func TestSavePluginAutoEnablesAvailabilityOnConnectAndPreservesExplicitDisable(t *testing.T) {
+	f := newPluginFixture(t)
+	ctx := context.Background()
+
+	// Initial connect (OAuth) auto-enables workspace availability.
+	oauthRow, created, err := f.s.SavePlugin(ctx, f.ws, f.owner, "google-docs", "oauth", AnyRevision, oauthConfig("access-1"))
+	if err != nil || !created {
+		t.Fatalf("oauth connect: %+v %v %v", oauthRow, created, err)
+	}
+	var enabled bool
+	var rev int64
+	if err := f.env.Owner.QueryRow(ctx, `SELECT enabled, revision FROM workspace_availability WHERE workspace_id=$1 AND kind='mcp' AND resource_id=$2`, f.ws, oauthRow.ID.String()).Scan(&enabled, &rev); err != nil {
+		t.Fatalf("oauth availability row: %v", err)
+	}
+	if !enabled || rev != 1 {
+		t.Fatalf("oauth availability: enabled=%v rev=%d, want true, 1", enabled, rev)
+	}
+
+	// Initial connect (credentials save) also auto-enables workspace availability.
+	keyRow, created, err := f.s.SavePlugin(ctx, f.ws, f.admin, "wandb", "key", 0, keyConfig())
+	if err != nil || !created {
+		t.Fatalf("key connect: %+v %v %v", keyRow, created, err)
+	}
+	if err := f.env.Owner.QueryRow(ctx, `SELECT enabled, revision FROM workspace_availability WHERE workspace_id=$1 AND kind='mcp' AND resource_id=$2`, f.ws, keyRow.ID.String()).Scan(&enabled, &rev); err != nil {
+		t.Fatalf("key availability row: %v", err)
+	}
+	if !enabled || rev != 1 {
+		t.Fatalf("key availability: enabled=%v rev=%d, want true, 1", enabled, rev)
+	}
+
+	// Explicitly disabling availability is preserved when credentials are later updated.
+	if _, err := f.env.Owner.Exec(ctx, `UPDATE workspace_availability SET enabled=false, revision=revision+1 WHERE workspace_id=$1 AND kind='mcp' AND resource_id=$2`, f.ws, keyRow.ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, created, err := f.s.SavePlugin(ctx, f.ws, f.owner, "wandb", "key", keyRow.Revision, keyConfig()); err != nil || created {
+		t.Fatalf("key update: created=%v err=%v", created, err)
+	}
+	if err := f.env.Owner.QueryRow(ctx, `SELECT enabled, revision FROM workspace_availability WHERE workspace_id=$1 AND kind='mcp' AND resource_id=$2`, f.ws, keyRow.ID.String()).Scan(&enabled, &rev); err != nil {
+		t.Fatalf("key availability after update: %v", err)
+	}
+	if enabled || rev != 2 {
+		t.Fatalf("explicit disable overwritten: enabled=%v rev=%d, want false, 2", enabled, rev)
+	}
+}

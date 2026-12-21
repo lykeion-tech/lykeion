@@ -78,11 +78,35 @@ test('a failed sign-in explains itself on the plugin page', async ({ page }) => 
   );
 });
 
-test('a Google plugin is disabled when the server has no Google sign-in app', async ({ page }) => {
+test('Google plugins show Not configured on the list page and are disabled when unconfigured', async ({
+  page,
+}) => {
   await stubPlugins(page, [], false);
+  await page.goto('/#/settings/plugins');
+  for (const slug of ['google-drive', 'google-docs', 'google-calendar']) {
+    const r = page.locator(`.app-row[data-app="${slug}"]`);
+    await expect(r).toContainText('Not configured');
+    await expect(r.getByRole('button')).toBeDisabled();
+  }
   await page.goto('/#/settings/connections/plugins/google-drive');
   await expect(page.getByRole('button', { name: 'Connect Google Drive' })).toBeDisabled();
   await expect(page.getByText('This server has no Google sign-in app configured.')).toBeVisible();
+});
+
+test('connecting a Google plugin prompts links to the remaining unconnected Google plugins', async ({
+  page,
+}) => {
+  await stubPlugins(page, [{ slug: 'google-drive', status: 'connected', revision: 1 }]);
+  await page.goto('/#/settings/connections/plugins/google-drive?connected=1');
+  await expect(page.getByText('Connect other Google apps:')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Connect Google Docs' })).toHaveAttribute(
+    'href',
+    /#\/settings\/connections\/plugins\/google-docs$/,
+  );
+  await expect(page.getByRole('link', { name: 'Connect Google Calendar' })).toHaveAttribute(
+    'href',
+    /#\/settings\/connections\/plugins\/google-calendar$/,
+  );
 });
 
 test('an owner disconnects behind a confirmation', async ({ page }) => {
