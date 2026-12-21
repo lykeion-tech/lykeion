@@ -120,6 +120,21 @@ type asMeta struct {
 	AuthMethods           []string `json:"token_endpoint_auth_methods_supported"`
 }
 
+type protectedResource struct {
+	Resource             string   `json:"resource"`
+	AuthorizationServers []string `json:"authorization_servers"`
+	Scopes               []string `json:"scopes_supported"`
+}
+
+// protectedResourceURLs lists the RFC 9728 section 3.1 well-known metadata URLs for a resource: path-scoped, then root.
+func protectedResourceURLs(su *url.URL) []string {
+	root := su.Scheme + "://" + su.Host + "/.well-known/oauth-protected-resource"
+	if p := strings.Trim(su.Path, "/"); p != "" {
+		return []string{root + "/" + p, root}
+	}
+	return []string{root}
+}
+
 // Discover follows RFC 9728 (protected resource metadata) and RFC 8414 (authorization server metadata).
 func Discover(ctx context.Context, hc *http.Client, serverURL string) (Discovery, error) {
 	var d Discovery
@@ -138,23 +153,32 @@ func Discover(ctx context.Context, hc *http.Client, serverURL string) (Discovery
 	if err != nil {
 		return d, err
 	}
-	if res.StatusCode != http.StatusUnauthorized || !strings.HasPrefix(strings.ToLower(res.Header.Get("WWW-Authenticate")), "bearer") {
-		return d, ErrNotOAuth
-	}
-	metaURL := su.Scheme + "://" + su.Host + "/.well-known/oauth-protected-resource"
-	if m := resourceMetadata.FindStringSubmatch(res.Header.Get("WWW-Authenticate")); m != nil {
-		metaURL = m[1]
-	}
-	if _, err := httpsURL(metaURL); err != nil {
-		return d, err
-	}
-	var resource struct {
-		Resource             string   `json:"resource"`
-		AuthorizationServers []string `json:"authorization_servers"`
-		Scopes               []string `json:"scopes_supported"`
-	}
-	if _, err := getJSON(ctx, hc, metaURL, &resource); err != nil {
-		return d, err
+	var resource protectedResource
+	challenge := res.Header.Get("WWW-Authenticate")
+	m := resourceMetadata.FindStringSubmatch(challenge)
+	if res.StatusCode == http.StatusUnauthorized && strings.HasPrefix(strings.ToLower(challenge), "bearer") && m != nil {
+		// RFC 9728 section 5.1: the server named its metadata document.
+		if _, err := httpsURL(m[1]); err != nil {
+			return d, err
+		}
+		if _, err := getJSON(ctx, hc, m[1], &resource); err != nil {
+			return d, err
+		}
+	} else {
+		// RFC 9728 section 3.1: servers that answer initialize without a challenge (Google's MCP servers only
+		// demand a token on tools/call), or challenge without resource_metadata, still publish metadata at the
+		// well-known URL, path-scoped first.
+		found := false
+		for _, metaURL := range protectedResourceURLs(su) {
+			var r protectedResource
+			if _, err := getJSON(ctx, hc, metaURL, &r); err == nil && len(r.AuthorizationServers) > 0 {
+				resource, found = r, true
+				break
+			}
+		}
+		if !found {
+			return d, ErrNotOAuth
+		}
 	}
 	// RFC 9728 section 3.3: the metadata must describe the resource it was fetched for.
 	if !sameURL(resource.Resource, serverURL) || len(resource.AuthorizationServers) == 0 {
