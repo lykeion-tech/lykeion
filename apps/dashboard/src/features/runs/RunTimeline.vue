@@ -32,16 +32,14 @@ const marked = computed(() =>
     const mark =
       block.kind === 'text' || block.kind === 'reask'
         ? 'mark-message'
-        : markedSteps.some((step) => step.error)
-          ? 'mark-fail'
-          : !markedSteps.some((step) => step.tool)
-            ? 'mark-message'
-            : props.active &&
-                (props.attempt === undefined || block.messages[0]?.attempt === props.attempt) &&
-                index === props.blocks.length - 1 &&
-                markedSteps.some((step) => step.running)
-              ? 'mark-run'
-              : 'mark-ok';
+        : !markedSteps.some((step) => step.tool)
+          ? 'mark-message'
+          : props.active &&
+              (props.attempt === undefined || block.messages[0]?.attempt === props.attempt) &&
+              index === props.blocks.length - 1 &&
+              markedSteps.some((step) => step.running)
+            ? 'mark-run'
+            : 'mark-ok';
     return { ...block, mark, dividers: placed.value.before[index]! };
   }),
 );
@@ -167,9 +165,6 @@ const marked = computed(() =>
 }
 .turn-item:has(> .activity-single)::before {
   top: 13.5px;
-}
-.turn-item.mark-fail:has(> .activity-single)::before {
-  top: 12.5px;
 }
 .turn-ending,
 .attempt-divider {
