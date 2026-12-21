@@ -3,6 +3,7 @@ package workspacemcp
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -87,6 +88,7 @@ func (r *refresher) token(ctx context.Context, rejected string) (string, error) 
 	defer r.mu.Unlock()
 	c, revision, reconnect, err := r.load(ctx)
 	if err != nil {
+		slog.Warn("workspace MCP oauth load failed", "plugin", r.name, "operation", "oauth_load", "err", err.Error())
 		return "", ErrBroker
 	}
 	if reconnect || c.OAuth == nil {
@@ -135,6 +137,7 @@ func (r *refresher) refresh(ctx context.Context, c Config, revision int64) (stri
 		return "", err
 	}
 	if err != nil {
+		slog.Warn("workspace MCP oauth refresh failed", "plugin", r.name, "operation", "oauth_refresh", "err", scrubError(err, c))
 		return "", ErrBroker
 	}
 	o.AccessToken = t.AccessToken
@@ -152,6 +155,7 @@ func (r *refresher) refresh(ctx context.Context, c Config, revision int64) (stri
 		if cur, rev, reconnect, lerr := r.load(ctx); lerr == nil && !reconnect && rev != revision && cur.OAuth != nil && cur.OAuth.ExpiresAt.Sub(r.now()) > refreshWindow {
 			return cur.OAuth.AccessToken, nil
 		}
+		slog.Warn("workspace MCP oauth save failed", "plugin", r.name, "operation", "oauth_save", "err", err.Error())
 		return "", ErrBroker
 	}
 	return o.AccessToken, nil
