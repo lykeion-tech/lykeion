@@ -8,7 +8,6 @@ const props = defineProps<{ messages: RunMessage[]; active?: boolean; studyColum
 const steps = computed(() => activitySteps(props.messages));
 const callCount = computed(() => steps.value.filter((step) => step.tool).length);
 const grouped = computed(() => isActivityGroup(steps.value));
-const errors = computed(() => steps.value.filter((s) => s.error).length);
 const working = computed(() => props.active && steps.value.some((s) => s.running));
 </script>
 <template>
@@ -20,9 +19,6 @@ const working = computed(() => props.active && steps.value.some((s) => s.running
           ? `${working ? 'Running · ' : ''}${callCount} ${callCount === 1 ? 'step' : 'steps'}`
           : 'Recorded activity'
       }}</span>
-      <span v-if="errors" class="activity-error"
-        >{{ errors }} {{ errors === 1 ? 'error' : 'errors' }}</span
-      >
     </summary>
     <ol class="activity-steps" aria-label="Recorded activity">
       <RunStep
@@ -81,11 +77,6 @@ const working = computed(() => props.active && steps.value.some((s) => s.running
   color: var(--text);
   font-weight: 600;
   line-height: 20.3px;
-}
-.activity-error {
-  margin-left: auto;
-  color: var(--error-text);
-  font-size: 13px;
 }
 .activity-steps {
   list-style: none;

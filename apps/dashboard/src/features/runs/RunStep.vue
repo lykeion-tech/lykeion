@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue';
-import { CheckCircle2, Circle, CircleX, LoaderCircle } from '@lucide/vue';
+import { CheckCircle2, Circle, LoaderCircle } from '@lucide/vue';
 import Icon from '../../ui/Icon.vue';
 import RunStepCode from './RunStepCode.vue';
 import StudyHandIn from './StudyHandIn.vue';
@@ -37,21 +37,20 @@ const fallback = computed(() => {
 <template>
   <li
     class="activity-step"
-    :class="{ nested, failed: step.error, running: active && step.running }"
+    :class="{ nested, running: active && step.running }"
     :data-message-type="step.messages[0]!.type"
   >
-    <details class="tool-step" :open="step.error">
+    <details class="tool-step">
       <summary class="step-heading">
         <Icon name="right" :size="13" class="step-chevron" />
-        <CircleX v-if="step.error" :size="14" class="step-status" aria-label="Error" />
         <LoaderCircle
-          v-else-if="active && step.running"
+          v-if="active && step.running"
           :size="14"
           class="step-status step-spinner"
           aria-label="Running"
         />
         <CheckCircle2
-          v-else-if="step.tool && !step.running"
+          v-else-if="step.tool && !step.running && !step.error"
           :size="14"
           class="step-status step-success"
           aria-label="Completed"
@@ -132,9 +131,6 @@ const fallback = computed(() => {
 .tool-step[open] > .step-heading > .step-chevron {
   transform: rotate(90deg);
 }
-.failed .step-status {
-  color: var(--error-text);
-}
 .step-success {
   color: var(--step-done, var(--stage-validation-dot));
 }
@@ -183,9 +179,6 @@ const fallback = computed(() => {
     12px/1.5 'JetBrains Mono Variable',
     ui-monospace,
     monospace;
-}
-.failed .step-output {
-  color: var(--error-text);
 }
 summary:focus-visible,
 pre:focus-visible {

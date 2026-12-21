@@ -180,9 +180,9 @@ describe('reading-first recorded run', () => {
     expect(result).toContain('Output');
     expect(result).not.toContain('Full recorded message');
     expect(html).not.toContain('Recorded reasoning');
-    expect(html).toMatch(/<details[^>]*class="tool-step"[^>]*\bopen(?=[\s=>])/);
+    expect(html).not.toMatch(/<details[^>]*class="tool-step"[^>]*\bopen(?=[\s=>])/);
     expect(html).not.toMatch(/<details[^>]*class="step-(?:output|payload)"[^>]*\bopen(?=[\s=>])/);
-    expect(html).toContain('Error');
+    expect(html).not.toContain('aria-label="Error"');
     expect(html).not.toContain('step-sequence');
     expect(html).not.toContain('>Recorded</span>');
     expect(html).not.toContain('>Result recorded</span>');
@@ -279,15 +279,32 @@ describe('reading-first recorded run', () => {
       expect(html).not.toContain('run-status-spinner');
     }
   });
-  it('keeps unmatched recorded failures visible on the rail', async () => {
+  it('does not alarm on recovered step failures', async () => {
     const html = await render([
+      msg(1, 'tool_use', { id: 'a', input: { command: 'ls' } }, 'Bash'),
+      msg(2, 'tool_result', { tool_use_id: 'a', is_error: true, content: 'No such file' }),
+      msg(3, 'tool_use', { id: 'b', input: { command: 'pwd' } }, 'Bash'),
+      msg(4, 'tool_result', { tool_use_id: 'b', content: '/tmp' }),
+    ]);
+    expect(html).not.toContain('mark-fail');
+    expect(html).not.toContain('activity-error');
+    expect(html).not.toContain('aria-label="Error"');
+    expect(html).not.toContain('activity-step failed');
+    expect(html).toContain('No such file');
+    const single = await render([
       msg(1, 'tool_result', {
         tool_use_id: 'missing',
         is_error: true,
         content: 'The recorded action failed.',
       }),
     ]);
+    expect(single).not.toContain('mark-fail');
+    expect(single).toContain('The recorded action failed.');
+  });
+  it('still marks a failed run on the rail', async () => {
+    const html = await render([], { status: 'failed' });
     expect(html).toContain('mark-fail');
+    expect(html).toContain('Run failed');
   });
   it('marks each direct activity row from its own recorded state', async () => {
     const html = await render([
@@ -300,7 +317,7 @@ describe('reading-first recorded run', () => {
       }),
     ]);
     expect(html).toMatch(/class="(?:mark-ok turn-item|turn-item mark-ok)"/);
-    expect(html).toContain('activity-step failed');
+    expect(html).not.toContain('activity-step failed');
     const thinkingFirst = await render(
       [
         msg(1, 'thinking', 'Recorded reasoning'),
@@ -362,7 +379,7 @@ describe('reading-first recorded run', () => {
     );
     expect(html).toContain('python check.py');
     expect(html).toContain('actual stderr');
-    expect(html).toContain('Error');
+    expect(html).not.toContain('aria-label="Error"');
     expect(html).not.toContain('Succeeded');
   });
   it('preserves unknown tools and non-string writing as safe inspectable recorded data', async () => {
@@ -426,7 +443,11 @@ describe('reading-first recorded run', () => {
     expect(mac).toContain('script (local file not available in Lykeion)');
     expect(mac).toContain('result (local file not available in Lykeion)');
     const recovered = await render([
-      msg(1, 'text', 'Saved [report](/Users/alice/run/report.md), and /home/alice/run/results.csv. See [paper](https://example.com/home/alice/report).'),
+      msg(
+        1,
+        'text',
+        'Saved [report](/Users/alice/run/report.md), and /home/alice/run/results.csv. See [paper](https://example.com/home/alice/report).',
+      ),
     ]);
     expect(recovered).not.toContain('/Users/alice/run');
     expect(recovered).not.toContain('/home/alice/run');
