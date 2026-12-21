@@ -172,6 +172,9 @@ func (s *Service) SavePlugin(ctx context.Context, ws, user uuid.UUID, slug, auth
 			if err != nil {
 				return err
 			}
+			if _, err := tx.Q.SetWorkspaceAvailability(ctx, db.SetWorkspaceAvailabilityParams{WorkspaceID: ws, Kind: "mcp", ResourceID: r.ID.String(), Enabled: true, UpdatedBy: user}); err != nil {
+				return err
+			}
 			created = true
 			out = pluginRow(r.ID, r.PluginSlug, r.AuthKind, r.ConnectionStatus, r.Revision, r.CreatedBy, r.UpdatedAt)
 			out.describe(c)

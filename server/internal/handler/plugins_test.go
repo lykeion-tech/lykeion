@@ -181,7 +181,7 @@ func TestPluginStartRefusesWhatItCannotServe(t *testing.T) {
 		{"nonexistent", "", "unknown_plugin", 404},
 		{"wandb", "", "not_oauth", 400},
 		{"benchling", `{"tenant":"bad host"}`, "invalid_tenant", 400},
-		{"gmail", "", "google_not_configured", 503},
+		{"google-docs", "", "google_not_configured", 503},
 		{"notion", "", "unsupported_authorization_server", 422},
 	} {
 		var in any

@@ -12,9 +12,12 @@ import Modal from '../../../../ui/Modal.vue';
 import {
   authText,
   findPluginApp,
+  isGoogleApp,
   isManager,
   messageFor,
   normalizeTenant,
+  otherUnconnectedGoogleApps,
+  pluginPath,
   pluginsPath,
   runsText,
   serverText,
@@ -99,15 +102,33 @@ watch(
   },
   { immediate: true },
 );
+const justConnected = ref(false);
+watch(
+  () => props.slug,
+  () => {
+    justConnected.value = false;
+  },
+);
 // Coming back from the vendor's sign-in: ?connected=1 is announced once and dropped; ?error=<code> stays on screen.
 watch(
   () => route.query.connected,
   (value) => {
     if (value !== '1') return;
+    justConnected.value = true;
     notify(`${app.value?.name ?? 'Plugin'} connected.`);
     void router.replace({ query: { ...route.query, connected: undefined } });
   },
   { immediate: true },
+);
+const states = computed(() => new Map((plugins.data.value?.plugins ?? []).map((p) => [p.slug, p])));
+const nextGoogleApps = computed(() =>
+  justConnected.value &&
+  manager.value &&
+  app.value &&
+  isGoogleApp(app.value) &&
+  !googleBlocked.value
+    ? otherUnconnectedGoogleApps(app.value.slug, states.value)
+    : [],
 );
 const returned = computed(() =>
   app.value && typeof route.query.error === 'string' && route.query.error
@@ -252,6 +273,18 @@ const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\
     </p>
     <p v-if="shownError" class="inline-error" role="alert">{{ shownError }}</p>
     <p v-if="googleBlocked" class="note">This server has no Google sign-in app configured.</p>
+    <div v-if="nextGoogleApps.length" class="next-google" role="status">
+      <span>Connect other Google apps:</span>
+      <span class="next-google-links">
+        <RouterLink
+          v-for="other in nextGoogleApps"
+          :key="other.slug"
+          class="button"
+          :to="pluginPath(other.slug)"
+          >Connect {{ other.name }}</RouterLink
+        >
+      </span>
+    </div>
 
     <template v-if="kind === 'cli-guided' && connection?.kind === 'cli-guided'">
       <h3>Set up in your own agent CLI</h3>
@@ -474,6 +507,24 @@ h3 {
   border-radius: 10px;
   padding: 10px 14px;
   font-size: 14px;
+}
+.next-google {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, #1a7f4b 45%, var(--border));
+  background: color-mix(in srgb, #1a7f4b 10%, transparent);
+  border-radius: 10px;
+  font-size: 14px;
+}
+.next-google-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .band-note,
 .meta,

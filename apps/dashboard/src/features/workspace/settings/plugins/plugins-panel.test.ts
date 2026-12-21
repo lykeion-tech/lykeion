@@ -13,6 +13,7 @@ vi.mock('../../../../api/client', () => ({
 }));
 
 let role = 'owner';
+let googleConfigured = true;
 let failing = false;
 async function settle() {
   for (let i = 0; i < 6; i++) {
@@ -28,13 +29,14 @@ beforeEach(() => {
     removeEventListener() {},
   });
   role = 'owner';
+  googleConfigured = true;
   failing = false;
   call.mockReset().mockImplementation(async (method: string, path: string) => {
     if (method === 'GET' && path === '/api/workspaces') return [{ id: 'w', role }];
     if (method === 'GET' && path === '/api/plugins') {
       if (failing) throw new Error('offline');
       return {
-        google_configured: true,
+        google_configured: googleConfigured,
         plugins: [
           { slug: 'notion', status: 'connected', revision: 3 },
           { slug: 'linear', status: 'needs_reconnect', revision: 1 },
@@ -131,4 +133,19 @@ it('shows Retry when the list cannot load', async () => {
   const { root } = await mount();
   expect(textOf(root)).toContain('Could not load plugins.');
   expect(all(root).some((n) => n.tag === 'button' && textOf(n) === 'Retry')).toBe(true);
+});
+
+it('marks Google apps as Not configured with a disabled Connect button when Google sign-in is unconfigured', async () => {
+  googleConfigured = false;
+  const { root } = await mount();
+  for (const slug of ['google-drive', 'google-docs', 'google-calendar']) {
+    const r = row(root, slug);
+    expect(textOf(r)).toContain('Not configured');
+    const btn = all(r).find((n) => n.tag === 'button')!;
+    expect(btn.props.disabled).toBe(true);
+  }
+  const zoteroBtn = all(row(root, 'zotero')).find(
+    (n) => n.tag === 'a' && n.props.class === 'button',
+  );
+  expect(zoteroBtn).toBeDefined();
 });

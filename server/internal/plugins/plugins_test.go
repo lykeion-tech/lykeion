@@ -52,6 +52,16 @@ func TestServerURLAndTenant(t *testing.T) {
 	if u, _ := n.ServerURL(""); u != "https://mcp.notion.com/mcp" {
 		t.Fatal(u)
 	}
+	docs, err := Lookup("google-docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, err := docs.ServerURL(""); err != nil || u != "https://docsmcp.googleapis.com/mcp/v1" || docs.Connection.Client != "google" {
+		t.Fatalf("google-docs: url=%q client=%q err=%v", u, docs.Connection.Client, err)
+	}
+	if _, err := Lookup("gmail"); err != ErrUnknownApp {
+		t.Fatalf("gmail should be removed from catalog, got err=%v", err)
+	}
 	if _, err := Lookup("nope"); err != ErrUnknownApp {
 		t.Fatal(err)
 	}

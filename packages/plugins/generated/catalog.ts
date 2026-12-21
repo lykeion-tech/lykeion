@@ -7,7 +7,7 @@ export const catalog: Catalog = {
     "notion",
     "google-drive",
     "wandb",
-    "gmail",
+    "google-docs",
     "google-calendar",
     "dropbox",
     "linear",
