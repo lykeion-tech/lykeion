@@ -434,3 +434,65 @@ func TestNoneMethodSendsNoBasicAuthAndNoSecret(t *testing.T) {
 		t.Fatalf("revoke form %v", r)
 	}
 }
+
+// googleLike is an MCP server that, like Google's, answers initialize without a challenge and
+// publishes its protected resource metadata only at the RFC 9728 section 3.1 path-scoped URL.
+func googleLike(t *testing.T, initStatus int, challenge string, wellKnown map[string]bool) (*vendor, *[]string) {
+	v := newVendor(t)
+	var hits []string
+	inner := v.Config.Handler
+	v.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/mcp/v1":
+			if challenge != "" {
+				w.Header().Set("WWW-Authenticate", challenge)
+			}
+			w.WriteHeader(initStatus)
+			return
+		case strings.HasPrefix(r.URL.Path, "/.well-known/oauth-protected-resource"):
+			hits = append(hits, r.URL.Path)
+			if !wellKnown[r.URL.Path] {
+				w.WriteHeader(404)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"resource": v.URL + "/mcp/v1", "authorization_servers": []string{v.URL}, "scopes_supported": []string{"docs"}})
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
+	return v, &hits
+}
+
+func TestDiscoverUsesPathScopedMetadataWhenInitializeNeedsNoToken(t *testing.T) {
+	v, hits := googleLike(t, 200, "", map[string]bool{"/.well-known/oauth-protected-resource/mcp/v1": true})
+	d, err := Discover(context.Background(), v.Client(), v.URL+"/mcp/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Resource != v.URL+"/mcp/v1" || d.TokenEndpoint != v.URL+"/token" || strings.Join(d.Scopes, " ") != "docs" {
+		t.Fatalf("%+v", d)
+	}
+	if strings.Join(*hits, ",") != "/.well-known/oauth-protected-resource/mcp/v1" {
+		t.Fatalf("hits %v", *hits)
+	}
+}
+
+func TestDiscoverChallengeWithoutResourceMetadataTriesPathScopedThenRoot(t *testing.T) {
+	v, hits := googleLike(t, 401, "Bearer realm=\"mcp\"", map[string]bool{"/.well-known/oauth-protected-resource": true})
+	if _, err := Discover(context.Background(), v.Client(), v.URL+"/mcp/v1"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(*hits, ",") != "/.well-known/oauth-protected-resource/mcp/v1,/.well-known/oauth-protected-resource" {
+		t.Fatalf("hits %v", *hits)
+	}
+}
+
+func TestDiscoverWithoutChallengeOrMetadataIsNotOAuth(t *testing.T) {
+	v, hits := googleLike(t, 200, "", nil)
+	if _, err := Discover(context.Background(), v.Client(), v.URL+"/mcp/v1"); err != ErrNotOAuth {
+		t.Fatalf("got %v", err)
+	}
+	if len(*hits) != 2 {
+		t.Fatalf("hits %v", *hits)
+	}
+}
