@@ -25,7 +25,7 @@ test('active chat turns display the ring spinner beside Working', async ({ page 
   await expect(status.locator('.run-status-ring-right')).toHaveCSS('animation-name', 'none');
 });
 
-test('chat transcript uses the Study step timeline, including errors and expandable output', async ({
+test('chat transcript uses the Study step timeline, quiet on recovered errors, with expandable output', async ({
   page,
 }) => {
   await installFilesFixture(page);
@@ -76,8 +76,12 @@ test('chat transcript uses the Study step timeline, including errors and expanda
   await expect(group).toBeVisible();
   await expect(group).toHaveAttribute('open', '');
   await expect(group.locator('summary').first()).toContainText('2 steps');
-  await expect(group.locator('summary').first()).toContainText('1 error');
-  await expect(group.getByText('first result')).toBeVisible();
+  await expect(group.locator('summary').first()).not.toContainText('error');
+  await expect(group.getByLabel('Error')).toHaveCount(0);
+  const first = group.locator('details.tool-step').nth(0);
+  await expect(first).not.toHaveAttribute('open');
+  await first.locator('summary').click();
+  await expect(first.getByText('first result')).toBeVisible();
   const second = group.locator('details.tool-step').nth(1);
   await second.locator('summary').click();
   await expect(second.getByText('second result')).toBeVisible();

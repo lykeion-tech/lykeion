@@ -45,14 +45,13 @@ test('real scripted CLI writing reads naturally and expanded activity stays comp
   await expect.poll(async () => (await groups.count()) - 2 * (await rounds.count())).toBe(0);
   const call = groups.first().locator('.activity-step[data-message-type="tool_use"]');
   await expect(call.getByText('Inspect the study record', { exact: true })).toBeVisible();
-  await expect(call.locator('.tool-step')).toHaveAttribute('open', '');
+  await expect(call.locator('.tool-step')).not.toHaveAttribute('open');
   await expect(call.locator('.step-output')).toHaveText(
     'The scripted card read was declined. No evidence was created.',
   );
   await expect(turn.getByText('Full recorded message', { exact: false })).toHaveCount(0);
   await call.locator('.step-heading').click();
-  await expect(call.locator('.tool-step')).not.toHaveAttribute('open');
-  await call.locator('.step-heading').click();
+  await expect(call.locator('.tool-step')).toHaveAttribute('open', '');
   await expect(call.locator('.step-code-source')).toContainText('lyk card show');
   await call.getByRole('button', { name: 'Copy tool code' }).click();
   await expect(call.getByRole('button', { name: 'Copy tool code' })).toHaveText('Copied');
