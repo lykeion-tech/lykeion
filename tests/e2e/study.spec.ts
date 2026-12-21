@@ -36,7 +36,10 @@ test('the study opens with its description and identifiable runs, keeping the qu
   // The full log opens with what the run was asked, not its prompt's framing.
   await expect(transcript.locator('.turn-assignment')).toContainText(question);
   await expect(transcript.locator('.turn-assignment')).not.toContainText('You are the leader');
-  await expect(transcript.getByText('lyk card show', { exact: true }).first()).toBeVisible();
+  // A failed card read stays collapsed like any other step; open it to see the command.
+  const cardRead = transcript.locator('.activity-step', { hasText: 'lyk card show' }).first();
+  await cardRead.locator('.step-heading').click();
+  await expect(cardRead.getByText('lyk card show', { exact: true })).toBeVisible();
   // A leader that stops without finishing is nudged once, so the scripted run
   // has a second turn that says the same.
   await expect(
