@@ -397,6 +397,9 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, err.Error())
 		return
 	}
+	if res.Fallback {
+		slog.Info("route tools fallback", "agent_run", middleware.RoleFrom(r.Context()).AgentRunID, "fallback", true, "skills", len(res.Skills), "tools", len(res.Tools))
+	}
 	if team == nil {
 		names := make([]string, 0, len(res.Skills))
 		for _, s := range res.Skills {
@@ -440,7 +443,7 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 			}
 			wr := writer(role)
 			wr.Role = "server"
-			if _, err := records.WriteAs(r.Context(), tx, wr, "tools", map[string]any{"need": in.Need, "skills": skills, "tools": tools, "judged": res.Judged}); err != nil {
+			if _, err := records.WriteAs(r.Context(), tx, wr, "tools", map[string]any{"need": in.Need, "skills": skills, "tools": tools, "judged": res.Judged, "fallback": res.Fallback}); err != nil {
 				return err
 			}
 			if !res.Empty() || in.Notify != nil && !*in.Notify {

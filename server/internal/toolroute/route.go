@@ -8,6 +8,7 @@ package toolroute
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 
 	"lykeion/server/internal/connectors"
 	"lykeion/server/internal/fence"
@@ -38,6 +40,13 @@ const nameMax = 128
 
 // excerptMax bounds the text one question quotes from a description or section.
 const excerptMax = 600
+
+// fallbackMaxTools and fallbackMaxSkills bound how many candidate tools and
+// skills fallbackRoute returns when Jev is unavailable.
+const (
+	fallbackMaxTools  = 50
+	fallbackMaxSkills = 20
+)
 
 // ErrNoJev is routing asked where neither the person's key nor the plan gives Jev.
 var ErrNoJev = errors.New("Jev is unavailable: the study's owner has saved no TypeSafe key, and the workspace has no included Jev left to use")
@@ -88,8 +97,9 @@ type RoutedTool struct {
 }
 
 type Result struct {
-	Skills []RoutedSkill `json:"skills"`
-	Tools  []RoutedTool  `json:"tools"`
+	Skills   []RoutedSkill `json:"skills"`
+	Tools    []RoutedTool  `json:"tools"`
+	Fallback bool          `json:"fallback,omitempty"`
 	// Judged is every item Jev was asked about, with its probability, so the
 	// threshold can be tuned from recorded evidence. It stays on the server.
 	Judged []Judgement `json:"-"`
@@ -180,7 +190,7 @@ func connectorsOf(conns []pack.Connector, tools map[string][]Tool, group string)
 func Route(ctx context.Context, j *jev.Client, need string, c Candidates) (Result, error) {
 	res := Result{Skills: []RoutedSkill{}, Tools: []RoutedTool{}}
 	if j == nil {
-		return res, ErrNoJev
+		return fallbackRoute(need, c), nil
 	}
 	state := fence.Untrusted("What an agent working on a researcher's study needs", need)
 
@@ -205,6 +215,9 @@ func Route(ctx context.Context, j *jev.Client, need string, c Candidates) (Resul
 	}
 	ps, err := ask(ctx, j, state, qs)
 	if err != nil {
+		if isJevUnavailable(err) {
+			return fallbackRoute(need, c), nil
+		}
 		return res, err
 	}
 	keep := res.judge("field", order, ps)
@@ -231,6 +244,9 @@ func Route(ctx context.Context, j *jev.Client, need string, c Candidates) (Resul
 		}
 	}
 	if ps, err = ask(ctx, j, state, qs); err != nil {
+		if isJevUnavailable(err) {
+			return fallbackRoute(need, c), nil
+		}
 		return res, err
 	}
 	keep = res.judge("item", names, ps)
@@ -266,6 +282,9 @@ func Route(ctx context.Context, j *jev.Client, need string, c Candidates) (Resul
 		}
 	}
 	if ps, err = ask(ctx, j, state, qs); err != nil {
+		if isJevUnavailable(err) {
+			return fallbackRoute(need, c), nil
+		}
 		return res, err
 	}
 	keep = res.judge("part", names, ps)
@@ -302,6 +321,15 @@ func (c Candidates) AttachFolders(r *Result) error {
 			return fmt.Errorf("skill %s: %w", r.Skills[i].Name, err)
 		}
 		r.Skills[i].Folder = buf.Bytes()
+		if len(r.Skills[i].Sections) == 0 {
+			// A fallback result routes whole skills: give every section so a
+			// CLI without a skills folder still reads the instructions.
+			secs, err := c.Skills[at].loadedSections()
+			if err != nil {
+				return fmt.Errorf("skill %s: %w", r.Skills[i].Name, err)
+			}
+			r.Skills[i].Sections = secs
+		}
 	}
 	return nil
 }
@@ -314,6 +342,19 @@ func (s Skill) sections(ctx context.Context) ([]science.Section, error) {
 		}
 		s.Files = files
 	}
+	switch {
+	case s.Sections != nil:
+		return s.Sections, nil
+	case s.Files != nil:
+		_, secs := science.ReadSkill(s.Files["SKILL.md"])
+		return secs, nil
+	}
+	return science.Sections(s.Name)
+}
+
+// loadedSections reads sections without loading a folder: from Sections,
+// Files, or the bundle.
+func (s Skill) loadedSections() ([]science.Section, error) {
 	switch {
 	case s.Sections != nil:
 		return s.Sections, nil
@@ -390,4 +431,110 @@ func cut(s string, n int) string {
 		return s
 	}
 	return strings.ToValidUTF8(s[:n], "") + " …"
+}
+
+// isJevUnavailable reports errors where the workspace simply has no Jev
+// quota or included Jev is turned off. Network errors, refusals, and context
+// cancellations are not treated as fallback conditions.
+func isJevUnavailable(err error) bool {
+	return errors.Is(err, jev.ErrAllowance) || errors.Is(err, jev.ErrOff)
+}
+
+// fallbackRoute returns candidate connector tools and skills ranked
+// deterministically by keyword overlap with need when Jev is unavailable.
+func fallbackRoute(need string, c Candidates) Result {
+	res := Result{
+		Skills:   []RoutedSkill{},
+		Tools:    []RoutedTool{},
+		Fallback: true,
+	}
+	terms := keywords(need)
+
+	type scoredTool struct {
+		tool  RoutedTool
+		score int
+		index int
+	}
+	var tools []scoredTool
+	for _, k := range c.Connectors {
+		for _, t := range k.Tools {
+			score := overlapScore(terms, k.Name+" "+t.Name, k.Domain+" "+k.Description+" "+t.Description)
+			tools = append(tools, scoredTool{
+				tool:  RoutedTool{Server: k.Name, Tool: t.Name, Description: t.Description},
+				score: score,
+				index: len(tools),
+			})
+		}
+	}
+	slices.SortFunc(tools, func(a, b scoredTool) int {
+		if d := cmp.Compare(b.score, a.score); d != 0 {
+			return d
+		}
+		return cmp.Compare(a.index, b.index)
+	})
+	if len(tools) > fallbackMaxTools {
+		tools = tools[:fallbackMaxTools]
+	}
+	for _, st := range tools {
+		res.Tools = append(res.Tools, st.tool)
+	}
+
+	type scoredSkill struct {
+		skill Skill
+		score int
+		index int
+	}
+	var skills []scoredSkill
+	for i, s := range c.Skills {
+		// A skill that shares no word with the need is left out: unlike a
+		// connector tool, each routed skill is resolved, tarred and unpacked.
+		if score := overlapScore(terms, s.Name, s.Domain+" "+s.Description); score > 0 {
+			skills = append(skills, scoredSkill{skill: s, score: score, index: i})
+		}
+	}
+	slices.SortFunc(skills, func(a, b scoredSkill) int {
+		if d := cmp.Compare(b.score, a.score); d != 0 {
+			return d
+		}
+		return cmp.Compare(a.index, b.index)
+	})
+	if len(skills) > fallbackMaxSkills {
+		skills = skills[:fallbackMaxSkills]
+	}
+	for _, ss := range skills {
+		// Sections are filled by AttachFolders, once the folder is loaded.
+		res.Skills = append(res.Skills, RoutedSkill{Name: ss.skill.Name})
+	}
+	return res
+}
+
+func keywords(s string) map[string]struct{} {
+	out := map[string]struct{}{}
+	fields := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	for _, f := range fields {
+		if len(f) < 2 {
+			continue
+		}
+		out[f] = struct{}{}
+	}
+	return out
+}
+
+func overlapScore(terms map[string]struct{}, primary, secondary string) int {
+	if len(terms) == 0 {
+		return 0
+	}
+	prim := keywords(primary)
+	sec := keywords(secondary)
+	score := 0
+	for term := range terms {
+		if _, ok := prim[term]; ok {
+			score += 2
+		} else if _, ok := sec[term]; ok {
+			score++
+		}
+	}
+	return score
 }
