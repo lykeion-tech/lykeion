@@ -2360,7 +2360,11 @@ func WorkspaceConnectorRows(ctx context.Context, tx *store.Tx, run db.AgentRun) 
 		if !ok {
 			return []WorkspaceConnectorRow{}, nil
 		}
-		refs = member.Connectors
+		rows, err := tx.Q.ListWorkspaceMCPServers(ctx, tx.WS)
+		if err != nil {
+			return nil, err
+		}
+		refs = withManagedPlugins(member.Connectors, rows)
 	} else if run.AgentID != nil {
 		cfg, err := tx.AgentCapabilities(ctx, *run.AgentID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -2412,6 +2416,38 @@ func WorkspaceConnectorRows(ctx context.Context, tx *store.Tx, run db.AgentRun) 
 	}
 	return out, nil
 }
+
+// withManagedPlugins answers a Team member's declared connectors plus every
+// workspace managed plugin (a URL server with a plugin slug) it does not
+// already declare. Custom workspace connectors stay limited to the declared
+// ones; a declared connector keeps precedence on an ID or name collision, so
+// claim names stay unambiguous. Availability is applied by the caller.
+func withManagedPlugins(declared []pack.Connector, rows []db.ListWorkspaceMCPServersRow) []pack.Connector {
+	refs := slices.Clone(declared)
+	ids, names := map[string]bool{}, map[string]bool{}
+	for _, c := range declared {
+		if c.Workspace != "" {
+			ids[c.Workspace] = true
+		}
+		name := c.Name
+		if name == "" {
+			name = c.Catalogue
+		}
+		names[name] = true
+	}
+	for _, row := range rows {
+		if row.PluginSlug == nil || *row.PluginSlug == "" || row.Transport != "url" {
+			continue
+		}
+		if ids[row.ID.String()] || names[row.Name] {
+			continue
+		}
+		ids[row.ID.String()], names[row.Name] = true, true
+		refs = append(refs, pack.Connector{Name: row.Name, Workspace: row.ID.String()})
+	}
+	return refs
+}
+
 func (s *AgentRuns) workspaceConnectorClaims(ctx context.Context, tx *store.Tx, run db.AgentRun) ([]WorkspaceConnectorClaim, error) {
 	rows, err := WorkspaceConnectorRows(ctx, tx, run)
 	if err != nil {
