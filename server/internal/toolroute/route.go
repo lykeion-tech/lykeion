@@ -321,6 +321,15 @@ func (c Candidates) AttachFolders(r *Result) error {
 			return fmt.Errorf("skill %s: %w", r.Skills[i].Name, err)
 		}
 		r.Skills[i].Folder = buf.Bytes()
+		if len(r.Skills[i].Sections) == 0 {
+			// A fallback result routes whole skills: give every section so a
+			// CLI without a skills folder still reads the instructions.
+			secs, err := c.Skills[at].loadedSections()
+			if err != nil {
+				return fmt.Errorf("skill %s: %w", r.Skills[i].Name, err)
+			}
+			r.Skills[i].Sections = secs
+		}
 	}
 	return nil
 }
@@ -333,6 +342,19 @@ func (s Skill) sections(ctx context.Context) ([]science.Section, error) {
 		}
 		s.Files = files
 	}
+	switch {
+	case s.Sections != nil:
+		return s.Sections, nil
+	case s.Files != nil:
+		_, secs := science.ReadSkill(s.Files["SKILL.md"])
+		return secs, nil
+	}
+	return science.Sections(s.Name)
+}
+
+// loadedSections reads sections without loading a folder: from Sections,
+// Files, or the bundle.
+func (s Skill) loadedSections() ([]science.Section, error) {
 	switch {
 	case s.Sections != nil:
 		return s.Sections, nil
@@ -464,8 +486,11 @@ func fallbackRoute(need string, c Candidates) Result {
 	}
 	var skills []scoredSkill
 	for i, s := range c.Skills {
-		score := overlapScore(terms, s.Name, s.Domain+" "+s.Description)
-		skills = append(skills, scoredSkill{skill: s, score: score, index: i})
+		// A skill that shares no word with the need is left out: unlike a
+		// connector tool, each routed skill is resolved, tarred and unpacked.
+		if score := overlapScore(terms, s.Name, s.Domain+" "+s.Description); score > 0 {
+			skills = append(skills, scoredSkill{skill: s, score: score, index: i})
+		}
 	}
 	slices.SortFunc(skills, func(a, b scoredSkill) int {
 		if d := cmp.Compare(b.score, a.score); d != 0 {
@@ -477,18 +502,8 @@ func fallbackRoute(need string, c Candidates) Result {
 		skills = skills[:fallbackMaxSkills]
 	}
 	for _, ss := range skills {
-		rs := RoutedSkill{Name: ss.skill.Name}
-		switch {
-		case ss.skill.Sections != nil:
-			rs.Sections = ss.skill.Sections
-		case ss.skill.Files != nil:
-			_, rs.Sections = science.ReadSkill(ss.skill.Files["SKILL.md"])
-		case ss.skill.LoadFiles == nil:
-			if secs, err := science.Sections(ss.skill.Name); err == nil {
-				rs.Sections = secs
-			}
-		}
-		res.Skills = append(res.Skills, rs)
+		// Sections are filled by AttachFolders, once the folder is loaded.
+		res.Skills = append(res.Skills, RoutedSkill{Name: ss.skill.Name})
 	}
 	return res
 }

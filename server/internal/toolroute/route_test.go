@@ -235,8 +235,8 @@ func TestRouteWithoutJevFallsBack(t *testing.T) {
 	if r.Tools[2].Server != "google-docs" || r.Tools[2].Tool != "read_doc" {
 		t.Fatalf("expected google-docs/read_doc ranked third, got %+v", r.Tools[2])
 	}
-	if len(r.Skills) != 2 || r.Skills[0].Name != "calendar-notes" || r.Skills[1].Name != "docking" {
-		t.Fatalf("unexpected fallback skills order: %+v", r.Skills)
+	if len(r.Skills) != 1 || r.Skills[0].Name != "calendar-notes" {
+		t.Fatalf("want only the matching skill calendar-notes, got %+v", r.Skills)
 	}
 }
 
@@ -249,7 +249,7 @@ func TestRouteFallbackCapsResults(t *testing.T) {
 	tools = append(tools, Tool{Name: "list_calendar_events", Description: "list calendar events"})
 	c.Connectors = []Connector{{Name: "google-calendar", Domain: "Workspace", Tools: tools}}
 	for i := range fallbackMaxSkills + 10 {
-		c.Skills = append(c.Skills, skill(fmt.Sprintf("skill_%03d", i), "Workspace", "Use"))
+		c.Skills = append(c.Skills, Skill{Name: fmt.Sprintf("skill_%03d", i), Domain: "Workspace", Description: "notes on events", Sections: []science.Section{{Heading: "Use", Text: "x"}}})
 	}
 	c.Skills = append(c.Skills, Skill{Name: "calendar-helper", Domain: "Workspace", Description: "manage calendar events", Sections: []science.Section{{Heading: "Use", Text: "Guide"}}})
 
@@ -309,8 +309,8 @@ func TestRouteFallsBackOnJevAllowanceAndOff(t *testing.T) {
 			if len(r.Tools) != 1 || r.Tools[0].Server != "google-calendar" || r.Tools[0].Tool != "list_events" {
 				t.Fatalf("unexpected fallback tools: %+v", r.Tools)
 			}
-			if len(r.Skills) != 1 || r.Skills[0].Name != "alpha" {
-				t.Fatalf("unexpected fallback skills: %+v", r.Skills)
+			if len(r.Skills) != 0 {
+				t.Fatalf("an unrelated skill was routed: %+v", r.Skills)
 			}
 		})
 	}
@@ -457,5 +457,41 @@ func TestTeamGroupNamesTheTeamOnce(t *testing.T) {
 	}
 	if got := teamGroup(pack.Manifest{Name: "Docking", Domain: "Chemistry"}); got != "Chemistry" {
 		t.Errorf("a Team with a domain is judged under it, got %q", got)
+	}
+}
+
+func TestRouteFallbackOmitsUnrelatedSkills(t *testing.T) {
+	c := Candidates{Skills: []Skill{skill("docking", "Chemistry", "Use"), skill("blast", "Genomics", "Use")}}
+	r, err := Route(context.Background(), nil, "list upcoming calendar events", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Fallback || !r.Empty() {
+		t.Fatalf("with no connectors and no matching skill the result must be empty, got %+v", r)
+	}
+	c.Connectors = []Connector{{Name: "google-calendar", Domain: "Workspace", Tools: []Tool{{Name: "find", Description: "Find things"}}}}
+	if r, _ = Route(context.Background(), nil, "list upcoming calendar events", c); len(r.Skills) != 0 || len(r.Tools) != 1 {
+		t.Fatalf("connector tools are kept even without overlap, skills are not: %+v", r)
+	}
+}
+
+func TestRouteFallbackLazySkillGetsSectionsFromAttachFolders(t *testing.T) {
+	loads := 0
+	files := map[string][]byte{"SKILL.md": []byte("---\nname: calendar-method\ndescription: d\n---\n## Use\nRead the calendar.\n")}
+	c := ForLibrary(nil, nil, []Skill{{Name: "calendar-method", Domain: "Workspace", Description: "calendar method", LoadFiles: func(context.Context) (map[string][]byte, error) { loads++; return files, nil }}})
+	r, err := Route(context.Background(), nil, "calendar", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Skills) != 1 || loads != 0 {
+		t.Fatalf("fallback must route the skill without loading it: %+v, %d loads", r.Skills, loads)
+	}
+	// postTools resolves the routed names into loaded skills before attaching folders.
+	resolved := Candidates{Skills: []Skill{{Name: "calendar-method", Domain: "Workspace", Files: files}}}
+	if err := resolved.AttachFolders(&r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Skills[0].Sections) != 1 || r.Skills[0].Sections[0].Heading != "Use" || len(r.Skills[0].Folder) == 0 {
+		t.Fatalf("want the Use section and a folder, got %+v", r.Skills[0])
 	}
 }

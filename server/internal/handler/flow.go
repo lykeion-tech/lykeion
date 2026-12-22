@@ -443,7 +443,7 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 			}
 			wr := writer(role)
 			wr.Role = "server"
-			if _, err := records.WriteAs(r.Context(), tx, wr, "tools", map[string]any{"need": in.Need, "skills": skills, "tools": tools, "judged": res.Judged}); err != nil {
+			if _, err := records.WriteAs(r.Context(), tx, wr, "tools", map[string]any{"need": in.Need, "skills": skills, "tools": tools, "judged": res.Judged, "fallback": res.Fallback}); err != nil {
 				return err
 			}
 			if !res.Empty() || in.Notify != nil && !*in.Notify {

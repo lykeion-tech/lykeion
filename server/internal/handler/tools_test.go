@@ -149,6 +149,9 @@ func TestNothingQualifyingTellsTheResearcher(t *testing.T) {
 	if n := l.s.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND kind = 'no_tool'", l.card.ID); n != 3 {
 		t.Fatalf("%d no_tool items after fallback, want still three", n)
 	}
+	if n := l.s.count(t, "SELECT count(*) FROM record WHERE card_id = $1 AND kind = 'tools' AND (body->>'fallback')::bool", l.card.ID); n != 1 {
+		t.Fatalf("%d tools records marked fallback, want one", n)
+	}
 }
 
 func TestFindToolsRaisesNoInbox(t *testing.T) {
