@@ -741,7 +741,7 @@ func (d *Door) route(ctx context.Context, need string, notify bool) (toolroute.R
 }
 
 const (
-	findToolsDescription  = "Find skills and connector tools using Jev. Built-in sources are not included; use list_source_tools to inspect them. Call a connector tool with call_tool. Nothing fitting is a plain answer, not an error."
+	findToolsDescription  = "Find skills and connector tools for a need (ranked with Jev when available, or by fallback match). Built-in sources are not included; use list_source_tools to inspect them. Call a connector tool with call_tool. Nothing fitting is a plain answer, not an error."
 	readOutputDescription = "Read a saved file from this study by its exact key from list_outputs, or by name to read the newest file of that name. Text comes back whole; a binary or very large file returns metadata."
 	// maxReadOutput is the largest output read_output returns inline.
 	maxReadOutput = 256 << 10

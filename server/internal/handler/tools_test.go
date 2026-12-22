@@ -45,8 +45,9 @@ type toolsOut struct {
 		Sections []struct{ Heading, Text string }
 		Folder   []byte
 	}
-	Tools []struct{ Server, Tool, Description string }
-	Error string
+	Tools    []struct{ Server, Tool, Description string }
+	Fallback bool
+	Error    string
 }
 
 func TestATeamRunRoutesOnlyToItsDeclaredItems(t *testing.T) {
@@ -129,12 +130,24 @@ func TestNothingQualifyingTellsTheResearcher(t *testing.T) {
 		t.Fatalf("%d no_tool items after a need that ends an open one, want three", n)
 	}
 	// Jev being unreachable is not the same as nothing fitting.
-	l.s.H.Engine.Jev = nil
+	l.s.H.Engine.Jev = &jev.Client{BaseURL: "http://127.0.0.1:1", Key: "k", Model: jev.Model}
 	if c := l.s.call(t, "POST", "/api/role/tools", leader.token, "", map[string]any{"need": "run a cryo-EM reconstruction"}, &out); c != 503 {
-		t.Fatalf("without Jev: %d", c)
+		t.Fatalf("with unreachable Jev: %d", c)
 	}
 	if n := l.s.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND kind = 'no_tool'", l.card.ID); n != 3 {
 		t.Fatalf("%d no_tool items after an outage, want still three", n)
+	}
+	// Having no Jev client falls back to returning candidate tools without failing.
+	l.s.H.Engine.Jev = nil
+	out = toolsOut{}
+	if c := l.s.call(t, "POST", "/api/role/tools", leader.token, "", map[string]any{"need": "map insulin's identifiers"}, &out); c != 200 {
+		t.Fatalf("without Jev: %d %s", c, out.Error)
+	}
+	if !out.Fallback || len(out.Tools) == 0 {
+		t.Fatalf("without Jev: expected fallback tools, got %+v", out)
+	}
+	if n := l.s.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND kind = 'no_tool'", l.card.ID); n != 3 {
+		t.Fatalf("%d no_tool items after fallback, want still three", n)
 	}
 }
 
