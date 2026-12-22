@@ -359,6 +359,13 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 				return c.ID.String() == ref.Workspace && c.Name == ref.Name
 			})
 		})
+		for _, wc := range workspace {
+			if !slices.ContainsFunc(member.Connectors, func(ref pack.Connector) bool {
+				return ref.Workspace == wc.ID.String() || ref.Name == wc.Name || (ref.Name == "" && ref.Catalogue == wc.Name)
+			}) {
+				member.Connectors = append(member.Connectors, pack.Connector{Name: wc.Name, Workspace: wc.ID.String()})
+			}
+		}
 		c = toolroute.ForTeam(p, member, member.Connectors, in.ConnectorTools)
 	} else {
 		var library []toolroute.Skill
