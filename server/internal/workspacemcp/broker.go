@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -270,13 +271,26 @@ func (b *Broker) config(row brokerRow) (Config, error) {
 	return c, nil
 }
 
+// scrubError strips credential material from an error string before logging.
+func scrubError(err error, c Config, extra ...string) string {
+	if err == nil {
+		return ""
+	}
+	cleaned, serr := scrub(err.Error(), c, extra...)
+	if serr != nil {
+		return ErrBroker.Error()
+	}
+	return cleaned
+}
+
 // connect opens the upstream session. src is the plugin sign-in source, or nil for a server with static headers.
-func (b *Broker) connect(ctx context.Context, s *brokerSession, c Config, src *refresher) error {
+func (b *Broker) connect(ctx context.Context, ws, connector uuid.UUID, s *brokerSession, c Config, src *refresher) error {
 	if s.session != nil {
 		return nil
 	}
 	u, err := url.Parse(c.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
+		slog.Warn("workspace MCP connect invalid URL", "workspace_id", ws, "connector_id", connector, "operation", "connect")
 		return ErrBroker
 	}
 	hc := connectors.Guarded()
@@ -300,6 +314,7 @@ func (b *Broker) connect(ctx context.Context, s *brokerSession, c Config, src *r
 	}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "lykeion_workspace", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: c.URL, HTTPClient: hc, DisableStandaloneSSE: true}, nil)
 	if err != nil {
+		slog.Warn("workspace MCP upstream error", "workspace_id", ws, "connector_id", connector, "operation", "connect", "err", scrubError(err, c, src.lastToken()))
 		return src.explain(ErrBroker)
 	}
 	s.session = session
@@ -310,7 +325,7 @@ func listTools(ctx context.Context, s *mcp.ClientSession) ([]toolroute.Tool, err
 	tools := []toolroute.Tool{}
 	for t, err := range s.Tools(ctx, nil) {
 		if err != nil {
-			return nil, ErrBroker
+			return nil, err
 		}
 		tools = append(tools, toolroute.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
 	}
@@ -411,17 +426,17 @@ func (b *Broker) tools(ctx context.Context, run middleware.Role, id uuid.UUID, c
 	defer cancel()
 	stopSession := context.AfterFunc(s.ctx, cancel)
 	defer stopSession()
-	if err := b.connect(ctx, s, c, src); err != nil {
+	if err := b.connect(ctx, run.WorkspaceID, row.ID, s, c, src); err != nil {
+		discard = true
 		return nil, err
 	}
 	// A reused session keeps the source of the call that opened it; that is the one its transport refreshes.
 	active := s.src
 	out, err := listTools(ctx, s.session)
 	if err != nil {
-		err = active.explain(err)
-	}
-	if err != nil {
-		return nil, err
+		slog.Warn("workspace MCP upstream error", "workspace_id", run.WorkspaceID, "connector_id", row.ID, "operation", "list_tools", "err", scrubError(err, c, active.lastToken()))
+		discard = true
+		return nil, active.explain(ErrBroker)
 	}
 	if err := b.fence(ctx, run, row, call); err != nil {
 		discard = true
@@ -466,17 +481,17 @@ func (b *Broker) Call(ctx context.Context, run middleware.Role, id uuid.UUID, to
 	defer cancel()
 	stopSession := context.AfterFunc(s.ctx, cancel)
 	defer stopSession()
-	if err := b.connect(ctx, s, c, src); err != nil {
+	if err := b.connect(ctx, run.WorkspaceID, row.ID, s, c, src); err != nil {
+		discard = true
 		return nil, err
 	}
 	// A reused session keeps the source of the call that opened it; that is the one its transport refreshes.
 	active := s.src
 	tools, err := listTools(ctx, s.session)
 	if err != nil {
-		err = active.explain(err)
-	}
-	if err != nil {
-		return nil, err
+		slog.Warn("workspace MCP upstream error", "workspace_id", run.WorkspaceID, "connector_id", row.ID, "operation", "list_tools", "err", scrubError(err, c, active.lastToken()))
+		discard = true
+		return nil, active.explain(ErrBroker)
 	}
 	if !slices.ContainsFunc(tools, func(t toolroute.Tool) bool { return t.Name == tool }) {
 		return nil, ErrTool
@@ -487,6 +502,8 @@ func (b *Broker) Call(ctx context.Context, run middleware.Role, id uuid.UUID, to
 	}
 	result, err := s.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
+		slog.Warn("workspace MCP upstream error", "workspace_id", run.WorkspaceID, "connector_id", row.ID, "operation", "call_tool", "tool", tool, "err", scrubError(err, c, active.lastToken()))
+		discard = true
 		return nil, active.explain(ErrBroker)
 	}
 	if err := b.completionFence(ctx, run, row, true); err != nil {

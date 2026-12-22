@@ -35,7 +35,25 @@ func Get(ctx context.Context, tx *store.Tx, kind, id string) (Policy, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Policy{Enabled: true}, nil
 	}
-	return Policy{true, row.Revision}, err
+	if err != nil {
+		return Policy{}, err
+	}
+	// Old availability policy is intentionally ignored for skills and custom connectors
+	// (enforced by TestOldAvailabilityPolicyDoesNot* and TestDoorRoutingIgnoresOldAvailabilityPolicy),
+	// whereas managed plugins expose a live workspace availability switch.
+	if kind == "mcp" {
+		if uid, parseErr := uuid.Parse(id); parseErr == nil {
+			srv, srvErr := tx.Q.GetWorkspaceMCPServerSealed(ctx, db.GetWorkspaceMCPServerSealedParams{WorkspaceID: tx.WS, ID: uid})
+			if srvErr != nil && !errors.Is(srvErr, pgx.ErrNoRows) {
+				// Fail closed: a transient DB or context error must not re-enable a disabled plugin.
+				return Policy{}, srvErr
+			}
+			if srvErr == nil && srv.PluginSlug != nil && *srv.PluginSlug != "" {
+				return Policy{Enabled: row.Enabled, Revision: row.Revision}, nil
+			}
+		}
+	}
+	return Policy{true, row.Revision}, nil
 }
 func Set(ctx context.Context, st *store.Store, ws, user uuid.UUID, kind, id string, expected int64, enabled bool) (Policy, error) {
 	var out Policy
