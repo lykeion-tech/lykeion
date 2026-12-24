@@ -15,13 +15,14 @@ describe('the plugin catalog sources', () => {
   it('has the connection kinds the design lists', () => {
     const kinds: Record<string, number> = {};
     for (const [, app] of apps) kinds[app.connection.kind] = (kinds[app.connection.kind] ?? 0) + 1;
-    expect(kinds).toEqual({ oauth: 7, key: 2, local: 3, 'cli-guided': 1, native: 2 });
+    expect(kinds).toEqual({ oauth: 6, key: 2, local: 3, 'cli-guided': 2, native: 2 });
   });
-  it('keeps Slack and GitHub native and Overleaf as the only CLI-guided app', () => {
+  it('keeps Slack and GitHub native and Overleaf and Dropbox as the CLI-guided apps', () => {
     const kind = (slug: string) => apps.find(([s]) => s === slug)![1].connection.kind;
     expect(kind('slack')).toBe('native');
     expect(kind('github')).toBe('native');
     expect(kind('overleaf')).toBe('cli-guided');
+    expect(kind('dropbox')).toBe('cli-guided');
   });
   it('orders every app once and lists 13 dashboard apps', () => {
     const slugs = apps.map(([s]) => s);

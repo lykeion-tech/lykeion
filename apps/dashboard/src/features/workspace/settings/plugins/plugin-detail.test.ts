@@ -419,6 +419,14 @@ it('explains a refused request from its code', async () => {
   expect(textOf(root)).toContain("Notion's sign-in does not support Lykeion yet.");
   expect(location.href).toBe('');
 });
+it('says the provider rejected client registration when sign-in start fails with registration_failed', async () => {
+  const { root } = await mount('notion');
+  refuse = { status: 502, code: 'registration_failed' };
+  await click(button(root, 'Connect Notion'));
+  expect(textOf(root)).toContain('Notion did not accept Lykeion as a client.');
+  expect(textOf(root)).not.toContain('Could not reach');
+  expect(location.href).toBe('');
+});
 it('says when the slug is not a plugin', async () => {
   const { root } = await mount('nope');
   expect(textOf(root)).toContain('Plugin not found.');

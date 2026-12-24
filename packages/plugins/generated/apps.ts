@@ -205,7 +205,7 @@ export const apps: readonly App[] = [
     "slug": "dropbox",
     "name": "Dropbox",
     "tagline": "Raw data and shared folders",
-    "description": "Lets agents search and read the files in your Dropbox, such as raw instrument exports, figures and shared project folders, so a study can start from data your group already stores there.",
+    "description": "Dropbox lets only a trusted set of MCP clients register, so Lykeion cannot connect to it today. This page shows how to use Dropbox’s MCP server from one of those clients on your own computer to search and read the files your group already stores there.",
     "category": "storage",
     "creator": {
       "name": "Dropbox",
@@ -223,6 +223,7 @@ export const apps: readonly App[] = [
       "Read file names, sizes and modified dates"
     ],
     "boundaries": [
+      "Not connected by Lykeion; set up in your own MCP client",
       "Acts with the permissions of the account that connected it",
       "Does not delete or share files",
       "Cannot read folders you cannot open yourself"
@@ -234,9 +235,20 @@ export const apps: readonly App[] = [
       "docs": "https://developers.dropbox.com"
     },
     "connection": {
-      "kind": "oauth",
+      "kind": "cli-guided",
       "url": "https://mcp.dropbox.com/mcp",
-      "client": "dynamic"
+      "supportedClients": [
+        "Claude Code",
+        "Claude Web",
+        "ChatGPT Codex",
+        "ChatGPT Web",
+        "Cursor"
+      ],
+      "steps": [
+        "Open one of the supported clients on your own computer.",
+        "Add the Dropbox MCP server at https://mcp.dropbox.com/mcp.",
+        "Sign in with Dropbox and approve access to your files."
+      ]
     }
   },
   {

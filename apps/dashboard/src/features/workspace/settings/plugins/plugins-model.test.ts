@@ -84,6 +84,10 @@ it('sends unknown and native slugs elsewhere', () => {
 });
 it('maps every server code to a message', () => {
   const notion = app('notion');
+  expect(messageFor(notion, 'registration_failed', 502)).toBe(
+    'Notion did not accept Lykeion as a client.',
+  );
+  expect(messageFor(notion, 'registration_failed', 502)).not.toContain('Could not reach');
   expect(messageFor(notion, 'token_exchange_failed')).toBe(
     'Notion did not complete the sign-in. Try again.',
   );
