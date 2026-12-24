@@ -7,6 +7,7 @@ import {
   isGoogleUnconfigured,
   otherUnconnectedGoogleApps,
   messageFor,
+  missingFieldText,
   normalizeTenant,
   pluginApps,
   pluginRedirect,
@@ -124,4 +125,15 @@ it('identifies Google apps and remaining unconnected Google apps', () => {
   expect(otherUnconnectedGoogleApps('google-drive', oneConnected).map((a) => a.slug)).toEqual([
     'google-calendar',
   ]);
+});
+
+it('names the missing credential field when the server says which one', () => {
+  const zotero = app('zotero');
+  const fields =
+    zotero.connection.kind === 'local'
+      ? zotero.connection.secretFields.map((f) => ({ id: f.id, label: f.label }))
+      : [];
+  expect(missingFieldText(fields, 'libraryId')).toBe('Enter a value for Library ID.');
+  expect(missingFieldText(fields, undefined)).toBe('Enter a value for each required field.');
+  expect(missingFieldText(fields, 'nope')).toBe('Enter a value for each required field.');
 });

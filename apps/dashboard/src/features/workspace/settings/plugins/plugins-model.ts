@@ -120,6 +120,12 @@ export const storageNote = (app: App) =>
     ? 'Secrets are encrypted at rest with AES-256-GCM and passed only to the sandboxed process on the connected machine.'
     : 'Tokens are encrypted at rest with AES-256-GCM and injected by the server broker — agents never see your credentials.';
 
+// A refused save names the missing field by its id when the server sent one.
+export function missingFieldText(fields: readonly { id: string; label: string }[], field: unknown) {
+  const label = typeof field === 'string' ? fields.find((f) => f.id === field)?.label : undefined;
+  return label ? 'Enter a value for ' + label + '.' : 'Enter a value for each required field.';
+}
+
 // The message for a refused request or a failed sign-in: the server's code, then its status.
 export function messageFor(app: App, code: string, status = 0) {
   switch (code) {
