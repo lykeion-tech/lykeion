@@ -82,14 +82,14 @@ export function filterApps(list: readonly App[], q: string, category: string) {
 
 // Same RFC 1123 label rule as tenantPattern in server/internal/plugins/plugins.go.
 export const validTenant = (t: string) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(t);
-// What people paste: " Acme-Bio ", "acme-bio.benchling.com", "https://Acme-Bio.benchling.com/".
-export const normalizeTenant = (raw: string) =>
-  raw
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/\/+$/, '')
-    .replace(/\.benchling\.com$/, '');
+// The inline hint for a tenant typed as something other than that label: '' when the input is
+// empty or valid, so an untouched field and a good tenant show no error.
+export function tenantHint(raw: string): string {
+  if (raw === '' || validTenant(raw)) return '';
+  if (/[:/.]|benchling\.com/i.test(raw))
+    return 'Enter just the subdomain before .benchling.com, without https:// or .benchling.com.';
+  return 'Use lowercase letters, numbers and inner hyphens only, like acme-bio.';
+}
 
 export function authText(app: App) {
   switch (app.connection.kind) {

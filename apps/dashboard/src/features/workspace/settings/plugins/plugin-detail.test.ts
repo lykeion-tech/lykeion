@@ -234,45 +234,76 @@ it('starts the vendor sign-in and leaves for its authorize URL', async () => {
   });
   expect(location.href).toBe('https://vendor.example/authorize?x=1');
 });
-it('asks Benchling for a valid tenant before it leaves', async () => {
+const tenantUrlHint =
+  'Enter just the subdomain before .benchling.com, without https:// or .benchling.com.';
+const tenantFormatHint = 'Use lowercase letters, numbers and inner hyphens only, like acme-bio.';
+const alertText = (root: Node) =>
+  all(root)
+    .filter((n) => n.props.role === 'alert')
+    .map((n) => textOf(n))
+    .join('\n');
+it('keeps Connect disabled with no error while the Benchling tenant is empty', async () => {
   const { root } = await mount('benchling');
-  await type(byLabel(root, 'Tenant'), 'Acme.Bio');
-  await click(button(root, 'Connect Benchling'));
-  expect(writes()).toHaveLength(0);
-  expect(textOf(root)).toContain('Enter the part before .benchling.com');
-  await type(byLabel(root, 'Tenant'), 'acme-bio');
-  await click(button(root, 'Connect Benchling'));
-  expect(call).toHaveBeenCalledWith(
-    'POST',
-    '/api/plugins/benchling/oauth/start',
-    { tenant: 'acme-bio' },
-    undefined,
-    { workspace: 'w' },
-  );
+  expect(button(root, 'Connect Benchling')!.props.disabled).toBe(true);
+  expect(alertText(root)).toBe('');
 });
-it('connects Benchling with a pasted or capitalized tenant', async () => {
+it('rejects a Benchling tenant typed as a URL or domain, with an inline hint', async () => {
   for (const raw of [
-    'Acme-Bio',
-    ' acme-bio ',
-    'acme-bio.benchling.com',
-    'https://Acme-Bio.benchling.com/',
+    'https://foo.benchling.com',
+    'http://foo.benchling.com/',
+    'foo.benchling.com',
   ]) {
+    const { root } = await mount('benchling');
+    await type(byLabel(root, 'Tenant'), raw);
+    expect(button(root, 'Connect Benchling')!.props.disabled, raw).toBe(true);
+    expect(alertText(root), raw).toBe(tenantUrlHint);
+    await click(button(root, 'Connect Benchling'));
+    expect(writes(), raw).toHaveLength(0);
+    expect(textOf(root)).not.toContain('Could not reach Benchling');
+    apps.splice(0).forEach((unmount) => unmount());
+  }
+});
+it('rejects a Benchling tenant with invalid characters, with an inline hint', async () => {
+  for (const raw of ['bad tenant!', '-bad-', 'Acme.Bio']) {
+    const { root } = await mount('benchling');
+    await type(byLabel(root, 'Tenant'), raw);
+    expect(button(root, 'Connect Benchling')!.props.disabled, raw).toBe(true);
+    expect(alertText(root), raw).toBe(raw === 'Acme.Bio' ? tenantUrlHint : tenantFormatHint);
+    await click(button(root, 'Connect Benchling'));
+    expect(writes(), raw).toHaveLength(0);
+    apps.splice(0).forEach((unmount) => unmount());
+  }
+});
+it('enables Connect for a valid Benchling tenant and sends it as typed', async () => {
+  for (const raw of ['acme', 'my-lab']) {
     const { root } = await mount('benchling');
     call.mockClear();
     await type(byLabel(root, 'Tenant'), raw);
-    expect(button(root, 'Connect Benchling')!.props.disabled).toBe(false);
+    expect(button(root, 'Connect Benchling')!.props.disabled, raw).toBe(false);
+    expect(alertText(root), raw).toBe('');
     await click(button(root, 'Connect Benchling'));
     expect(writes()).toEqual([
       [
         'POST',
         '/api/plugins/benchling/oauth/start',
-        { tenant: 'acme-bio' },
+        { tenant: raw },
         undefined,
         { workspace: 'w' },
       ],
     ]);
     apps.splice(0).forEach((unmount) => unmount());
   }
+});
+it('clears the tenant hint once the Benchling tenant is corrected', async () => {
+  const { root } = await mount('benchling');
+  await type(byLabel(root, 'Tenant'), 'https://acme-bio.benchling.com');
+  expect(alertText(root)).toBe(tenantUrlHint);
+  await type(byLabel(root, 'Tenant'), 'acme-bio');
+  expect(alertText(root)).toBe('');
+  expect(button(root, 'Connect Benchling')!.props.disabled).toBe(false);
+  await type(byLabel(root, 'Tenant'), '');
+  expect(alertText(root)).toBe('');
+  expect(button(root, 'Connect Benchling')!.props.disabled).toBe(true);
 });
 it('disables a Google plugin when the server has no Google sign-in app', async () => {
   google = false;
