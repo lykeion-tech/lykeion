@@ -53,6 +53,7 @@ const emit = defineEmits<{
   cursor: [number];
   selection: [SelectionTarget | undefined];
   error: [string];
+  syncError: [string];
   build: [];
   ready: [];
 }>();
@@ -128,12 +129,25 @@ function authorized() {
 function fail(e: unknown) {
   emit('error', e instanceof Error ? e.message : String(e));
 }
+// Errors from work that retries by itself, each held until that same work succeeds.
+const syncErrors = new Map<'save' | 'poll' | 'cursor', string>();
+function syncFailed(source: 'save' | 'poll' | 'cursor', e: unknown) {
+  syncErrors.set(source, e instanceof Error ? e.message : String(e));
+  showSyncError();
+}
+function syncRecovered(source: 'save' | 'poll' | 'cursor') {
+  if (syncErrors.delete(source)) showSyncError();
+}
+function showSyncError() {
+  emit('syncError', syncErrors.values().next().value ?? '');
+}
 async function flush() {
   if (!sync) return;
   try {
     authorized();
     await sync.flush();
     emit('error', '');
+    syncRecovered('save');
     if (!alive) {
       retained.delete(identity);
       unregister();
@@ -327,8 +341,9 @@ function queueCursor() {
         lastCursor = Date.now();
         const { anchor, head } = state.selection.main;
         await api('POST', `${docPath(project, file)}/cursor`, { anchor, head }, undefined, options);
+        syncRecovered('cursor');
       } catch (e) {
-        fail(e);
+        syncFailed('cursor', e);
       }
     },
     Math.max(0, 500 - (Date.now() - lastCursor)),
@@ -364,10 +379,13 @@ async function refresh() {
     );
     if (alive && view && state) {
       const pending = sendableUpdates(state);
+      // A cursor is saved without a version, so it can lie past the end of a text that got shorter.
+      const length = pending[0]?.changes.length ?? state.doc.length;
       view.dispatch({
         effects: setPeople.of(
           (people ?? []).map((p) => {
-            let { anchor, head } = p;
+            let anchor = Math.min(p.anchor, length),
+              head = Math.min(p.head, length);
             for (const u of pending) {
               anchor = u.changes.mapPos(anchor);
               head = u.changes.mapPos(head);
@@ -377,8 +395,10 @@ async function refresh() {
         ),
       });
     }
+    syncRecovered('poll');
+    if (state && !sendableUpdates(state).length) syncRecovered('save');
   } catch (e) {
-    fail(e);
+    syncFailed('poll', e);
   } finally {
     refreshing = false;
   }
@@ -433,6 +453,7 @@ onMounted(async () => {
         close: 'Close search',
       }),
       autocompletion({
+        icons: false,
         override: [
           latexCompletions({
             bibKeys: () => props.bibKeys ?? [],
@@ -530,7 +551,7 @@ onMounted(async () => {
           );
         },
       },
-      onError: fail,
+      onError: (e) => syncFailed('save', e),
     });
     updateErrors();
     emit('ready');
@@ -549,6 +570,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   alive = false;
+  emit('syncError', '');
   clearInterval(interval);
   clearTimeout(cursorTimer);
   sync?.stop();
@@ -692,6 +714,39 @@ defineExpose({
 .manuscript-editor .cm-search [name='close']:hover {
   background: var(--hover);
   color: var(--text);
+}
+/* Suggestions: CodeMirror's own theme paints a light box even in dark mode. */
+.manuscript-editor .cm-editor .cm-tooltip.cm-tooltip-autocomplete {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.manuscript-editor .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  max-height: 240px;
+  padding: 4px;
+  font-family: inherit;
+  font-size: 14px;
+}
+.manuscript-editor .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: var(--primary-text);
+  line-height: 20px;
+}
+.manuscript-editor .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  color: var(--text);
+}
+.manuscript-editor .cm-tooltip-autocomplete .cm-completionMatchedText {
+  font-weight: 600;
+  text-decoration: none;
+}
+.manuscript-editor .cm-tooltip-autocomplete .cm-completionDetail {
+  color: var(--muted);
+  font-style: normal;
 }
 /* The dashboard turns font synthesis off; the paper's mono face has no italic
    of its own, so comment lines need the synthesised slant L2 draws. */

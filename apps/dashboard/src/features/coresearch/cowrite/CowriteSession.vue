@@ -120,6 +120,7 @@ const fileID = ref(''),
   line = ref<number>(),
   selection = ref<SelectionTarget>(),
   error = ref(''),
+  syncError = ref(''),
   tab = ref<'files' | 'chats'>('files'),
   namingNew = ref(false),
   membersOpen = ref(false),
@@ -767,7 +768,9 @@ watch(
               /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|tiff?|heic|heif)$/i.test(file.path),
           }"
         />
-        <p v-if="error" class="tab-strip-error" role="alert">{{ error }}</p>
+        <p v-if="error || syncError" class="tab-strip-error" role="alert">
+          {{ error || syncError }}
+        </p>
         <p v-if="missing" class="tab-strip-error" role="alert">This file is no longer available.</p>
         <div class="task-main-body">
           <div class="manuscript-pane">
@@ -788,6 +791,7 @@ watch(
                 @text="text = $event"
                 @selection="selection = $event"
                 @error="error = $event"
+                @sync-error="syncError = $event"
                 @build="build"
               /><FilesPane
                 v-else-if="file && !editable && !missing"
