@@ -1,0 +1,265 @@
+package daemon
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"lykeion/server/internal/daemon/envs"
+	"lykeion/server/internal/daemon/sandbox"
+	"lykeion/server/internal/records"
+)
+
+const (
+	leanQuickLimit = 10 * time.Minute
+	leanLibrary    = ".lake/build/lib/lean"
+	leanCompiled   = leanLibrary + "/Check.olean"
+	maxLeanOlean   = 256 << 20
+	maxLeanName    = 1024
+)
+
+// leanReport lists a compiled file's declarations. It imports the file as
+// data, never under the file's own syntax, whose macros could forge the list.
+//
+//go:embed lean_report.lean
+var leanReport string
+
+type leanResult struct {
+	Accepted     bool
+	Messages     string // errors, goals, warnings, then why it was rejected
+	Declarations []records.LeanDeclaration
+}
+
+func (r leanResult) output() string {
+	if r.Accepted {
+		return records.LeanAccepted + "\n"
+	}
+	return records.LeanRejected + "\n"
+}
+
+func (r leanResult) exit() int {
+	if r.Accepted {
+		return 0
+	}
+	return 1
+}
+
+func (r *leanResult) reject(why string) {
+	r.Accepted = false
+	if r.Messages != "" && !strings.HasSuffix(r.Messages, "\n") {
+		r.Messages += "\n"
+	}
+	r.Messages += why + "\n"
+}
+
+// quickLeanCheck builds source against pair and lists what it states. An
+// error is this machine's problem, never a rejection of the file.
+func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source string) (leanResult, error) {
+	limit := d.LeanTimeout
+	if limit == 0 {
+		limit = leanQuickLimit
+	}
+	ctx, stop := context.WithTimeout(ctx, limit)
+	defer stop()
+	work, err := os.MkdirTemp("", "lyk-lean-")
+	if err != nil {
+		return leanResult{}, err
+	}
+	defer os.RemoveAll(work)
+	// Lean prints resolved paths, which are cut from its messages below.
+	if work, err = filepath.EvalSymlinks(work); err != nil {
+		return leanResult{}, err
+	}
+	// Opened before the file's code runs, which may put links in its folder's place.
+	root, err := os.OpenRoot(work)
+	if err != nil {
+		return leanResult{}, err
+	}
+	defer root.Close()
+
+	build := filepath.Join(work, "build")
+	if err := leanProject(pair, build, "Check.lean", source); err != nil {
+		return leanResult{}, err
+	}
+	var stdout capped
+	stderr, exit, err := d.leanStep(ctx, pair, build, nil, &stdout, "lake", "env", "lean", "-o", leanCompiled, "Check.lean")
+	if err != nil {
+		return leanResult{}, fmt.Errorf("building the Lean file: %w", err)
+	}
+	r := leanResult{Messages: strings.NewReplacer(build+"/", "", build, ".").Replace(stdout.String() + stderr)}
+	if exit != 0 {
+		// Lean reports on a file on stdout; Lake, elan and the sandbox fail on stderr.
+		if stdout.b.Len() == 0 || leanOutOfRoom(r.Messages) {
+			return leanResult{}, fmt.Errorf("building the Lean file: exit status %d: %s", exit, tail(strings.TrimSpace(r.Messages)))
+		}
+		r.reject("Lean could not build this file.")
+		return r, nil
+	}
+
+	// The report runs in a folder the file's code never wrote; only the
+	// compiled file passes into it.
+	report := filepath.Join(work, "report")
+	if err := leanProject(pair, report, "Report.lean", leanReport); err != nil {
+		return leanResult{}, err
+	}
+	if err := copyLeanCompiled(root); err != nil {
+		return leanResult{}, fmt.Errorf("reading the compiled Lean file: %w", err)
+	}
+	var list capped
+	stderr, exit, err = d.leanStep(ctx, pair, report, nil, &list, "lake", "env", "lean", "--run", "Report.lean")
+	if err == nil && exit != 0 {
+		err = fmt.Errorf("exit status %d: %s", exit, tail(strings.TrimSpace(stderr)))
+	}
+	if err == nil {
+		r.Declarations, err = leanDeclarations(list.String(), source)
+	}
+	if err != nil {
+		return leanResult{}, fmt.Errorf("the report on the Lean file: %w", err)
+	}
+	r.Accepted = true
+	if len(r.Declarations) == 0 {
+		r.reject("The file states nothing to check.")
+	}
+	for _, decl := range r.Declarations {
+		if decl.Sorry {
+			r.reject(decl.Name + " is unfinished: it uses sorry.")
+		}
+		for _, a := range decl.Axioms {
+			if a != "sorryAx" && !records.LeanAxiomsPermitted([]string{a}) {
+				r.reject(decl.Name + " uses the axiom " + a + ", which is not permitted.")
+			}
+		}
+	}
+	return r, nil
+}
+
+// leanStep runs one of the pair's programs in the sandbox, offline, in dir,
+// the only folder it may write; it reads the pair and read. Folders beside
+// dir are hidden from it. A step that was killed, ran out of time or never
+// started is an error; any other exit is the caller's to judge.
+func (d *Door) leanStep(ctx context.Context, pair envs.LeanPair, dir string, read []string, stdout io.Writer, name string, args ...string) (stderr string, exit int, err error) {
+	if err := d.sandboxReady(); err != nil {
+		return "", 0, err
+	}
+	// Looked for here: a sandbox that can't find it exits like a failed build.
+	program := filepath.Join(pair.Dir, "elan", "bin", name)
+	if _, err := os.Stat(program); err != nil {
+		return "", 0, err
+	}
+	policy := sandbox.Policy{NoNetwork: true, Write: []string{dir}, Read: append([]string{pair.Dir}, read...),
+		Home: d.policy.Home, Hidden: d.policy.Hidden, StrictRead: d.policy.StrictRead,
+		RestrictedRoots: append(slices.Clone(d.policy.RestrictedRoots), filepath.Dir(dir))}
+	cmd, err := d.commandIn(ctx, policy, program, args...)
+	if err != nil {
+		return "", 0, err
+	}
+	defer sandbox.CloseCommand(cmd)
+	var errs capped
+	cmd.Dir, cmd.Env = dir, append(pair.Env(), "HOME="+dir, "TMPDIR="+dir)
+	cmd.Stdout, cmd.Stderr = stdout, &errs
+	cmd.Cancel = func() error { killGroup(cmd); return nil }
+	cmd.WaitDelay = 5 * time.Second
+	err = cmd.Run()
+	// what the file's code left running ends with the step
+	killGroup(cmd)
+	if ctx.Err() != nil {
+		return "", 0, ctx.Err()
+	}
+	var exited *exec.ExitError
+	if err != nil && !errors.As(err, &exited) {
+		return "", 0, err
+	}
+	// ExitCode is -1 for a signal; 128 and up is a child's, passed on.
+	if exit = cmd.ProcessState.ExitCode(); exit < 0 || exit >= 128 {
+		return "", 0, fmt.Errorf("%s was stopped: %w: %s", name, err, tail(errs.String()))
+	}
+	return errs.String(), exit, nil
+}
+
+// leanOutOfRoom reports whether a failed step ran out of disk or memory,
+// which Lean exits 1 for, as it does for a wrong proof.
+func leanOutOfRoom(messages string) bool {
+	messages = strings.ToLower(messages)
+	return strings.Contains(messages, "no space left on device") || strings.Contains(messages, "internal panic: out of memory")
+}
+
+// leanProject makes dir a Lake project of pair holding the file name.
+func leanProject(pair envs.LeanPair, dir, name, content string) error {
+	files, err := pair.Project("Check")
+	if err != nil {
+		return err
+	}
+	files[name] = content
+	if err := os.MkdirAll(filepath.Join(dir, leanLibrary), 0o700); err != nil {
+		return err
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyLeanCompiled copies the compiled file from the build folder to the
+// report's, both in root. The file's code may have left anything in its
+// place: only a regular file is copied, and no link leads out of root.
+func copyLeanCompiled(root *os.Root) error {
+	from := "build/" + leanCompiled
+	if fi, err := root.Lstat(from); err != nil {
+		return err
+	} else if !fi.Mode().IsRegular() {
+		return errors.New("Check.olean is not a regular file")
+	}
+	in, err := root.OpenFile(from, os.O_RDONLY|scriptOpen, 0)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if fi, err := in.Stat(); err != nil {
+		return err
+	} else if !fi.Mode().IsRegular() || fi.Size() > maxLeanOlean {
+		return errors.New("Check.olean is not a regular file of at most 256 MiB")
+	}
+	out, err := root.OpenFile("report/"+leanCompiled, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	// Limited too: the file may still be growing.
+	_, err = io.Copy(out, io.LimitReader(in, maxLeanOlean))
+	return errors.Join(err, out.Close())
+}
+
+// leanDeclarations reads the report's JSON lines, whose names and positions
+// come from the file's own compiled output.
+func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) {
+	lines := strings.Split(source, "\n")
+	var decls []records.LeanDeclaration
+	for dec := json.NewDecoder(strings.NewReader(report)); ; {
+		var in struct {
+			Name, Doc   string
+			First, Last int
+			Axioms      []string
+		}
+		if err := dec.Decode(&in); err == io.EOF {
+			return decls, nil
+		} else if err != nil {
+			return nil, fmt.Errorf("invalid report: %w", err)
+		}
+		if in.Axioms == nil || in.First < 1 || in.Last < in.First || in.Last > len(lines) ||
+			slices.ContainsFunc(append([]string{in.Name}, in.Axioms...), func(n string) bool { return n == "" || len(n) > maxLeanName }) {
+			return nil, errors.New("invalid report: a declaration's name, lines or axioms make no sense")
+		}
+		decls = append(decls, records.LeanDeclaration{Name: in.Name, Doc: in.Doc, Source: strings.Join(lines[in.First-1:in.Last], "\n"),
+			Sorry: slices.Contains(in.Axioms, "sorryAx"), Axioms: in.Axioms})
+	}
+}

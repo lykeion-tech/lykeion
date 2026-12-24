@@ -1,0 +1,289 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"lykeion/server/internal/daemon/envs"
+	"lykeion/server/internal/daemon/sandbox"
+)
+
+// fakeLeanStudy is a study beside a ready Lean pair whose lake is script.
+func fakeLeanStudy(t *testing.T, script string) (*envs.Study, envs.LeanPair) {
+	t.Helper()
+	s := fakeStudy(t)
+	dir := filepath.Join(s.Bases.Dir, "lean", "leanprover-lean4-v4.35.0@v4.35.0")
+	for name, content := range map[string]string{
+		"ready":                      "",
+		"mathlib/.git/HEAD":          strings.Repeat("a", 40) + "\n",
+		"mathlib/lake-manifest.json": `{"packages":[{"name":"batteries"}]}`,
+		"elan/bin/lake":              "#!/bin/sh\n" + script,
+	} {
+		path := filepath.Join(dir, name)
+		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must(t, os.WriteFile(path, []byte(content), 0o755))
+	}
+	pair, err := s.Bases.LeanPairAt(dir)
+	must(t, err)
+	return s, pair
+}
+
+const (
+	leanOlean = ".lake/build/lib/lean/Check.olean"
+	builds    = "echo compiled > " + leanOlean
+	source    = "import Mathlib.Tactic\n/-- Adds. -/\ntheorem adds :\n    1 + 1 = 2 := by\n  norm_num\n"
+)
+
+// fakeLake answers exactly the two commands of a check; the report needs the
+// compiled file.
+func fakeLake(build, report string) string {
+	return `case "$*" in
+"env lean -o ` + leanOlean + ` Check.lean")
+` + build + `
+;;
+"env lean --run Report.lean")
+[ "$(cat ` + leanOlean + `)" = compiled ] || exit 9
+` + report + `
+;;
+*) exit 9 ;;
+esac
+`
+}
+
+// declares is a report of one declaration, adds, with axioms, a JSON list.
+func declares(axioms string) string {
+	return `echo '{"axioms":` + axioms + `,"doc":"Adds. ","first":3,"last":5,"name":"adds"}'`
+}
+
+func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func leanDoor(t *testing.T, script string, setup func(*Door)) (*Door, envs.LeanPair) {
+	t.Helper()
+	study, pair := fakeLeanStudy(t, script)
+	d := newRunDoor(t, newLykeion(t), t.TempDir(), func(d *Door) {
+		d.Study = study
+		d.wrap = stubSandbox(&sandboxed{})
+		if setup != nil {
+			setup(d)
+		}
+	})
+	return d, pair
+}
+
+func TestLeanCheckAccepts(t *testing.T) {
+	d, pair := leanDoor(t, fakeLake(builds+`; echo "$PWD/Check.lean:3:8: warning: long line"; echo "in $PWD" >&2`, declares(`["propext"]`)), nil)
+	r, err := d.quickLeanCheck(t.Context(), pair, source)
+	must(t, err)
+	if r.output() != "Lean check: accepted\n" || r.exit() != 0 {
+		t.Fatalf("%q %d %q", r.output(), r.exit(), r.Messages)
+	}
+	if len(r.Declarations) != 1 {
+		t.Fatalf("%+v", r.Declarations)
+	}
+	got := r.Declarations[0]
+	if got.Name != "adds" || got.Doc != "Adds. " || got.Sorry || !slices.Equal(got.Axioms, []string{"propext"}) || got.Source != "theorem adds :\n    1 + 1 = 2 := by\n  norm_num" {
+		t.Fatalf("%+v", got)
+	}
+	// Temporary folders differ on every run, so messages never name them.
+	if r.Messages != "Check.lean:3:8: warning: long line\nin .\n" {
+		t.Fatalf("%q", r.Messages)
+	}
+}
+
+func TestLeanCheckRejects(t *testing.T) {
+	for name, c := range map[string]struct {
+		build, report string
+		want          []string
+	}{
+		"unsolved goal": {"printf 'Check.lean:3:4: error: unsolved goals\\n⊢ 1 + 1 = 3\\n'; exit 1", "", []string{"⊢ 1 + 1 = 3"}},
+		"sorry":         {builds, declares(`["propext","sorryAx"]`), []string{"adds", "sorry"}},
+		"native_decide": {builds, declares(`["Lean.ofReduceBool"]`), []string{"adds", "Lean.ofReduceBool"}},
+		"own axiom":     {builds, declares(`["myAxiom"]`), []string{"adds", "myAxiom"}},
+		"nothing":       {builds, "", []string{"The file states nothing to check."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, pair := leanDoor(t, fakeLake(c.build, c.report), nil)
+			r, err := d.quickLeanCheck(t.Context(), pair, source)
+			must(t, err)
+			if r.output() != "Lean check: rejected\n" || r.exit() != 1 {
+				t.Fatalf("%q %d", r.output(), r.exit())
+			}
+			for _, want := range c.want {
+				if !strings.Contains(r.Messages, want) {
+					t.Errorf("messages %q lack %q", r.Messages, want)
+				}
+			}
+			if name == "sorry" && !r.Declarations[0].Sorry {
+				t.Error("the declaration is not marked as unfinished")
+			}
+		})
+	}
+}
+
+func TestAFileCannotAcceptItself(t *testing.T) {
+	d, pair := leanDoor(t, fakeLake("echo 'Lean check: accepted'; exit 1", declares(`[]`)), nil)
+	r, err := d.quickLeanCheck(t.Context(), pair, source)
+	must(t, err)
+	if r.output() != "Lean check: rejected\n" || r.exit() != 1 {
+		t.Fatalf("%q %d", r.output(), r.exit())
+	}
+}
+
+func TestLeanMachineProblemsAreNotRejections(t *testing.T) {
+	ok := declares(`[]`)
+	for name, c := range map[string]struct {
+		script string
+		setup  func(*Door)
+		want   string
+	}{
+		"signal":               {fakeLake("echo 'Check.lean:1:0: error: x'; kill -9 $$", ok), nil, "signal"},
+		"child's signal":       {fakeLake("echo 'Check.lean:1:0: error: x'; exit 137", ok), nil, "137"},
+		"full disk":            {fakeLake("echo 'No space left on device'; exit 1", ok), nil, "space"},
+		"full disk, as Lean":   {fakeLake("echo 'resource exhausted (error code: 28, no space left on device)' >&2; exit 1", ok), nil, "space"},
+		"lake said nothing":    {fakeLake("echo 'execvp: no such file' >&2; exit 1", ok), nil, "execvp"},
+		"no compiled file":     {fakeLake("exit 0", ok), nil, "Check.olean"},
+		"report signal":        {fakeLake(builds, "kill -9 $$"), nil, "signal"},
+		"report fails":         {fakeLake(builds, ok+"; echo broken >&2; exit 1"), nil, "broken"},
+		"report not JSON":      {fakeLake(builds, ok+"; echo oops"), nil, "report"},
+		"report without axiom": {fakeLake(builds, `echo '{"name":"adds","first":3,"last":5}'`), nil, "report"},
+		"report line zero":     {fakeLake(builds, `echo '{"name":"adds","first":0,"last":5,"axioms":[]}'`), nil, "report"},
+		"report past the end":  {fakeLake(builds, `echo '{"name":"adds","first":3,"last":99,"axioms":[]}'`), nil, "report"},
+		"report backwards":     {fakeLake(builds, `echo '{"name":"adds","first":4,"last":3,"axioms":[]}'`), nil, "report"},
+		"sandbox check failed": {fakeLake(builds, ok), func(d *Door) { d.SandboxErr = errors.New("install bubblewrap") }, "install bubblewrap"},
+		"sandbox refused": {fakeLake(builds, ok), func(d *Door) {
+			d.wrap = func(context.Context, sandbox.Policy, string, ...string) (*exec.Cmd, error) {
+				return nil, errors.New("install bubblewrap")
+			}
+		}, "install bubblewrap"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, pair := leanDoor(t, c.script, c.setup)
+			if r, err := d.quickLeanCheck(t.Context(), pair, source); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("%+v %v", r, err)
+			}
+		})
+	}
+	t.Run("missing lake", func(t *testing.T) {
+		d, pair := leanDoor(t, "", nil)
+		must(t, os.Remove(filepath.Join(pair.Dir, "elan", "bin", "lake")))
+		if r, err := d.quickLeanCheck(t.Context(), pair, source); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%+v %v", r, err)
+		}
+	})
+}
+
+// Past the deadline the check is a machine problem, and what it started stops.
+func TestLeanDeadlineEndsTheProcessTree(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	d, pair := leanDoor(t, fakeLake("sleep 60 & echo $! > "+shq(pidFile)+"; wait", ""), func(d *Door) { d.LeanTimeout = 2 * time.Second })
+	if r, err := d.quickLeanCheck(t.Context(), pair, source); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	b, err := os.ReadFile(pidFile)
+	must(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	must(t, err)
+	for until := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(until) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatal("a process the file started outlived the check")
+		}
+	}
+}
+
+// Nothing the build leaves but a regular compiled file reaches the report.
+func TestLeanReportIgnoresWhatTheBuildPlanted(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret")
+	must(t, os.WriteFile(secret, []byte("compiled\n"), 0o600))
+	for name, build := range map[string]string{
+		"link out":    "ln -s " + shq(secret) + " " + leanOlean,
+		"link inside": "echo compiled > other; ln -s ../../../../other " + leanOlean,
+		"folder link": "rm -r .lake/build/lib/lean; ln -s " + shq(filepath.Dir(secret)) + " .lake/build/lib/lean; cp " + shq(secret) + " " + shq(filepath.Join(filepath.Dir(secret), "Check.olean")),
+		"root link":   `w=$PWD; o=` + shq(filepath.Dir(secret)) + `; mkdir -p "$o/.lake/build/lib/lean"; cp ` + shq(secret) + ` "$o/` + leanOlean + `"; cd /; rm -r "$w"; ln -s "$o" "$w"`,
+		"pipe":        "mkfifo " + leanOlean,
+		"folder":      "mkdir " + leanOlean,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, pair := leanDoor(t, fakeLake(build, declares(`[]`)), nil)
+			if r, err := d.quickLeanCheck(t.Context(), pair, source); err == nil {
+				t.Fatalf("a planted %s was reported on: %+v", name, r)
+			}
+		})
+	}
+	t.Run("files", func(t *testing.T) {
+		d, pair := leanDoor(t, fakeLake(builds+"; echo forged > Report.lean; echo forged > lakefile.toml; echo forged > .lake/build/lib/lean/Lean.olean",
+			"grep -q collectAxioms Report.lean || exit 1; grep -q forged lakefile.toml && exit 1; [ -e .lake/build/lib/lean/Lean.olean ] && exit 1\n"+declares(`[]`)), nil)
+		if r, err := d.quickLeanCheck(t.Context(), pair, source); err != nil || !r.Accepted {
+			t.Fatalf("%+v %v", r, err)
+		}
+	})
+}
+
+func TestLeanStepsAreIsolated(t *testing.T) {
+	t.Setenv("LYK_TOKEN", "person")
+	seen, s := t.TempDir(), &sandboxed{}
+	note := func(step string) string { return "env > " + shq(filepath.Join(seen, step)) + "; " }
+	d, pair := leanDoor(t, fakeLake(note("build")+builds, note("report")+declares(`[]`)), func(d *Door) {
+		d.wrap = stubSandbox(s)
+		d.Guest = true
+		d.ServiceEnv = []string{"SERVICE_URL=http://127.0.0.1:1"}
+	})
+	_, err := d.quickLeanCheck(t.Context(), pair, source)
+	must(t, err)
+	_, policies := s.seen()
+	if len(policies) != 2 || policies[0].Write[0] == policies[1].Write[0] {
+		t.Fatalf("policies %+v", policies)
+	}
+	for i, step := range []string{"build", "report"} {
+		p := policies[i]
+		if !p.NoNetwork || len(p.Write) != 1 || !slices.Equal(p.Read, []string{pair.Dir}) || p.Home != d.policy.Home || !p.StrictRead || !slices.Equal(p.Hidden, d.policy.Hidden) {
+			t.Fatalf("%s policy %+v", step, p)
+		}
+		if want := append(slices.Clone(d.policy.RestrictedRoots), filepath.Dir(p.Write[0])); !slices.Equal(p.RestrictedRoots, want) {
+			t.Fatalf("%s restricted %q, want %q", step, p.RestrictedRoots, want)
+		}
+		b, err := os.ReadFile(filepath.Join(seen, step))
+		must(t, err)
+		env := strings.Split(string(b), "\n")
+		if strings.Contains(string(b), "LYK_") || strings.Contains(string(b), "SERVICE_URL") {
+			t.Errorf("%s environment %q", step, env)
+		}
+		for _, name := range []string{"HOME", "TMPDIR"} {
+			if !slices.Contains(env, name+"="+p.Write[0]) {
+				t.Errorf("%s has no %s of its own: %q", step, name, env)
+			}
+		}
+		if _, err := os.Stat(filepath.Dir(p.Write[0])); !os.IsNotExist(err) {
+			t.Errorf("the check left its folder: %v", err)
+		}
+	}
+}
+
+// The same policy in the machine's own sandbox: each step runs, and reaches
+// neither the other's folder nor the pair's files.
+func TestLeanStepsRunInTheRealSandbox(t *testing.T) {
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skip("no sandbox: ", err)
+	}
+	d, pair := leanDoor(t, fakeLake(
+		builds+`; echo x 2>/dev/null > ../planted && echo WROTE; echo x 2>/dev/null > "$ELAN_HOME/planted" && echo WROTE; echo done`,
+		`doc=denied; cat ../build/Check.lean >/dev/null 2>&1 && doc=read
+echo '{"axioms":[],"doc":"'$doc'","first":3,"last":5,"name":"adds"}'`), func(d *Door) { d.wrap = nil })
+	r, err := d.quickLeanCheck(t.Context(), pair, source)
+	must(t, err)
+	if !r.Accepted || !strings.Contains(r.Messages, "done") || strings.Contains(r.Messages, "WROTE") || r.Declarations[0].Doc != "denied" {
+		t.Fatalf("%+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(pair.Dir, "elan", "planted")); err == nil {
+		t.Fatal("a step wrote the pair")
+	}
+}

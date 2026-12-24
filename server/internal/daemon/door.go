@@ -84,6 +84,8 @@ type Door struct {
 	PrivateRoots []string
 	// ScriptTimeout is how long a script may run; 0 means agent.ScriptLimit.
 	ScriptTimeout time.Duration
+	// LeanTimeout is how long a quick Lean check may take; 0 means leanQuickLimit.
+	LeanTimeout time.Duration
 	// SandboxErr is why the machine's sandbox failed its check; while it is
 	// set, run_code and run_script run nothing.
 	SandboxErr error

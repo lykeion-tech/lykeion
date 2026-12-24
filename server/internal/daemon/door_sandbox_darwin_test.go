@@ -195,8 +195,6 @@ func TestALinkedRFolderWritesNothingOutside(t *testing.T) {
 	}
 }
 
-func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
 // The supervisor writes its exit marker from outside the sandbox, so code
 // may not put a link where it will write.
 func TestAScriptCannotPlantTheExitMarker(t *testing.T) {
