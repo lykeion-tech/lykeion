@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -42,11 +43,25 @@ const nameMax = 128
 const excerptMax = 600
 
 // fallbackMaxTools and fallbackMaxSkills bound how many candidate tools and
-// skills fallbackRoute returns when Jev is unavailable.
+// skills fallbackRoute returns when Jev is unavailable. When no tool shares a
+// word with the need, only fallbackUnmatchedTools are returned, so an agent
+// can still see which connectors it may call without reading every tool.
 const (
-	fallbackMaxTools  = 50
-	fallbackMaxSkills = 20
+	fallbackMaxTools       = 50
+	fallbackUnmatchedTools = 12
+	fallbackMaxSkills      = 20
 )
+
+// fallbackDescriptionMax bounds one fallback tool description, in bytes. Some
+// MCP servers describe a tool in tens of KB; the cut is marked with " …".
+const fallbackDescriptionMax = 480
+
+// fallbackPayloadMax bounds a fallback answer as the agent reads it, in bytes
+// of JSON without skill folders (the daemon strips folders before answering).
+const fallbackPayloadMax = 28 << 10
+
+// fallbackSectionMax bounds one shortened skill section, in bytes.
+const fallbackSectionMax = 300
 
 // ErrNoJev is routing asked where neither the person's key nor the plan gives Jev.
 var ErrNoJev = errors.New("Jev is unavailable: the study's owner has saved no TypeSafe key, and the workspace has no included Jev left to use")
@@ -331,6 +346,9 @@ func (c Candidates) AttachFolders(r *Result) error {
 			r.Skills[i].Sections = secs
 		}
 	}
+	if r.Fallback {
+		r.boundFallback()
+	}
 	return nil
 }
 
@@ -472,10 +490,18 @@ func fallbackRoute(need string, c Candidates) Result {
 		}
 		return cmp.Compare(a.index, b.index)
 	})
-	if len(tools) > fallbackMaxTools {
-		tools = tools[:fallbackMaxTools]
+	limit := fallbackMaxTools
+	if len(tools) > 0 && tools[0].score > 0 {
+		// Something matched: leave out the tools that share nothing with the need.
+		tools = slices.DeleteFunc(tools, func(st scoredTool) bool { return st.score == 0 })
+	} else {
+		limit = fallbackUnmatchedTools
+	}
+	if len(tools) > limit {
+		tools = tools[:limit]
 	}
 	for _, st := range tools {
+		st.tool.Description = cut(st.tool.Description, fallbackDescriptionMax)
 		res.Tools = append(res.Tools, st.tool)
 	}
 
@@ -537,4 +563,64 @@ func overlapScore(terms map[string]struct{}, primary, secondary string) int {
 		}
 	}
 	return score
+}
+
+// boundFallback keeps a fallback answer within fallbackPayloadMax, as the
+// agent reads it (skill folders excluded). It first shortens the longest
+// skill's sections, then drops the lowest-ranked tool, then the lowest-ranked
+// skill, and always keeps the top tool and the top skill.
+func (r *Result) boundFallback() {
+	for fallbackPayloadSize(*r) > fallbackPayloadMax {
+		if i := longestSkill(r.Skills); i >= 0 {
+			r.Skills[i].Sections = shortenSections(r.Skills[i].Sections)
+			continue
+		}
+		switch {
+		case len(r.Tools) > 1:
+			r.Tools = r.Tools[:len(r.Tools)-1]
+		case len(r.Skills) > 1:
+			r.Skills = r.Skills[:len(r.Skills)-1]
+		default:
+			return
+		}
+	}
+}
+
+// fallbackPayloadSize is the JSON size of r as find_tools returns it to the agent.
+func fallbackPayloadSize(r Result) int {
+	r.Skills = slices.Clone(r.Skills)
+	for i := range r.Skills {
+		r.Skills[i].Folder = nil
+	}
+	b, _ := json.Marshal(r)
+	return len(b)
+}
+
+const shortenedNote = " (shortened)"
+
+// longestSkill is the skill with the most section text, if one is longer than
+// a shortened skill would be; -1 when every skill is already short.
+func longestSkill(skills []RoutedSkill) int {
+	best, size := -1, fallbackSectionMax+len(" …")+len(shortenedNote)
+	for i, s := range skills {
+		n := 0
+		for _, sec := range s.Sections {
+			n += len(sec.Heading) + len(sec.Text)
+		}
+		if n > size {
+			best, size = i, n
+		}
+	}
+	return best
+}
+
+func shortenSections(secs []science.Section) []science.Section {
+	var b strings.Builder
+	for _, sec := range secs {
+		if sec.Heading != "" {
+			b.WriteString(sec.Heading + ": ")
+		}
+		b.WriteString(sec.Text + " ")
+	}
+	return []science.Section{{Text: cut(strings.TrimSpace(b.String()), fallbackSectionMax) + shortenedNote}}
 }
