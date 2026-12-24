@@ -27,7 +27,7 @@ let role = 'owner';
 let google = true;
 let state: Record<string, unknown>[] = [];
 let servers: Record<string, unknown>[] = [];
-let refuse: { status: number; code: string } | null = null;
+let refuse: { status: number; code: string; field?: string } | null = null;
 let serverDeletes = false;
 let authorize = 'https://vendor.example/authorize?x=1';
 async function settle() {
@@ -72,6 +72,7 @@ beforeEach(async () => {
         'refused',
         {
           code: refuse.code,
+          ...(refuse.field ? { field: refuse.field } : {}),
         },
       );
     return undefined;
@@ -553,4 +554,98 @@ it('omits already-connected Google apps and hides the prompt for non-Google plug
 
   const { root: notionRoot } = await mount('notion', '?connected=1');
   expect(textOf(notionRoot)).not.toContain('Connect other Google apps:');
+});
+const submit = async (root: Node) => {
+  const form = all(root).find((n) => n.tag === 'form')!;
+  (form.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+  await settle();
+};
+const alerts = (root: Node) =>
+  all(root)
+    .filter((n) => n.props.role === 'alert')
+    .map((n) => textOf(n).trim());
+
+it.each([
+  ['zotero', ['Zotero API key', 'Library ID']],
+  ['mendeley', ['Client ID', 'Client secret', 'Refresh token']],
+])('keeps Save disabled on %s until every required field is filled', async (slug, labels) => {
+  const { root } = await mount(slug);
+  expect(button(root, 'Save')!.props.disabled).toBe(true);
+  for (const label of labels.slice(0, -1)) {
+    await type(byLabel(root, label), 'v-' + label.length);
+    expect(button(root, 'Save')!.props.disabled).toBe(true);
+  }
+  // Whitespace is not a value.
+  await type(byLabel(root, labels[labels.length - 1]), '   ');
+  expect(button(root, 'Save')!.props.disabled).toBe(true);
+  await type(byLabel(root, labels[labels.length - 1]), 'last');
+  expect(button(root, 'Save')!.props.disabled).toBe(false);
+  // Emptying a required field again disables Save.
+  await type(byLabel(root, labels[0]), '');
+  expect(button(root, 'Save')!.props.disabled).toBe(true);
+});
+
+it('still lets a connected plugin replace one saved field at a time', async () => {
+  state = [
+    {
+      slug: 'mendeley',
+      status: 'connected',
+      revision: 3,
+      auth_kind: 'local',
+      saved_fields: ['clientId', 'clientSecret', 'refreshToken'],
+    },
+  ];
+  const { root } = await mount('mendeley');
+  expect(button(root, 'Save')!.props.disabled).toBe(true);
+  await type(byLabel(root, 'Client secret'), 'new-secret');
+  expect(button(root, 'Save')!.props.disabled).toBe(false);
+  await submit(root);
+  expect(writes()).toEqual([
+    [
+      'PUT',
+      '/api/plugins/mendeley/credentials',
+      { expected_revision: 3, fields: { clientSecret: 'new-secret' } },
+      undefined,
+      { workspace: 'w' },
+    ],
+  ]);
+});
+
+it('names the missing field beside Save when the server refuses with missing_field', async () => {
+  const { root } = await mount('zotero');
+  refuse = { status: 400, code: 'missing_field', field: 'apiKey' };
+  await type(byLabel(root, 'Zotero API key'), 'k');
+  await type(byLabel(root, 'Library ID'), '1');
+  await submit(root);
+  expect(alerts(root)).toEqual(['Enter a value for Zotero API key.']);
+  // The alert sits inside the credentials form, next to Save, not at the top of the page.
+  const form = all(root).find((n) => n.tag === 'form')!;
+  expect(all(form).some((n) => n.props.role === 'alert')).toBe(true);
+  expect(notify).not.toHaveBeenCalled();
+  expect(byLabel(root, 'Zotero API key')!.props.value).toBe('k');
+});
+
+it.each([undefined, 'somethingElse'])(
+  'asks for every required field beside Save when missing_field names no known field: %s',
+  async (field) => {
+    const { root } = await mount('mendeley');
+    refuse = { status: 400, code: 'missing_field', field };
+    await type(byLabel(root, 'Client ID'), 'id');
+    await type(byLabel(root, 'Client secret'), 'secret');
+    await type(byLabel(root, 'Refresh token'), 'refresh');
+    await submit(root);
+    expect(alerts(root)).toEqual(['Enter a value for each required field.']);
+    expect(notify).not.toHaveBeenCalled();
+  },
+);
+
+it('shows another refused save beside Save', async () => {
+  state = [
+    { slug: 'wandb', status: 'connected', revision: 2, auth_kind: 'key', saved_fields: ['apiKey'] },
+  ];
+  const { root } = await mount('wandb');
+  refuse = { status: 409, code: 'stale_revision' };
+  await type(byLabel(root, 'API key'), 'k');
+  await submit(root);
+  expect(alerts(root)).toEqual(['This plugin changed. Reload and try again.']);
 });

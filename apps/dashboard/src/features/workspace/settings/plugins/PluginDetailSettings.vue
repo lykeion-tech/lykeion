@@ -15,6 +15,7 @@ import {
   isGoogleApp,
   isManager,
   messageFor,
+  missingFieldText,
   tenantHint,
   otherUnconnectedGoogleApps,
   pluginPath,
@@ -86,6 +87,13 @@ const filled = computed(() =>
   Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim() !== '')),
 );
 const tenantOk = computed(() => !needsTenant.value || validTenant(tenant.value));
+// A required field must be typed now, or already saved: on first connect nothing is saved, so every
+// required field is needed, while a connected plugin keeps a saved field that is left blank.
+const missingRequired = computed(() =>
+  keyed.value.some(
+    (f) => !f.optional && !saved.value.has(f.id) && (fields[f.id] ?? '').trim() === '',
+  ),
+);
 const noToken = computed(
   () =>
     status.value === 'not_connected' &&
@@ -141,9 +149,15 @@ const tenantError = computed(() =>
 const shownError = computed(() => error.value || tenantError.value || returned.value);
 
 const fail = (e: unknown) => {
-  error.value = app.value
-    ? messageFor(app.value, errorCode(e), e instanceof ApiError ? e.status : 0)
-    : '';
+  if (!app.value) {
+    error.value = '';
+    return;
+  }
+  const code = errorCode(e);
+  error.value =
+    code === 'missing_field'
+      ? missingFieldText(keyed.value, e instanceof ApiError ? e.body.field : undefined)
+      : messageFor(app.value, code, e instanceof ApiError ? e.status : 0);
 };
 const isHttps = (url: string) => {
   try {
@@ -275,7 +289,9 @@ const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\
     <p v-if="status === 'needs_reconnect'" class="band" role="status">
       {{ app.name }} stopped accepting Lykeion's sign-in. Reconnect to resume.
     </p>
-    <p v-if="shownError" class="inline-error" role="alert">{{ shownError }}</p>
+    <p v-if="shownError && !(credentials && manager)" class="inline-error" role="alert">
+      {{ shownError }}
+    </p>
     <p v-if="googleBlocked" class="note">This server has no Google sign-in app configured.</p>
     <div v-if="nextGoogleApps.length" class="next-google" role="status">
       <span>Connect other Google apps:</span>
@@ -362,6 +378,7 @@ const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\
               @input="fields[f.id] = ($event.target as HTMLInputElement).value"
             />
           </div>
+          <p v-if="shownError" class="inline-error" role="alert">{{ shownError }}</p>
           <div class="app-row">
             <span class="name" />
             <button v-if="noToken" type="button" class="button" :disabled="busy" @click="save">
@@ -370,7 +387,7 @@ const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\
             <button
               class="button primary"
               type="submit"
-              :disabled="busy || Object.keys(filled).length === 0"
+              :disabled="busy || missingRequired || Object.keys(filled).length === 0"
             >
               Save
             </button>
