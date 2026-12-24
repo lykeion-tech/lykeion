@@ -70,6 +70,7 @@ type reviewing struct {
 	comments []string               // the researchers' comments on the study, oldest first
 	declined map[string]string      // missed papers the Team declined this round, by normalised id, with its reason
 	sources  map[string][]db.Record // the calls holding each source Validation's claims cite
+	observed []string               // evidence references of this round's latest observation record
 }
 
 // reviewColumn reviews the study's current column item by item, writes the
@@ -160,6 +161,7 @@ func (e *Engine) readReviewInputs(ctx context.Context, ws uuid.UUID, c db.Card, 
 			rv.comments = append(rv.comments, strings.ReplaceAll(cm.Body, "\n", " "))
 		}
 		var declared *db.Record
+		var observedRound int32
 		var withdrawn []db.Record
 		for _, r := range recs {
 			col, item := review.ColumnOf(r.Kind)
@@ -181,6 +183,13 @@ func (e *Engine) readReviewInputs(ctx context.Context, ws uuid.UUID, c db.Card, 
 						rv.declined = map[string]string{}
 					}
 					rv.declined[handin.NormID(d.Item)] = d.Reason
+				}
+			case r.Kind == handin.KindObservation:
+				// A redo that cites no evidence keeps the last attempt's observations.
+				if c.BoardColumn == board.Experimentation && r.BoardColumn == c.BoardColumn && r.Round <= c.Round &&
+					(observedRound == 0 || r.Round >= observedRound) {
+					observedRound = r.Round
+					rv.observed = records.Body[handin.ObservationBody](r).Refs
 				}
 			case r.Kind == "output":
 				rv.work = append(rv.work, r)
@@ -787,7 +796,8 @@ func (e *Engine) prepareReview(ctx context.Context, ws uuid.UUID, in scoring, rv
 		})
 		return func(a review.Asker) (review.Result, error) {
 			return review.Experimentation(ctx, a, review.ExperimentationInput{Declared: rv.items, Saved: rv.saved,
-				Values: values, Carried: rv.carried, Attempt: in.attempt})
+				Values: values, Carried: rv.carried, Attempt: in.attempt,
+				Observations: rv.observed})
 		}, nil
 	case board.Validation:
 		texts, err := e.sourceTexts(ctx, rv.sources)

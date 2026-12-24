@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,5 +141,27 @@ func TestDescribedWithoutAnAnswerIsAnError(t *testing.T) {
 		Values: []ValueCheck{{Record: "r1", Value: "1", Found: true, Sentence: "n was 1"}}})
 	if err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+func TestObservationsStandWithoutValuesOrOutputs(t *testing.T) {
+	asker := &fakeAsker{}
+	r, err := Experimentation(context.Background(), asker, ExperimentationInput{Observations: []string{"call:c1", "run:x2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Items) != 1 || r.Items[0].Kind != KindObservation || r.Items[0].Status != Pass {
+		t.Fatalf("observations: %+v", r.Items)
+	}
+	if !strings.Contains(r.Items[0].Label, "not reproducible values") || !strings.Contains(r.Items[0].Checks[0].Detail, "call:c1, run:x2") {
+		t.Errorf("observation item: %+v", r.Items[0])
+	}
+	if r.NeedsJudgment || Decide(r, 0) != DecidePass {
+		t.Errorf("observations should pass without judgment: %+v", r)
+	}
+	// Without observations an empty Experimentation review still has nothing standing.
+	r, err = Experimentation(context.Background(), asker, ExperimentationInput{})
+	if err != nil || len(r.Items) != 0 || Decide(r, 0) != DecideRedo {
+		t.Errorf("empty: %+v, %v", r, err)
 	}
 }

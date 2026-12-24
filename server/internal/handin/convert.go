@@ -240,8 +240,32 @@ func (c *converter) resolveCite(id string) ([]string, bool) {
 }
 
 func (c *converter) experimentation(h HandIn) {
+	// Evidence cites recorded connector calls and code runs. It lets a
+	// read-only check finish without a saved output or value, unless a
+	// standing hypothesis declares a measure, which needs recorded values.
+	var refs []string
+	for i, ref := range h.Evidence {
+		ok, why := c.ev.Observation(ref)
+		if why != "" {
+			c.problem("evidence %d: %s", i+1, why)
+			continue
+		}
+		if !slices.Contains(refs, ok) {
+			refs = append(refs, ok)
+		}
+	}
+	if len(refs) > 0 {
+		c.recs = append(c.recs, NewRecord{Kind: KindObservation, Body: ObservationBody{Refs: refs}})
+	}
 	if len(h.Values) == 0 && len(h.Outputs) == 0 {
-		c.problem("a done Experimentation hand-in needs at least one value or output")
+		switch {
+		case len(refs) == 0 && len(h.Evidence) == 0:
+			c.problem("a done Experimentation hand-in needs at least one value or output, or, for a read-only check when no standing hypothesis declares a measure, evidence citing a recorded connector call or code run")
+		case len(refs) == 0:
+			// each bad reference is already reported
+		case c.ev.MeasuredStanding():
+			c.problem("a standing hypothesis declares a measure: a done Experimentation hand-in needs at least one value or output from a saved output or script run; evidence alone is an observation, not a measurement")
+		}
 	}
 	for i, o := range h.Outputs {
 		if c.ev.Saved(o) || slices.ContainsFunc(h.Values, func(v Value) bool { return v.hasBinding() && v.File == o }) {

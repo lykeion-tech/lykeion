@@ -97,6 +97,7 @@ var schemas = map[Kind]string{
 			"file", str(), "run", desc(nullStr(), "Exact run:KEY of the script that produced this value in a saved output, or null when the file is already a run:KEY or no script produced it."),
 			"field", desc(nullStr(), "JSON Pointer to the number in the named saved JSON file. Set it together with measure, or leave both null for an unbound value such as a standard error or a label."),
 			"measure", desc(nullStr(), "ID from an accepted hypothesis for this measurement. Set it together with field, or leave both null for an unbound value."))),
+		"evidence", desc(list(str()), "The reference a connector call returned at the top of its answer, or the execution reference a run_code or run_script run returned, from Experimentation, for each recorded call or run a read-only check rests on, exactly as returned. An empty list when the results are handed in as outputs and values."),
 		"replies", list(reply())),
 	Auditor: build(
 		"concerns", list(object("item", str(), "concern", str())),
