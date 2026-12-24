@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -278,7 +279,7 @@ func Register(ctx context.Context, hc *http.Client, d Discovery, redirectURI str
 		return c, err
 	}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
-		return c, fmt.Errorf("registration: status %d", res.StatusCode)
+		return c, fmt.Errorf("registration: status %d%s", res.StatusCode, registrationDetail(raw))
 	}
 	if err := json.Unmarshal(raw, &c); err != nil || c.ID == "" {
 		return Client{}, errors.New("registration returned no client_id")
@@ -458,4 +459,59 @@ func Revoke(ctx context.Context, hc *http.Client, endpoint string, c Client, tok
 		return fmt.Errorf("revocation: status %d", res.StatusCode)
 	}
 	return nil
+}
+
+const registrationDetailLimit = 200
+
+// secretLike matches runs that may be tokens: long opaque strings with a digit (JWTs, keys). Short words and
+// snake_case error codes such as registration_not_supported carry no digit, so they stay readable.
+var secretLike = regexp.MustCompile(`[A-Za-z0-9_\-.]*[0-9][A-Za-z0-9_\-.]*`)
+
+const secretLikeMin = 20
+
+// registrationDetail summarises a refused dynamic client registration response for logs: the RFC 7591
+// "error" code and "error_description" when the body is JSON, otherwise a short snippet of the body.
+// The result is scrubbed of token-shaped strings, stripped of control characters and capped, and starts
+// with ": " when it is not empty. It never changes which error the caller maps the failure to.
+func registrationDetail(raw []byte) string {
+	var body struct {
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+	}
+	var detail string
+	if err := json.Unmarshal(raw, &body); err == nil && (body.Error != "" || body.Description != "") {
+		detail = strings.TrimSpace(body.Error)
+		if d := strings.TrimSpace(body.Description); d != "" {
+			if detail != "" {
+				detail += ": "
+			}
+			detail += d
+		}
+	} else if err != nil {
+		detail = string(raw)
+	}
+	detail = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, detail)
+	detail = secretLike.ReplaceAllStringFunc(detail, func(s string) string {
+		if len(s) >= secretLikeMin {
+			return "[redacted]"
+		}
+		return s
+	})
+	detail = strings.Join(strings.Fields(detail), " ")
+	if len(detail) > registrationDetailLimit {
+		cut := registrationDetailLimit
+		for cut > 0 && !utf8.RuneStart(detail[cut]) {
+			cut--
+		}
+		detail = detail[:cut] + "…"
+	}
+	if detail == "" {
+		return ""
+	}
+	return ": " + detail
 }

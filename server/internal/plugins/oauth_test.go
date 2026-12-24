@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -494,5 +495,85 @@ func TestDiscoverWithoutChallengeOrMetadataIsNotOAuth(t *testing.T) {
 	}
 	if len(*hits) != 2 {
 		t.Fatalf("hits %v", *hits)
+	}
+}
+
+func TestRegisterKeepsScrubbedProviderErrorDetail(t *testing.T) {
+	long := strings.Repeat("ab1", 200)
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   string
+		absent []string
+		maxLen int
+	}{
+		{
+			name:   "403 registration_not_supported",
+			status: 403,
+			body:   `{"error":"registration_not_supported","error_description":"Dynamic client registration is not enabled for this client."}`,
+			want:   "registration: status 403: registration_not_supported: Dynamic client registration is not enabled for this client.",
+		},
+		{
+			name:   "echoed token in the description is redacted",
+			status: 400,
+			body:   `{"error":"invalid_client_metadata","error_description":"bad secret s3cr3tT0kenValue0123456789abcdef for eyJhbGciOi.JIUzI1NiJ9.payload99"}`,
+			want:   "registration: status 400: invalid_client_metadata: bad secret [redacted] for [redacted]",
+			absent: []string{"s3cr3tT0kenValue0123456789abcdef", "payload99"},
+		},
+		{
+			name:   "non-JSON body keeps a snippet without control characters",
+			status: 502,
+			body:   "<html>\n\x00Bad gateway\t</html>",
+			want:   "registration: status 502: <html> Bad gateway </html>",
+		},
+		{
+			name:   "oversized JSON body is capped",
+			status: 500,
+			body:   `{"error":"server_error","error_description":"` + strings.Repeat("why not ", 400) + `"}`,
+			want:   "registration: status 500: server_error: why not",
+			maxLen: len("registration: status 500: ") + registrationDetailLimit + len("…"),
+		},
+		{
+			name:   "oversized non-JSON body is capped and scrubbed",
+			status: 503,
+			body:   long + " " + long,
+			want:   "registration: status 503: [redacted] [redacted]",
+			absent: []string{long},
+			maxLen: len("registration: status 503: ") + registrationDetailLimit + len("…"),
+		},
+		{
+			name:   "empty body keeps the plain status",
+			status: 401,
+			body:   "",
+			want:   "registration: status 401",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			d := Discovery{RegistrationEndpoint: srv.URL + "/register", AuthMethods: []string{"none"}}
+			_, err := Register(context.Background(), srv.Client(), d, "https://app.example/api/plugins/oauth/callback")
+			if err == nil {
+				t.Fatal("registration accepted")
+			}
+			if errors.Is(err, ErrRegistrationUnsupported) {
+				t.Fatalf("a refused registration must not become ErrRegistrationUnsupported: %v", err)
+			}
+			if !strings.HasPrefix(err.Error(), tc.want) {
+				t.Fatalf("got %q, want prefix %q", err, tc.want)
+			}
+			for _, a := range tc.absent {
+				if strings.Contains(err.Error(), a) {
+					t.Fatalf("error leaks %q: %v", a, err)
+				}
+			}
+			if tc.maxLen > 0 && len(err.Error()) > tc.maxLen {
+				t.Fatalf("error is %d bytes, cap %d", len(err.Error()), tc.maxLen)
+			}
+		})
 	}
 }

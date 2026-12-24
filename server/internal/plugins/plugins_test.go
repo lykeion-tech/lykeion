@@ -19,12 +19,12 @@ func TestAppsLoadInCatalogOrder(t *testing.T) {
 	for _, a := range apps {
 		kinds[a.Connection.Kind]++
 	}
-	want := map[string]int{"oauth": 7, "key": 2, "local": 3, "cli-guided": 1, "native": 2}
+	want := map[string]int{"oauth": 6, "key": 2, "local": 3, "cli-guided": 2, "native": 2}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("kinds %v, want %v", kinds, want)
 	}
 	managed, _ := Managed()
-	if len(managed) != 12 {
+	if len(managed) != 11 {
 		t.Fatalf("managed apps: %d", len(managed))
 	}
 }

@@ -134,6 +134,8 @@ export function messageFor(app: App, code: string, status = 0) {
       return 'The sign-in expired or was started by someone else. Try again.';
     case 'denied':
       return 'Access was not granted.';
+    case 'registration_failed':
+      return `${app.name} did not accept Lykeion as a client.`;
     case 'token_exchange_failed':
       return `${app.name} did not complete the sign-in. Try again.`;
     case 'name_conflict':
