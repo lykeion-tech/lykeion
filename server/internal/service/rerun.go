@@ -20,8 +20,8 @@ import (
 // EnqueueRerun queues the job that replays a study's Experimentation round
 // for its Validation round. It runs no agent CLI, so it names no harness and
 // no agent; it runs where the study's runs run.
-func (s *AgentRuns) EnqueueRerun(ctx context.Context, tx *store.Tx, owner, card uuid.UUID, round int32, requiresOutputAttestation bool) (db.AgentRun, error) {
-	return s.Enqueue(ctx, tx, owner, NewAgentRun{Card: card, Column: board.Validation, Round: round, Role: "rerun", kind: "rerun", RequiresOutputAttestation: requiresOutputAttestation})
+func (s *AgentRuns) EnqueueRerun(ctx context.Context, tx *store.Tx, owner, card uuid.UUID, round int32, requiresOutputAttestation, requiresLeanCheck bool) (db.AgentRun, error) {
+	return s.Enqueue(ctx, tx, owner, NewAgentRun{Card: card, Column: board.Validation, Round: round, Role: "rerun", kind: "rerun", RequiresOutputAttestation: requiresOutputAttestation, RequiresLeanCheck: requiresLeanCheck})
 }
 
 // OnRerun is OnAttempt for a rerun; any other run is not found.

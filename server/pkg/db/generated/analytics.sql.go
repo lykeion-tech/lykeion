@@ -62,7 +62,7 @@ func (q *Queries) AnalyticsEvents(ctx context.Context, arg AnalyticsEventsParams
 }
 
 const analyticsRuns = `-- name: AnalyticsRuns :many
-SELECT r.id, r.workspace_id, r.card_id, r.responsible_user_id, r.board_column, r.round, r.role, r.harness, r.prompt, r.skill, r.status, r.queue_reason, r.runtime_id, r.prepare_lease_expires_at, r.dispatched_at, r.started_at, r.completed_at, r.attempt, r.max_attempts, r.session_id, r.continuity_scope, r.profile_mode, r.policy_digest, r.model, r.error, r.failure_reason, r.cost_usd, r.late_usage_at, r.created_at, r.handoff_note, r.input_lease_expires_at, r.input_fetch_expires_at, r.input_fetch_id, r.input_outcomes, r.addon_hash, r.addon_mcp, r.kind, r.requester_id, r.requested_model, r.agent_id, r.assignment, r.cancel_reason, r.machine_name, r.machine_owner_id, r.coresearch_chat_id, r.coresearch_build_id, r.retry_after, r.infra_failures, r.attachment_snapshot, r.lab_chat_id, r.lab_purpose, r.pinned_runtime_id, r.first_started_at, r.legacy_unverified_started, r.requires_output_attestation, COALESCE(a.name, '')::text AS agent_name
+SELECT r.id, r.workspace_id, r.card_id, r.responsible_user_id, r.board_column, r.round, r.role, r.harness, r.prompt, r.skill, r.status, r.queue_reason, r.runtime_id, r.prepare_lease_expires_at, r.dispatched_at, r.started_at, r.completed_at, r.attempt, r.max_attempts, r.session_id, r.continuity_scope, r.profile_mode, r.policy_digest, r.model, r.error, r.failure_reason, r.cost_usd, r.late_usage_at, r.created_at, r.handoff_note, r.input_lease_expires_at, r.input_fetch_expires_at, r.input_fetch_id, r.input_outcomes, r.addon_hash, r.addon_mcp, r.kind, r.requester_id, r.requested_model, r.agent_id, r.assignment, r.cancel_reason, r.machine_name, r.machine_owner_id, r.coresearch_chat_id, r.coresearch_build_id, r.retry_after, r.infra_failures, r.attachment_snapshot, r.lab_chat_id, r.lab_purpose, r.pinned_runtime_id, r.first_started_at, r.legacy_unverified_started, r.requires_output_attestation, r.requires_lean_check, COALESCE(a.name, '')::text AS agent_name
 FROM agent_run r
 JOIN card c ON c.id = r.card_id AND c.workspace_id = r.workspace_id
 LEFT JOIN agent a ON a.id = r.agent_id AND a.workspace_id = r.workspace_id
@@ -135,6 +135,7 @@ type AnalyticsRunsRow struct {
 	FirstStartedAt            *time.Time      `json:"first_started_at"`
 	LegacyUnverifiedStarted   bool            `json:"legacy_unverified_started"`
 	RequiresOutputAttestation bool            `json:"requires_output_attestation"`
+	RequiresLeanCheck         bool            `json:"requires_lean_check"`
 	AgentName                 string          `json:"agent_name"`
 }
 
@@ -203,6 +204,7 @@ func (q *Queries) AnalyticsRuns(ctx context.Context, arg AnalyticsRunsParams) ([
 			&i.FirstStartedAt,
 			&i.LegacyUnverifiedStarted,
 			&i.RequiresOutputAttestation,
+			&i.RequiresLeanCheck,
 			&i.AgentName,
 		); err != nil {
 			return nil, err

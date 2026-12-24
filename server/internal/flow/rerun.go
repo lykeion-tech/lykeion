@@ -187,7 +187,7 @@ func (e *Engine) startRerun(ctx context.Context, tx *store.Tx, c db.Card) error 
 		if err != nil {
 			return err
 		}
-		run, err := e.AgentRuns.EnqueueRerun(ctx, tx, c.OwnerID, c.ID, c.Round, requiresOutputAttestation)
+		run, err := e.AgentRuns.EnqueueRerun(ctx, tx, c.OwnerID, c.ID, c.Round, requiresOutputAttestation, false)
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"lykeion/server/internal/sources"
 	"lykeion/server/internal/store"
+	"lykeion/server/internal/testutil"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -426,5 +428,112 @@ func TestAWithdrawalNamesAnItemOrAReportedValue(t *testing.T) {
 	}
 	if c, _ := post("arxiv:2106.01234"); c != 400 {
 		t.Fatalf("withdrawing what is no key: %d", c)
+	}
+}
+
+const leanCommit = "0123456789abcdef0123456789abcdef01234567"
+
+func newExperimentationLab(t *testing.T) *teamLab {
+	t.Helper()
+	return newTeamLabWith(t, testutil.PackOpts{Name: "exp", Stage: "experimentation", Members: 2})
+}
+
+func leanCheck() map[string]any {
+	return map[string]any{"tool": "check_lean", "language": "lean", "path": "outputs/proof.lean", "script": "theorem a : True := trivial\n",
+		"output": "Lean check: accepted\n", "exit_status": 0, "packages": "# lean base\nleanprover/lean4:v4.35.0\n",
+		"lean_version": "leanprover/lean4:v4.35.0", "mathlib_commit": leanCommit,
+		"declarations": []map[string]any{{"name": "a", "doc": "A fact.", "source": "theorem a : True := trivial", "sorry": false, "axioms": []string{"propext"}}}}
+}
+
+func TestALeanCheckIsRecorded(t *testing.T) {
+	l := newExperimentationLab(t)
+	leader := l.claim(t)
+	in := leanCheck()
+	var out struct{ Key string }
+	if c := l.s.call(t, "POST", "/api/role/runs", leader.callToken, "", in, &out); c != 201 || out.Key != "x1" {
+		t.Fatalf("check %d %+v", c, out)
+	}
+	_, body := l.runRecord(t, leader.token, "x1")
+	for _, f := range []string{"tool", "language", "path", "script", "output", "lean_version", "mathlib_commit"} {
+		if body[f] != in[f] {
+			t.Errorf("%s = %v, want %v", f, body[f], in[f])
+		}
+	}
+	if body["script_sha256"] != hexSHA(in["script"].(string)) || body["exit_status"] != 0.0 {
+		t.Errorf("body %+v", body)
+	}
+	want, _ := json.Marshal(in["declarations"])
+	if got, _ := json.Marshal(body["declarations"]); string(got) != string(want) {
+		t.Errorf("declarations %s, want %s", got, want)
+	}
+
+	// A rejected check keeps what the file states, whatever it rests on.
+	in["output"], in["error"], in["exit_status"] = "Lean check: rejected\n", "a is unfinished", 1
+	in["declarations"] = []map[string]any{{"name": "a", "source": "theorem a : False := sorry", "sorry": true, "axioms": []string{"sorryAx"}}}
+	if c := l.s.call(t, "POST", "/api/role/runs", leader.callToken, "", in, &out); c != 201 {
+		t.Fatalf("rejected check %d", c)
+	}
+	if _, body := l.runRecord(t, leader.token, out.Key); body["exit_status"] != 1.0 || body["error"] != "a is unfinished" || len(body["declarations"].([]any)) != 1 {
+		t.Errorf("rejected body %+v", body)
+	}
+	// A file that did not build states nothing.
+	in["declarations"] = nil
+	if c := l.s.call(t, "POST", "/api/role/runs", leader.callToken, "", in, &out); c != 201 {
+		t.Fatalf("failed build %d", c)
+	}
+	if _, body := l.runRecord(t, leader.token, out.Key); body["declarations"] == nil {
+		t.Error("declarations are null, want an empty list")
+	}
+}
+
+func TestALeanCheckIsValidated(t *testing.T) {
+	l := newExperimentationLab(t)
+	leader := l.claim(t)
+	decl := func(sorry bool, source string, axioms ...string) map[string]any {
+		return map[string]any{"name": "a", "source": source, "sorry": sorry, "axioms": axioms}
+	}
+	many := make([]map[string]any, 1001)
+	for i := range many {
+		many[i] = decl(false, "")
+	}
+	for name, change := range map[string]map[string]any{
+		"another language":       {"language": "python"},
+		"lean as a script":       {"tool": "run_script"},
+		"short commit":           {"mathlib_commit": leanCommit[1:]},
+		"uppercase commit":       {"mathlib_commit": strings.ToUpper(leanCommit)},
+		"no commit":              {"mathlib_commit": ""},
+		"bare version":           {"lean_version": "v4.35.0"},
+		"another toolchain":      {"lean_version": "evil/lean4:v4.35.0"},
+		"version with a newline": {"lean_version": "leanprover/lean4:v4.35.0\n"},
+		"accepted, other output": {"output": "Lean check: accepted"},
+		"accepted says rejected": {"output": "Lean check: rejected\n"},
+		"rejected says accepted": {"exit_status": 1},
+		"timed out":              {"exit_status": -1, "output": "Lean check: rejected\n"},
+		"other exit status":      {"exit_status": 2, "output": "Lean check: rejected\n"},
+		"too many declarations":  {"declarations": many},
+		"declarations too large": {"declarations": []any{decl(false, strings.Repeat("a", 1<<20))}},
+		"accepts nothing":        {"declarations": []any{}},
+		"accepts a sorry":        {"declarations": []any{decl(true, "")}},
+		"accepts an axiom":       {"declarations": []any{decl(false, "", "propext", "cheat")}},
+		"not a Lean file":        {"path": "a.py"},
+		"no path":                {"path": ""},
+		"path outside":           {"path": "../a.lean"},
+		"absolute path":          {"path": "/a.lean"},
+		"long script":            {"script": strings.Repeat("a", 256<<10+1)},
+		"output hashes":          {"output_hashes": map[string]string{"outputs/m.json": hexSHA("1")}},
+	} {
+		in := leanCheck()
+		maps.Copy(in, change)
+		if c := l.s.call(t, "POST", "/api/role/runs", leader.callToken, "", in, nil); c != 400 {
+			t.Errorf("%s: %d, want 400", name, c)
+		}
+	}
+	if n := l.kinds(t, "run"); n != 0 {
+		t.Errorf("%d invalid checks were recorded", n)
+	}
+
+	g := newTeamLabWith(t, testutil.PackOpts{Name: "gr", Stage: "grounding", Members: 1})
+	if c := g.s.call(t, "POST", "/api/role/runs", g.claim(t).callToken, "", leanCheck(), nil); c != 400 {
+		t.Errorf("a check from Grounding: %d, want 400", c)
 	}
 }

@@ -190,6 +190,7 @@ func (h *H) daemonClaim(w http.ResponseWriter, r *http.Request) {
 	got, err := h.AgentRuns.Claim(r.Context(), user(r), in.Runtimes, in.Slots, service.ClaimOptions{
 		GuestIsolation: in.GuestIsolation, CoresearchOnly: in.CoresearchOnly,
 		OutputAttestation: r.URL.Query().Get("output_attestation"),
+		LeanCheck:         r.URL.Query().Get("lean_check"),
 	})
 	if err != nil {
 		agentRunFail(w, r, err)
