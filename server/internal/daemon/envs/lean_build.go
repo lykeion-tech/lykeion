@@ -140,7 +140,16 @@ func (b *Bases) buildLean(ctx context.Context, dir, toolchain, revision string) 
 			}
 		}
 	}
-	if _, err := b.Run(ctx, env, mathlib, filepath.Join(elanHome, "bin", "lake"), "exe", "cache", "get"); err != nil {
+	lake := filepath.Join(elanHome, "bin", "lake")
+	if _, err := b.Run(ctx, env, mathlib, lake, "exe", "cache", "get"); err != nil {
+		return err
+	}
+	// The download leaves out a few hash files that a study's Lake would try
+	// to write into the sealed pair.
+	if _, err := b.Run(ctx, env, mathlib, lake, "build", "Mathlib"); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "cache")); err != nil {
 		return err
 	}
 	for _, p := range append(packages, mathlibPackage{Name: "", Rev: strings.TrimSpace(string(mainCommit))}) {

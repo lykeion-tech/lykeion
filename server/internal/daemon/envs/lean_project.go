@@ -1,0 +1,135 @@
+package envs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// LeanPair is an installed toolchain and Mathlib revision. Revision is what
+// the pair was installed under, a tag or a hash; Commit is what Mathlib is at.
+type LeanPair struct{ Dir, Toolchain, Revision, Commit string }
+
+// LeanPair is the study's selected pair; false when it has none.
+func (s *Study) LeanPair() (LeanPair, bool, error) {
+	if s.Run != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := s.loadLean(ctx); err != nil {
+			return LeanPair{}, false, err
+		}
+	}
+	dir := s.selectedLean()
+	if dir == "" {
+		return LeanPair{}, false, nil
+	}
+	p, err := s.Bases.LeanPairAt(dir)
+	return p, err == nil, err
+}
+
+// LeanPairAt identifies the ready pair at dir.
+func (b *Bases) LeanPairAt(dir string) (LeanPair, error) {
+	toolchain, err := b.checkedLean(dir)
+	if err != nil {
+		return LeanPair{}, err
+	}
+	// The checkout is detached, so HEAD holds the commit itself.
+	head, err := os.ReadFile(filepath.Join(dir, "mathlib", ".git", "HEAD"))
+	if err != nil {
+		return LeanPair{}, err
+	}
+	commit := strings.TrimSpace(string(head))
+	if !gitCommitPattern.MatchString(commit) {
+		return LeanPair{}, errors.New("Lean pair's Mathlib has no full commit")
+	}
+	_, revision, _ := strings.Cut(filepath.Base(dir), "@")
+	return LeanPair{Dir: dir, Toolchain: toolchain, Revision: revision, Commit: commit}, nil
+}
+
+var leanVersionPattern = regexp.MustCompile(`^leanprover/lean4:v(\d+)\.(\d+)\.(\d+)(-.*)?$`)
+
+// Checks reports whether the pair's Lean can check proofs: 4.35.0 or later.
+func (p LeanPair) Checks() bool {
+	m := leanVersionPattern.FindStringSubmatch(p.Toolchain)
+	if m == nil {
+		return false
+	}
+	var v [3]int
+	for i := range v {
+		v[i], _ = strconv.Atoi(m[i+1])
+	}
+	// A release candidate comes before its release.
+	c := slices.Compare(v[:], []int{4, 35, 0})
+	return c > 0 || c == 0 && m[4] == ""
+}
+
+// Packages is the run's package list; records compare it byte for byte.
+func (p LeanPair) Packages() string {
+	return "# lean base\n" + p.Toolchain + "\n" + p.Revision + "\n" + p.Commit + "\n\n# lean study\n\n"
+}
+
+// ParseLeanPackages reads a Packages list back, without Dir.
+func ParseLeanPackages(list string) (LeanPair, error) {
+	invalid := errors.New("not a Lean package list")
+	lines := strings.Split(list, "\n")
+	if len(lines) < 4 {
+		return LeanPair{}, invalid
+	}
+	p := LeanPair{Toolchain: lines[1], Revision: lines[2], Commit: lines[3]}
+	if _, err := leanPair(p.Toolchain, p.Revision); err != nil || p.Revision == "" || !gitCommitPattern.MatchString(p.Commit) || p.Packages() != list {
+		return LeanPair{}, invalid
+	}
+	return p, nil
+}
+
+// EnsureLeanPair gives a ready pair at exactly want's commit: the one under
+// want's revision when it matches, else one installed by the commit itself.
+func (b *Bases) EnsureLeanPair(ctx context.Context, want LeanPair) (LeanPair, error) {
+	if !gitCommitPattern.MatchString(want.Commit) {
+		return LeanPair{}, errors.New("mathlib commit must be 40 hexadecimal characters")
+	}
+	var got LeanPair
+	for _, revision := range []string{want.Revision, want.Commit} {
+		dir, err := b.EnsureLean(ctx, want.Toolchain, revision)
+		if err != nil {
+			return LeanPair{}, err
+		}
+		if got, err = b.LeanPairAt(dir); err != nil {
+			return LeanPair{}, err
+		}
+		if got.Commit == want.Commit {
+			return got, nil
+		}
+	}
+	return LeanPair{}, fmt.Errorf("Mathlib installed at %s, not the recorded %s", got.Commit, want.Commit)
+}
+
+// Project is the Lake project that builds the library lib against the pair.
+func (p LeanPair) Project(lib string) (map[string]string, error) {
+	manifest, err := leanStudyManifest(p.Dir)
+	if err != nil {
+		return nil, err
+	}
+	// JSON string quoting is also valid for these TOML basic string values.
+	path, _ := json.Marshal(filepath.Join(p.Dir, "mathlib"))
+	return map[string]string{
+		"lakefile.toml":      "name = \"study\"\ndefaultTargets = [\"" + lib + "\"]\n\n[[lean_lib]]\nname = \"" + lib + "\"\n\n[[require]]\nname = \"mathlib\"\npath = " + string(path) + "\n",
+		"lean-toolchain":     p.Toolchain + "\n",
+		"lake-manifest.json": string(manifest),
+	}, nil
+}
+
+// Env is what a command needs to run the pair's Lean.
+func (p LeanPair) Env() []string {
+	home := filepath.Join(p.Dir, "elan")
+	return []string{"ELAN_HOME=" + home, "ELAN_TOOLCHAIN=" + p.Toolchain,
+		"PATH=" + filepath.Join(home, "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin"}
+}

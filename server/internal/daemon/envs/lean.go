@@ -192,19 +192,16 @@ func (s *Study) UseLean(ctx context.Context, dir string) error {
 		return err
 	}
 	defer unlock()
-	manifest, err := leanStudyManifest(dir)
+	files, err := LeanPair{Dir: dir, Toolchain: toolchain}.Project("Study")
 	if err != nil {
 		return err
 	}
-	// JSON string quoting is also valid for these TOML basic string values.
-	path, _ := json.Marshal(filepath.Join(dir, "mathlib"))
-	config := "name = \"study\"\ndefaultTargets = [\"Study\"]\n\n[[lean_lib]]\nname = \"Study\"\n\n[[require]]\nname = \"mathlib\"\npath = " + string(path) + "\n"
 	_, err = s.Run(ctx, nil, s.Dir, "/bin/sh", "-c", `set -eu
 mkdir -p lean
 printf '%s' "$1" > lean/lakefile.toml
-printf '%s\n' "$2" > lean/lean-toolchain
+printf '%s' "$2" > lean/lean-toolchain
 printf '%s' "$3" > lean/lake-manifest.json
-printf '%s' "$4" > lean/.lyk-pair`, "sh", config, toolchain, string(manifest), filepath.Base(dir))
+printf '%s' "$4" > lean/.lyk-pair`, "sh", files["lakefile.toml"], files["lean-toolchain"], files["lake-manifest.json"], filepath.Base(dir))
 	if err == nil {
 		s.rememberLean(dir)
 	}

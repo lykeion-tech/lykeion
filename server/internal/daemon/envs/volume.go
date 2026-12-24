@@ -22,7 +22,7 @@ import (
 // measured to need at its peak (the Python base uses 654 MB once installed).
 // The whole cap is reserved on disk while the base installs; sealing shrinks
 // it to what the base uses.
-var baseSizes = map[string]int64{Python: 3 << 30, R: 5 << 30, Julia: 5 << 30, "lean": 12 << 30}
+var baseSizes = map[string]int64{Python: 3 << 30, R: 5 << 30, Julia: 5 << 30, "lean": 16 << 30}
 
 // hostReserve is the disk an install leaves free beside its new image.
 const hostReserve = 2 << 30
@@ -34,8 +34,9 @@ type volume interface {
 	attach(ctx context.Context, image, dir string, readOnly bool) error
 	// detach never forces: it fails while any process still uses the volume.
 	detach(ctx context.Context, dir string) error
-	// seal makes a read-only image from a detached writable one.
-	seal(ctx context.Context, building, sealed string) error
+	// seal turns a detached writable image into the one mounted read-only
+	// from then on. uncompressed trades disk space for reading speed.
+	seal(ctx context.Context, building, sealed string, uncompressed bool) error
 	// mounted reports whether a volume is mounted at dir.
 	mounted(dir string) bool
 	ext() string
@@ -178,7 +179,7 @@ func (b *Bases) provision(ctx context.Context, key, dir, marker string, size int
 		return err
 	}
 	sealed := b.sealedImage(key)
-	if err := b.vol.seal(ctx, building, sealed); err != nil {
+	if err := b.vol.seal(ctx, building, sealed, strings.HasPrefix(key, "lean-")); err != nil {
 		os.RemoveAll(sealed)
 		os.RemoveAll(building)
 		return fmt.Errorf("sealing the install: %w", err)

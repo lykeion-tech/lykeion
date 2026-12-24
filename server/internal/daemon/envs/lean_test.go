@@ -175,7 +175,9 @@ type leanBuildFixture struct {
 	*fakeRun
 	manifest      map[string]any
 	fetched       map[string]string
+	head          string // Mathlib's checked-out commit, by pair folder
 	wrongCheckout bool
+	moved         bool // a checkout lands on another commit than asked for
 	lakeCalls     int
 	gitCalls      int
 }
@@ -187,6 +189,21 @@ func fakeLeanBases(t *testing.T) (*Bases, *leanBuildFixture) {
 		if filepath.Base(name) == "git" {
 			fixture.gitCalls++
 			switch args[0] {
+			case "checkout":
+				// Real Git leaves a detached checkout's commit in HEAD.
+				if args[2] != "FETCH_HEAD" {
+					head := args[2]
+					if !gitCommitPattern.MatchString(head) || fixture.moved {
+						head = strings.Repeat("a", 40)
+					}
+					fixture.head = head
+					if err := os.MkdirAll(filepath.Join(dir, ".git"), 0755); err != nil {
+						return nil, err
+					}
+					if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte(head+"\n"), 0644); err != nil {
+						return nil, err
+					}
+				}
 			case "clone":
 				path := args[len(args)-1]
 				if err := os.MkdirAll(path, 0755); err != nil {
@@ -200,6 +217,9 @@ func fakeLeanBases(t *testing.T) (*Bases, *leanBuildFixture) {
 				fixture.fetched[dir] = args[len(args)-1]
 			case "rev-parse":
 				sha := fixture.fetched[dir]
+				if filepath.Base(dir) == "mathlib" {
+					sha = fixture.head
+				}
 				if sha == "" {
 					sha = strings.Repeat("a", 40)
 				}
@@ -213,6 +233,12 @@ func fakeLeanBases(t *testing.T) (*Bases, *leanBuildFixture) {
 		}
 		if filepath.Base(name) == "lake" {
 			fixture.lakeCalls++
+			if args[0] == "exe" {
+				cache, _ := envValue(env, "XDG_CACHE_HOME")
+				if err := os.MkdirAll(filepath.Join(cache, "mathlib"), 0755); err != nil {
+					return nil, err
+				}
+			}
 		}
 		return f.run(ctx, env, dir, name, args...)
 	}
