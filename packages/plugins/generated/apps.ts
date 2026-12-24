@@ -436,7 +436,7 @@ export const apps: readonly App[] = [
         }
       ],
       "requirements": [
-        "Node.js installed on the connected computer",
+        "Node.js 24 or newer installed on the connected computer",
         "Obsidian running with the Local REST API community plugin enabled"
       ]
     }
