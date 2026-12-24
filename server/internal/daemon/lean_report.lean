@@ -3,6 +3,8 @@ open Lean
 def main : IO Unit := do
   initSearchPath (← findSysroot)
   let env ← importModules #[{ module := `Check }] {}
+  -- Without the core library a file can declare its own False and propext.
+  unless env.header.moduleNames.contains `Init do IO.Process.exit 3
   let some idx := env.getModuleIdx? `Check | throw <| IO.userError "no module"
   for name in env.header.moduleData[idx]!.constNames do
     -- A private name is internal as a whole; its own part says what it is.

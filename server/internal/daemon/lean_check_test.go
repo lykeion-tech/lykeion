@@ -111,6 +111,7 @@ func TestLeanCheckRejects(t *testing.T) {
 		"private sorry": {builds, `echo '{"axioms":["sorryAx"],"doc":"","first":3,"last":5,"name":"_private.Check.0.A.h2","user":"A.h2"}'`, []string{"A.h2 is unfinished"}},
 		// A file's own private axiom can share a permitted one's short name.
 		"private axiom": {builds, declares(`["_private.Check.0.propext"]`), []string{"_private.Check.0.propext"}},
+		"no core":       {builds, "exit 3", []string{"The file doesn't import Lean's core library, so its statements can't be checked."}},
 		"nothing":       {builds, "", []string{"The file states nothing to check."}},
 	} {
 		t.Run(name, func(t *testing.T) {

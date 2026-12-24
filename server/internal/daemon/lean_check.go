@@ -27,6 +27,9 @@ const (
 	maxLeanName    = 1024
 	// maxLeanDeclarations is the most the server records for one check.
 	maxLeanDeclarations = 1000
+	// leanNoCore is how lean_report.lean exits for a file without Lean's core
+	// library, whose permitted axioms could be the file's own.
+	leanNoCore = 3
 )
 
 // leanReport lists a compiled file's declarations. It imports the file as
@@ -122,6 +125,10 @@ func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source st
 	}
 	var list capped
 	stderr, exit, err = d.leanStep(ctx, pair, report, nil, &list, "lake", "env", "lean", "--run", "Report.lean")
+	if err == nil && exit == leanNoCore {
+		r.reject("The file doesn't import Lean's core library, so its statements can't be checked.")
+		return r, nil
+	}
 	if err == nil && exit != 0 {
 		err = fmt.Errorf("exit status %d: %s", exit, tail(strings.TrimSpace(stderr)))
 	}
