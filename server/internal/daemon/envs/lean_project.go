@@ -90,14 +90,44 @@ func ParseLeanPackages(list string) (LeanPair, error) {
 	return p, nil
 }
 
-// EnsureLeanPair gives a ready pair at exactly want's commit: the one under
-// want's revision when it matches, else one installed by the commit itself.
+// leanAt finds a ready pair of toolchain whose Mathlib is at commit, under
+// whichever revision it was installed.
+func (b *Bases) leanAt(toolchain, commit string) (LeanPair, bool) {
+	slug, err := leanPair(toolchain, commit)
+	if err != nil || !gitCommitPattern.MatchString(commit) {
+		return LeanPair{}, false
+	}
+	root := filepath.Join(b.Dir, "lean")
+	// No folder yet means no pairs.
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), strings.TrimSuffix(slug, commit)) {
+			continue
+		}
+		// A folder that is not a ready pair is passed over.
+		if p, err := b.LeanPairAt(filepath.Join(root, e.Name())); err == nil && p.Commit == commit {
+			return p, true
+		}
+	}
+	return LeanPair{}, false
+}
+
+// EnsureLeanPair gives a ready pair at exactly want's commit: any installed
+// one, else one installed under want's revision or, when that has moved, by
+// the commit itself. The pair keeps want's revision, so that its package list
+// is the recorded one; Dir and Commit are what was checked.
 func (b *Bases) EnsureLeanPair(ctx context.Context, want LeanPair) (LeanPair, error) {
 	if !gitCommitPattern.MatchString(want.Commit) {
 		return LeanPair{}, errors.New("mathlib commit must be 40 hexadecimal characters")
 	}
-	var got LeanPair
+	if _, err := leanPair(want.Toolchain, want.Revision); err != nil {
+		return LeanPair{}, err
+	}
+	got, ok := b.leanAt(want.Toolchain, want.Commit)
 	for _, revision := range []string{want.Revision, want.Commit} {
+		if ok {
+			break
+		}
 		dir, err := b.EnsureLean(ctx, want.Toolchain, revision)
 		if err != nil {
 			return LeanPair{}, err
@@ -105,11 +135,13 @@ func (b *Bases) EnsureLeanPair(ctx context.Context, want LeanPair) (LeanPair, er
 		if got, err = b.LeanPairAt(dir); err != nil {
 			return LeanPair{}, err
 		}
-		if got.Commit == want.Commit {
-			return got, nil
-		}
+		ok = got.Commit == want.Commit
 	}
-	return LeanPair{}, fmt.Errorf("Mathlib installed at %s, not the recorded %s", got.Commit, want.Commit)
+	if !ok {
+		return LeanPair{}, fmt.Errorf("Mathlib installed at %s, not the recorded %s", got.Commit, want.Commit)
+	}
+	got.Revision = want.Revision
+	return got, nil
 }
 
 // Project is the Lake project that builds the library lib against the pair.

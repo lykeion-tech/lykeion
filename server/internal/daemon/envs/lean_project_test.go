@@ -67,13 +67,50 @@ func TestEnsureLeanPairNeverSubstitutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	commit := strings.Repeat("c", 40)
-	got, err := b.EnsureLeanPair(ctx, LeanPair{Toolchain: checkLean, Revision: "v4.35.0", Commit: commit})
+	want := LeanPair{Toolchain: checkLean, Revision: "v4.35.0", Commit: commit}
+	got, err := b.EnsureLeanPair(ctx, want)
+	if err == nil && got.Packages() != want.Packages() {
+		t.Fatalf("recorded list changed: %q", got.Packages())
+	}
 	if err != nil || got.Commit != commit || got.Dir != filepath.Join(b.Dir, "lean", "leanprover-lean4-v4.35.0@"+commit) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	f.moved = true
 	if got, err := b.EnsureLeanPair(ctx, LeanPair{Toolchain: checkLean, Revision: "v4.35.0", Commit: strings.Repeat("d", 40)}); err == nil {
 		t.Fatalf("substituted %+v", got)
+	}
+}
+
+func TestAReadyLeanPairIsFoundByItsCommit(t *testing.T) {
+	commit := strings.Repeat("a", 40) // what the fake's tags check out to
+	for _, installed := range []string{"v4.35.0", commit} {
+		t.Run(installed, func(t *testing.T) {
+			b, f := fakeLeanBases(t)
+			ctx := context.Background()
+			dir, err := b.buildLeanForTest(ctx, checkLean, installed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A folder that is not a ready pair is passed over, and a sealed
+			// one is mounted again after a restart.
+			if err := os.Mkdir(filepath.Join(b.Dir, "lean", "leanprover-lean4-v4.35.0@0000000"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			b.vol.(*fakeVolume).forget()
+			calls, git := len(f.calls), f.gitCalls
+			// Another tag name for the same commit.
+			want := LeanPair{Toolchain: checkLean, Revision: "v4.35.1", Commit: commit}
+			got, err := b.EnsureLeanPair(ctx, want)
+			if err != nil || got.Dir != dir || got.Packages() != want.Packages() {
+				t.Fatalf("%+v %v", got, err)
+			}
+			if same, err := b.EnsureLean(ctx, checkLean, commit); err != nil || same != dir {
+				t.Fatal(same, err)
+			}
+			if len(f.calls) != calls || f.gitCalls != git {
+				t.Fatal("installed again:", f.calls[calls:])
+			}
+		})
 	}
 }
 

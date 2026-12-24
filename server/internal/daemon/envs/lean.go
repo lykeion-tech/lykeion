@@ -59,6 +59,10 @@ func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (stri
 	if ready, err := b.leanReady(slug, dir); ready || err != nil {
 		return dir, err
 	}
+	// A full commit may already be installed under its tag.
+	if p, ok := b.leanAt(toolchain, mathlib); ok {
+		return p.Dir, nil
+	}
 	if b.vol == nil {
 		return "", fmt.Errorf("Lean environment: %w", b.unavailable())
 	}

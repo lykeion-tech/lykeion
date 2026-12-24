@@ -175,7 +175,7 @@ type leanBuildFixture struct {
 	*fakeRun
 	manifest      map[string]any
 	fetched       map[string]string
-	head          string // Mathlib's checked-out commit, by pair folder
+	head          string // the commit Mathlib was last checked out at
 	wrongCheckout bool
 	moved         bool // a checkout lands on another commit than asked for
 	lakeCalls     int

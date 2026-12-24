@@ -3,11 +3,13 @@ package envs
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // hdiutil makes and mounts disk images as the person, without administrator
@@ -50,8 +52,13 @@ func (hdiutil) seal(ctx context.Context, building, sealed string, uncompressed b
 		if err := os.Rename(building, sealed); err != nil {
 			return err
 		}
-		// Only gives back unused space: a failure leaves a larger image.
-		_ = hdiutilRun(ctx, "resize", "-size", "min", sealed)
+		// The image already has its sealed name, so a cancelled install
+		// still shrinks it. Resizing only gives back unused space.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		defer cancel()
+		if err := hdiutilRun(ctx, "resize", "-size", "min", sealed); err != nil {
+			slog.Warn("shrink the sealed image", "image", sealed, "err", err)
+		}
 		return nil
 	}
 	return hdiutilRun(ctx, "convert", "-quiet", building, "-format", "ULFO", "-o", sealed)
