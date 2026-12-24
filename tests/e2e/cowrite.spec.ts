@@ -166,6 +166,97 @@ test('Outline follows the actual cursor and completions read other paper files',
   await page.keyboard.press('Control+Space');
   await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('test');
 });
+test('command suggestions use the dark theme and the editor font', async ({ page }) => {
+  await cowriteFixture(page);
+  await page.addInitScript(() =>
+    localStorage.setItem('lykeion.preferences', JSON.stringify({ theme: 'midnight' })),
+  );
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('\\');
+  const popup = page.locator('.cm-tooltip-autocomplete');
+  await expect(popup).toContainText('\\begin{figure}');
+  await expect(popup).toHaveCSS('background-color', 'rgb(15, 15, 15)');
+  await expect(popup.locator('li').nth(1)).toHaveCSS('color', 'rgb(211, 99, 105)');
+  await expect(popup.locator('li').nth(1)).toHaveCSS('font-family', /JetBrains Mono/);
+});
+test('a cursor saved before the paper got shorter does not raise an error while typing', async ({
+  page,
+}) => {
+  const f = await cowriteFixture(page);
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  const past = f.docs.get('main')!.text.length + 3;
+  let answered = 0;
+  await page.route('**/docs/main/presence', async (route) => {
+    // Typing while the answer is on its way leaves unsent text to map the cursor through.
+    if (!answered) await page.keyboard.insertText('x');
+    await route.fulfill({
+      json: [{ user_id: 'other', name: 'Grace', anchor: past, head: past }],
+    });
+    answered++;
+  });
+  await expect.poll(() => answered).toBeGreaterThan(1);
+  await expect(page.locator('.cm-ySelectionInfo')).toHaveText('Grace');
+  await expect(page.locator('.tab-strip-error')).toHaveCount(0);
+});
+test('the error banner stays while saving fails and clears once it recovers', async ({ page }) => {
+  const f = await cowriteFixture(page);
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+  f.setOffline(true);
+  await editor.click();
+  await page.keyboard.insertText('x');
+  const banner = page.locator('.tab-strip-error');
+  await expect(banner).toHaveText('offline');
+  // Polling still works, and must not hide a save that has not gone through.
+  let polls = 0;
+  page.on('response', (r) => {
+    if (r.url().endsWith('/docs/main/presence')) polls++;
+  });
+  await expect.poll(() => polls).toBeGreaterThan(2);
+  await expect(banner).toHaveText('offline');
+  f.setOffline(false);
+  await expect(banner).toHaveCount(0);
+});
+test('the error banner clears when a save goes through, without waiting for a poll', async ({
+  page,
+}) => {
+  const f = await cowriteFixture(page);
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+  // Without polling, only the save itself can clear the banner.
+  await page.route('**/docs/main/presence', () => {});
+  await page.waitForRequest('**/docs/main/presence');
+  f.setOffline(true);
+  await editor.click();
+  await page.keyboard.insertText('x');
+  const banner = page.locator('.tab-strip-error');
+  await expect(banner).toHaveText('offline');
+  f.setOffline(false);
+  await page.keyboard.insertText('y');
+  await expect(banner).toHaveCount(0);
+});
+test('the error banner clears once polling recovers', async ({ page }) => {
+  await cowriteFixture(page);
+  let down = true;
+  await page.route('**/docs/main/presence', (route) =>
+    down ? route.fulfill({ status: 503, json: { error: 'unreachable' } }) : route.fallback(),
+  );
+  await page.goto('/#/coresearch/p/chat');
+  const banner = page.locator('.tab-strip-error');
+  await expect(banner).toHaveText('unreachable');
+  down = false;
+  await expect(banner).toHaveCount(0);
+});
 test('Compile with no machine of the person online shows the no-machine state', async ({
   page,
 }) => {
