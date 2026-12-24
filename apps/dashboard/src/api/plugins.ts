@@ -2,6 +2,7 @@ import { computed } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { api } from './client';
 import { keys } from './keys';
+import type { WorkspaceMcpSummary } from './types';
 import { workspaceId } from './session';
 
 export type PluginStatus = 'not_connected' | 'connected' | 'needs_reconnect';
@@ -41,10 +42,16 @@ export const errorCode = (e: unknown): string => {
 
 export function usePluginMutations() {
   const client = useQueryClient();
-  async function changed<T>(request: (workspace: string) => Promise<T>): Promise<T> {
+  async function changed<T>(
+    request: (workspace: string) => Promise<T>,
+    // Runs once the request succeeded and before the lists are read again.
+    settled?: (workspace: string) => Promise<void>,
+  ): Promise<T> {
     const workspace = workspaceId.value;
     try {
-      return await request(workspace);
+      const result = await request(workspace);
+      await settled?.(workspace);
+      return result;
     } finally {
       // A refusal such as stale_revision also means the list is out of date.
       await Promise.all([
@@ -52,6 +59,29 @@ export function usePluginMutations() {
         client.invalidateQueries({ queryKey: keys.workspaceMCP(workspace) }),
       ]);
     }
+  }
+  // The server has deleted the plugin once the DELETE answers, so show it as
+  // not connected at once instead of waiting for the lists to be read again.
+  // Reads still out from before the DELETE are cancelled first, so a late
+  // answer cannot put "Connected" back; if the reads after it fail, this stays.
+  async function markDisconnected(workspace: string, slug: string) {
+    await Promise.all([
+      client.cancelQueries({ queryKey: keys.plugins(workspace) }, { revert: false }),
+      client.cancelQueries({ queryKey: keys.workspaceMCP(workspace) }, { revert: false }),
+    ]);
+    client.setQueryData<PluginsResponse>(
+      keys.plugins(workspace),
+      (old) =>
+        old && {
+          ...old,
+          plugins: old.plugins.map((p) =>
+            p.slug === slug ? { slug, status: 'not_connected' } : p,
+          ),
+        },
+    );
+    client.setQueryData<WorkspaceMcpSummary[]>(keys.workspaceMCP(workspace), (old) =>
+      old?.filter((s) => s.plugin_slug !== slug),
+    );
   }
   return {
     startOAuth: (slug: string, tenant?: string) =>
@@ -78,14 +108,16 @@ export function usePluginMutations() {
         ),
       ),
     disconnect: (slug: string, revision: number) =>
-      changed((workspace) =>
-        api<void>(
-          'DELETE',
-          `/api/plugins/${encodeURIComponent(slug)}?revision=${revision}`,
-          undefined,
-          undefined,
-          { workspace },
-        ),
+      changed(
+        (workspace) =>
+          api<void>(
+            'DELETE',
+            `/api/plugins/${encodeURIComponent(slug)}?revision=${revision}`,
+            undefined,
+            undefined,
+            { workspace },
+          ),
+        (workspace) => markDisconnected(workspace, slug),
       ),
   };
 }

@@ -199,12 +199,13 @@ async function disconnect() {
   if (!a || busy.value) return;
   error.value = '';
   busy.value = true;
+  // Close the confirmation now: the lists are read again after the DELETE,
+  // and the page should not keep asking while that happens.
+  confirming.value = false;
   try {
     await mutations.disconnect(a.slug, state.value?.revision ?? 0);
-    confirming.value = false;
     notify(`${a.name} disconnected.`);
   } catch (e) {
-    confirming.value = false;
     fail(e);
   } finally {
     busy.value = false;
@@ -390,8 +391,11 @@ const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\
           </button>
         </div>
       </div>
-      <p class="note">
+      <p v-if="!manager" class="note">
         Only workspace owners and admins can connect {{ app.name }} or change its availability.
+      </p>
+      <p v-else-if="status === 'not_connected' || !server" class="note">
+        Connect {{ app.name }} to change its availability.
       </p>
     </template>
 

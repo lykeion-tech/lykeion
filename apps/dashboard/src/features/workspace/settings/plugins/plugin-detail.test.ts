@@ -28,6 +28,7 @@ let google = true;
 let state: Record<string, unknown>[] = [];
 let servers: Record<string, unknown>[] = [];
 let refuse: { status: number; code: string } | null = null;
+let serverDeletes = false;
 let authorize = 'https://vendor.example/authorize?x=1';
 async function settle() {
   for (let i = 0; i < 6; i++) {
@@ -51,6 +52,7 @@ beforeEach(async () => {
   state = [];
   servers = [];
   refuse = null;
+  serverDeletes = false;
   authorize = 'https://vendor.example/authorize?x=1';
   const { ApiError } = await import('../../../../api/client');
   call.mockReset().mockImplementation(async (method: string, path: string) => {
@@ -60,6 +62,10 @@ beforeEach(async () => {
     if (method === 'GET' && path === '/api/mcp-servers') return servers;
     if (method === 'POST' && path.endsWith('/oauth/start') && !refuse)
       return { authorize_url: authorize };
+    if (method === 'DELETE' && serverDeletes && !refuse) {
+      state = [];
+      servers = [];
+    }
     if (method !== 'GET' && refuse)
       throw new (ApiError as new (s: number, m: string, b: object) => Error)(
         refuse.status,
@@ -91,7 +97,7 @@ async function mount(slug: string, query = '') {
   app.mount(root);
   apps.push(() => app.unmount());
   await settle();
-  return { root, router };
+  return { root, router, client };
 }
 const button = (root: Node, text: string) =>
   all(root).find((n) => n.tag === 'button' && textOf(n).trim() === text);
@@ -106,6 +112,117 @@ const type = async (n: Node | undefined, value: string) => {
   await settle();
 };
 const writes = () => call.mock.calls.filter(([m]) => m !== 'GET');
+const statusOf = (root: Node) =>
+  all(root).find((n) => n.props['data-status'] !== undefined)?.props['data-status'];
+const switchOf = (root: Node, name: string) =>
+  byLabel(root, `Use ${name} in this workspace's studies`)!;
+const confirmDisconnect = async (root: Node) => {
+  await click(button(root, 'Disconnect'));
+  await click(
+    all(root)
+      .filter((n) => n.tag === 'button' && textOf(n).trim() === 'Disconnect')
+      .pop(),
+  );
+};
+// Holds every later GET of the plugins list and the MCP server list until released.
+function holdReads() {
+  const held: Array<() => void> = [];
+  const inner = call.getMockImplementation()!;
+  let fail = false;
+  call.mockImplementation(async (method: string, path: string, ...rest: unknown[]) => {
+    if (method === 'GET' && (path === '/api/plugins' || path === '/api/mcp-servers')) {
+      // The answer is the server's state when the read left, not when it returns.
+      const answer = inner(method, path, ...rest);
+      await new Promise<void>((resolve) => held.push(resolve));
+      if (fail) throw new Error('offline');
+      return answer;
+    }
+    return inner(method, path, ...rest);
+  });
+  return {
+    release: (refuse = false) => {
+      fail = refuse;
+      held.splice(0).forEach((resolve) => resolve());
+    },
+  };
+}
+const connectedNotion = () => {
+  state = [
+    { slug: 'notion', status: 'connected', revision: 4, auth_kind: 'oauth', connected_by: 'Ada' },
+  ];
+  servers = [
+    { id: 's1', name: 'Notion', plugin_slug: 'notion', policy_enabled: true, policy_revision: 1 },
+  ];
+};
+
+it('shows Not connected as soon as the disconnect succeeds, before the lists are read again', async () => {
+  connectedNotion();
+  serverDeletes = true;
+  const { root } = await mount('notion');
+  expect(statusOf(root)).toBe('connected');
+  const reads = holdReads();
+  await confirmDisconnect(root);
+  expect(statusOf(root)).toBe('not_connected');
+  expect(switchOf(root, 'Notion').props.disabled).toBe(true);
+  expect(switchOf(root, 'Notion').props['aria-checked']).toBe(false);
+  expect(textOf(root)).not.toContain('Ada');
+  expect(button(root, 'Disconnect')).toBeUndefined();
+  reads.release();
+  await settle();
+  expect(notify).toHaveBeenCalledWith('Notion disconnected.');
+  expect(statusOf(root)).toBe('not_connected');
+});
+
+it('keeps Not connected when the reads after the disconnect fail', async () => {
+  connectedNotion();
+  const { root } = await mount('notion');
+  const reads = holdReads();
+  await confirmDisconnect(root);
+  reads.release(true);
+  await settle();
+  expect(statusOf(root)).toBe('not_connected');
+  expect(switchOf(root, 'Notion').props.disabled).toBe(true);
+});
+
+it('does not let a list read started before the disconnect put Connected back', async () => {
+  connectedNotion();
+  const { root, client } = await mount('notion');
+  const reads = holdReads();
+  // A read that left before the DELETE and still carries the connected snapshot.
+  const stale = client.refetchQueries({ queryKey: ['ws', 'w', 'plugins'] });
+  const staleServers = client.refetchQueries({ queryKey: ['ws', 'w', 'mcp-servers'] });
+  await settle();
+  state = [];
+  servers = [];
+  await confirmDisconnect(root);
+  expect(statusOf(root)).toBe('not_connected');
+  reads.release();
+  await Promise.all([stale, staleServers]);
+  await settle();
+  expect(statusOf(root)).toBe('not_connected');
+  expect(switchOf(root, 'Notion').props.disabled).toBe(true);
+});
+
+it('tells a member only owners and admins can connect a plugin or change its availability', async () => {
+  role = 'member';
+  const { root } = await mount('notion');
+  expect(textOf(root)).toContain(
+    'Only workspace owners and admins can connect Notion or change its availability.',
+  );
+});
+
+it('tells a manager to connect the plugin before its availability can change', async () => {
+  const { root } = await mount('notion');
+  expect(textOf(root)).not.toContain('Only workspace owners and admins');
+  expect(textOf(root)).toContain('Connect Notion to change its availability.');
+});
+
+it('shows a manager no availability note once the plugin is connected', async () => {
+  connectedNotion();
+  const { root } = await mount('notion');
+  expect(textOf(root)).not.toContain('Only workspace owners and admins');
+  expect(textOf(root)).not.toContain('to change its availability.');
+});
 
 it('starts the vendor sign-in and leaves for its authorize URL', async () => {
   const { root } = await mount('notion');
