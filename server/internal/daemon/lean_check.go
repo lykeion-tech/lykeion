@@ -25,6 +25,8 @@ const (
 	leanCompiled   = leanLibrary + "/Check.olean"
 	maxLeanOlean   = 256 << 20
 	maxLeanName    = 1024
+	// maxLeanDeclarations is the most the server records for one check.
+	maxLeanDeclarations = 1000
 )
 
 // leanReport lists a compiled file's declarations. It imports the file as
@@ -106,24 +108,33 @@ func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source st
 	}
 
 	// The report runs in a folder the file's code never wrote; only the
-	// compiled file passes into it.
+	// compiled files pass into it.
 	report := filepath.Join(work, "report")
 	if err := leanProject(pair, report, "Report.lean", leanReport); err != nil {
 		return leanResult{}, err
 	}
-	if err := copyLeanCompiled(root); err != nil {
-		return leanResult{}, fmt.Errorf("reading the compiled Lean file: %w", err)
+	// A file that starts with module compiles into two more.
+	for _, suffix := range []string{"", ".server", ".private"} {
+		err := copyLeanCompiled(root, leanCompiled+suffix)
+		if err != nil && (suffix == "" || !errors.Is(err, os.ErrNotExist)) {
+			return leanResult{}, fmt.Errorf("reading the compiled Lean file: %w", err)
+		}
 	}
 	var list capped
 	stderr, exit, err = d.leanStep(ctx, pair, report, nil, &list, "lake", "env", "lean", "--run", "Report.lean")
 	if err == nil && exit != 0 {
 		err = fmt.Errorf("exit status %d: %s", exit, tail(strings.TrimSpace(stderr)))
 	}
-	if err == nil {
+	if err == nil && !list.cut {
 		r.Declarations, err = leanDeclarations(list.String(), source)
 	}
 	if err != nil {
 		return leanResult{}, fmt.Errorf("the report on the Lean file: %w", err)
+	}
+	if list.cut || len(r.Declarations) > maxLeanDeclarations {
+		r.Declarations = nil
+		r.reject("The file states more than 1,000 things. Split it into smaller files.")
+		return r, nil
 	}
 	r.Accepted = true
 	if len(r.Declarations) == 0 {
@@ -210,15 +221,15 @@ func leanProject(pair envs.LeanPair, dir, name, content string) error {
 	return nil
 }
 
-// copyLeanCompiled copies the compiled file from the build folder to the
-// report's, both in root. The file's code may have left anything in its
+// copyLeanCompiled copies the compiled file name from the build folder to
+// the report's, both in root. The file's code may have left anything in its
 // place: only a regular file is copied, and no link leads out of root.
-func copyLeanCompiled(root *os.Root) error {
-	from := "build/" + leanCompiled
+func copyLeanCompiled(root *os.Root, name string) error {
+	from := "build/" + name
 	if fi, err := root.Lstat(from); err != nil {
 		return err
 	} else if !fi.Mode().IsRegular() {
-		return errors.New("Check.olean is not a regular file")
+		return fmt.Errorf("%s is not a regular file", filepath.Base(name))
 	}
 	in, err := root.OpenFile(from, os.O_RDONLY|scriptOpen, 0)
 	if err != nil {
@@ -228,9 +239,9 @@ func copyLeanCompiled(root *os.Root) error {
 	if fi, err := in.Stat(); err != nil {
 		return err
 	} else if !fi.Mode().IsRegular() || fi.Size() > maxLeanOlean {
-		return errors.New("Check.olean is not a regular file of at most 256 MiB")
+		return fmt.Errorf("%s is not a regular file of at most 256 MiB", filepath.Base(name))
 	}
-	out, err := root.OpenFile("report/"+leanCompiled, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := root.OpenFile("report/"+name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -246,9 +257,9 @@ func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) 
 	var decls []records.LeanDeclaration
 	for dec := json.NewDecoder(strings.NewReader(report)); ; {
 		var in struct {
-			Name, Doc   string
-			First, Last int
-			Axioms      []string
+			Name, User, Doc string
+			First, Last     int
+			Axioms          []string
 		}
 		if err := dec.Decode(&in); err == io.EOF {
 			return decls, nil
@@ -256,10 +267,10 @@ func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) 
 			return nil, fmt.Errorf("invalid report: %w", err)
 		}
 		if in.Axioms == nil || in.First < 1 || in.Last < in.First || in.Last > len(lines) ||
-			slices.ContainsFunc(append([]string{in.Name}, in.Axioms...), func(n string) bool { return n == "" || len(n) > maxLeanName }) {
+			slices.ContainsFunc(append([]string{in.Name, in.User}, in.Axioms...), func(n string) bool { return n == "" || len(n) > maxLeanName }) {
 			return nil, errors.New("invalid report: a declaration's name, lines or axioms make no sense")
 		}
-		decls = append(decls, records.LeanDeclaration{Name: in.Name, Doc: in.Doc, Source: strings.Join(lines[in.First-1:in.Last], "\n"),
+		decls = append(decls, records.LeanDeclaration{Name: in.User, FullName: in.Name, Doc: in.Doc, Source: strings.Join(lines[in.First-1:in.Last], "\n"),
 			Sorry: slices.Contains(in.Axioms, "sorryAx"), Axioms: in.Axioms})
 	}
 }

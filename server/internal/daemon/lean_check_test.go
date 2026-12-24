@@ -61,7 +61,7 @@ esac
 
 // declares is a report of one declaration, adds, with axioms, a JSON list.
 func declares(axioms string) string {
-	return `echo '{"axioms":` + axioms + `,"doc":"Adds. ","first":3,"last":5,"name":"adds"}'`
+	return `echo '{"axioms":` + axioms + `,"doc":"Adds. ","first":3,"last":5,"name":"adds","user":"adds"}'`
 }
 
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -108,6 +108,9 @@ func TestLeanCheckRejects(t *testing.T) {
 		"sorry":         {builds, declares(`["propext","sorryAx"]`), []string{"adds", "sorry"}},
 		"native_decide": {builds, declares(`["Lean.ofReduceBool"]`), []string{"adds", "Lean.ofReduceBool"}},
 		"own axiom":     {builds, declares(`["myAxiom"]`), []string{"adds", "myAxiom"}},
+		"private sorry": {builds, `echo '{"axioms":["sorryAx"],"doc":"","first":3,"last":5,"name":"_private.Check.0.A.h2","user":"A.h2"}'`, []string{"A.h2 is unfinished"}},
+		// A file's own private axiom can share a permitted one's short name.
+		"private axiom": {builds, declares(`["_private.Check.0.propext"]`), []string{"_private.Check.0.propext"}},
 		"nothing":       {builds, "", []string{"The file states nothing to check."}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -122,10 +125,53 @@ func TestLeanCheckRejects(t *testing.T) {
 					t.Errorf("messages %q lack %q", r.Messages, want)
 				}
 			}
+			if name == "private sorry" && (strings.Contains(r.Messages, "_private") || r.Declarations[0].Name != "A.h2" || r.Declarations[0].FullName != "_private.Check.0.A.h2") {
+				t.Errorf("%q %+v", r.Messages, r.Declarations)
+			}
 			if name == "sorry" && !r.Declarations[0].Sorry {
 				t.Error("the declaration is not marked as unfinished")
 			}
 		})
+	}
+}
+
+func TestLeanCheckRejectsTooManyDeclarations(t *testing.T) {
+	const tooMany = "The file states more than 1,000 things. Split it into smaller files.\n"
+	line := `{"axioms":[],"doc":"","first":3,"last":5,"name":"adds","user":"adds"}`
+	limit := maxAnswer
+	maxAnswer = 100 << 10
+	t.Cleanup(func() { maxAnswer = limit })
+	long := `{"axioms":[],"doc":"` + strings.Repeat("d", 10<<10) + `","first":3,"last":5,"name":"adds","user":"adds"}`
+	for name, c := range map[string]struct {
+		report string
+		want   string
+	}{
+		"1,000":          {strings.Repeat(line+"\n", 1000), ""},
+		"1,001":          {strings.Repeat(line+"\n", 1001), tooMany},
+		"under the cap":  {strings.Repeat(long+"\n", 7), ""},
+		"cut at the cap": {strings.Repeat(long+"\n", 11), tooMany},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "report")
+			must(t, os.WriteFile(file, []byte(c.report), 0o600))
+			d, pair := leanDoor(t, fakeLake(builds, "cat "+shq(file)), nil)
+			r, err := d.quickLeanCheck(t.Context(), pair, source)
+			must(t, err)
+			if r.Accepted != (c.want == "") || r.Messages != c.want || !r.Accepted && r.Declarations != nil {
+				t.Fatalf("%v %q, %d declarations", r.Accepted, r.Messages, len(r.Declarations))
+			}
+		})
+	}
+}
+
+// A file that starts with module compiles into three files, and the report
+// needs them all.
+func TestLeanModuleCompanionsReachTheReport(t *testing.T) {
+	d, pair := leanDoor(t, fakeLake(builds+"; echo s > "+leanOlean+".server; echo p > "+leanOlean+".private; echo i > .lake/build/lib/lean/Check.ir",
+		`[ "$(cat `+leanOlean+`.server `+leanOlean+`.private | tr -d '\n')" = sp ] || exit 1; [ -e .lake/build/lib/lean/Check.ir ] && exit 1
+`+declares(`[]`)), nil)
+	if r, err := d.quickLeanCheck(t.Context(), pair, source); err != nil || !r.Accepted {
+		t.Fatalf("%+v %v", r, err)
 	}
 }
 
@@ -154,10 +200,11 @@ func TestLeanMachineProblemsAreNotRejections(t *testing.T) {
 		"report signal":        {fakeLake(builds, "kill -9 $$"), nil, "signal"},
 		"report fails":         {fakeLake(builds, ok+"; echo broken >&2; exit 1"), nil, "broken"},
 		"report not JSON":      {fakeLake(builds, ok+"; echo oops"), nil, "report"},
-		"report without axiom": {fakeLake(builds, `echo '{"name":"adds","first":3,"last":5}'`), nil, "report"},
-		"report line zero":     {fakeLake(builds, `echo '{"name":"adds","first":0,"last":5,"axioms":[]}'`), nil, "report"},
-		"report past the end":  {fakeLake(builds, `echo '{"name":"adds","first":3,"last":99,"axioms":[]}'`), nil, "report"},
-		"report backwards":     {fakeLake(builds, `echo '{"name":"adds","first":4,"last":3,"axioms":[]}'`), nil, "report"},
+		"report without axiom": {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":3,"last":5}'`), nil, "report"},
+		"report without user":  {fakeLake(builds, `echo '{"name":"adds","first":3,"last":5,"axioms":[]}'`), nil, "report"},
+		"report line zero":     {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":0,"last":5,"axioms":[]}'`), nil, "report"},
+		"report past the end":  {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":3,"last":99,"axioms":[]}'`), nil, "report"},
+		"report backwards":     {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":4,"last":3,"axioms":[]}'`), nil, "report"},
 		"sandbox check failed": {fakeLake(builds, ok), func(d *Door) { d.SandboxErr = errors.New("install bubblewrap") }, "install bubblewrap"},
 		"sandbox refused": {fakeLake(builds, ok), func(d *Door) {
 			d.wrap = func(context.Context, sandbox.Policy, string, ...string) (*exec.Cmd, error) {
@@ -205,12 +252,14 @@ func TestLeanReportIgnoresWhatTheBuildPlanted(t *testing.T) {
 	secret := filepath.Join(t.TempDir(), "secret")
 	must(t, os.WriteFile(secret, []byte("compiled\n"), 0o600))
 	for name, build := range map[string]string{
-		"link out":    "ln -s " + shq(secret) + " " + leanOlean,
-		"link inside": "echo compiled > other; ln -s ../../../../other " + leanOlean,
-		"folder link": "rm -r .lake/build/lib/lean; ln -s " + shq(filepath.Dir(secret)) + " .lake/build/lib/lean; cp " + shq(secret) + " " + shq(filepath.Join(filepath.Dir(secret), "Check.olean")),
-		"root link":   `w=$PWD; o=` + shq(filepath.Dir(secret)) + `; mkdir -p "$o/.lake/build/lib/lean"; cp ` + shq(secret) + ` "$o/` + leanOlean + `"; cd /; rm -r "$w"; ln -s "$o" "$w"`,
-		"pipe":        "mkfifo " + leanOlean,
-		"folder":      "mkdir " + leanOlean,
+		"link out":     "ln -s " + shq(secret) + " " + leanOlean,
+		"link inside":  "echo compiled > other; ln -s ../../../../other " + leanOlean,
+		"folder link":  "rm -r .lake/build/lib/lean; ln -s " + shq(filepath.Dir(secret)) + " .lake/build/lib/lean; cp " + shq(secret) + " " + shq(filepath.Join(filepath.Dir(secret), "Check.olean")),
+		"root link":    `w=$PWD; o=` + shq(filepath.Dir(secret)) + `; mkdir -p "$o/.lake/build/lib/lean"; cp ` + shq(secret) + ` "$o/` + leanOlean + `"; cd /; rm -r "$w"; ln -s "$o" "$w"`,
+		"server link":  builds + "; ln -s " + shq(secret) + " " + leanOlean + ".server",
+		"private link": builds + "; ln -s Check.olean " + leanOlean + ".private",
+		"pipe":         "mkfifo " + leanOlean,
+		"folder":       "mkdir " + leanOlean,
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, pair := leanDoor(t, fakeLake(build, declares(`[]`)), nil)
@@ -277,7 +326,7 @@ func TestLeanStepsRunInTheRealSandbox(t *testing.T) {
 	d, pair := leanDoor(t, fakeLake(
 		builds+`; echo x 2>/dev/null > ../planted && echo WROTE; echo x 2>/dev/null > "$ELAN_HOME/planted" && echo WROTE; echo done`,
 		`doc=denied; cat ../build/Check.lean >/dev/null 2>&1 && doc=read
-echo '{"axioms":[],"doc":"'$doc'","first":3,"last":5,"name":"adds"}'`), func(d *Door) { d.wrap = nil })
+echo '{"axioms":[],"doc":"'$doc'","first":3,"last":5,"name":"adds","user":"adds"}'`), func(d *Door) { d.wrap = nil })
 	r, err := d.quickLeanCheck(t.Context(), pair, source)
 	must(t, err)
 	if !r.Accepted || !strings.Contains(r.Messages, "done") || strings.Contains(r.Messages, "WROTE") || r.Declarations[0].Doc != "denied" {
