@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"lykeion/server/internal/jev"
 	"lykeion/server/internal/pack"
@@ -223,17 +224,14 @@ func TestRouteWithoutJevFallsBack(t *testing.T) {
 	if len(r.Judged) != 0 {
 		t.Fatalf("expected no Jev judgements on fallback, got %d", len(r.Judged))
 	}
-	if len(r.Tools) != 3 {
-		t.Fatalf("got %d tools, want 3: %+v", len(r.Tools), r.Tools)
+	if len(r.Tools) != 2 {
+		t.Fatalf("got %d tools, want the 2 calendar tools that match (google-docs/read_doc shares nothing): %+v", len(r.Tools), r.Tools)
 	}
 	if r.Tools[0].Server != "google-calendar" || r.Tools[0].Tool != "list_events" {
 		t.Fatalf("expected google-calendar/list_events ranked first, got %+v", r.Tools[0])
 	}
 	if r.Tools[1].Server != "google-calendar" || r.Tools[1].Tool != "create_event" {
 		t.Fatalf("expected google-calendar/create_event ranked second, got %+v", r.Tools[1])
-	}
-	if r.Tools[2].Server != "google-docs" || r.Tools[2].Tool != "read_doc" {
-		t.Fatalf("expected google-docs/read_doc ranked third, got %+v", r.Tools[2])
 	}
 	if len(r.Skills) != 1 || r.Skills[0].Name != "calendar-notes" {
 		t.Fatalf("want only the matching skill calendar-notes, got %+v", r.Skills)
@@ -493,5 +491,134 @@ func TestRouteFallbackLazySkillGetsSectionsFromAttachFolders(t *testing.T) {
 	}
 	if len(r.Skills[0].Sections) != 1 || r.Skills[0].Sections[0].Heading != "Use" || len(r.Skills[0].Folder) == 0 {
 		t.Fatalf("want the Use section and a folder, got %+v", r.Skills[0])
+	}
+}
+
+func TestRouteFallbackTruncatesLongToolDescriptions(t *testing.T) {
+	long := strings.Repeat("Updates a document. ", 1800) + strings.Repeat("é", 50) // ~36 KB
+	c := Candidates{Connectors: []Connector{{Name: "google-docs", Domain: "Workspace", Tools: []Tool{
+		{Name: "update_doc", Description: long},
+		{Name: "read_doc", Description: "Read a doc"},
+	}}}}
+	r, err := Route(context.Background(), nil, "update a doc", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range r.Tools {
+		if len(tl.Description) > fallbackDescriptionMax+len(" …") {
+			t.Fatalf("%s description is %d bytes, want at most %d", tl.Tool, len(tl.Description), fallbackDescriptionMax+len(" …"))
+		}
+		if !strings.HasPrefix(long, strings.TrimSuffix(tl.Description, " …")) && tl.Tool == "update_doc" {
+			t.Fatalf("truncated description is not a prefix: %q", tl.Description[len(tl.Description)-20:])
+		}
+	}
+	if r.Tools[0].Tool != "update_doc" || !strings.HasSuffix(r.Tools[0].Description, " …") {
+		t.Fatalf("want update_doc first with a marked cut, got %+v", r.Tools[0])
+	}
+	b, _ := json.Marshal(r)
+	if !json.Valid(b) || strings.Contains(string(b), "�") {
+		t.Fatalf("truncation broke UTF-8: %s", b[len(b)-40:])
+	}
+	// A cut inside a multi-byte rune stays valid UTF-8.
+	for n := 1; n < 12; n++ {
+		if got := cut(strings.Repeat("a", fallbackDescriptionMax-n)+strings.Repeat("€", 5), fallbackDescriptionMax); !strings.Contains(got, "…") || strings.ContainsRune(got, '�') || !isValidUTF8(got) {
+			t.Fatalf("cut at offset %d gave %q", n, got)
+		}
+	}
+}
+
+func isValidUTF8(s string) bool { return utf8.ValidString(s) }
+
+func TestRouteFallbackOmitsUnmatchedToolsWhenSomeMatch(t *testing.T) {
+	var tools []Tool
+	for i := range 30 {
+		tools = append(tools, Tool{Name: fmt.Sprintf("drive_op_%02d", i), Description: "Drive operation"})
+	}
+	c := Candidates{Connectors: []Connector{
+		{Name: "google-drive", Domain: "Workspace", Tools: tools},
+		{Name: "google-calendar", Domain: "Workspace", Tools: []Tool{{Name: "list_events", Description: "List events"}, {Name: "create_event", Description: "Create an event"}}},
+	}}
+	r, err := Route(context.Background(), nil, "list calendar events", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Tools) != 2 {
+		t.Fatalf("got %d tools, want only the 2 matching calendar tools: %+v", len(r.Tools), names(r))
+	}
+	for _, tl := range r.Tools {
+		if tl.Server != "google-calendar" {
+			t.Fatalf("unmatched tool returned: %+v", tl)
+		}
+	}
+}
+
+func TestRouteFallbackCapsUnmatchedTools(t *testing.T) {
+	var tools []Tool
+	for i := range 40 {
+		tools = append(tools, Tool{Name: fmt.Sprintf("op_%02d", i), Description: "Does something"})
+	}
+	c := Candidates{Connectors: []Connector{{Name: "srv", Domain: "Workspace", Tools: tools}}}
+	r, err := Route(context.Background(), nil, "list calendar events", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Fallback || len(r.Tools) != fallbackUnmatchedTools {
+		t.Fatalf("got %d tools, want %d when nothing matches: %+v", len(r.Tools), fallbackUnmatchedTools, names(r))
+	}
+	if r.Tools[0].Tool != "op_00" {
+		t.Fatalf("unmatched tools keep their listed order, got %+v", r.Tools[0])
+	}
+}
+
+func TestRouteFallbackPayloadStaysWithinBudget(t *testing.T) {
+	var c Candidates
+	huge := strings.Repeat("Calendar instructions. ", 2000) // ~46 KB per skill
+	for i := range fallbackMaxSkills {
+		c.Skills = append(c.Skills, Skill{Name: fmt.Sprintf("calendar-skill-%02d", i), Domain: "Workspace", Description: "calendar",
+			Files:    map[string][]byte{"SKILL.md": []byte("# calendar")},
+			Sections: []science.Section{{Heading: "Use", Text: huge}}})
+	}
+	var tools []Tool
+	for i := range 80 {
+		tools = append(tools, Tool{Name: fmt.Sprintf("calendar_tool_%02d", i), Description: strings.Repeat("Calendar tool description. ", 60)})
+	}
+	c.Connectors = []Connector{{Name: "google-calendar", Domain: "Workspace", Tools: tools}}
+	r, err := Route(context.Background(), nil, "calendar", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Tools) != fallbackMaxTools || len(r.Skills) != fallbackMaxSkills {
+		t.Fatalf("before bounding: %d tools, %d skills", len(r.Tools), len(r.Skills))
+	}
+	if err := c.AttachFolders(&r); err != nil {
+		t.Fatal(err)
+	}
+	if size := fallbackPayloadSize(r); size > fallbackPayloadMax {
+		t.Fatalf("fallback payload is %d bytes, budget %d", size, fallbackPayloadMax)
+	}
+	if len(r.Tools) == 0 || len(r.Skills) == 0 || r.Skills[0].Name != "calendar-skill-00" || r.Tools[0].Tool != "calendar_tool_00" {
+		t.Fatalf("bounding lost the top items: %+v", names(r))
+	}
+	for _, s := range r.Skills {
+		if len(s.Folder) == 0 {
+			t.Fatalf("skill %s lost its folder, which the daemon writes to disk", s.Name)
+		}
+	}
+	t.Logf("bounded fallback: %d bytes, %d tools, %d skills", fallbackPayloadSize(r), len(r.Tools), len(r.Skills))
+}
+
+func TestRouteWithJevIsNotBounded(t *testing.T) {
+	j, _ := jevStub(t, []answer{{"", 0.9}})
+	long := strings.Repeat("Calendar description. ", 100)
+	c := Candidates{Connectors: []Connector{{Name: "google-calendar", Domain: "Workspace", Tools: []Tool{{Name: "list_events", Description: long}}}}}
+	r, err := Route(context.Background(), j, "calendar", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.AttachFolders(&r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Fallback || len(r.Tools) != 1 || r.Tools[0].Description != long {
+		t.Fatalf("Jev-routed descriptions must stay whole: %+v", r.Tools)
 	}
 }

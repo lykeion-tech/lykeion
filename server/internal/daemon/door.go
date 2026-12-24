@@ -35,6 +35,7 @@ import (
 	"lykeion/server/internal/daemon/kernels"
 	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/science"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/toolroute"
 	"lykeion/server/internal/workspacemcp"
@@ -729,9 +730,15 @@ func (d *Door) route(ctx context.Context, need string, notify bool) (toolroute.R
 		return res, http.StatusBadGateway, err
 	}
 	o := d.Child()
-	for _, s := range res.Skills {
+	for i, s := range res.Skills {
 		if err := placeRouted(d.Harness, o.Dir, s); err != nil {
 			slog.Warn("write a routed skill", "skill", s.Name, "err", err)
+			continue
+		}
+		// A fallback answer routes whole skills. A CLI that reads the skill from
+		// its skills folder needs only its name here, not every section.
+		if res.Fallback && len(s.Folder) > 0 && agent.HasSkillsFolder(d.Harness) {
+			res.Skills[i].Sections = []science.Section{{Text: "Read this skill in its folder " + agent.PinnedName(s.Name) + " in this run's skills folder."}}
 		}
 	}
 	for i := range res.Skills {
