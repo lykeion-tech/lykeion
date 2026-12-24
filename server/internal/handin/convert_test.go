@@ -103,7 +103,7 @@ func TestConvertProblems(t *testing.T) {
 		{"empty grounding", Grounding, `{"status":"done","answer":"a","reason":null,"replies":[],"papers":[],"datasets":[],"no_qualifying":null}`,
 			[]string{"a done Grounding hand-in needs at least one paper, dataset or no_qualifying"}},
 		{"empty experimentation", Experimentation, `{"status":"done","answer":"a","reason":null,"replies":[],"outputs":[],"values":[]}`,
-			[]string{"a done Experimentation hand-in needs at least one value or output"}},
+			[]string{"a done Experimentation hand-in needs at least one value or output, or, for a read-only check when no standing hypothesis declares a measure, evidence citing a recorded connector call or code run"}},
 		{"outputs and values", Experimentation, `{"status":"done","answer":"a","reason":null,"replies":[],"outputs":["fit.txt","gone.csv"],
 			"values":[{"name":"a","value":"1","file":"fit.txt"},{"name":"b","value":"2","file":"fit.py"},{"name":"c","value":"3","file":"explore.py"},{"name":"d","value":"4","file":""}]}`,
 			[]string{"output 2: gone.csv was not saved in this study",

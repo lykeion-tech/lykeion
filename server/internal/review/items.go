@@ -21,6 +21,7 @@ const (
 	KindNoQualifying = "no_qualifying" // grounding: "no paper qualifies"
 	KindHypothesis   = "hypothesis"    // hypotheses
 	KindOutputs      = "outputs"       // experimentation: the files the run must produce
+	KindObservation  = "observation"   // experimentation: cited evidence reviewed as observations, not values
 	KindWithdrawn    = "withdrawn"     // any reviewed column: an item sent back and dropped
 	KindAssessment   = "assessment"    // validation: a hypothesis checked against recorded values
 	KindVerdict      = "verdict"       // validation: a claim judged against a source

@@ -81,6 +81,7 @@ type Evidence struct {
 	values      map[string]bool     // names of the Experimentation column's values
 	expSaved    map[string]bool     // names of the files Experimentation saved
 	standing    []db.Record         // the hypotheses that still stand
+	steps       []db.Record         // the study's live call and run records, from every column
 	// Mode is how Validation checks the study, set by the caller: "runs" when
 	// Experimentation's lead handed in, else "claims".
 	Mode string
@@ -163,6 +164,9 @@ func NewEvidence(recs []db.Record) Evidence {
 		}
 		if r.BoardColumn == board.Experimentation {
 			e.exp = append(e.exp, r)
+		}
+		if r.Kind == "call" || r.Kind == "run" {
+			e.steps = append(e.steps, r)
 		}
 		if review.GroundingSource(r) {
 			if id := review.IdentityOf(r); id != "" {
@@ -512,4 +516,80 @@ func (e Evidence) ScriptPath(ref string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// KindObservation is an Experimentation record naming recorded connector calls
+// and code runs a done hand-in cited as evidence. Review reads it as
+// observations, never as reproducible values.
+const KindObservation = "observation"
+
+// ObservationBody is the evidence list of one Experimentation hand-in, each
+// reference as recorded: call:cN or run:xN.
+type ObservationBody struct {
+	Refs []string `json:"refs"`
+}
+
+// discoveryTools only find tools; their calls are not substantive evidence.
+var discoveryTools = []string{"find_tools", "list_connectors", "list_source_tools"}
+
+// Observation resolves one evidence reference to a recorded, successful
+// connector call or code run of the Experimentation column. Otherwise it says
+// why the reference does not count.
+func (e Evidence) Observation(ref string) (string, string) {
+	ref = strings.TrimSpace(ref)
+	prefix, key, ok := strings.Cut(ref, ":")
+	if !ok || key == "" || (prefix != "call" && prefix != "run") || strings.ContainsAny(key, " \t") {
+		return "", fmt.Sprintf("%q is not an evidence reference: use call:cN for a recorded connector call or run:xN for a recorded code run, exactly as the tool returned it", ref)
+	}
+	kind := prefix
+	var other string
+	for _, r := range e.steps {
+		if r.Kind != kind || r.Key != key {
+			continue
+		}
+		if r.BoardColumn != board.Experimentation {
+			other = r.BoardColumn
+			continue
+		}
+		var b struct {
+			Server     string `json:"server"`
+			Tool       string `json:"tool"`
+			Error      string `json:"error"`
+			ExitStatus *int   `json:"exit_status"`
+		}
+		_ = json.Unmarshal(r.Body, &b)
+		if kind == "call" {
+			switch {
+			case b.Error != "":
+				return "", fmt.Sprintf("%s is a call that failed; cite a call that succeeded", ref)
+			case b.Server == "sources" || b.Server == records.AttachmentServer:
+				return "", fmt.Sprintf("%s is a %s call, not a connector call; cite a connector call made with call_tool, a code run, a saved output or a script run", ref, b.Server)
+			case slices.Contains(discoveryTools, b.Tool):
+				return "", fmt.Sprintf("%s is a %s call, which only discovers tools and is not evidence; cite the connector call that did the check", ref, b.Tool)
+			}
+			return ref, ""
+		}
+		if b.Tool != "run_code" && b.Tool != "run_script" {
+			return "", fmt.Sprintf("%s is not a recorded run_code or run_script run", ref)
+		}
+		if b.ExitStatus == nil || *b.ExitStatus != 0 {
+			return "", fmt.Sprintf("%s is a code run that did not exit 0; cite a run that succeeded", ref)
+		}
+		return ref, ""
+	}
+	if other != "" {
+		return "", fmt.Sprintf("%s was recorded in %s, not in Experimentation", ref, other)
+	}
+	return "", fmt.Sprintf("%s matches no recorded %s in this study", ref, kind)
+}
+
+// MeasuredStanding says whether a standing hypothesis of the study declares a
+// measure, so Experimentation owes Validation a recorded measurement.
+func (e Evidence) MeasuredStanding() bool {
+	for _, r := range e.standing {
+		if records.Body[review.HypothesisBody](r).Measure != nil {
+			return true
+		}
+	}
+	return false
 }

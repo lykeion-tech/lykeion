@@ -32,6 +32,9 @@ type ExperimentationInput struct {
 	Values   []ValueCheck
 	Carried  []Item // value items that did not fail on an earlier attempt
 	Attempt  int
+	// Observations are evidence references (call:cN, run:xN) the hand-in cited.
+	// They are reviewed as observations, not as reproducible values.
+	Observations []string
 }
 
 // ValueLabel is the label of a reported value's item.
@@ -82,7 +85,7 @@ func Experimentation(ctx context.Context, a Asker, in ExperimentationInput) (Res
 	if latest == nil {
 		// Values stand without a declared list; with neither there is nothing
 		// to review and the empty hand-in is the reason.
-		if len(in.Values) == 0 && len(in.Carried) == 0 {
+		if len(in.Values) == 0 && len(in.Carried) == 0 && len(in.Observations) == 0 {
 			return r, nil
 		}
 	} else {
@@ -145,6 +148,14 @@ func Experimentation(ctx context.Context, a Asker, in ExperimentationInput) (Res
 	for _, c := range in.Carried {
 		c.Carried = true
 		r.Items = append(r.Items, c)
+	}
+	if len(in.Observations) > 0 {
+		// The hand-in check already matched each reference to a recorded,
+		// successful call or run. They pass as observations and are never
+		// traced as script-verified measurements.
+		r.Items = append(r.Items, Item{Kind: KindObservation, Label: "Observations (not reproducible values)",
+			Identity: KindObservation, Status: Pass, Checks: []Check{{ID: "observed", By: "server", Status: Pass,
+				Detail: "recorded evidence, not a reproducible value: " + strings.Join(in.Observations, ", ")}}})
 	}
 	return r, nil
 }

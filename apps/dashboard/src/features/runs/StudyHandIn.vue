@@ -157,6 +157,7 @@ const labels: Record<string, string> = {
   hypotheses: 'Hypotheses',
   outputs: 'Outputs',
   values: 'Recorded values',
+  evidence: 'Evidence (observations, not reproducible values)',
   assessments: 'Assessments',
   verdicts: 'Claim verdicts',
   flagged_errors: 'Flagged errors',
@@ -177,7 +178,7 @@ const title = computed(() =>
 const stageFields: Record<string, string[]> = {
   grounding: ['papers', 'datasets', 'no_qualifying', 'replies', 'reason'],
   hypotheses: ['hypotheses', 'replies', 'reason'],
-  experimentation: ['values', 'outputs', 'replies', 'reason'],
+  experimentation: ['values', 'outputs', 'evidence', 'replies', 'reason'],
   validation: ['assessments', 'verdicts', 'flagged_errors', 'objections', 'replies', 'reason'],
 };
 const fields = computed(() =>
