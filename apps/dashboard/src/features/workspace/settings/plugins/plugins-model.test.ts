@@ -7,7 +7,7 @@ import {
   isGoogleUnconfigured,
   otherUnconnectedGoogleApps,
   messageFor,
-  normalizeTenant,
+  tenantHint,
   pluginApps,
   pluginRedirect,
   statusOf,
@@ -64,17 +64,24 @@ it('accepts tenant names the server accepts', () => {
   for (const bad of ['Acme', 'a.b', 'a/b', '', '-', '-acme', 'acme-', 'a'.repeat(64)])
     expect(validTenant(bad)).toBe(false);
 });
-it('reduces a pasted Benchling tenant to its label', () => {
+const urlHint =
+  'Enter just the subdomain before .benchling.com, without https:// or .benchling.com.';
+const formatHint = 'Use lowercase letters, numbers and inner hyphens only, like acme-bio.';
+it('explains a Benchling tenant that is not just the label', () => {
   for (const raw of [
-    'acme-bio',
-    'Acme-Bio',
-    ' acme-bio ',
-    'acme-bio.benchling.com',
-    'https://Acme-Bio.benchling.com/',
-    'http://acme-bio.benchling.com//',
+    'https://foo.benchling.com',
+    'http://foo.benchling.com/',
+    'foo.benchling.com',
+    'foo/',
   ])
-    expect(normalizeTenant(raw)).toBe('acme-bio');
-  expect(validTenant(normalizeTenant('Acme.Bio'))).toBe(false);
+    expect(tenantHint(raw)).toBe(urlHint);
+  for (const raw of ['bad tenant!', '-bad-', 'acme-', 'Acme', 'a_b', 'a'.repeat(64)])
+    expect(tenantHint(raw), raw).not.toBe('');
+  for (const raw of ['bad tenant!', '-bad-', 'Acme', ' acme-bio '])
+    expect(tenantHint(raw)).toBe(formatHint);
+});
+it('shows no tenant hint for an empty or valid tenant', () => {
+  for (const raw of ['', 'acme', 'my-lab', 'acme-bio']) expect(tenantHint(raw)).toBe('');
 });
 it('sends unknown and native slugs elsewhere', () => {
   expect(pluginRedirect('notion')).toBe(true);

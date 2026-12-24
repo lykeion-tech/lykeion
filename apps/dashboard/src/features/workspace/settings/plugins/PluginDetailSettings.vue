@@ -15,7 +15,7 @@ import {
   isGoogleApp,
   isManager,
   messageFor,
-  normalizeTenant,
+  tenantHint,
   otherUnconnectedGoogleApps,
   pluginPath,
   pluginsPath,
@@ -85,8 +85,7 @@ const confirming = ref(false);
 const filled = computed(() =>
   Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim() !== '')),
 );
-const tenantName = computed(() => normalizeTenant(tenant.value));
-const tenantOk = computed(() => !needsTenant.value || validTenant(tenantName.value));
+const tenantOk = computed(() => !needsTenant.value || validTenant(tenant.value));
 const noToken = computed(
   () =>
     status.value === 'not_connected' &&
@@ -135,7 +134,11 @@ const returned = computed(() =>
     ? messageFor(app.value, route.query.error)
     : '',
 );
-const shownError = computed(() => error.value || returned.value);
+// A typed tenant that is not just the label is explained inline; an empty field shows nothing.
+const tenantError = computed(() =>
+  needsTenant.value && manager.value ? tenantHint(tenant.value) : '',
+);
+const shownError = computed(() => error.value || tenantError.value || returned.value);
 
 const fail = (e: unknown) => {
   error.value = app.value
@@ -161,7 +164,7 @@ async function connect() {
   try {
     const { authorize_url } = await mutations.startOAuth(
       a.slug,
-      needsTenant.value ? tenantName.value : undefined,
+      needsTenant.value ? tenant.value : undefined,
     );
     // Leave only for an https authorize URL: never javascript:, data: or plain http.
     if (!isHttps(authorize_url)) {
