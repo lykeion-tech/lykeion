@@ -181,6 +181,8 @@ for (const owner of [true, false]) {
       const rail = page.getByRole('complementary', { name: 'Chat', exact: true });
       const toggle = page.getByRole('button', { name: 'Toggle left sidebar', exact: true }).first();
       // A narrow screen opens with the rail tucked away.
+      // Wait for that: before the page settles, a missing rail also counts as hidden.
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await expect(rail).toBeHidden();
       await toggle.click();
       await expect(rail).toBeVisible();
