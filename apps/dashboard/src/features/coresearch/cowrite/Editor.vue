@@ -396,6 +396,7 @@ async function refresh() {
       });
     }
     syncRecovered('poll');
+    // A pull can acknowledge a save whose own response was lost.
     if (state && !sendableUpdates(state).length) syncRecovered('save');
   } catch (e) {
     syncFailed('poll', e);
@@ -530,15 +531,17 @@ onMounted(async () => {
           });
       },
       transport: {
-        push: (base, client_id, steps) => {
+        push: async (base, client_id, steps) => {
           authorized();
-          return api(
+          const saved = await api<{ version: number }>(
             'POST',
             `${docPath(project, file)}/steps`,
             { base, client_id, steps },
             undefined,
             options,
           );
+          syncRecovered('save');
+          return saved;
         },
         pull: (after) => {
           authorized();

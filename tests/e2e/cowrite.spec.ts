@@ -226,6 +226,25 @@ test('the error banner stays while saving fails and clears once it recovers', as
   f.setOffline(false);
   await expect(banner).toHaveCount(0);
 });
+test('the error banner clears when a save goes through, without waiting for a poll', async ({
+  page,
+}) => {
+  const f = await cowriteFixture(page);
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+  // Without polling, only the save itself can clear the banner.
+  await page.route('**/docs/main/presence', () => {});
+  await page.waitForRequest('**/docs/main/presence');
+  f.setOffline(true);
+  await editor.click();
+  await page.keyboard.insertText('x');
+  const banner = page.locator('.tab-strip-error');
+  await expect(banner).toHaveText('offline');
+  f.setOffline(false);
+  await page.keyboard.insertText('y');
+  await expect(banner).toHaveCount(0);
+});
 test('the error banner clears once polling recovers', async ({ page }) => {
   await cowriteFixture(page);
   let down = true;
