@@ -92,7 +92,7 @@ func Convert(k Kind, lead bool, h HandIn, ev Evidence, prev Review) ([]NewRecord
 	if len(c.probs) > 0 {
 		var nested map[string]json.RawMessage
 		if json.Unmarshal([]byte(h.Answer), &nested) == nil {
-			for _, field := range []string{"papers", "datasets", "no_qualifying", "hypotheses", "outputs", "values", "assessments", "verdicts", "flagged_errors"} {
+			for _, field := range []string{"papers", "datasets", "no_qualifying", "hypotheses", "outputs", "values", "evidence", "assessments", "verdicts", "flagged_errors"} {
 				if _, ok := nested[field]; ok {
 					c.problem("answer: use researcher-facing prose; evidence fields belong at the top level as siblings of answer, using this hand-in's schema. Evidence inside the answer string is not submitted; correct the fields and submit again")
 					break

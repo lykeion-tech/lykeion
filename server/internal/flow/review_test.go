@@ -1187,3 +1187,63 @@ func TestDeclinedMissedPaperReachesTheReview(t *testing.T) {
 		t.Fatalf("the out_of_scope state lacks the comment or reason:\n%s", state)
 	}
 }
+
+// A redo rebuilds the observation item from the latest observation record, so
+// the previous attempt's observations are neither repeated nor kept stale.
+func TestExperimentationRedoKeepsOnlyTheLatestObservations(t *testing.T) {
+	l := newLab(t)
+	l.jev(t, 200, levels(nil))
+	a := l.agent(t, "Curie", "claude", "", "You are Curie.")
+	c := l.scoped(t, "experimentation", "experimentation", a)
+	ctx := context.Background()
+	insert := func(recs ...db.InsertRecordParams) {
+		t.Helper()
+		l.e.Kick(l.ws, c.ID)
+		cur := l.card(t, c.ID)
+		l.in(t, func(tx *store.Tx) error {
+			for _, r := range recs {
+				r.WorkspaceID, r.CardID, r.BoardColumn, r.Round = l.ws, c.ID, "experimentation", cur.Round
+				if _, err := tx.Q.InsertRecord(ctx, r); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	insert(
+		db.InsertRecordParams{Kind: "call", Role: "server", Key: "c1", Body: []byte(`{"server":"google-calendar","tool":"list_events","answer":"[]"}`)},
+		db.InsertRecordParams{Kind: "run", Role: "server", Key: "x1", Body: []byte(`{"tool":"run_script","output":"control 7\n","exit_status":1}`)},
+		db.InsertRecordParams{Kind: "result", Role: "agent", Key: "r1", Body: []byte(`{"text":"The control is 7.","cites":["run:x1"],"value":7}`)},
+		db.InsertRecordParams{Kind: handin.KindObservation, Role: "agent", Key: "r2", Body: []byte(`{"refs":["call:c1"]}`)},
+	)
+	l.done(t, c.ID)
+	insert(
+		db.InsertRecordParams{Kind: "run", Role: "server", Key: "x2", Body: []byte(`{"tool":"run_code","exit_status":0}`)},
+		db.InsertRecordParams{Kind: "result", Role: "agent", Key: "r3", Body: []byte(`{"text":"The control is 7.","cites":["run:x2"],"value":7}`)},
+		db.InsertRecordParams{Kind: review.KindWithdrawn, Role: "agent", Key: "r4", Body: []byte(`{"item":"r1","reason":"Replaced by r3."}`)},
+		db.InsertRecordParams{Kind: handin.KindObservation, Role: "agent", Key: "r5", Body: []byte(`{"refs":["run:x2"]}`)},
+	)
+	l.done(t, c.ID)
+	rs := l.reviews(t, c.ID, "experimentation")
+	if len(rs) != 2 || rs[0].Decision != review.DecideRedo {
+		t.Fatalf("review records: %+v", rs)
+	}
+	count := func(rv review.Result) (n int, details []string) {
+		for _, it := range rv.Items {
+			if it.Kind == review.KindObservation {
+				n++
+				for _, ch := range it.Checks {
+					details = append(details, ch.Detail)
+				}
+			}
+		}
+		return n, details
+	}
+	if n, d := count(rs[0]); n != 1 || !strings.Contains(strings.Join(d, " "), "call:c1") {
+		t.Fatalf("attempt 1 observations: %d %v", n, d)
+	}
+	n, d := count(rs[1])
+	if n != 1 || !strings.Contains(strings.Join(d, " "), "run:x2") || strings.Contains(strings.Join(d, " "), "call:c1") {
+		t.Fatalf("attempt 2 observations: %d %v; items %+v", n, d, rs[1].Items)
+	}
+}

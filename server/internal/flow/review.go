@@ -237,7 +237,8 @@ func (e *Engine) readReviewInputs(ctx context.Context, ws uuid.UUID, c db.Card, 
 			}
 		}
 		for _, it := range prev.Items {
-			if it.Kind == review.KindOutputs || it.Status != review.Pass && it.Status != review.Unclear {
+			// Observations are rebuilt from the latest observation record each attempt.
+			if it.Kind == review.KindOutputs || it.Kind == review.KindObservation || it.Status != review.Pass && it.Status != review.Unclear {
 				continue
 			}
 			if (it.Unjudged || recheck) && it.Key != "" {

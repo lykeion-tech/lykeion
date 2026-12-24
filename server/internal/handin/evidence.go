@@ -557,9 +557,13 @@ func (e Evidence) Observation(ref string) (string, string) {
 			Error      string `json:"error"`
 			ExitStatus *int   `json:"exit_status"`
 		}
-		_ = json.Unmarshal(r.Body, &b)
+		if err := json.Unmarshal(r.Body, &b); err != nil {
+			return "", fmt.Sprintf("%s has an unreadable record and cannot be used as evidence; cite another recorded connector call or code run", ref)
+		}
 		if kind == "call" {
 			switch {
+			case strings.TrimSpace(b.Server) == "":
+				return "", fmt.Sprintf("%s names no server, so it is not a recorded connector call; cite a connector call made with call_tool, a code run, a saved output or a script run", ref)
 			case b.Error != "":
 				return "", fmt.Sprintf("%s is a call that failed; cite a call that succeeded", ref)
 			case b.Server == "sources" || b.Server == records.AttachmentServer:

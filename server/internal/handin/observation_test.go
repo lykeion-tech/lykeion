@@ -120,3 +120,40 @@ func TestExperimentationSchemaHasEvidence(t *testing.T) {
 		t.Errorf("empty ref: %v", probs)
 	}
 }
+
+func TestEvidenceFailsClosedOnUnreadableOrServerlessCalls(t *testing.T) {
+	recs := observationStudy(false)
+	malformed := db.Record{BoardColumn: board.Experimentation, Kind: "call", Key: "c6", Body: []byte(`{"server": "google-calendar", "tool":`)}
+	notObject := db.Record{BoardColumn: board.Experimentation, Kind: "call", Key: "c7", Body: []byte(`[]`)}
+	recs = append(recs,
+		malformed,
+		notObject,
+		rec(board.Experimentation, "call", "c8", map[string]any{"tool": "list_events", "answer": "[]"}),
+		rec(board.Experimentation, "call", "c10", map[string]any{"server": "  ", "tool": "list_events", "answer": "[]"}),
+	)
+	ev := NewEvidence(recs)
+	for _, tc := range []struct{ ref, want string }{
+		{"call:c6", "unreadable record"},
+		{"call:c7", "unreadable record"},
+		{"call:c8", "names no server"},
+		{"call:c10", "names no server"},
+	} {
+		recs, probs := Convert(Experimentation, true, evidenceHandIn(t, `["`+tc.ref+`"]`), ev, Review{})
+		if recs != nil || len(probs) != 1 || !strings.HasPrefix(probs[0], "evidence 1: ") || !strings.Contains(probs[0], tc.want) {
+			t.Errorf("%s: recs %v probs %v, want %q", tc.ref, kinds(recs), probs, tc.want)
+		}
+	}
+	// A recorded connector call still counts.
+	if recs, probs := Convert(Experimentation, true, evidenceHandIn(t, `["call:c1"]`), ev, Review{}); len(probs) > 0 || len(recs) == 0 {
+		t.Errorf("call:c1: recs %v probs %v", kinds(recs), probs)
+	}
+}
+
+func TestEvidenceNestedInTheAnswerIsReported(t *testing.T) {
+	ev := NewEvidence(observationStudy(false))
+	h := parsed(t, Experimentation, `{"status":"done","answer":"{\"evidence\":[\"call:c9\"]}","reason":null,"replies":[],"outputs":[],"values":[],"evidence":["call:c9"]}`)
+	_, probs := Convert(Experimentation, true, h, ev, Review{})
+	if !strings.Contains(strings.Join(probs, "\n"), "siblings of answer") {
+		t.Errorf("nested evidence not reported: %v", probs)
+	}
+}
