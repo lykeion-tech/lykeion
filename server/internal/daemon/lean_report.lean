@@ -7,12 +7,14 @@ def main : IO Unit := do
   unless env.header.moduleNames.contains `Init do IO.Process.exit 3
   let some idx := env.getModuleIdx? `Check | throw <| IO.userError "no module"
   for name in env.header.moduleData[idx]!.constNames do
+    let (axs, _) ← (collectAxioms name : CoreM (Array Name)).toIO { fileName := "", fileMap := default } { env }
     -- A private name is internal as a whole; its own part says what it is.
     let user := (privateToUserName? name).getD name
-    if user.isInternalDetail then continue
-    let some r := declRangeExt.find? env name | continue
-    let (axs, _) ← (collectAxioms name : CoreM (Array Name)).toIO { fileName := "", fileMap := default } { env }
+    let range := declRangeExt.find? env name
+    -- What Lean generates is left out, unless it rests on more than Lean's own axioms.
+    if (user.isInternalDetail || range.isNone) && axs.all [``propext, ``Quot.sound, ``Classical.choice].contains then continue
     let doc ← findDocString? env name
     IO.println (Json.mkObj [("name", toJson name.toString), ("user", toJson user.toString), ("doc", toJson (doc.getD "")),
-      ("first", toJson r.range.pos.line), ("last", toJson r.range.endPos.line),
+      ("first", toJson ((range.map (·.range.pos.line)).getD 0)), ("last", toJson ((range.map (·.range.endPos.line)).getD 0)),
+      ("unplaced", toJson range.isNone),
       ("axioms", toJson (axs.map (·.toString)))]).compress

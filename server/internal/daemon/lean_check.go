@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -33,10 +34,15 @@ const (
 )
 
 // leanReport lists a compiled file's declarations. It imports the file as
-// data, never under the file's own syntax, whose macros could forge the list.
+// data, never under the file's own syntax, whose macros could change the list.
+// Code in the file can still alter its own compiled output while it builds,
+// so a quick check is never final; only the recheck is.
 //
 //go:embed lean_report.lean
 var leanReport string
+
+// leanUnfinished matches Lean's warning for a sorry, however it quotes the word.
+var leanUnfinished = regexp.MustCompile(`declaration uses \W?sorry`)
 
 type leanResult struct {
 	Accepted     bool
@@ -143,9 +149,20 @@ func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source st
 		r.reject("The file states more than 1,000 things. Split it into smaller files.")
 		return r, nil
 	}
+	if slices.ContainsFunc(r.Declarations, func(l records.LeanDeclaration) bool {
+		return slices.ContainsFunc(append([]string{l.Name, l.FullName}, l.Axioms...), func(n string) bool { return len(n) > maxLeanName })
+	}) {
+		r.Declarations = nil
+		r.reject("The file uses a name longer than 1,024 bytes.")
+		return r, nil
+	}
 	r.Accepted = true
 	if len(r.Declarations) == 0 {
 		r.reject("The file states nothing to check.")
+	}
+	// An unfinished example leaves only a warning: Lean keeps no constant for it.
+	if leanUnfinished.MatchString(r.Messages) && !slices.ContainsFunc(r.Declarations, func(l records.LeanDeclaration) bool { return l.Sorry }) {
+		r.reject("The file has an unfinished step: it uses sorry.")
 	}
 	for _, decl := range r.Declarations {
 		if decl.Sorry {
@@ -258,14 +275,20 @@ func copyLeanCompiled(root *os.Root, name string) error {
 }
 
 // leanDeclarations reads the report's JSON lines, whose names and positions
-// come from the file's own compiled output.
+// come from the file's own compiled output. It stops once there are more than
+// maxLeanDeclarations, and each Source shares source's memory.
 func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) {
-	lines := strings.Split(source, "\n")
+	// starts holds where each line begins, and where one after the last would.
+	starts := []int{0}
+	for line := range strings.SplitSeq(source, "\n") {
+		starts = append(starts, starts[len(starts)-1]+len(line)+1)
+	}
 	var decls []records.LeanDeclaration
-	for dec := json.NewDecoder(strings.NewReader(report)); ; {
+	for dec := json.NewDecoder(strings.NewReader(report)); len(decls) <= maxLeanDeclarations; {
 		var in struct {
 			Name, User, Doc string
 			First, Last     int
+			Unplaced        bool // no source position, so first and last are 0
 			Axioms          []string
 		}
 		if err := dec.Decode(&in); err == io.EOF {
@@ -273,11 +296,19 @@ func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) 
 		} else if err != nil {
 			return nil, fmt.Errorf("invalid report: %w", err)
 		}
-		if in.Axioms == nil || in.First < 1 || in.Last < in.First || in.Last > len(lines) ||
-			slices.ContainsFunc(append([]string{in.Name, in.User}, in.Axioms...), func(n string) bool { return n == "" || len(n) > maxLeanName }) {
+		placed := in.First >= 1 && in.First <= in.Last && in.Last < len(starts)
+		if in.Unplaced {
+			placed = in.First == 0 && in.Last == 0
+		}
+		if !placed || in.Name == "" || in.User == "" || in.Axioms == nil || slices.Contains(in.Axioms, "") {
 			return nil, errors.New("invalid report: a declaration's name, lines or axioms make no sense")
 		}
-		decls = append(decls, records.LeanDeclaration{Name: in.User, FullName: in.Name, Doc: in.Doc, Source: strings.Join(lines[in.First-1:in.Last], "\n"),
+		var text string
+		if !in.Unplaced {
+			text = source[starts[in.First-1] : starts[in.Last]-1]
+		}
+		decls = append(decls, records.LeanDeclaration{Name: in.User, FullName: in.Name, Doc: in.Doc, Source: text,
 			Sorry: slices.Contains(in.Axioms, "sorryAx"), Axioms: in.Axioms})
 	}
+	return decls, nil
 }

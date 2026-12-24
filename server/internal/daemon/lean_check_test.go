@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,13 +106,19 @@ func TestLeanCheckRejects(t *testing.T) {
 		want          []string
 	}{
 		"unsolved goal": {"printf 'Check.lean:3:4: error: unsolved goals\\n⊢ 1 + 1 = 3\\n'; exit 1", "", []string{"⊢ 1 + 1 = 3"}},
-		"sorry":         {builds, declares(`["propext","sorryAx"]`), []string{"adds", "sorry"}},
+		"sorry":         {builds + "; echo 'Check.lean:3:8: warning: declaration uses `sorry`'", declares(`["propext","sorryAx"]`), []string{"adds", "sorry"}},
 		"native_decide": {builds, declares(`["Lean.ofReduceBool"]`), []string{"adds", "Lean.ofReduceBool"}},
 		"own axiom":     {builds, declares(`["myAxiom"]`), []string{"adds", "myAxiom"}},
 		"private sorry": {builds, `echo '{"axioms":["sorryAx"],"doc":"","first":3,"last":5,"name":"_private.Check.0.A.h2","user":"A.h2"}'`, []string{"A.h2 is unfinished"}},
 		// A file's own private axiom can share a permitted one's short name.
 		"private axiom": {builds, declares(`["_private.Check.0.propext"]`), []string{"_private.Check.0.propext"}},
 		"no core":       {builds, "exit 3", []string{"The file doesn't import Lean's core library, so its statements can't be checked."}},
+		// Lean keeps no constant for an example, only this warning.
+		"example":       {builds + "; echo \"Check.lean:6:0: warning: declaration uses 'sorry'\"", declares(`[]`), []string{"The file has an unfinished step: it uses sorry."}},
+		"example, 4.35": {builds + "; echo 'Check.lean:6:0: warning: declaration uses `sorry`'", declares(`[]`), []string{"The file has an unfinished step: it uses sorry."}},
+		"no position":   {builds, `echo '{"axioms":["sorryAx"],"doc":"","first":0,"last":0,"unplaced":true,"name":"sneaky","user":"sneaky"}'`, []string{"sneaky is unfinished"}},
+		"long name":     {builds, `echo '{"axioms":[],"doc":"","first":3,"last":5,"name":"'$(printf '%01025d' 0)'","user":"adds"}'`, []string{"name longer than 1,024 bytes"}},
+		"long axiom":    {builds, declares(`["'$(printf '%01025d' 0)'"]`), []string{"name longer than 1,024 bytes"}},
 		"nothing":       {builds, "", []string{"The file states nothing to check."}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -128,6 +135,9 @@ func TestLeanCheckRejects(t *testing.T) {
 			}
 			if name == "private sorry" && (strings.Contains(r.Messages, "_private") || r.Declarations[0].Name != "A.h2" || r.Declarations[0].FullName != "_private.Check.0.A.h2") {
 				t.Errorf("%q %+v", r.Messages, r.Declarations)
+			}
+			if n := strings.Count(r.Messages, "it uses sorry."); n > 1 {
+				t.Errorf("one unfinished step explained %d times: %q", n, r.Messages)
 			}
 			if name == "sorry" && !r.Declarations[0].Sorry {
 				t.Error("the declaration is not marked as unfinished")
@@ -162,6 +172,24 @@ func TestLeanCheckRejectsTooManyDeclarations(t *testing.T) {
 				t.Fatalf("%v %q, %d declarations", r.Accepted, r.Messages, len(r.Declarations))
 			}
 		})
+	}
+}
+
+// A hostile report names the whole source many times over; the daemon neither
+// reads past the limit nor copies the source for each entry.
+func TestLeanReportCannotFillTheDaemonsMemory(t *testing.T) {
+	big := strings.Repeat("x\n", 128<<10)
+	entry := `{"axioms":[],"doc":"","first":1,"last":131072,"name":"a","user":"a"}` + "\n"
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	decls, err := leanDeclarations(strings.Repeat(entry, 20000), big)
+	runtime.ReadMemStats(&after)
+	must(t, err)
+	if len(decls) != 1001 || decls[0].Source != strings.TrimSuffix(big, "\n") {
+		t.Fatalf("%d declarations, a source of %d bytes", len(decls), len(decls[0].Source))
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 32<<20 {
+		t.Fatalf("reading the report took %d MiB", used>>20)
 	}
 }
 
@@ -205,6 +233,7 @@ func TestLeanMachineProblemsAreNotRejections(t *testing.T) {
 		"report without user":  {fakeLake(builds, `echo '{"name":"adds","first":3,"last":5,"axioms":[]}'`), nil, "report"},
 		"report line zero":     {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":0,"last":5,"axioms":[]}'`), nil, "report"},
 		"report past the end":  {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":3,"last":99,"axioms":[]}'`), nil, "report"},
+		"report misplaced":     {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":3,"last":5,"axioms":[],"unplaced":true}'`), nil, "report"},
 		"report backwards":     {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":4,"last":3,"axioms":[]}'`), nil, "report"},
 		"sandbox check failed": {fakeLake(builds, ok), func(d *Door) { d.SandboxErr = errors.New("install bubblewrap") }, "install bubblewrap"},
 		"sandbox refused": {fakeLake(builds, ok), func(d *Door) {
