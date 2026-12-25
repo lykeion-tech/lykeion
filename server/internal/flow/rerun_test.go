@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"lykeion/server/internal/handin"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/statcheck"
@@ -625,6 +626,65 @@ func TestACitedLeanCheckWithNoStepIsNotRechecked(t *testing.T) {
 		if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, "Lean check run:"+key+" could not be rechecked") {
 			t.Fatalf("question %q", text)
 		}
+	}
+}
+
+// citesOf are the runs a hand-in cites for a value naming only file.
+func (l *lab) citesOf(t *testing.T, id uuid.UUID, file string) []string {
+	t.Helper()
+	var cites []string
+	l.in(t, func(tx *store.Tx) error {
+		study, err := studyRecords(t.Context(), tx, id)
+		cites = handin.NewEvidence(study).Scripts(file)
+		return err
+	})
+	return cites
+}
+
+func TestAValueNamingALeanFileRestsOnItsNewestCheck(t *testing.T) {
+	const file = "outputs/Proof.lean"
+	proof := func(cites []string) map[string]any {
+		return map[string]any{"name": "proof", "value": "accepted", "file": file, "cites": cites}
+	}
+	for _, hypotheses := range []bool{true, false} {
+		t.Run(fmt.Sprintf("accepted then rejected, hypotheses %v", hypotheses), func(t *testing.T) {
+			l := leanLab(t)
+			c, first := leanStudy(t, l, hypotheses)
+			second := l.put(t, c.ID, "experimentation", 1, "run", "leader", leanCheck(1))
+			cites := l.citesOf(t, c.ID, file)
+			runs := map[string]Run{first: {Tool: "check_lean", Stdout: "Lean check: accepted\n"}, second: {Tool: "check_lean", Stdout: "Lean check: rejected\n", ExitStatus: 1}}
+			if ms := MatchValues([]db.Record{valueRec("r1", "value", proof(cites))}, runs); len(ms) != 1 || ms[0].Matched {
+				t.Errorf("the replaced check still shows the value: %+v", ms)
+			}
+			// A record that cites both already stands.
+			l.put(t, c.ID, "experimentation", 1, "value", "leader", proof([]string{"run:" + first, "run:" + second}))
+			got := l.validateLean(t, c.ID, hypotheses, true, leanStep(first, 0, "Lean check: accepted\n"))
+			if got.State != "blocked" || got.BoardColumn != "validation" {
+				t.Fatalf("the study is %s in %s", got.State, got.BoardColumn)
+			}
+			if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, "Lean check run:"+second+" could not be rechecked") {
+				t.Fatalf("question %q", text)
+			}
+		})
+		t.Run(fmt.Sprintf("rejected then fixed, hypotheses %v", hypotheses), func(t *testing.T) {
+			l := leanLab(t)
+			c, first := leanStudy(t, l, hypotheses)
+			got := l.validateLean(t, c.ID, hypotheses, true, leanStep(first, 1, "Lean check: rejected\n"))
+			if got.BoardColumn != "experimentation" {
+				t.Fatalf("the rejection left the study in %s", got.BoardColumn)
+			}
+			run := l.put(t, c.ID, "experimentation", got.Round, "run", "leader", script(0))
+			l.put(t, c.ID, "experimentation", got.Round, "value", "leader", map[string]any{"name": "auc", "value": "0.873", "file": "fit.py", "cites": []string{"run:" + run}})
+			fixed := l.put(t, c.ID, "experimentation", got.Round, "run", "leader", leanCheck(0))
+			l.put(t, c.ID, "experimentation", got.Round, "value", "leader", proof(l.citesOf(t, c.ID, file)))
+			l.put(t, c.ID, "experimentation", got.Round, "summary", "leader", map[string]any{"text": "Fixed the proof."})
+			l.move(t, c.ID, "validation", got.Round+1)
+			// The first text would be rejected again, were it replayed.
+			got = l.validateLean(t, c.ID, hypotheses, true, leanStep(first, 1, "Lean check: rejected\n"), leanStep(fixed, 0, "Lean check: accepted\n"))
+			if got.State != "done" {
+				t.Fatalf("the study is %s in %s: %s", got.State, got.BoardColumn, got.HandoffNote)
+			}
+		})
 	}
 }
 

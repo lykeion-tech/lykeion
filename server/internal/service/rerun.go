@@ -151,8 +151,9 @@ func (st Standing) ValueRuns(file string, cites []string) []string {
 func Replayable(tool string) bool { return tool == "run_script" || tool == "check_lean" }
 
 // ScriptRuns are the script runs, run:KEY, behind file among a study's
-// Experimentation records: the runs of the script or Lean file at that path;
-// else, when file is a saved output, the run_script runs that exited 0 made
+// Experimentation records, oldest first: the runs of the script at that path,
+// or only the newest check of the Lean file there, whose text replaced the
+// earlier ones; else, when file is a saved output, the run_script runs that exited 0 made
 // by the run that saved it, in the round it saved it. Nil when none.
 func ScriptRuns(exp []db.Record, file string) []string {
 	type run struct {
@@ -161,9 +162,14 @@ func ScriptRuns(exp []db.Record, file string) []string {
 		ExitStatus *int   `json:"exit_status"`
 	}
 	var out []string
+	check := ""
 	for _, r := range exp {
 		var b run
 		if r.Kind == "run" && json.Unmarshal(r.Body, &b) == nil && Replayable(b.Tool) && b.Path == file {
+			if b.Tool == "check_lean" {
+				out = slices.DeleteFunc(out, func(ref string) bool { return ref == check })
+				check = "run:" + r.Key
+			}
 			out = append(out, "run:"+r.Key)
 		}
 	}
@@ -213,37 +219,25 @@ func isLean(r db.Record) bool {
 
 // LeanChecks are the Lean checks, by run key, that the standing values and
 // evidence rest on. One that RerunSteps leaves out is listed too, so that it
-// is never taken for rechecked, except an earlier attempt at a file whose
-// later check the same value also cites.
+// is never taken for rechecked.
 func (st Standing) LeanChecks() []string {
-	lean, steps := map[string]bool{}, map[string]bool{}
+	lean := map[string]bool{}
 	for _, r := range st.runs {
 		lean[r.Key] = isLean(r)
 	}
-	for _, s := range st.RerunSteps() {
-		steps[s.Key] = true
-	}
 	var out []string
-	add := func(keys []string) {
-		keys = slices.DeleteFunc(keys, func(k string) bool { return !lean[k] })
-		if slices.ContainsFunc(keys, func(k string) bool { return steps[k] }) {
-			keys = slices.DeleteFunc(keys, func(k string) bool { return !steps[k] })
-		}
-		for _, k := range keys {
-			if !slices.Contains(out, k) {
-				out = append(out, k)
-			}
+	add := func(key string) {
+		if lean[key] && !slices.Contains(out, key) {
+			out = append(out, key)
 		}
 	}
 	for _, v := range st.Values {
-		var keys []string
 		for _, c := range valueOf(v).Cites {
-			keys = append(keys, strings.TrimPrefix(c, "run:"))
+			add(strings.TrimPrefix(c, "run:"))
 		}
-		add(keys)
 	}
 	for _, k := range slices.Sorted(maps.Keys(st.evidence())) {
-		add([]string{k})
+		add(k)
 	}
 	return out
 }

@@ -221,7 +221,10 @@ func TestCitedLeanChecksAreNeverDropped(t *testing.T) {
 		{"a value from before it", []db.Record{leanRun("x1", 0), back, value(`"run:x1"`)}, []string{"x1"}, []string{"x1"}},
 		{"not cited again", []db.Record{leanRun("x1", 0), back}, nil, nil},
 		{"recorded as rejected", []db.Record{leanRun("x1", 1), evidence}, nil, []string{"x1"}},
-		{"a rejected attempt beside the accepted one", []db.Record{leanRun("x1", 1), leanRun("x2", 0), value(`"run:x1","run:x2"`)}, []string{"x2"}, []string{"x2"}},
+		{"a path accepted, then rejected", []db.Record{leanRun("x1", 0), leanRun("x2", 1), value(``)}, nil, []string{"x2"}},
+		{"a path rejected, then accepted", []db.Record{leanRun("x1", 1), leanRun("x2", 0), value(``)}, []string{"x2"}, []string{"x2"}},
+		{"both runs recorded as cited", []db.Record{leanRun("x1", 0), leanRun("x2", 1), value(`"run:x1","run:x2"`)}, []string{"x1"}, []string{"x1", "x2"}},
+		{"an older run named exactly", []db.Record{leanRun("x1", 0), leanRun("x2", 0), value(`"run:x1"`)}, []string{"x1"}, []string{"x1"}},
 	} {
 		st := NewStanding(tc.study)
 		var steps []string
@@ -231,5 +234,18 @@ func TestCitedLeanChecksAreNeverDropped(t *testing.T) {
 		if checks := st.LeanChecks(); !slices.Equal(steps, tc.steps) || !slices.Equal(checks, tc.checks) {
 			t.Errorf("%s: steps %v checks %v, want %v and %v", tc.name, steps, checks, tc.steps, tc.checks)
 		}
+	}
+}
+
+func TestAPathNamesOnlyItsNewestLeanCheck(t *testing.T) {
+	script := func(key string) db.Record {
+		return db.Record{Kind: "run", Key: key, Body: []byte(`{"tool":"run_script","path":"fit.py","exit_status":0}`)}
+	}
+	exp := []db.Record{leanRun("x1", 0), script("x2"), leanRun("x3", 1), script("x4")}
+	if got := ScriptRuns(exp, "outputs/Proof.lean"); !slices.Equal(got, []string{"run:x3"}) {
+		t.Errorf("Lean checks %v", got)
+	}
+	if got := ScriptRuns(exp, "fit.py"); !slices.Equal(got, []string{"run:x2", "run:x4"}) {
+		t.Errorf("script runs %v", got)
 	}
 }

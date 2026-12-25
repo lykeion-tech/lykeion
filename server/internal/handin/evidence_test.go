@@ -328,3 +328,25 @@ func TestALeanCheckIsEvidence(t *testing.T) {
 		t.Errorf("a value cannot name the check: %q %v", path, ok)
 	}
 }
+
+func TestAValueNamingALeanFileCitesItsNewestCheck(t *testing.T) {
+	check := func(key string, exit int) db.Record {
+		return rec(board.Experimentation, "run", key, map[string]any{"tool": "check_lean", "language": "lean", "path": "outputs/Proof.lean", "exit_status": exit})
+	}
+	ev := NewEvidence([]db.Record{check("x1", 0), check("x2", 1), rec(board.Experimentation, "output", "o1", map[string]any{"name": "outputs/Proof.lean"})})
+	for _, tc := range []struct{ file, run, want string }{
+		{"outputs/Proof.lean", `null`, "run:x2"},
+		{"outputs/Proof.lean", `"run:x1"`, "run:x1"}, // named exactly
+		{"run:x1", `null`, "run:x1"},
+	} {
+		h := parsed(t, Experimentation, `{"status":"done","answer":"a","reason":null,"replies":[],"outputs":[],"values":[{"name":"proof","value":"accepted","file":"`+tc.file+`","run":`+tc.run+`}],"evidence":[]}`)
+		recs, probs := Convert(Experimentation, true, h, ev, Review{})
+		if len(probs) > 0 || len(recs) == 0 {
+			t.Errorf("%s %s: %v", tc.file, tc.run, probs)
+			continue
+		}
+		if cites := body(t, recs[0])["cites"].([]any); len(cites) != 1 || cites[0] != tc.want {
+			t.Errorf("%s %s cites %v, want %s", tc.file, tc.run, cites, tc.want)
+		}
+	}
+}
