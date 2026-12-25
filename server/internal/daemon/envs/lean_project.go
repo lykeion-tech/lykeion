@@ -124,13 +124,13 @@ func (b *Bases) EnsureLeanPair(ctx context.Context, want LeanPair) (LeanPair, er
 		if got, err = b.LeanPairAt(dir); err != nil {
 			return LeanPair{}, err
 		}
-		if !got.Checks() {
-			return LeanPair{}, errors.New("this machine's Lean was installed before Lykeion checked where its Mathlib comes from, and can't be installed again here")
-		}
 		ok = got.Commit == want.Commit
 	}
 	if !ok {
 		return LeanPair{}, fmt.Errorf("Mathlib installed at %s, not the recorded %s", got.Commit, want.Commit)
+	}
+	if !got.Checks() {
+		return LeanPair{}, errors.New("this machine's Lean can't recheck proofs: it is older than v4.35.0, or was installed before Lykeion checked where its Mathlib comes from")
 	}
 	got.Revision = want.Revision
 	return got, nil

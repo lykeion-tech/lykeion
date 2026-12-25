@@ -238,6 +238,15 @@ func TestAnOlderLeanPairNeverChecks(t *testing.T) {
 	}
 }
 
+func TestALeanTooOldToCheckIsNeverAJudge(t *testing.T) {
+	b, f := fakeLeanBases(t)
+	olderLeanPair(t, b, "v4.30.0")
+	got, err := b.EnsureLeanPair(t.Context(), LeanPair{Toolchain: testLean, Revision: "v4.30.0", Commit: strings.Repeat("a", 40)})
+	if err == nil || len(f.calls) != 0 {
+		t.Fatalf("rechecks with %+v: %v %v", got, err, f.calls)
+	}
+}
+
 func TestAnOlderLeanPairThatCouldNeverCheckIsReused(t *testing.T) {
 	b, f := fakeLeanBases(t)
 	older := olderLeanPair(t, b, "v4.30.0")
