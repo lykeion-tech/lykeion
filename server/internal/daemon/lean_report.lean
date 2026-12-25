@@ -1,5 +1,16 @@
 import Lean
 open Lean
+
+/-- Prints a name with macro scopes, which `Name.toString` leaves unescaped, so
+that the exporter can read it back. -/
+def spell : Name → String
+  | .anonymous => ""
+  | .str .anonymous s => part s
+  | .num .anonymous n => toString n
+  | .str p s => spell p ++ "." ++ part s
+  | .num p n => spell p ++ "." ++ toString n
+where part (s : String) := (Name.mkSimple s).toString
+
 def main : IO Unit := do
   initSearchPath (← findSysroot)
   let env ← importModules #[{ module := `Check }] {}
@@ -8,13 +19,15 @@ def main : IO Unit := do
   let some idx := env.getModuleIdx? `Check | throw <| IO.userError "no module"
   for name in env.header.moduleData[idx]!.constNames do
     let (axs, _) ← (collectAxioms name : CoreM (Array Name)).toIO { fileName := "", fileMap := default } { env }
-    -- A private name is internal as a whole; its own part says what it is.
     let user := (privateToUserName? name).getD name
     let range := declRangeExt.find? env name
-    -- What Lean generates is left out, unless it rests on more than Lean's own axioms.
-    if (user.isInternalDetail || range.isNone) && axs.all [``propext, ``Quot.sound, ``Classical.choice].contains then continue
+    -- What Lean generates has no source position, and is left out unless it rests
+    -- on more than Lean's own axioms. A name never decides: a file picks its own.
+    -- A file's code can add a constant without a position; unless something
+    -- listed uses it, it is neither listed nor judged.
+    if range.isNone && axs.all [``propext, ``Quot.sound, ``Classical.choice].contains then continue
     let doc ← findDocString? env name
-    let printed := name.toString
+    let printed := if name.hasMacroScopes then spell name else name.toString
     -- The exporter takes names as arguments: it skips one that looks like an
     -- option, and can read another as a different name. NUL ends an argument.
     let exportable := !printed.startsWith "--" && !printed.contains '\x00' && Syntax.decodeNameLit ("`" ++ printed) == some name

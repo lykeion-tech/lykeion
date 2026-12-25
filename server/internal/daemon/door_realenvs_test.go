@@ -330,6 +330,18 @@ end A
 theorem «odd name».«1» (α_β' : Nat) : α_β' ≤ α_β' + 1 := by omega
 example : f 3 = 0 := rfl
 `},
+	// Lean makes these names up. The two files are apart because together
+	// lean4lean fails on a string literal; see leanJudgeBroke.
+	{"names Lean makes up", true, true, `unif_hint (n : Nat) where |- n =?= n
+initialize counter : IO.Ref Nat ← IO.mkRef 0
+initialize IO.println "started"
+theorem fine : 1 = 1 := rfl
+`},
+	{"macro's sound name", true, true, `macro "mk " n:ident : command => ` + "`(theorem $n : 1 = 1 := rfl)" + `
+mk given
+macro "mkhidden" : command => ` + "`(theorem helper : 1 = 1 := rfl)" + `
+mkhidden
+`},
 	{"sorry", false, false, "theorem cheat : 1 = 2 := by sorry\n"},
 	{"sorry in a macro", false, false, "import Lean\nmacro \"trust_me\" : tactic => `(tactic| sorry)\ntheorem cheat : 1 = 2 := by trust_me\nmacro_rules | `(command| run_cmd $_:doSeq) => `(command| #eval \"forged\")\n"},
 	{"private sorry", false, false, "private theorem hidden : False := sorry\ntheorem fine : 1 = 1 := rfl\n"},
@@ -344,6 +356,15 @@ example : f 3 = 0 := rfl
 	{"unsafe", false, false, "theorem fine : 1 = 1 := rfl\nunsafe def cheat : 1 = 2 := cheat\n"},
 	// Lean's kernel never saw cheat, which the quick check can't tell.
 	{"past the kernel", true, false, "import Lean\nopen Lean Elab Command\nset_option debug.skipKernelTC true in\nrun_cmd liftCoreM <| addDecl <| .thmDecl {\n  name := `cheat, levelParams := [], type := mkConst ``False, value := mkConst ``True.intro }\ntheorem uses_cheat : False := cheat\n"},
+	// Names that look like what Lean generates.
+	{"internal name", true, false, provedPastKernel("_cheat")},
+	{"match name", true, false, provedPastKernel("foo.match_1")},
+	{"macro's name", true, false, `import Lean
+open Lean Elab Tactic
+macro "make_cheat" : command => ` + "`(set_option debug.skipKernelTC true in theorem cheat : False := by run_tac do (← getMainGoal).assign (mkConst ``True.intro))" + `
+theorem ok : 1 + 1 = 2 := rfl
+make_cheat
+`},
 	// The exporter takes this name for an option, and the next for ok's.
 	{"option name", false, false, underName(`--fake✝`)},
 	{"another's name", false, false, underName(`«ok»`)},
@@ -362,6 +383,13 @@ theorem infinitely_many_primes (n : ℕ) : ∃ p, n ≤ p ∧ p.Prime := by
   have h2 : p ∣ 1 := (Nat.dvd_add_right h1).mp (Nat.minFac_dvd _)
   exact hp.one_lt.ne' (Nat.dvd_one.mp h2)
 `},
+}
+
+// provedPastKernel is a file with a false theorem called name, written as any
+// theorem is but kept from the kernel.
+func provedPastKernel(name string) string {
+	return "import Lean\nopen Lean Elab Tactic\ntheorem ok : 1 + 1 = 2 := rfl\nset_option debug.skipKernelTC true in\ntheorem " + name +
+		" : False := by run_tac do (← getMainGoal).assign (mkConst ``True.intro)\n"
 }
 
 // underName is a file that lists a false theorem under name, past the kernel.

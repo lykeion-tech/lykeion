@@ -31,7 +31,7 @@ func fakeLeanPair(t *testing.T, b *envs.Bases, tag, script string) envs.LeanPair
 	for name, content := range map[string]string{
 		"ready":                      "",
 		"mathlib/.git/HEAD":          strings.Repeat("a", 40) + "\n",
-		"mathlib/lake-manifest.json": `{"packages":[{"exportable":true,"name":"batteries"}]}`,
+		"mathlib/lake-manifest.json": `{"packages":[{"name":"batteries"}]}`,
 		"elan/bin/lake":              "#!/bin/sh\n" + script,
 	} {
 		path := filepath.Join(dir, name)
@@ -429,8 +429,9 @@ func TestRecheckLeanRejects(t *testing.T) {
 		steps                int
 		want                 string
 	}{
-		"judge":        {builds, declares(`[]`), reject, 4, "nanoda exited with 101 in x"},
-		"judge, axiom": {builds, declares(`[]`), ranJudge + `echo "error: Axiom 'a' is not permitted; it is used by 'adds'" >&2; exit 1`, 4, "Axiom 'a' is not permitted"},
+		"judge":           {builds, declares(`[]`), reject, 4, "nanoda exited with 101 in x"},
+		"judge, axiom":    {builds, declares(`[]`), ranJudge + `echo "error: Axiom 'a' is not permitted; it is used by 'adds'" >&2; exit 1`, 4, "Axiom 'a' is not permitted"},
+		"judge, constant": {builds, declares(`[]`), ranJudge + `echo "uncaught exception: at adds: (kernel) unknown constant 'Char.ofNatAux'" >&2; echo 'error: lean4lean exited with 1' >&2; exit 1`, 4, "Char.ofNatAux"},
 		// The judge compares axioms by name only, so it would accept these.
 		"no core":  {builds, "exit 3", "exit 0", 2, "core library"},
 		"axiom":    {builds, declares(`["myAxiom"]`), "exit 0", 2, "myAxiom"},
@@ -469,6 +470,8 @@ func TestRecheckLeanMachineProblems(t *testing.T) {
 		"aborted kernel":        {exports, ranJudge + "echo 'error: Lean default exited with 134' >&2; exit 1", "134"},
 		"kernel can't start":    {exports, ranJudge + "echo 'error: Error while interacting with nanoda kernel: resource exhausted' >&2; exit 1", "interacting"},
 		"cut export":            {exports, ranJudge + "echo 'error: Invalid JSON' >&2; exit 1", "Invalid JSON"},
+		"literal, early Char":   {exports, ranJudge + "echo \"uncaught exception: at Std.Format.paren: (kernel) unknown constant 'Char.ofNat'\" >&2; echo 'error: lean4lean exited with 1' >&2; exit 1", "Char.ofNat"},
+		"literal, early String": {exports, ranJudge + "echo \"uncaught exception: at a: (kernel) unknown constant 'String.ofList'\" >&2; echo 'error: lean4lean exited with 1' >&2; exit 1", "String.ofList"},
 		"full disk":             {exports, ranJudge + "echo 'error: no space left on device' >&2; exit 1", "space"},
 		"judge's signal":        {exports, ranJudge + "kill -9 $$", "signal"},
 		"judge's child":         {exports, ranJudge + "exit 137", "137"},
