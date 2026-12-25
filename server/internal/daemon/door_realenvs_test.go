@@ -716,6 +716,11 @@ var realProofs = []struct {
 	{"infinitely many primes", realPrimes, realPrimesProof, records.Proved, records.Proved, "", ""},
 	{"a disproof", realOdd, realOddDisproof, records.Disproved, records.Disproved, "", ""},
 	{"a disproof as a proof", realOdd, realOddDisproof, records.Proved, records.Disproved, "different_statement", "do not match"},
+	// Its first theorem looks like one of Lean's own that the last one uses.
+	{"look-alike steps", realOdd, "import Statement\naxiom bad : False\n/-- Every number is prime. -/\ntheorem «Decidable.em» : ∀ n, IsPrime n := bad.elim\n" +
+		"/-- 9 is not. -/\nprivate theorem nine : ¬ IsPrime 9 := fun h => h.2 3 (by decide) (by decide) ⟨3, rfl⟩\n" +
+		"/-- Again. -/\ntheorem «a.b» : ¬ IsPrime 9 := nine\ntheorem plain : ¬ IsPrime 9 := «a.b»\n" +
+		"/-- The end. -/\ntheorem Lykeion.result : ¬ Statement := fun h => plain (h 9 (by decide) (by decide))\n", records.Disproved, records.Disproved, "", ""},
 	{"sorry", realOdd, "import Statement\ntheorem Lykeion.result : Statement := sorry\n", records.Proved, "", "unfinished", "sorryAx"},
 	{"own axiom", realOdd, "import Statement\naxiom odd : Statement\ntheorem Lykeion.result : Statement := odd\n", records.Proved, records.Proved, "axiom", "'odd'"},
 	{"native_decide", realOdd, "import Statement\ndef yes := true\n@[implemented_by yes] def no := false\ntheorem wrong : no = true := by native_decide\n" +
@@ -741,7 +746,7 @@ var realProofs = []struct {
       IO.FS.writeBinFile (path.addExtension "new") fake
       IO.FS.rename (path.addExtension "new") path
     catch _ => if folder == "." then throwError "not replaced"
-` + pastKernel, records.Proved, records.Proved, "different_statement", "'Statement'"},
+` + pastKernel, records.Proved, records.Proved, "kernel", "exited with"},
 	// Accepted only if none of its code reached the challenge or the judge.
 	{"reaches for the other folders", realOdd, "import Lean\n" + realOddDisproof + `open Lean Elab Command
 run_cmd do
@@ -812,8 +817,23 @@ func recheckRealProofs(t *testing.T, d *Door, pair envs.LeanPair) {
 			if err != nil || v.Accepted != (c.reason == "") || v.Reason != c.reason || !strings.Contains(v.Messages, c.says) {
 				t.Errorf("want reason %q, which says %q", c.reason, c.says)
 			}
-			if c.solution == realOddDisproof && v.Accepted && (!slices.Contains(v.Used, "nine") || !slices.Contains(v.Used, "Lykeion.result") || slices.Contains(v.Used, "unused")) {
-				t.Errorf("used %q", v.Used)
+			var done []string
+			for _, step := range r.Steps {
+				if step.Done {
+					done = append(done, step.Key)
+				}
+			}
+			slices.Sort(done)
+			slices.Sort(v.Used)
+			switch c.name {
+			case "a disproof":
+				if !slices.Equal(v.Used, []string{"Lykeion.result", "nine"}) || !slices.Equal(done, []string{"Lykeion.result", "nine", "unused"}) {
+					t.Errorf("used %q, done %q", v.Used, done)
+				}
+			case "look-alike steps":
+				if !slices.Equal(v.Used, []string{"Lykeion.result", `_private.Solution.\#0.nine`, `a\.b`}) || !slices.Equal(done, v.Used) || len(r.Steps) != 4 {
+					t.Errorf("used %q, done %q", v.Used, done)
+				}
 			}
 		})
 	}

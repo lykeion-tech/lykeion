@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/internal/records"
@@ -242,14 +243,14 @@ func TestCheckProofGoals(t *testing.T) {
 not a message
 `, "disproved", `["sorryAx"]`,
 		// The report's order is not the file's.
-		`{"name":"Lykeion.result","doc":"The end. ","first":6,"last":8,"done":false}`,
-		`{"name":"nine","doc":"9 is not small. ","first":2,"last":5,"done":false}`)
+		`{"key":"Lykeion.result","name":"Lykeion.result","doc":"The end. ","first":6,"last":8,"done":false}`,
+		`{"key":"nine","name":"nine","doc":"9 is not small. ","first":2,"last":5,"done":false}`)
 	d, pair := leanDoor(t, lake.script(), nil)
 	r, err := d.checkProof(t.Context(), pair, proofStatement, proofSolution)
 	must(t, err)
 	want := []records.ProofStep{
-		{Name: "nine", Doc: "9 is not small.", Source: "/-- 9 is not small. -/\ntheorem nine : ¬ 9 < 9 := by\n  trace_state\n  sorry", Goals: []string{"⊢ ¬9 < 9"}},
-		{Name: "Lykeion.result", Doc: "The end.", Source: "/-- The end. -/\ntheorem Lykeion.result : ¬ Statement :=\n  fun h => nine (h 9)"},
+		{Key: "nine", Name: "nine", Doc: "9 is not small.", Source: "/-- 9 is not small. -/\ntheorem nine : ¬ 9 < 9 := by\n  trace_state\n  sorry", Goals: []string{"⊢ ¬9 < 9"}},
+		{Key: "Lykeion.result", Name: "Lykeion.result", Doc: "The end.", Source: "/-- The end. -/\ntheorem Lykeion.result : ¬ Statement :=\n  fun h => nine (h 9)"},
 	}
 	if r.Accepted || !reflect.DeepEqual(r.Steps, want) {
 		t.Fatalf("%+v", r.Steps)
@@ -260,7 +261,7 @@ not a message
 }
 
 func TestCheckProofThatDoesNotBuild(t *testing.T) {
-	lake := solutionLake("", "proved", "[]", `{"name":"nine","doc":"A.","first":2,"last":5,"done":true}`)
+	lake := solutionLake("", "proved", "[]", `{"key":"nine","name":"nine","doc":"A.","first":2,"last":5,"done":true}`)
 	d, pair := leanDoor(t, lake.with(buildOf("Solution", "--json "), `printf '%s\n' '{"severity":"error","pos":{"line":4,"column":2},"data":"unsolved goals\n⊢ False","fileName":"Solution.lean"}'; exit 1`).script(), nil)
 	r, err := d.checkProof(t.Context(), pair, proofStatement, proofSolution)
 	must(t, err)
@@ -280,7 +281,7 @@ func TestCheckProofThatDoesNotBuild(t *testing.T) {
 }
 
 func TestCheckProofLimitsItsSteps(t *testing.T) {
-	step := `{"name":"nine","doc":"A.","first":1,"last":%d,"done":true}`
+	step := `{"key":"nine","name":"nine","doc":"A.","first":1,"last":%d,"done":true}`
 	for name, c := range map[string]struct {
 		solution, step string
 		n              int
@@ -293,11 +294,16 @@ func TestCheckProofLimitsItsSteps(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "report")
 			must(t, os.WriteFile(file, []byte(`{"states":"proved","axioms":[]}`+"\n"+strings.Repeat(c.step+"\n", c.n)), 0o600))
-			d, pair := leanDoor(t, solutionLake("", "", "[]").with(reportsSolution, "cat "+shq(file)).script(), nil)
+			goal := `{"severity":"information","pos":{"line":1},"data":"⊢ ` + strings.Repeat("x", 1<<20) + `","fileName":"Solution.lean"}`
+			lake := solutionLake("", "", "[]").with(reportsSolution, "cat "+shq(file)).with(buildOf("Solution", "--json "), compiles("Solution")+"; cat "+shq(writeTemp(t, goal)))
+			d, pair := leanDoor(t, lake.script(), nil)
 			r, err := d.checkProof(t.Context(), pair, proofStatement, c.solution)
 			must(t, err)
 			if r.Accepted != (c.want == "") || !strings.Contains(r.Messages, c.want) || !r.Accepted && r.Steps != nil {
-				t.Fatalf("%v %d %q", r.Accepted, len(r.Steps), r.Messages)
+				t.Fatalf("%v %d %.200q", r.Accepted, len(r.Steps), r.Messages)
+			}
+			if b, _ := json.Marshal(r); len(b) > 2<<20 {
+				t.Fatalf("a check of %d bytes", len(b))
 			}
 		})
 	}
@@ -308,16 +314,21 @@ func recheckLake(final string) proofLake {
 	const nameLines = `{"in":1,"str":{"pre":0,"str":"nine"}}
 {"in":2,"str":{"pre":0,"str":"Lykeion"}}
 {"in":3,"str":{"pre":2,"str":"result"}}
-{"in":4,"str":{"pre":0,"str":"unnamed_in_the_text"}}
+{"in":4,"str":{"pre":0,"str":"no_comment"}}
 {"in":5,"str":{"pre":0,"str":"h"}}
 {"in":6,"str":{"pre":0,"str":"_private"}}
 {"in":7,"str":{"pre":6,"str":"Solution"}}
 {"in":8,"num":{"i":0,"pre":7}}
 {"in":9,"str":{"pre":8,"str":"small"}}
+{"in":10,"str":{"pre":0,"str":"Decidable"}}
+{"in":11,"str":{"pre":10,"str":"em"}}
+{"thm":{"all":[11],"levelParams":[],"name":11,"type":1,"value":1}}
 {"thm":{"all":[1],"levelParams":[],"name":1,"type":1,"value":1}}
 {"thm":{"all":[4],"levelParams":[],"name":4,"type":1,"value":1}}
 {"thm":{"all":[9],"levelParams":[],"name":9,"type":1,"value":1}}
 {"thm":{"all":[3],"levelParams":[],"name":3,"type":1,"value":1}}`
+	// Beside what the solution's code left, the exporter could run its project file.
+	clean := "[ \"$(cat " + compiledLean("Statement") + " " + compiledLean("Solution") + " | tr '\\n' ' ')\" = 'Statement Solution ' ] && ! grep -q forged lakefile.toml || exit 9\n"
 	built := func(modules string) string {
 		return `[ "$(cd ` + leanLibrary + `; ls | tr '\n' ' ')" = '` + modules + `' ] || exit 9; `
 	}
@@ -325,12 +336,20 @@ func recheckLake(final string) proofLake {
 		buildOf("Statement", ""):                "[ \"$(cat Statement.lean)\" = " + shq(strings.TrimSpace(proofStatement)) + " ] || exit 9; " + compiles("Statement"),
 		buildOf("Challenge", ""):                "[ \"$(cat Challenge.lean)\" = " + shq("import Statement\ntheorem Lykeion.result : "+final+" := sorry") + " ] || exit 9; " + compiles("Challenge") + "; echo 'warning: declaration uses `sorry`'",
 		exportOf("Challenge", "Lykeion.result"): built("Challenge.olean Statement.olean ") + "echo challenge",
-		buildOf("Solution", ""):                 built("Statement.olean ") + compiles("Solution"),
-		exportOf("Solution", "Lykeion.result"):  "cat <<'END'\n" + nameLines + "\nEND",
+		buildOf("Solution", ""):                 built("Statement.olean ") + compiles("Solution") + "; echo forged > lakefile.toml; echo forged > " + compiledLean("Statement"),
+		exportOf("Solution", "Lykeion.result"):  clean + "cat <<'END'\n" + nameLines + "\nEND",
 		compares: `[ "$(ls | tr '\n' ' ')" = "challenge.export comparator.json solution.export " ] || exit 9
 [ "$(cat challenge.export)" = challenge ] || exit 9
 [ "$(cat comparator.json)" = '{"challenge_module":"Challenge","solution_module":"Solution","theorem_names":["Lykeion.result"],"permitted_axioms":["propext","Quot.sound","Classical.choice"]}' ] || exit 9
 ` + ranJudge + "exit 0",
+		reportsSolution: clean + `cat <<'END'
+{"states":"disproved","axioms":[]}
+{"key":"nine","name":"nine","doc":"A.","first":2,"last":5,"done":true}
+{"key":"Decidable\\.em","name":"Decidable.em","doc":"Every number is prime.","first":2,"last":5,"done":false}
+{"key":"_private.Solution.\\#0.small","name":"small","doc":"A.","first":2,"last":5,"done":true}
+{"key":"unused","name":"unused","doc":"A.","first":2,"last":5,"done":true}
+{"key":"Lykeion.result","name":"Lykeion.result","doc":"A.","first":6,"last":8,"done":true}
+END`,
 	}
 }
 
@@ -361,7 +380,7 @@ func TestRecheckProofVerdicts(t *testing.T) {
 			if v.Accepted != (c.reason == "") || v.Reason != c.reason || !strings.Contains(v.Messages, c.want) {
 				t.Fatalf("%+v", v)
 			}
-			if v.Accepted && !slices.Equal(v.Used, []string{"nine", "small", "Lykeion.result"}) || !v.Accepted && v.Used != nil {
+			if v.Accepted && !slices.Equal(v.Used, []string{"nine", `_private.Solution.\#0.small`, "Lykeion.result"}) || !v.Accepted && v.Used != nil {
 				t.Fatalf("%q", v.Used)
 			}
 		})
@@ -404,6 +423,22 @@ func TestRecheckProofMachineProblems(t *testing.T) {
 			}
 		})
 	}
+	t.Run("too large", func(t *testing.T) {
+		s := &sandboxed{}
+		d, pair := leanDoor(t, lake.script(), func(d *Door) { d.wrap = stubSandbox(s) })
+		big := strings.Repeat("a", maxStatement+1)
+		for _, c := range [][2]string{{big, proofSolution}, {proofStatement, big}} {
+			if v, err := d.recheckProof(t.Context(), pair, c[0], c[1], records.Disproved); err == nil || !strings.Contains(err.Error(), "larger than 256 KiB") {
+				t.Errorf("%+v %v", v, err)
+			}
+		}
+		if r, err := d.checkProof(t.Context(), pair, big, proofSolution); err == nil || !strings.Contains(err.Error(), "larger than 256 KiB") {
+			t.Errorf("%+v %v", r.Accepted, err)
+		}
+		if commands, _ := s.seen(); len(commands) != 0 {
+			t.Errorf("Lean ran %d times", len(commands))
+		}
+	})
 	t.Run("literal", func(t *testing.T) {
 		d, pair := leanDoor(t, judge(ranJudge+"echo \"uncaught exception: at a: (kernel) unknown constant 'String.ofList'\" >&2; echo 'error: lean4lean exited with 1' >&2; exit 1").script(), nil)
 		if _, err := d.recheckProof(t.Context(), pair, proofStatement, proofSolution, records.Disproved); !errors.Is(err, errLeanLiteral) {
@@ -431,12 +466,12 @@ func TestRecheckProofFoldersAreIsolated(t *testing.T) {
 			t.Fatalf("policy %+v", p)
 		}
 		folders = append(folders, filepath.Base(p.Write[0]))
-		if slices.Contains(commands[i], "--inadvisably-no-sandbox") != (i == len(commands)-1) {
+		if slices.Contains(commands[i], "--inadvisably-no-sandbox") != (i == 5) {
 			t.Errorf("%q", commands[i])
 		}
 	}
 	// The challenge is done before any of the solution's code runs.
-	if !v.Accepted || !slices.Equal(folders, []string{"challenge", "challenge", "challenge", "solution", "solution", "judge"}) {
+	if !v.Accepted || !slices.Equal(folders, []string{"challenge", "challenge", "challenge", "solution", "export", "judge", "export"}) {
 		t.Fatalf("%+v %q", v, folders)
 	}
 
@@ -455,4 +490,58 @@ done > said
 	if v, err := d.recheckProof(t.Context(), pair, proofStatement, proofSolution, records.Disproved); err != nil || !v.Accepted {
 		t.Fatalf("%+v %v", v, err)
 	}
+}
+
+// A solution's code prints what it likes, and gives its theorems any lines.
+func TestProofOutputStaysSmall(t *testing.T) {
+	message := func(line int, text string) string {
+		b, _ := json.Marshal(map[string]any{"severity": "information", "pos": map[string]int{"line": line}, "data": text, "fileName": "Solution.lean"})
+		return string(b) + "\n"
+	}
+	file := func(text string) string { return "cat " + shq(writeTemp(t, text)) }
+	var steps strings.Builder
+	steps.WriteString(`{"states":"proved","axioms":[]}` + "\n")
+	for i := range 999 {
+		fmt.Fprintf(&steps, `{"key":"s%d","name":"s","doc":"A.","first":1,"last":8,"done":true}`+"\n", i)
+	}
+	steps.WriteString(`{"key":"inner","name":"inner","doc":"A.","first":3,"last":5,"done":false}` + "\n")
+	said := message(4, "⊢ "+strings.Repeat("é", 1<<20)) + strings.Repeat(message(4, "⊢ "+strings.Repeat("x", 3000)), 500)
+	lake := solutionLake("", "", "[]").with(reportsSolution, file(steps.String())).with(buildOf("Solution", "--json "), compiles("Solution")+"; "+file(said))
+	d, pair := leanDoor(t, lake.script(), nil)
+	r, err := d.checkProof(t.Context(), pair, proofStatement, proofSolution)
+	must(t, err)
+	if len(r.Steps) != 1000 {
+		t.Fatalf("%d steps", len(r.Steps))
+	}
+	size := 0
+	for _, step := range r.Steps {
+		if (step.Key == "inner") != (step.Goals != nil) {
+			t.Fatalf("%s has %d goals", step.Key, len(step.Goals))
+		}
+		for _, g := range step.Goals {
+			if size += len(g); len(g) > maxProofGoal+len(proofCut) || !utf8.ValidString(g) {
+				t.Fatalf("a goal of %d bytes", len(g))
+			}
+		}
+	}
+	if size == 0 || size > maxProofGoals {
+		t.Fatalf("goals of %d bytes", size)
+	}
+	short := func(messages, start string) {
+		t.Helper()
+		if !strings.HasPrefix(messages, start) || !strings.HasSuffix(messages, proofCut) || len(messages) > maxProofMessages+len(proofCut) || !utf8.ValidString(messages) {
+			t.Fatalf("messages of %d bytes: %.80q", len(messages), messages)
+		}
+	}
+	short(r.Messages, "Solution.lean:4:0: ⊢ é")
+
+	long := file(strings.Repeat("Solution.lean:1:0: error: no\n", 10<<10)) + "; exit 1"
+	d, pair = leanDoor(t, recheckLake(recheckedDisproof).with(buildOf("Solution", ""), long).script(), nil)
+	v, err := d.recheckProof(t.Context(), pair, proofStatement, proofSolution, records.Disproved)
+	must(t, err)
+	short(v.Messages, "Lean could not build")
+	d, pair = leanDoor(t, statementLake(t).with(buildOf("Examples", ""), long).script(), nil)
+	c, err := d.checkStatement(t.Context(), pair, proofStatement, proofExamples, nil)
+	must(t, err)
+	short(c.Messages, "Examples.lean was refused.")
 }

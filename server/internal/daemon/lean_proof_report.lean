@@ -53,6 +53,32 @@ unsafe def statement : IO Unit := do
     ("namespaces", toJson (names.opens.filter (added.contains ·.toName))),
     ("close", .arr found), ("unknown", toJson unknown)]).compress
 
+/-- `name` spelled so that no other name reads the same: a dot inside a part and
+a number, which only Lean's own names have, get a \ before them. usedTheorems in
+proof_check.go spells the names of an export in this way too. -/
+def key : Name → String
+  | .anonymous => ""
+  | .str .anonymous s => part s
+  | .num .anonymous n => s!"\\#{n}"
+  | .str p s => key p ++ "." ++ part s
+  | .num p n => s!"{key p}.\\#{n}"
+where part (s : String) := (s.replace "\\" "\\\\").replace "." "\\."
+
+/-- `seen` and all that `name` rests on, or nothing if that includes an axiom
+other than Lean's own three. What is in `seen` is not looked at again. -/
+def sound? (env : Environment) (seen : NameHashSet) (name : Name) : Option NameHashSet := Id.run do
+  let mut seen := seen
+  let mut next := #[name]
+  while !next.isEmpty do
+    let name := next.back!
+    next := next.pop
+    if seen.contains name then continue
+    seen := seen.insert name
+    let some info := env.find? name | return none
+    if info matches .axiomInfo _ && ![``propext, ``Quot.sound, ``Classical.choice].contains name then return none
+    next := info.getUsedConstantsAsSet.foldl (·.push ·) next
+  return some seen
+
 /-- What `Lykeion.result` states, and the commented theorems beside it. -/
 def solution : IO Unit := do
   let (env, idx) ← load `Solution
@@ -67,14 +93,16 @@ def solution : IO Unit := do
   let mut axs := #[]
   unless states.isEmpty do axs ← axiomsOf env `Lykeion.result
   IO.println (Json.mkObj [("states", states), ("axioms", toJson (axs.map (·.toString)))]).compress
+  let mut seen : NameHashSet := {}
   for name in env.header.moduleData[idx]!.constNames do
     let some (.thmInfo _) := env.find? name | continue
     let some doc ← findDocString? env name | continue
     let some range := declRangeExt.find? env name | continue
-    -- Unescaped, as the recheck reads names from an export.
-    IO.println (Json.mkObj [("name", toJson (((privateToUserName? name).getD name).toString (escape := false))),
+    let rests := sound? env seen name
+    seen := rests.getD seen
+    IO.println (Json.mkObj [("key", key name), ("name", toJson (((privateToUserName? name).getD name).toString (escape := false))),
       ("doc", toJson doc), ("first", toJson range.range.pos.line), ("last", toJson range.range.endPos.line),
-      ("done", toJson (!(← axiomsOf env name).contains ``sorryAx))]).compress
+      ("done", rests.isSome)]).compress
 
 unsafe def main (args : List String) : IO Unit := do
   initSearchPath (← findSysroot)

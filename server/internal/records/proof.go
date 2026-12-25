@@ -42,10 +42,15 @@ type MathlibMatch struct {
 
 // ProofStep is a commented theorem of a solution.
 type ProofStep struct {
+	// Key identifies the theorem: a recheck lists the Key of each step that the
+	// final theorem uses, to be compared as plain strings. It is Lean's exact
+	// name, private prefix included, with \ before a dot inside a part. Name is
+	// for display only: two steps can share one.
+	Key    string   `json:"key"`
 	Name   string   `json:"name"`
 	Doc    string   `json:"doc"`
 	Source string   `json:"source"`
-	Done   bool     `json:"done"`            // neither it nor anything it uses has a sorry
+	Done   bool     `json:"done"`            // it rests on no sorry and on no axiom but the permitted three
 	Used   bool     `json:"used"`            // the final theorem depends on it; set by a recheck
 	Goals  []string `json:"goals,omitempty"` // what trace_state or "unsolved goals" printed inside it
 }

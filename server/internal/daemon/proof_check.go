@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/records"
@@ -21,6 +22,28 @@ import (
 
 // maxCloseTheorems is how many Mathlib theorems a statement check looks up.
 const maxCloseTheorems = 10
+
+// A solution's code prints what it likes: its messages, one goal, and all goals
+// of a check are cut at these sizes. leanMessages keeps no more goals than
+// maxProofGoalCount.
+const (
+	maxProofMessages  = 64 << 10
+	maxProofGoal      = 4 << 10
+	maxProofGoals     = 64 << 10
+	maxProofGoalCount = 1000
+	proofCut          = "\n[The rest was cut.]\n"
+)
+
+// cutProof keeps the start of a text that is longer than limit.
+func cutProof(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit] + proofCut
+}
 
 // statementReport is the folder that holds the compiled statement for the files
 // that import it. No code but Lykeion's own runs there.
@@ -62,6 +85,7 @@ func (d *Door) checkStatement(ctx context.Context, pair envs.LeanPair, statement
 		if refused != nil {
 			c.Messages = strings.Join(refused, "\n") + "\n" + c.Messages
 		}
+		c.Messages = cutProof(c.Messages, maxProofMessages)
 		return err
 	})
 	if err != nil {
@@ -224,6 +248,9 @@ func (d *Door) reportOnProof(ctx context.Context, pair envs.LeanPair, dir, what 
 func (d *Door) checkProof(ctx context.Context, pair envs.LeanPair, statement, solution string) (records.ProofCheck, error) {
 	c := newProofCheck("check_proof", pair, statement)
 	c.Solution = solution
+	if len(statement) > maxStatement {
+		return records.ProofCheck{}, errors.New("the statement is larger than 256 KiB")
+	}
 	if len(solution) > maxStatement {
 		c.Messages = "The file is larger than 256 KiB.\n"
 		return c, nil
@@ -256,6 +283,7 @@ func (d *Door) checkProof(ctx context.Context, pair envs.LeanPair, statement, so
 	if err != nil {
 		return records.ProofCheck{}, err
 	}
+	c.Messages = cutProof(c.Messages, maxProofMessages)
 	return c, nil
 }
 
@@ -283,8 +311,8 @@ func leanMessages(output string) (messages string, goals []leanGoal) {
 			kind = ""
 		}
 		fmt.Fprintf(&b, "%s:%d:%d: %s%s\n", m.FileName, m.Pos.Line, m.Pos.Column, kind, strings.TrimSuffix(m.Data, "\n"))
-		if kind == "" && strings.Contains(m.Data, "⊢") || strings.HasPrefix(m.Data, "unsolved goals") {
-			goals = append(goals, leanGoal{m.Pos.Line, m.Data})
+		if (kind == "" && strings.Contains(m.Data, "⊢") || strings.HasPrefix(m.Data, "unsolved goals")) && len(goals) < maxProofGoalCount {
+			goals = append(goals, leanGoal{m.Pos.Line, cutProof(m.Data, maxProofGoal)})
 		}
 	}
 	return b.String(), goals
@@ -302,9 +330,9 @@ func fillSteps(c *records.ProofCheck, report string, goals []leanGoal) error {
 		return invalid(errors.Join(err, errors.New("what the final theorem states makes no sense")))
 	}
 	type step struct {
-		Name, Doc   string
-		First, Last int
-		Done        bool
+		Key, Name, Doc string
+		First, Last    int
+		Done           bool
 	}
 	var steps []step
 	for len(steps) <= maxLeanDeclarations {
@@ -325,23 +353,35 @@ func fillSteps(c *records.ProofCheck, report string, goals []leanGoal) error {
 	}
 	slices.SortStableFunc(steps, func(a, b step) int { return a.First - b.First })
 	lines, size := strings.Split(c.Solution, "\n"), 0
-	var list []records.ProofStep
+	list := make([]records.ProofStep, 0, len(steps))
 	for _, s := range steps {
-		if s.Name == "" || s.First < 1 || s.Last < s.First || s.Last > len(lines) {
+		if s.Key == "" || s.First < 1 || s.Last < s.First || s.Last > len(lines) {
 			return invalid("a step's name or lines make no sense")
 		}
-		p := records.ProofStep{Name: s.Name, Doc: strings.TrimSpace(s.Doc), Source: strings.Join(lines[s.First-1:s.Last], "\n"), Done: s.Done}
+		p := records.ProofStep{Key: s.Key, Name: s.Name, Doc: strings.TrimSpace(s.Doc), Source: strings.Join(lines[s.First-1:s.Last], "\n"), Done: s.Done}
 		// A hostile report may give every step the whole file.
-		if size += len(p.Name) + len(p.Doc) + len(p.Source); size > records.MaxLeanDeclarationsSize {
+		if size += len(p.Key) + len(p.Name) + len(p.Doc) + len(p.Source); size > records.MaxLeanDeclarationsSize {
 			c.Messages = "The file states more than 1 MiB of text. Split it into smaller files.\n" + c.Messages
 			return nil
 		}
-		for _, g := range goals {
-			if s.First <= g.line && g.line <= s.Last {
-				p.Goals = append(p.Goals, g.text)
+		list = append(list, p)
+	}
+	room := min(maxProofGoals, records.MaxLeanDeclarationsSize-size)
+	for _, g := range goals {
+		// A goal belongs to the shortest step around it, and of two to the later.
+		inner := -1
+		for i, s := range steps {
+			if s.First <= g.line && g.line <= s.Last && (inner < 0 || s.Last-s.First <= steps[inner].Last-steps[inner].First) {
+				inner = i
 			}
 		}
-		list = append(list, p)
+		if inner < 0 {
+			continue
+		}
+		if room -= len(g.text); room < 0 {
+			break
+		}
+		list[inner].Goals = append(list[inner].Goals, g.text)
 	}
 	c.Steps = list
 	why := unpermitted("Lykeion.result", final.Axioms)
@@ -358,8 +398,8 @@ func fillSteps(c *records.ProofCheck, report string, goals []leanGoal) error {
 }
 
 // proofVerdict is the comparator's. Reason, of a rejection, is
-// different_statement, unfinished, axiom or kernel. Used names the theorems that
-// the final one depends on and the solution's text mentions.
+// different_statement, unfinished, axiom or kernel. Used holds the Key of each
+// records.ProofStep that the final theorem depends on, itself included.
 type proofVerdict struct {
 	Accepted         bool
 	Reason, Messages string
@@ -386,6 +426,9 @@ func (d *Door) recheckProof(ctx context.Context, pair envs.LeanPair, statement, 
 	final, ok := finalStatement[result]
 	if !ok {
 		return proofVerdict{}, fmt.Errorf("%q is not a result", result)
+	}
+	if len(statement) > maxStatement || len(solution) > maxStatement {
+		return proofVerdict{}, errors.New("the statement or the solution is larger than 256 KiB")
 	}
 	var v proofVerdict
 	err := d.inLeanFolder(ctx, leanRecheckLimit, func(ctx context.Context, work string, root *os.Root) error {
@@ -420,8 +463,14 @@ func (d *Door) recheckProof(ctx context.Context, pair envs.LeanPair, statement, 
 			v = proofVerdict{Reason: "unfinished", Messages: messages}
 			return nil
 		}
-		export := filepath.Join(judge, "solution.export")
-		if err := d.exportLean(ctx, pair, solved, "Solution", theorem, export); errors.Is(err, errLeanMissing) {
+		// In a folder that the solution's code never wrote, so that what is exported
+		// is what the final theorem rests on, and nothing else.
+		clean, export := filepath.Join(work, "export"), filepath.Join(judge, "solution.export")
+		if err := errors.Join(leanProject(pair, clean, "Report.lean", leanProofReport), copyLeanCompiled(root, "challenge", "export", "Statement"),
+			copyLeanCompiled(root, "solution", "export", "Solution")); err != nil {
+			return err
+		}
+		if err := d.exportLean(ctx, pair, clean, "Solution", theorem, export); errors.Is(err, errLeanMissing) {
 			v = proofVerdict{Reason: "different_statement", Messages: "The file has no theorem Lykeion.result.\n"}
 			return nil
 		} else if err != nil {
@@ -442,20 +491,34 @@ func (d *Door) recheckProof(ctx context.Context, pair envs.LeanPair, statement, 
 			}
 			return nil
 		}
-		used, err := usedTheorems(export, solution)
+		report, err := d.reportOnProof(ctx, pair, clean, "solution")
+		if err != nil {
+			return err
+		}
+		c := records.ProofCheck{Solution: solution}
+		if err := fillSteps(&c, report, nil); err != nil {
+			return err
+		}
+		used, err := usedTheorems(export, c.Steps)
 		v = proofVerdict{Accepted: true, Used: used}
 		return err
 	})
 	if err != nil {
 		return proofVerdict{}, err
 	}
+	v.Messages = cutProof(v.Messages, maxProofMessages)
 	return v, nil
 }
 
-// usedTheorems lists the theorems in an export whose last name solution
-// mentions, which leaves out nearly all of Mathlib's. Their names are unescaped
-// and, for a private one, as the file gives them.
-func usedTheorems(path, solution string) (used []string, err error) {
+// escapeKey writes a part of a name as key in lean_proof_report.lean does.
+var escapeKey = strings.NewReplacer(`\`, `\\`, ".", `\.`)
+
+// usedTheorems lists the keys of the steps whose theorems are in an export.
+func usedTheorems(path string, steps []records.ProofStep) (used []string, err error) {
+	keys := map[string]bool{}
+	for _, s := range steps {
+		keys[s.Key] = true
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -493,10 +556,10 @@ func usedTheorems(path, solution string) (used []string, err error) {
 		}
 		switch {
 		case in.Str != nil:
-			names[in.In] = part{in.Str.Pre, in.Str.Str}
+			names[in.In] = part{in.Str.Pre, escapeKey.Replace(in.Str.Str)}
 		case in.Num != nil:
-			names[in.In] = part{in.Num.Pre, in.Num.I.String()}
-		case in.Thm != nil && strings.Contains(solution, names[in.Thm.Name].text):
+			names[in.In] = part{in.Num.Pre, `\#` + in.Num.I.String()}
+		case in.Thm != nil:
 			var parts []string
 			// A name comes after those it starts with, so this ends.
 			for i := in.Thm.Name; i > 0; {
@@ -508,11 +571,9 @@ func usedTheorems(path, solution string) (used []string, err error) {
 				i = p.pre
 			}
 			slices.Reverse(parts)
-			// Lean's own name for a private theorem: _private.Solution.0.name
-			if len(parts) > 3 && parts[0] == "_private" && parts[1] == "Solution" {
-				parts = parts[3:]
+			if key := strings.Join(parts, "."); keys[key] {
+				used = append(used, key)
 			}
-			used = append(used, strings.Join(parts, "."))
 		}
 	}
 }
