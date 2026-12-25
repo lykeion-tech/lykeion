@@ -2011,7 +2011,7 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
 }
 .danger-item {
-  color: var(--error-text);
+  color: var(--danger-text);
 }
 .task-card[draggable='true'] {
   cursor: grab;

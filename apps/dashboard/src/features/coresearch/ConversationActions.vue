@@ -64,7 +64,7 @@ function place() {
   if (!anchor || !box) return;
   const edge = 8,
     gap = 5;
-  const left = props.variant === 'rail' ? anchor.left : anchor.right - box.width;
+  const left = anchor.right - box.width;
   panel.value!.style.left = `${Math.max(edge, Math.min(left, window.innerWidth - edge - box.width))}px`;
   panel.value!.style.top = `${Math.max(edge, Math.min(anchor.bottom + gap, window.innerHeight - edge - box.height))}px`;
 }
@@ -356,14 +356,17 @@ function rename() {
   box-sizing: border-box;
   width: min(182px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
-  overflow: auto;
   padding: 4px;
-  color: var(--text);
-  background: var(--fill-menu);
   border: 1px solid var(--border);
   border-radius: 9px;
   box-shadow: 0 6px 20px #0002;
   font-size: 13px;
+}
+/* Outranks the popover reset in l2.css, which clears these inside Coresearch. */
+.chat-actions-panel[popover] {
+  overflow: auto;
+  color: var(--text);
+  background: var(--fill-menu);
 }
 .chat-actions-picker {
   width: min(290px, calc(100vw - 16px));
@@ -394,7 +397,8 @@ function rename() {
 }
 .chat-actions-panel button.chat-actions-danger,
 .chat-actions-error {
-  color: var(--danger-text);
+  /* The Cowrite sidebar greys every button and paragraph inside it. */
+  color: var(--danger-text) !important;
 }
 .chat-actions-panel button:disabled:not([aria-pressed='true']) {
   opacity: 0.6;
