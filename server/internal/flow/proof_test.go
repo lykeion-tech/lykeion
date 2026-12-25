@@ -239,7 +239,7 @@ func (l *proofLab) at(t *testing.T, card uuid.UUID, column, state string, round 
 }
 
 // A whole proof up to its hand-in in the Proof stage: Jev, the auditor, scores,
-// gates and reports stay out of it, and nothing follows that hand-in yet.
+// gates and reports stay out of it.
 func TestProofNeverAsksJev(t *testing.T) {
 	l := newProofLab(t)
 	c, item, _ := l.asked(t)
@@ -260,16 +260,17 @@ func TestProofNeverAsksJev(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	l.at(t, c.ID, board.Experimentation, board.Working, 3)
-	if q := l.runs(t, c.ID); len(q) != 0 {
+	// Unfinished, so the next round goes on.
+	l.at(t, c.ID, board.Experimentation, board.Working, 4)
+	if q := l.runs(t, c.ID); len(q) != 1 || q[0].Role != "leader" {
 		t.Fatalf("queued after the Proof hand-in: %+v", q)
 	}
 	if n := l.count(t, "SELECT (SELECT count(*) FROM agent_run WHERE role NOT IN ('leader')) + (SELECT count(*) FROM report_build) + (SELECT count(*) FROM record WHERE kind IN ('outcome','review','audit','server_checks')) + (SELECT count(*) FROM inbox_item WHERE status = 'open')"); n != 0 {
 		t.Fatalf("%d study runs, reviews, reports or Decisions", n)
 	}
-	// A message is read by the next lead; no reply run answers it.
+	// No reply run answers a message.
 	l.say(t, l.card(t, c.ID), l.owner, "Use induction.")
-	if q := l.runs(t, c.ID); len(q) != 1 || q[0].Role != "leader" || !strings.Contains(q[0].Prompt, "Use induction.") {
+	if q := l.runs(t, c.ID); len(q) != 1 || q[0].Role != "leader" {
 		t.Fatalf("after a message: %+v", q)
 	}
 }
@@ -683,7 +684,7 @@ func TestASoloProofAgentWorksAlone(t *testing.T) {
 	if err := errors.Join(l.e.Score(t.Context(), l.ws, c.ID), l.e.Audit(t.Context(), l.ws, c.ID)); err != nil {
 		t.Fatal(err)
 	}
-	l.at(t, c.ID, board.Experimentation, board.Working, 3)
+	l.at(t, c.ID, board.Experimentation, board.Working, 4)
 	if n := l.count(t, "SELECT count(*) FROM record WHERE card_id = $1 AND kind IN ('outcome','review','audit','server_checks')", c.ID); n != 0 {
 		t.Fatalf("%d study reviews", n)
 	}

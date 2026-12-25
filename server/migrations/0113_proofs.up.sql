@@ -113,3 +113,46 @@ ALTER TABLE field_pack DROP CONSTRAINT field_pack_stage_check,
 ALTER TABLE agent_run DROP CONSTRAINT agent_run_failure_reason_check,
   ADD CONSTRAINT agent_run_failure_reason_check CHECK (failure_reason IN ('runtime_offline','timeout','provider_network','provider_quota','context_exhausted','agent_error','runtime_access_denied','coresearch_access_revoked',
     'sign_in','cli_missing','cli_too_old','door','cli_broken','sandbox','fence_breach','hand_in_invalid','lab_context_changed','lean_setup'));
+
+-- No agent leads a proof's Recheck, so it goes to the machine of the laboratory
+-- agent that last led its Proof stage.
+CREATE OR REPLACE FUNCTION agent_run_laboratory(ws uuid, run uuid)
+RETURNS TABLE (id uuid, owner_id uuid, runtime_id uuid, name text) LANGUAGE sql STABLE AS $$
+  SELECT a.id, a.owner_id, a.runtime_id, a.name FROM agent_run t
+  JOIN agent a ON a.workspace_id = t.workspace_id AND a.laboratory <> '' AND a.id = CASE WHEN t.kind = 'rerun' THEN
+    (SELECT l.agent_id FROM agent_run l WHERE l.workspace_id = t.workspace_id AND l.card_id = t.card_id
+       AND l.kind = 'role' AND l.role IN ('leader', 'agent')
+       AND (l.board_column = t.board_column AND l.round = t.round OR l.board_column = 'experimentation' AND t.board_column = 'validation'
+         AND EXISTS (SELECT 1 FROM card c WHERE c.workspace_id = t.workspace_id AND c.id = t.card_id AND c.kind = 'proof'))
+     ORDER BY l.created_at DESC, l.id DESC LIMIT 1)
+    ELSE t.agent_id END
+  WHERE t.workspace_id = ws AND t.id = run AND t.kind IN ('role', 'rerun')
+$$;
+
+-- A study's or proof's queued run waits for the machines that ClaimAgentRun lets
+-- take it: shared, chosen and laboratory ones too. A role run on a machine that
+-- is online but unwell has a reason of its own (agent_run_waiting).
+CREATE OR REPLACE FUNCTION mark_queue_offline() RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  WITH want AS (
+    SELECT t.id, CASE WHEN EXISTS (
+        SELECT 1 FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.status = 'online' AND CASE
+          WHEN t.kind IN ('report', 'reply') THEN r.id = t.pinned_runtime_id
+          WHEN t.kind NOT IN ('role', 'rerun') THEN r.owner_id = t.responsible_user_id AND r.harness = t.harness
+          ELSE (r.owner_id = t.responsible_user_id OR r.os = 'linux')
+            AND CASE WHEN t.kind = 'rerun' THEN r.unhealthy_reason IS NULL ELSE r.harness = t.harness END
+            AND (r.owner_id = COALESCE(la.owner_id, c.owner_id) OR (r.os = 'linux' AND (r.visibility = 'workspace'
+              OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.workspace_id = r.workspace_id AND s.runtime_id = r.id AND s.user_id = COALESCE(la.owner_id, c.owner_id)))))
+            AND CASE
+              WHEN la.id IS NOT NULL THEN r.id = la.runtime_id OR t.kind = 'rerun'
+                AND r.daemon_id = (SELECT b.daemon_id FROM runtime b WHERE b.workspace_id = t.workspace_id AND b.id = la.runtime_id)
+              WHEN c.machine IS NULL THEN r.owner_id = c.owner_id
+              ELSE r.daemon_id = c.machine END
+          END)
+      THEN NULL ELSE 'runtime_offline' END AS reason
+    FROM agent_run t LEFT JOIN card c ON c.id = t.card_id
+    LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) la ON true
+    WHERE t.status = 'queued' AND (t.queue_reason IS NULL OR t.queue_reason = 'runtime_offline'))
+  UPDATE agent_run SET queue_reason = want.reason FROM want
+  WHERE agent_run.id = want.id AND agent_run.queue_reason IS DISTINCT FROM want.reason
+$$;

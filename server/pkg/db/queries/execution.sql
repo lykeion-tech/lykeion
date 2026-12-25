@@ -12,8 +12,9 @@ ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
 RETURNING *;
 
 -- name: SetRuntimeProofs :execrows
-UPDATE runtime SET proofs = @proofs, lean_pairs = @lean_pairs
-WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id AND (proofs, lean_pairs) IS DISTINCT FROM (@proofs, @lean_pairs::jsonb);
+UPDATE runtime SET proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs)
+WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id
+  AND (proofs, lean_pairs) IS DISTINCT FROM (@proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
 
 -- name: TouchRuntime :execrows
 UPDATE runtime SET status = 'online', last_seen_at = now()

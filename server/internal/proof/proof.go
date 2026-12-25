@@ -250,6 +250,7 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 		return v, err
 	}
 	var solution *records.ProofCheck
+	checks := map[string]*records.ProofCheck{} // by their solution's hash
 	for _, rec := range recs {
 		switch rec.Kind {
 		case "proof_approval":
@@ -265,6 +266,7 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 					Entries: entries(b.Entries), Examples: entries(b.ExampleEntries), Close: append([]records.MathlibMatch{}, b.Close...), Messages: b.Messages}
 			} else if approved != "" && b.StatementSHA256 == approved {
 				solution = &b
+				checks[records.StatementSHA256(b.Solution)] = &b
 			}
 		case "proof_recheck":
 			b := records.Body[records.ProofRecheck](rec)
@@ -274,11 +276,13 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 			}
 		}
 	}
+	settled := (p.Result == records.Proved || p.Result == records.Disproved) && v.Recheck != nil && v.Recheck.Verdict == "accepted"
+	if settled {
+		solution = checks[v.Recheck.SolutionSHA256] // whatever was checked later
+	}
 	if solution == nil {
 		return v, nil
 	}
-	settled := (p.Result == records.Proved || p.Result == records.Disproved) && v.Recheck != nil &&
-		v.Recheck.Verdict == "accepted" && v.Recheck.SolutionSHA256 == records.StatementSHA256(solution.Solution)
 	for _, s := range solution.Steps {
 		v.Steps = append(v.Steps, Step{Key: s.Key, Name: s.Name, Words: s.Doc, Lean: s.Source, Done: s.Done,
 			Used: settled && slices.Contains(v.Recheck.Used, s.Key), Goals: append([]string{}, s.Goals...)})

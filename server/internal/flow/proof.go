@@ -52,7 +52,7 @@ func cantStart(c db.Card, err error) string {
 // auditor and reports stay out of it.
 func (e *Engine) advanceProof(ctx context.Context, tx *store.Tx, c db.Card, runs []db.AgentRun) error {
 	if c.BoardColumn == board.Validation {
-		return nil
+		return e.advanceRecheck(ctx, tx, c, runs)
 	}
 	if len(runs) == 0 {
 		return e.startProof(ctx, tx, c)
@@ -76,8 +76,82 @@ func (e *Engine) advanceProof(ctx context.Context, tx *store.Tx, c db.Card, runs
 	case board.Hypotheses:
 		return e.askApproval(ctx, tx, c, currentLeadRuns(runs)[0])
 	}
-	// The Proof stage's rounds and the recheck go on from here.
-	return nil
+	r, err := tx.Q.ProofSolution(ctx, db.ProofSolutionParams{WorkspaceID: tx.WS, CardID: c.ID})
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && r.HandedIn != c.Round {
+		if c, err = e.useRound(ctx, tx, c, "The last round ended without a finished proof of the approved statement or its negation.", ""); err != nil || !working(c) {
+			return err
+		}
+		return e.startProof(ctx, tx, c)
+	}
+	if err != nil {
+		return err
+	}
+	if c, err = moveProof(ctx, tx, c, board.Validation, ""); err != nil {
+		return err
+	}
+	return e.advanceRecheck(ctx, tx, c, nil)
+}
+
+// advanceRecheck queues the round's recheck, which no agent takes part in. A
+// recheck withdrawn from its machine is queued again; one that ended without a
+// verdict would end so again, so the proof's owner is asked.
+func (e *Engine) advanceRecheck(ctx context.Context, tx *store.Tx, c db.Card, runs []db.AgentRun) error {
+	if len(runs) == 0 || runs[len(runs)-1].Status == "cancelled" || accessInterrupted(runs[len(runs)-1]) {
+		// No requires_lean_check: a claim of any proof's run needs a daemon that works proofs.
+		_, err := e.AgentRuns.EnqueueRerun(ctx, tx, c.OwnerID, c.ID, c.Round, false, false, false)
+		return err
+	}
+	last := runs[len(runs)-1]
+	if inFlight(last.Status) {
+		return nil
+	}
+	detail, _ := Excerpt(oneLine(last.Error), 300)
+	if detail == "" {
+		detail = "its run ended without a result"
+	}
+	return e.holdRecheck(ctx, tx, c, fmt.Sprintf("Proof #%d could not be rechecked: %s.", c.Number, detail), "Ask for a different proof", true)
+}
+
+// useRound takes one round of the Proof stage from c and starts the next with
+// what went wrong in its note, or asks the owner when that was the last.
+// messages are Lean's.
+func (e *Engine) useRound(ctx context.Context, tx *store.Tx, c db.Card, why, messages string) (db.Card, error) {
+	left, err := tx.Q.UseProofRound(ctx, db.UseProofRoundParams{WorkspaceID: tx.WS, CardID: c.ID})
+	if err != nil {
+		return c, err
+	}
+	note := why + " Go on from the last file and its messages."
+	if messages != "" {
+		text, _ := Excerpt(messages, 8000)
+		note += "\n\n" + fence.Untrusted("What Lean said", text)
+	}
+	if left > 0 {
+		return moveProof(ctx, tx, c, board.Experimentation, note)
+	}
+	c.BoardColumn, c.HandoffNote = board.Experimentation, note
+	text := fmt.Sprintf("Proof #%d has used its rounds of the Proof stage without being settled. %s Choose what happens next.", c.Number, why)
+	return e.holdProof(ctx, tx, c, func() error { return service.HoldForRounds(ctx, tx, c, text, e.now()) })
+}
+
+func (e *Engine) holdRecheck(ctx context.Context, tx *store.Tx, c db.Card, text, instead string, again bool) error {
+	_, err := e.holdProof(ctx, tx, c, func() error { return service.HoldForRecheck(ctx, tx, c, text, instead, again, e.now()) })
+	return err
+}
+
+// holdProof blocks c on the Decision that ask raises.
+func (e *Engine) holdProof(ctx context.Context, tx *store.Tx, c db.Card, ask func() error) (db.Card, error) {
+	c.State, c.BlockKind = "blocked", ""
+	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: c.State,
+		Round: c.Round, Redos: c.Redos, HandoffNote: c.HandoffNote}); err != nil {
+		return c, err
+	}
+	if err := ask(); err != nil {
+		return c, err
+	}
+	if err := tx.Emit(ctx, "inbox.created", &c.ID, store.System, map[string]any{"card_id": c.ID}); err != nil {
+		return c, err
+	}
+	return c, emitSteered(ctx, tx, c.ID, store.System)
 }
 
 // moveProof starts a new round of column and tells the board.
@@ -225,38 +299,43 @@ func (e *Engine) ChangeStatement(ctx context.Context, ws, card, user uuid.UUID, 
 		if c.Kind != "proof" { // or no card at all
 			return pgx.ErrNoRows
 		}
-		if may, err := proof.MayApprove(ctx, tx, c, user); err != nil {
-			return err
-		} else if !may {
-			return ErrNotApprover
-		}
-		p, err := tx.Q.GetProof(ctx, db.GetProofParams{WorkspaceID: ws, CardID: card})
-		switch {
-		case err != nil:
-			return err
-		case p.Result != "" || c.Ending != "" || board.StageIndex(c.BoardColumn) < 0:
-			return notWaiting("This proof has ended, so its statement can't change.")
-		case c.BoardColumn == board.Grounding:
-			return notWaiting("This proof has no statement yet. Send a message instead.")
-		}
-		if c, err = e.adopt(ctx, tx, c, user); err != nil {
-			return err
-		}
-		if err := service.EndStudyItems(ctx, tx, card, store.User(user)); err != nil {
-			return err
-		}
-		if err := e.cancelRuns(ctx, tx, card); err != nil {
-			return err
-		}
-		if err := tx.Q.ClearProofApproval(ctx, db.ClearProofApprovalParams{WorkspaceID: ws, CardID: card}); err != nil {
-			return err
-		}
-		_, err = moveProof(ctx, tx, c, board.Hypotheses, "The researcher asked for the statement to change:\n"+note)
-		return err
+		return e.changeStatement(ctx, tx, c, user, note)
 	})
 	if err == nil {
 		e.Kick(ws, card)
 	}
+	return err
+}
+
+// changeStatement is ChangeStatement for a locked proof; the caller kicks it.
+func (e *Engine) changeStatement(ctx context.Context, tx *store.Tx, c db.Card, user uuid.UUID, note string) error {
+	if may, err := proof.MayApprove(ctx, tx, c, user); err != nil {
+		return err
+	} else if !may {
+		return ErrNotApprover
+	}
+	p, err := tx.Q.GetProof(ctx, db.GetProofParams{WorkspaceID: tx.WS, CardID: c.ID})
+	switch {
+	case err != nil:
+		return err
+	case p.Result != "" || c.Ending != "" || board.StageIndex(c.BoardColumn) < 0:
+		return notWaiting("This proof has ended, so its statement can't change.")
+	case c.BoardColumn == board.Grounding:
+		return notWaiting("This proof has no statement yet. Send a message instead.")
+	}
+	if c, err = e.adopt(ctx, tx, c, user); err != nil {
+		return err
+	}
+	if err := service.EndStudyItems(ctx, tx, c.ID, store.User(user)); err != nil {
+		return err
+	}
+	if err := e.cancelRuns(ctx, tx, c.ID); err != nil {
+		return err
+	}
+	if err := tx.Q.ClearProofApproval(ctx, db.ClearProofApprovalParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
+		return err
+	}
+	_, err = moveProof(ctx, tx, c, board.Hypotheses, "The researcher asked for the statement to change:\n"+note)
 	return err
 }
 

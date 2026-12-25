@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,6 +58,23 @@ func (q *Queries) ClearProofApproval(ctx context.Context, arg ClearProofApproval
 	return err
 }
 
+const countRecheckTimeout = `-- name: CountRecheckTimeout :one
+UPDATE proof SET recheck_timeouts = recheck_timeouts + 1 WHERE workspace_id = $1 AND card_id = $2
+RETURNING recheck_timeouts
+`
+
+type CountRecheckTimeoutParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+func (q *Queries) CountRecheckTimeout(ctx context.Context, arg CountRecheckTimeoutParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countRecheckTimeout, arg.WorkspaceID, arg.CardID)
+	var recheck_timeouts int32
+	err := row.Scan(&recheck_timeouts)
+	return recheck_timeouts, err
+}
+
 const createProof = `-- name: CreateProof :one
 INSERT INTO proof (workspace_id, card_id, asked_in, lean_version, mathlib_revision, mathlib_commit, source_card_id, given_title)
 SELECT c.workspace_id, c.id, $1, $2, $3, $4, $5::uuid, c.title
@@ -104,6 +122,23 @@ func (q *Queries) CreateProof(ctx context.Context, arg CreateProofParams) (Proof
 		&i.GivenTitle,
 	)
 	return i, err
+}
+
+const endProofNotSettled = `-- name: EndProofNotSettled :execrows
+UPDATE proof SET result = 'not_settled' WHERE workspace_id = $1 AND card_id = $2 AND result = ''
+`
+
+type EndProofNotSettledParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+func (q *Queries) EndProofNotSettled(ctx context.Context, arg EndProofNotSettledParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endProofNotSettled, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getProof = `-- name: GetProof :one
@@ -418,6 +453,62 @@ func (q *Queries) ProofRows(ctx context.Context, arg ProofRowsParams) ([]ProofRo
 	return items, nil
 }
 
+const proofSolution = `-- name: ProofSolution :one
+SELECT p.card_id, p.workspace_id, p.asked_in, p.lean_version, p.mathlib_revision, p.mathlib_commit, p.statement, p.statement_sha256, p.statement_check, p.approved_by, p.approved_at, p.rounds_left, p.recheck_timeouts, p.result, p.source_card_id, p.given_title, h.round AS handed_in, k.key, k.body FROM proof p
+JOIN LATERAL (
+  SELECT r.round, r.body->'hand_in' AS hand_in FROM record r
+  WHERE r.workspace_id = p.workspace_id AND r.card_id = p.card_id AND r.kind = 'hand_in' AND r.board_column = 'experimentation'
+    AND r.role IN ('leader', 'agent') AND r.superseded_at IS NULL
+  ORDER BY r.round DESC, r.created_at DESC, r.id DESC LIMIT 1
+) h ON h.hand_in->>'status' = 'done'
+JOIN record k ON k.workspace_id = p.workspace_id AND k.card_id = p.card_id AND k.key = h.hand_in->>'check' AND k.round = h.round
+  AND k.kind = 'proof_check' AND k.superseded_at IS NULL AND k.body->>'tool' = 'check_proof'
+WHERE p.workspace_id = $1 AND p.card_id = $2 AND p.statement IS NOT NULL
+  AND k.body->>'statement_sha256' = p.statement_sha256 AND k.body->'accepted' = 'true' AND k.body->>'finished' IN ('proved', 'disproved')
+`
+
+type ProofSolutionParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+type ProofSolutionRow struct {
+	Proof    Proof           `json:"proof"`
+	HandedIn int32           `json:"handed_in"`
+	Key      string          `json:"key"`
+	Body     json.RawMessage `json:"body"`
+}
+
+// The approved statement and the solution to recheck against it: that of the
+// check named by the newest hand-in of the Proof stage, once that check found
+// it finished. No row when there is none.
+func (q *Queries) ProofSolution(ctx context.Context, arg ProofSolutionParams) (ProofSolutionRow, error) {
+	row := q.db.QueryRow(ctx, proofSolution, arg.WorkspaceID, arg.CardID)
+	var i ProofSolutionRow
+	err := row.Scan(
+		&i.Proof.CardID,
+		&i.Proof.WorkspaceID,
+		&i.Proof.AskedIn,
+		&i.Proof.LeanVersion,
+		&i.Proof.MathlibRevision,
+		&i.Proof.MathlibCommit,
+		&i.Proof.Statement,
+		&i.Proof.StatementSha256,
+		&i.Proof.StatementCheck,
+		&i.Proof.ApprovedBy,
+		&i.Proof.ApprovedAt,
+		&i.Proof.RoundsLeft,
+		&i.Proof.RecheckTimeouts,
+		&i.Proof.Result,
+		&i.Proof.SourceCardID,
+		&i.Proof.GivenTitle,
+		&i.HandedIn,
+		&i.Key,
+		&i.Body,
+	)
+	return i, err
+}
+
 const proofWork = `-- name: ProofWork :one
 SELECT p.lean_version, p.mathlib_revision, p.mathlib_commit,
   COALESCE(p.statement, s.body->>'statement', '')::text AS statement,
@@ -478,6 +569,22 @@ func (q *Queries) ProofWork(ctx context.Context, arg ProofWorkParams) (ProofWork
 	return i, err
 }
 
+const renewProofRounds = `-- name: RenewProofRounds :exec
+UPDATE proof SET rounds_left = CASE WHEN rounds_left > 0 THEN rounds_left ELSE 3 END, recheck_timeouts = 0
+WHERE workspace_id = $1 AND card_id = $2
+`
+
+type RenewProofRoundsParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// A person lets the proof go on: three rounds again if none was left.
+func (q *Queries) RenewProofRounds(ctx context.Context, arg RenewProofRoundsParams) error {
+	_, err := q.db.Exec(ctx, renewProofRounds, arg.WorkspaceID, arg.CardID)
+	return err
+}
+
 const setProofOwner = `-- name: SetProofOwner :exec
 UPDATE card SET owner_id = $1, machine = NULL, version = version + 1
 WHERE workspace_id = $2 AND id = $3 AND kind = 'proof'
@@ -495,17 +602,46 @@ func (q *Queries) SetProofOwner(ctx context.Context, arg SetProofOwnerParams) er
 	return err
 }
 
-const setProofResult = `-- name: SetProofResult :exec
-UPDATE proof SET result = $1 WHERE workspace_id = $2 AND card_id = $3
+const settleProof = `-- name: SettleProof :execrows
+UPDATE proof SET result = $1
+WHERE workspace_id = $2 AND card_id = $3 AND result = '' AND statement_sha256 = $4::text
 `
 
-type SetProofResultParams struct {
-	Result      string    `json:"result"`
+type SettleProofParams struct {
+	Result          string    `json:"result"`
+	WorkspaceID     uuid.UUID `json:"workspace_id"`
+	CardID          uuid.UUID `json:"card_id"`
+	StatementSha256 string    `json:"statement_sha256"`
+}
+
+// Proves or disproves the approved statement: only an accepted recheck of that
+// exact text runs this, and only once.
+func (q *Queries) SettleProof(ctx context.Context, arg SettleProofParams) (int64, error) {
+	result, err := q.db.Exec(ctx, settleProof,
+		arg.Result,
+		arg.WorkspaceID,
+		arg.CardID,
+		arg.StatementSha256,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const useProofRound = `-- name: UseProofRound :one
+UPDATE proof SET rounds_left = GREATEST(rounds_left - 1, 0) WHERE workspace_id = $1 AND card_id = $2
+RETURNING rounds_left
+`
+
+type UseProofRoundParams struct {
 	WorkspaceID uuid.UUID `json:"workspace_id"`
 	CardID      uuid.UUID `json:"card_id"`
 }
 
-func (q *Queries) SetProofResult(ctx context.Context, arg SetProofResultParams) error {
-	_, err := q.db.Exec(ctx, setProofResult, arg.Result, arg.WorkspaceID, arg.CardID)
-	return err
+func (q *Queries) UseProofRound(ctx context.Context, arg UseProofRoundParams) (int32, error) {
+	row := q.db.QueryRow(ctx, useProofRound, arg.WorkspaceID, arg.CardID)
+	var rounds_left int32
+	err := row.Scan(&rounds_left)
+	return rounds_left, err
 }

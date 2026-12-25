@@ -108,7 +108,8 @@ func (b *Bases) HasLean(toolchain, commit string) bool {
 }
 
 // ReadyLeanPairs lists the installed pairs that can check proofs, as last
-// read. Reading them may mount each one, so a call only starts the next read.
+// read, and is nil until then. Reading them may mount each one, so a call only
+// starts the next read.
 func (b *Bases) ReadyLeanPairs() []LeanPair {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -127,7 +128,7 @@ func (b *Bases) ReadyLeanPairs() []LeanPair {
 func (b *Bases) readLeanPairs() []LeanPair {
 	root := filepath.Join(b.Dir, "lean")
 	entries, _ := os.ReadDir(root)
-	var out []LeanPair
+	out := []LeanPair{}
 	for _, e := range entries {
 		if p, err := b.LeanPairAt(filepath.Join(root, e.Name())); err == nil && p.Checks() {
 			out = append(out, p)

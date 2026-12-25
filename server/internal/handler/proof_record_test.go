@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/board"
+	"lykeion/server/internal/flow"
 	"lykeion/server/internal/pack"
 	"lykeion/server/internal/proof"
 	"lykeion/server/internal/records"
@@ -259,4 +260,87 @@ func TestProofClaimCarriesTheLatestChecks(t *testing.T) {
 	other := "def Statement : Prop := False\n"
 	l.approve(t, other, "check:9")
 	want("another statement", board.Experimentation, other, "", "", "")
+}
+
+// Only the person's daemon reports a recheck, over the whole way from a claim
+// to a proved proof; an agent's tokens and other routes never can.
+func TestProofRecheckRoute(t *testing.T) {
+	l := newProofLab(t)
+	run := l.claim(t, l.card, board.Experimentation)
+	l.approve(t, checkedStatement, "check:0")
+	_, key, _ := l.post(t, run.CallToken, proofCheck())
+	l.s.mustUpdate(t, `INSERT INTO record (workspace_id, card_id, board_column, round, kind, role, key, body, agent_run_id)
+		SELECT workspace_id, card_id, board_column, round, 'hand_in', role, 'handed', jsonb_build_object('hand_in', jsonb_build_object('status', 'done', 'check', $2::text)), id FROM agent_run WHERE id = $1`, run.AgentRun.ID, key)
+	l.s.mustUpdate(t, `UPDATE agent_run SET status = 'completed' WHERE id = $1`, run.AgentRun.ID)
+	l.s.mustUpdate(t, `UPDATE card SET board_column = 'validation', round = 9, state = 'working', block_kind = '', flag = '' WHERE id = $1`, l.card)
+	l.s.H.Engine = &flow.Engine{Store: l.s.H.Store, AgentRuns: l.s.H.AgentRuns, Inline: true}
+	l.s.H.Engine.Kick(uuid.MustParse(l.ws), uuid.MustParse(l.card))
+
+	var claims []struct {
+		AgentRun struct {
+			ID      string
+			Attempt int32
+		} `json:"agent_run"`
+		Token        string
+		CallToken    string                       `json:"call_token"`
+		ProofRecheck *service.ClaimedProofRecheck `json:"proof_recheck"`
+	}
+	if code := l.s.call(t, "POST", "/api/daemon/agent-runs/claim?proofs=proof-v1", l.personal, "", map[string]any{"runtimes": []any{l.ref}, "slots": 1}, &claims); code != 200 || len(claims) != 1 || claims[0].ProofRecheck == nil || claims[0].ProofRecheck.Statement != checkedStatement {
+		t.Fatalf("claim: %d %+v", code, claims)
+	}
+	c := claims[0]
+	ref := map[string]any{"workspace_id": l.ws, "runtime_id": l.ref.RuntimeID, "attempt": c.AgentRun.Attempt}
+	if code := l.s.call(t, "POST", "/api/daemon/agent-runs/"+c.AgentRun.ID+"/start", l.personal, "", ref, nil); code != 204 {
+		t.Fatalf("start: %d", code)
+	}
+	body := map[string]any{"verdict": "accepted", "used": []string{"a"}, "statement_sha256": records.StatementSHA256(checkedStatement), "solution_sha256": records.StatementSHA256(proofCheck().Solution)}
+	maps.Copy(body, ref)
+	route := "/api/daemon/proof-rechecks/" + c.AgentRun.ID + "/result"
+	for name, token := range map[string]string{"the prover's": run.Token, "the prover's calls": run.CallToken, "the recheck's": c.Token, "the recheck's calls": c.CallToken, "a session": l.jwt, "none": ""} {
+		if code := l.s.call(t, "POST", route, token, "", body, nil); code != 401 && code != 403 {
+			t.Errorf("%s token: %d", name, code)
+		}
+	}
+	with := func(k string, v any) map[string]any {
+		b := maps.Clone(body)
+		b[k] = v
+		return b
+	}
+	for name, tc := range map[string]struct {
+		route string
+		body  map[string]any
+		want  int
+	}{
+		"no attempt":        {route, with("attempt", 0), 400},
+		"no such verdict":   {route, with("verdict", "proved"), 400},
+		"another attempt":   {route, with("attempt", 7), 409},
+		"another statement": {route, with("statement_sha256", "x"), 409},
+		"another run":       {"/api/daemon/proof-rechecks/" + run.AgentRun.ID + "/result", body, 404},
+		"no run":            {"/api/daemon/proof-rechecks/x/result", body, 404},
+		"a study's route":   {"/api/daemon/reruns/" + c.AgentRun.ID + "/result", ref, 404},
+	} {
+		if code := l.s.call(t, "POST", tc.route, l.personal, "", tc.body, nil); code != tc.want {
+			t.Errorf("%s: %d, want %d", name, code, tc.want)
+		}
+	}
+	if v := l.s.proofView(t, l.jwt, l.ws, l.card); v.Status != "rechecking" || v.Recheck != nil {
+		t.Fatalf("%s %+v", v.Status, v.Recheck)
+	}
+	if code := l.s.call(t, "POST", route, l.personal, "", body, nil); code != 200 {
+		t.Fatalf("result: %d", code)
+	}
+	if code := l.s.call(t, "POST", route, l.personal, "", body, nil); code != 409 {
+		t.Fatalf("a second result: %d", code)
+	}
+	for path, in := range map[string]any{"/stop": map[string]any{"reason": "x"}, "/redo": map[string]any{"guidance": "x"}, "/reopen": map[string]any{"guidance": "x"}} {
+		if code := l.s.call(t, "POST", "/api/cards/"+l.card+path, l.jwt, l.ws, in, nil); code != 409 {
+			t.Errorf("%s after the result: %d", path, code)
+		}
+	}
+	if code := l.s.call(t, "POST", "/api/proofs/"+l.card+"/statement/change", l.jwt, l.ws, map[string]any{"guidance": "x"}, nil); code != 409 {
+		t.Errorf("another statement after the result: %d", code)
+	}
+	if v := l.s.proofView(t, l.jwt, l.ws, l.card); v.Status != "proved" || v.Recheck == nil || v.Recheck.Verdict != "accepted" || len(v.Steps) != 1 || !v.Steps[0].Used {
+		t.Fatalf("%s %+v %+v", v.Status, v.Recheck, v.Steps)
+	}
 }

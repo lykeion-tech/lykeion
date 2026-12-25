@@ -355,6 +355,11 @@ func (e *Engine) RerunResult(ctx context.Context, user uuid.UUID, ref service.Ru
 	done := false
 	tolerance := 0.0
 	err := e.AgentRuns.OnRerun(ctx, user, ref, id, func(tx *store.Tx, t db.AgentRun) error {
+		if c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: *t.CardID}); err != nil {
+			return err
+		} else if c.Kind == "proof" {
+			return service.ErrNotYours // see ProofRecheckResult
+		}
 		own, err := tx.Q.AgentRunRecords(ctx, db.AgentRunRecordsParams{WorkspaceID: tx.WS, AgentRunID: &t.ID})
 		if err != nil {
 			return err
@@ -417,6 +422,137 @@ func (e *Engine) RerunResult(ctx context.Context, user uuid.UUID, ref service.Ru
 	}
 	_, err = e.AgentRuns.Complete(ctx, user, ref, id, service.Report{})
 	return err
+}
+
+// recheckReasons say in plain words why Lean's checkers rejected a proof.
+var recheckReasons = map[string]string{
+	"different_statement": "its final theorem does not state exactly what was approved",
+	"unfinished":          "it is not finished: a part of it is not proved, or does not compile",
+	"axiom":               "it rests on an axiom that is not allowed",
+}
+
+// ProofRecheckResult takes a recheck's verdict on a proof from the machine that
+// ran it. A result for another attempt, round, machine or text, or a second
+// one, is refused and changes nothing.
+func (e *Engine) ProofRecheckResult(ctx context.Context, user uuid.UUID, ref service.RuntimeRef, id uuid.UUID, in records.ProofRecheck) error {
+	card, err := e.keepRecheck(ctx, user, ref, id, in)
+	if err != nil {
+		return err
+	}
+	if _, err := e.AgentRuns.Complete(ctx, user, ref, id, service.Report{}); err != nil {
+		return err
+	}
+	e.Kick(ref.WorkspaceID, card)
+	return nil
+}
+
+// keepRecheck records the verdict and applies it, in one transaction. It is
+// the only way to a proved or disproved proof: what it was, the solution's own
+// check says, and that it holds, an accepted recheck of the approved text.
+func (e *Engine) keepRecheck(ctx context.Context, user uuid.UUID, ref service.RuntimeRef, id uuid.UUID, in records.ProofRecheck) (card uuid.UUID, err error) {
+	if !slices.Contains([]string{"accepted", "rejected", "timeout", "unreplayable"}, in.Verdict) {
+		return card, service.Invalid("verdict must be accepted, rejected, timeout or unreplayable")
+	}
+	err = e.AgentRuns.OnRerun(ctx, user, ref, id, func(tx *store.Tx, t db.AgentRun) error {
+		card = *t.CardID
+		c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: card})
+		if err != nil {
+			return err
+		}
+		if c.Kind != "proof" {
+			return service.ErrNotYours
+		}
+		if t.Status != "running" {
+			return service.ErrConflict
+		}
+		own, err := tx.Q.AgentRunRecords(ctx, db.AgentRunRecordsParams{WorkspaceID: tx.WS, AgentRunID: &t.ID})
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(own, func(r db.Record) bool { return r.Kind == "proof_recheck" }) {
+			return nil // kept already; only the run's end was lost
+		}
+		work, body, err := service.ProofToRecheck(ctx, tx, c, t)
+		if err != nil {
+			return err
+		}
+		if in.StatementSHA256 != work.StatementSHA256 || in.SolutionSHA256 != records.StatementSHA256(work.Solution) {
+			return service.ErrConflict
+		}
+		var check records.ProofCheck
+		if err := json.Unmarshal(body, &check); err != nil {
+			return err
+		}
+		in.Used = slices.DeleteFunc(append([]string{}, in.Used...), func(key string) bool {
+			return in.Verdict != "accepted" || !slices.ContainsFunc(check.Steps, func(s records.ProofStep) bool { return s.Key == key })
+		})
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		key, err := records.NextRecordKey(ctx, tx, c.ID)
+		if err != nil {
+			return err
+		}
+		rec, err := tx.Q.InsertRecord(ctx, db.InsertRecordParams{WorkspaceID: tx.WS, CardID: c.ID, BoardColumn: c.BoardColumn, Round: c.Round,
+			Kind: "proof_recheck", Role: "server", Key: key, Body: service.StorableJSON(raw), AgentRunID: &t.ID})
+		if err != nil {
+			return err
+		}
+		if err := tx.Emit(ctx, "record.created", &c.ID, store.System, map[string]any{"record_id": rec.ID, "kind": rec.Kind, "key": key, "role": "server"}); err != nil {
+			return err
+		}
+		switch in.Verdict {
+		case "accepted":
+			return settleProof(ctx, tx, c, work)
+		case "rejected":
+			why := recheckReasons[in.Reason]
+			if why == "" {
+				why = "Lean's checkers did not accept it"
+			}
+			_, err := e.useRound(ctx, tx, c, "The recheck rejected the last proof: "+why+".", in.Messages)
+			return err
+		case "unreplayable":
+			return e.holdRecheck(ctx, tx, c, "Lean's extra checker can't read this proof, so it could not be rechecked.", "Ask for a different proof", false)
+		}
+		n, err := tx.Q.CountRecheckTimeout(ctx, db.CountRecheckTimeoutParams{WorkspaceID: tx.WS, CardID: c.ID})
+		if err != nil {
+			return err
+		}
+		if n < 2 {
+			_, err = moveProof(ctx, tx, c, board.Validation, "")
+			return err
+		}
+		return e.holdRecheck(ctx, tx, c, fmt.Sprintf("The check ran out of time on this machine, twice. This says nothing against proof #%d.", c.Number),
+			"Ask for a proof that checks faster", true)
+	})
+	return card, err
+}
+
+// settleProof ends the locked proof c with the result an accepted recheck of
+// work confirmed, and tells its owner. A proof gets no report.
+func settleProof(ctx context.Context, tx *store.Tx, c db.Card, work service.ClaimedProofRecheck) error {
+	n, err := tx.Q.SettleProof(ctx, db.SettleProofParams{WorkspaceID: tx.WS, CardID: c.ID, Result: work.Result, StatementSha256: work.StatementSHA256})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return service.ErrConflict
+	}
+	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: board.Done, Round: c.Round, Redos: c.Redos}); err != nil {
+		return err
+	}
+	if err := service.EndStudyItems(ctx, tx, c.ID, store.System); err != nil {
+		return err
+	}
+	text := map[string]string{records.Proved: "Proved: ", records.Disproved: "Disproved: "}[work.Result] + c.Title
+	if err := tx.Q.InsertInboxItem(ctx, db.InsertInboxItemParams{WorkspaceID: tx.WS, CardID: c.ID, UserID: c.OwnerID, Kind: "done", Text: text}); err != nil {
+		return err
+	}
+	if err := tx.Emit(ctx, "inbox.created", &c.ID, store.System, map[string]any{"card_id": c.ID}); err != nil {
+		return err
+	}
+	return emitSteered(ctx, tx, c.ID, store.System)
 }
 
 // refusedAtClaim says whether the server refused a rerun when a machine

@@ -215,7 +215,7 @@ func JSONBodyLimit(r *http.Request) int64 {
 	// A rerun's result carries each replayed script's whole output, as a run
 	// record's post does.
 	if r.Method == http.MethodPost && (r.URL.Path == "/api/role/calls" || r.URL.Path == "/api/role/runs" || r.URL.Path == "/api/role/proof-checks" ||
-		strings.HasPrefix(r.URL.Path, "/api/daemon/reruns/") && strings.HasSuffix(r.URL.Path, "/result")) {
+		(strings.HasPrefix(r.URL.Path, "/api/daemon/reruns/") || strings.HasPrefix(r.URL.Path, "/api/daemon/proof-rechecks/")) && strings.HasSuffix(r.URL.Path, "/result")) {
 		return MaxCallBodyBytes
 	}
 	return MaxBodyBytes

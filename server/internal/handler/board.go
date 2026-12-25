@@ -159,6 +159,9 @@ func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 			}
 			reason = fmt.Sprintf("duplicate of #%d", o.Number)
 		}
+		if c.Kind == "proof" && c.State == board.Done {
+			return nil, conflict("This proof has its result, so there is nothing to stop.")
+		}
 		board.Stop(s, reason)
 		return nil, service.EndStudyItems(r.Context(), tx, c.ID, store.User(user(r)))
 	})

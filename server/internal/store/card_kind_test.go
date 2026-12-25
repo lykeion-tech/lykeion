@@ -105,6 +105,7 @@ var cardQueries = map[string]sorted{
 	"internal/store/study_drafts.go CompleteStudyDraft": {everyKind, 1},
 
 	// SQL functions and policies, as the newest migration leaves them.
+	"function agent_run_laboratory":      {everyKind, 1},
 	"function agent_run_waiting":         {everyKind, 2},
 	"function autoresearch_drift":        {everyKind, 1},
 	"function board_candidates":          {everyKind, 1},

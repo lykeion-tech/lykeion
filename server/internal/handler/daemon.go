@@ -95,7 +95,9 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 		Bases    json.RawMessage      `json:"bases"`
 		Metrics  json.RawMessage      `json:"metrics"`
 		Models   json.RawMessage      `json:"models"`
-		// LeanPairs comes, even empty, from a daemon that works proofs.
+		// Proofs is the protocol of a daemon that works proofs. LeanPairs comes
+		// once it has read them, even when there are none.
+		Proofs    string          `json:"proofs"`
 		LeanPairs json.RawMessage `json:"lean_pairs"`
 	}
 	if err := readJSON(r, &in); err != nil || len(in.Runtimes) == 0 || len(in.Runtimes) > 64 {
@@ -122,8 +124,10 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.LeanPairs != nil}
-	telemetry.LeanPairs, _ = json.Marshal(proof.ReadyVersions(in.LeanPairs))
+	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.Proofs == agent.ProofProtocol || in.LeanPairs != nil}
+	if in.LeanPairs != nil {
+		telemetry.LeanPairs, _ = json.Marshal(proof.ReadyVersions(in.LeanPairs))
+	}
 	var metrics compute.MachineSample
 	if json.Unmarshal(in.Metrics, &metrics) == nil && metrics.Valid() {
 		telemetry.Metrics, _ = json.Marshal(struct {

@@ -68,6 +68,25 @@ func HoldForApproval(ctx context.Context, tx *store.Tx, c db.Card, text, check, 
 	}, &check, &sha, now)
 }
 
+// HoldForRounds asks a proof's owner what to do once its rounds are used up.
+func HoldForRounds(ctx context.Context, tx *store.Tx, c db.Card, text string, now time.Time) error {
+	return hold(ctx, tx, c, "needs_decision", "proof_stuck", text, []Option{
+		{"try_again", "Keep trying", "Agents get three more rounds, starting from the last file."},
+		{"redo", "Change the statement", "The Statement stage runs again with your note, and the approval no longer holds."},
+		proofOption(optClose),
+	}, nil, nil, now)
+}
+
+// HoldForRecheck asks a proof's owner what to do about a recheck that gave no
+// verdict; again says whether repeating it could.
+func HoldForRecheck(ctx context.Context, tx *store.Tx, c db.Card, text, instead string, again bool, now time.Time) error {
+	options := []Option{{"faster_proof", instead, "The Proof stage runs again. This uses none of its rounds."}, proofOption(optPark)}
+	if again {
+		options = append([]Option{{"try_again", optTryAgain.Label, "The same proof is checked again."}}, options...)
+	}
+	return hold(ctx, tx, c, "needs_decision", "recheck_timeout", text, options, nil, nil, now)
+}
+
 // approvalCause is proof.ApprovalCause, whose package imports this one.
 const approvalCause = "statement_approval"
 

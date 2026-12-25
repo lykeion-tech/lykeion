@@ -1220,13 +1220,14 @@ func TestTheDaemonSendsBaseStates(t *testing.T) {
 	d.bases = nil
 	d.heartbeat(context.Background())
 	mu.Lock()
-	// Every daemon that works proofs names its Lean pairs, even when it has none.
+	defer mu.Unlock()
+	// Lean pairs are named, even when there are none, once they were read: the
+	// first heartbeat only starts reading them.
 	for i, b := range bodies {
-		if string(b["lean_pairs"]) != "[]" {
-			t.Fatalf("heartbeat %d lean_pairs: %s", i, b["lean_pairs"])
+		if pairs, sent := b["lean_pairs"]; string(b["proofs"]) != `"proof-v1"` || sent && string(pairs) != "[]" || i == 0 && sent || i == 2 && !sent {
+			t.Fatalf("heartbeat %d: proofs %s, lean_pairs %s", i, b["proofs"], pairs)
 		}
 	}
-	defer mu.Unlock()
 	if len(bodies) != 3 {
 		t.Fatalf("heartbeats: %d", len(bodies))
 	}

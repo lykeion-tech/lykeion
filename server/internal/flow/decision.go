@@ -18,7 +18,6 @@ import (
 	"lykeion/server/internal/handin"
 	"lykeion/server/internal/jev"
 	"lykeion/server/internal/proof"
-	"lykeion/server/internal/records"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
@@ -491,6 +490,9 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 	}
 	switch option {
 	case "redo":
+		if ptrOr(decision.Cause) == "proof_stuck" {
+			return true, nil, e.changeStatement(ctx, tx, c, user, guidance)
+		}
 		// redo emits card.steered itself.
 		restart, err := e.Redo(ctx, tx, c, user, guidance)
 		if err == nil && !restart {
@@ -506,8 +508,10 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 		ended := "closed as a negative result: "
 		if c.Kind == "proof" {
 			ended = "ended as not settled: "
-			if err := tx.Q.SetProofResult(ctx, db.SetProofResultParams{WorkspaceID: tx.WS, CardID: c.ID, Result: records.NotSettled}); err != nil {
+			if n, err := tx.Q.EndProofNotSettled(ctx, db.EndProofNotSettledParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
 				return false, nil, err
+			} else if n == 0 {
+				return false, nil, movedOn(c)
 			}
 		}
 		board.Stop(&s, ended+why)
@@ -540,12 +544,28 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 			if err != nil {
 				return false, nil, err
 			}
-			if len(held) == 0 { // adopt cancelled them, so the stage starts again
+			// Nothing is held after its rounds or its recheck ran out, or once
+			// adopt cancelled the runs: the stage starts again.
+			if len(held) == 0 {
+				if err := tx.Q.RenewProofRounds(ctx, db.RenewProofRoundsParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
+					return false, nil, err
+				}
 				_, err = moveProof(ctx, tx, c, c.BoardColumn, c.HandoffNote)
 				return true, nil, err
 			}
 		}
 		return false, nil, service.ReleaseParkedRuns(ctx, tx, c.ID)
+	case "faster_proof":
+		if err := tx.Q.RenewProofRounds(ctx, db.RenewProofRoundsParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
+			return false, nil, err
+		}
+		note := "The last proof is finished, but its recheck gave no verdict: it ran out of time, or Lean's extra checker could not read the proof. " +
+			"Write one that checks faster, without heavy automation or string literals, or that goes another way."
+		if guidance != "" {
+			note += "\nThe researcher added:\n" + guidance
+		}
+		_, err := moveProof(ctx, tx, c, board.Experimentation, note)
+		return true, nil, err
 	case "approve":
 		if c.Kind == "proof" {
 			return true, nil, e.approveStatement(ctx, tx, c, decision, user)

@@ -890,7 +890,7 @@ func (e *Engine) Redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.
 	if !board.Redoable(c) {
 		return false, nil
 	}
-	note := "The researcher asked for this column to be redone:\n" + comment
+	note, column := "The researcher asked for this column to be redone:\n"+comment, c.BoardColumn
 	if c.Kind == "proof" {
 		p, err := tx.Q.GetProof(ctx, db.GetProofParams{WorkspaceID: tx.WS, CardID: c.ID})
 		if err != nil || p.Result != "" {
@@ -900,12 +900,18 @@ func (e *Engine) Redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.
 			return false, err
 		}
 		note = "The researcher asked for changes to this stage's work:\n" + comment
+		if err := tx.Q.RenewProofRounds(ctx, db.RenewProofRoundsParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
+			return false, err
+		}
+		if column == board.Validation { // no agent works there to read the note
+			column = board.Experimentation
+		}
 	}
 	still, lean, err := stillFailing(ctx, tx, c)
 	if err != nil {
 		return false, err
 	}
-	next := db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: board.Working, Round: c.Round + 1, Redos: c.Redos}
+	next := db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: column, State: board.Working, Round: c.Round + 1, Redos: c.Redos}
 	if len(lean) > 0 {
 		next.BoardColumn, next.Redos = board.Experimentation, 0
 		note = "The researcher sent this study back from Validation to Experimentation:\n" + comment

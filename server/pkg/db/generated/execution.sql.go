@@ -2108,16 +2108,17 @@ func (q *Queries) SetRuntimeName(ctx context.Context, arg SetRuntimeNameParams) 
 }
 
 const setRuntimeProofs = `-- name: SetRuntimeProofs :execrows
-UPDATE runtime SET proofs = $1, lean_pairs = $2
-WHERE id = $3 AND workspace_id = $4 AND owner_id = $5 AND (proofs, lean_pairs) IS DISTINCT FROM ($1, $2::jsonb)
+UPDATE runtime SET proofs = $1, lean_pairs = COALESCE($2::jsonb, lean_pairs)
+WHERE id = $3 AND workspace_id = $4 AND owner_id = $5
+  AND (proofs, lean_pairs) IS DISTINCT FROM ($1, COALESCE($2::jsonb, lean_pairs))
 `
 
 type SetRuntimeProofsParams struct {
-	Proofs      bool            `json:"proofs"`
-	LeanPairs   json.RawMessage `json:"lean_pairs"`
-	ID          uuid.UUID       `json:"id"`
-	WorkspaceID uuid.UUID       `json:"workspace_id"`
-	OwnerID     uuid.UUID       `json:"owner_id"`
+	Proofs      bool      `json:"proofs"`
+	LeanPairs   []byte    `json:"lean_pairs"`
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	OwnerID     uuid.UUID `json:"owner_id"`
 }
 
 func (q *Queries) SetRuntimeProofs(ctx context.Context, arg SetRuntimeProofsParams) (int64, error) {

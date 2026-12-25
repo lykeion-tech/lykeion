@@ -284,8 +284,10 @@ type Claimed struct {
 	Rerun              *ClaimedRerun      `json:"rerun,omitempty"`
 	PythonVersion      string             `json:"python_version,omitempty"`
 	Proof              *ClaimedProof      `json:"proof,omitempty"`
-	AgentRun           db.AgentRun        `json:"agent_run"`
-	Token              string             `json:"token"`
+	// ProofRecheck is a proof's rerun, which has no Rerun.
+	ProofRecheck *ClaimedProofRecheck `json:"proof_recheck,omitempty"`
+	AgentRun     db.AgentRun          `json:"agent_run"`
+	Token        string               `json:"token"`
 	// CallToken records the run's connector calls. The daemon keeps it from
 	// the agent, so only the door can write a call record.
 	CallToken string            `json:"call_token"`
@@ -772,7 +774,7 @@ type RuntimeTelemetry struct {
 	Metrics json.RawMessage
 	Models  map[string]json.RawMessage
 	// Proofs says the daemon works proofs; LeanPairs are the []proof.Version
-	// ready on its machine.
+	// ready on its machine, or nil when it hasn't read them yet.
 	Proofs    bool
 	LeanPairs json.RawMessage
 }
@@ -787,11 +789,8 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 	}
 	// A heartbeat that says nothing of proofs comes from a daemon that works none.
 	proofs, pairs := false, json.RawMessage("[]")
-	if len(telemetry) > 0 {
-		proofs = telemetry[0].Proofs
-		if telemetry[0].LeanPairs != nil {
-			pairs = telemetry[0].LeanPairs
-		}
+	if len(telemetry) > 0 && telemetry[0].Proofs {
+		proofs, pairs = true, telemetry[0].LeanPairs
 	}
 	n := 0
 	err := s.runtimeBatch(ctx, user, refs, func(tx *store.Tx, refs []RuntimeRef) error {
@@ -1147,6 +1146,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					if accessErr != nil {
 						err = accessErr
 					}
+					var recheck *ClaimedProofRecheck
 					var conns []pack.Connector
 					var team *TeamClaim
 					var workspace []WorkspaceConnectorClaim
@@ -1168,8 +1168,18 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					// whole claim batch: the existing refusal path persists its
 					// visible failure and continues looking for other work.
 					if err == nil && t.CardID != nil {
-						if _, e := tx.Q.LockCard(ctx, db.LockCardParams{WorkspaceID: tx.WS, ID: *t.CardID}); e != nil {
+						card, e := tx.Q.LockCard(ctx, db.LockCardParams{WorkspaceID: tx.WS, ID: *t.CardID})
+						if e != nil {
 							return e
+						}
+						if t.Kind == "rerun" && card.Kind == "proof" {
+							work, _, e := ProofToRecheck(ctx, tx, card, t)
+							if errors.Is(e, ErrConflict) {
+								err = errors.New("the proof no longer waits for this recheck")
+							} else if e != nil {
+								return e
+							}
+							recheck = &work
 						}
 						if e := tx.Q.BindCommentReservations(ctx, db.BindCommentReservationsParams{WorkspaceID: tx.WS, AgentRunID: t.ID, Attempt: t.Attempt}); e != nil {
 							return e
@@ -1291,7 +1301,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						}
 					}
 					var rerun *ClaimedRerun
-					if t.Kind == "rerun" {
+					if t.Kind == "rerun" && recheck == nil {
 						st, err := StandingExperimentation(ctx, tx, *t.CardID)
 						if err != nil {
 							return err
@@ -1342,7 +1352,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					if err != nil {
 						return err
 					}
-					c = &Claimed{Proof: proof, HasCommentSnapshot: launch.HasSnapshot, ReservedCommentIDs: launch.CommentIDs, Coresearch: core, Rerun: rerun, PythonVersion: python, AgentRun: t, Token: plain, CallToken: callPlain, MCPURL: mcpURL, MCP: mcp, Connectors: conns, WorkspaceConnectors: workspace, Attachments: files, Services: services}
+					c = &Claimed{Proof: proof, ProofRecheck: recheck, HasCommentSnapshot: launch.HasSnapshot, ReservedCommentIDs: launch.CommentIDs, Coresearch: core, Rerun: rerun, PythonVersion: python, AgentRun: t, Token: plain, CallToken: callPlain, MCPURL: mcpURL, MCP: mcp, Connectors: conns, WorkspaceConnectors: workspace, Attachments: files, Services: services}
 					if outputAttestation {
 						c.OutputAttestation = agent.OutputAttestationProtocol
 					}

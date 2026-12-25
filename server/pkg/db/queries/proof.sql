@@ -23,8 +23,43 @@ UPDATE proof SET statement = NULL, statement_sha256 = NULL, statement_check = NU
   rounds_left = 3, recheck_timeouts = 0
 WHERE workspace_id = @workspace_id AND card_id = @card_id;
 
--- name: SetProofResult :exec
-UPDATE proof SET result = @result WHERE workspace_id = @workspace_id AND card_id = @card_id;
+-- Proves or disproves the approved statement: only an accepted recheck of that
+-- exact text runs this, and only once.
+-- name: SettleProof :execrows
+UPDATE proof SET result = @result
+WHERE workspace_id = @workspace_id AND card_id = @card_id AND result = '' AND statement_sha256 = @statement_sha256::text;
+
+-- name: EndProofNotSettled :execrows
+UPDATE proof SET result = 'not_settled' WHERE workspace_id = @workspace_id AND card_id = @card_id AND result = '';
+
+-- name: UseProofRound :one
+UPDATE proof SET rounds_left = GREATEST(rounds_left - 1, 0) WHERE workspace_id = @workspace_id AND card_id = @card_id
+RETURNING rounds_left;
+
+-- name: CountRecheckTimeout :one
+UPDATE proof SET recheck_timeouts = recheck_timeouts + 1 WHERE workspace_id = @workspace_id AND card_id = @card_id
+RETURNING recheck_timeouts;
+
+-- A person lets the proof go on: three rounds again if none was left.
+-- name: RenewProofRounds :exec
+UPDATE proof SET rounds_left = CASE WHEN rounds_left > 0 THEN rounds_left ELSE 3 END, recheck_timeouts = 0
+WHERE workspace_id = @workspace_id AND card_id = @card_id;
+
+-- The approved statement and the solution to recheck against it: that of the
+-- check named by the newest hand-in of the Proof stage, once that check found
+-- it finished. No row when there is none.
+-- name: ProofSolution :one
+SELECT sqlc.embed(p), h.round AS handed_in, k.key, k.body FROM proof p
+JOIN LATERAL (
+  SELECT r.round, r.body->'hand_in' AS hand_in FROM record r
+  WHERE r.workspace_id = p.workspace_id AND r.card_id = p.card_id AND r.kind = 'hand_in' AND r.board_column = 'experimentation'
+    AND r.role IN ('leader', 'agent') AND r.superseded_at IS NULL
+  ORDER BY r.round DESC, r.created_at DESC, r.id DESC LIMIT 1
+) h ON h.hand_in->>'status' = 'done'
+JOIN record k ON k.workspace_id = p.workspace_id AND k.card_id = p.card_id AND k.key = h.hand_in->>'check' AND k.round = h.round
+  AND k.kind = 'proof_check' AND k.superseded_at IS NULL AND k.body->>'tool' = 'check_proof'
+WHERE p.workspace_id = @workspace_id AND p.card_id = @card_id AND p.statement IS NOT NULL
+  AND k.body->>'statement_sha256' = p.statement_sha256 AND k.body->'accepted' = 'true' AND k.body->>'finished' IN ('proved', 'disproved');
 
 -- A proof whose owner left goes on under another person, on their machines.
 -- name: SetProofOwner :exec

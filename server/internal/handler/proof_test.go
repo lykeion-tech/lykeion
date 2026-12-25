@@ -201,6 +201,13 @@ func TestProofVersionsAreOnesThePersonMayUse(t *testing.T) {
 	if got := versions(b); !slices.Equal(got, []proof.Version{ready, old("v4.35.0")}) {
 		t.Fatalf("shared: %+v", got)
 	}
+	// After a restart it hasn't read its pairs yet: the server keeps them.
+	if code := s.call(t, "POST", "/api/daemon/heartbeat", s.personalToken(t, a), "", map[string]any{"runtimes": []any{linux}, "proofs": "proof-v1"}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	if got := versions(b); !slices.Equal(got, []proof.Version{ready, old("v4.35.0")}) {
+		t.Fatalf("after a restart: %+v", got)
+	}
 	// An older daemon on the same machine reports none and works no proof.
 	if code := s.call(t, "POST", "/api/daemon/heartbeat", s.personalToken(t, a), "", map[string]any{"runtimes": []any{linux}}, nil); code != 200 {
 		t.Fatal(code)
@@ -501,7 +508,7 @@ func TestProofRunHistory(t *testing.T) {
 }
 
 // Whichever way the engine is called, a proof's stages run its own lead alone:
-// no Jev, auditor, score, reply or report, and nothing in Recheck yet.
+// no Jev, auditor, score, reply or report, and no agent in Recheck.
 func TestOnlyItsLeadRunsOnAProof(t *testing.T) {
 	s := newServer(t)
 	s.H.Shipped = pack.Shipped()
@@ -542,7 +549,7 @@ func TestOnlyItsLeadRunsOnAProof(t *testing.T) {
 			t.Fatalf("%s: %d lead runs", column, n)
 		}
 	}
-	if n := s.count(t, `SELECT (SELECT count(*) FROM agent_run WHERE role <> 'leader') + (SELECT count(*) FROM record) + (SELECT count(*) FROM inbox_item) + (SELECT count(*) FROM report_build)`); n != 0 {
+	if n := s.count(t, `SELECT (SELECT count(*) FROM agent_run WHERE role <> 'leader' AND kind <> 'rerun') + (SELECT count(*) FROM record) + (SELECT count(*) FROM inbox_item) + (SELECT count(*) FROM report_build)`); n != 0 {
 		t.Fatalf("%d other runs, records, Decisions or reports", n)
 	}
 	s.mustUpdate(t, `UPDATE card SET board_column = 'grounding' WHERE id = $1`, v.ID)

@@ -223,7 +223,7 @@ func (q *Queries) CardKindRecords(ctx context.Context, arg CardKindRecordsParams
 const dismissMachineFailures = `-- name: DismissMachineFailures :many
 UPDATE inbox_item SET status = 'dismissed', resolved_at = now(), touched_at = now()
 WHERE workspace_id = $1 AND card_id = $2::uuid
-  AND (kind = 'needs_decision' AND cause = 'machine_failures' OR kind = 'waiting_for_machine' AND cause = 'environment_unavailable')
+  AND (kind = 'needs_decision' AND cause IN ('machine_failures', 'proof_stuck', 'recheck_timeout') OR kind = 'waiting_for_machine' AND cause = 'environment_unavailable')
   AND resolved_at IS NULL
 RETURNING id
 `
@@ -233,7 +233,8 @@ type DismissMachineFailuresParams struct {
 	CardID      uuid.UUID `json:"card_id"`
 }
 
-// A redone column clears its machine-failure and environment holds.
+// A redone column clears its machine-failure and environment holds, and what
+// a proof's rounds or recheck asked.
 func (q *Queries) DismissMachineFailures(ctx context.Context, arg DismissMachineFailuresParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, dismissMachineFailures, arg.WorkspaceID, arg.CardID)
 	if err != nil {
