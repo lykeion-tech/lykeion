@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/bidi"
+	"golang.org/x/text/unicode/norm"
 
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/records"
@@ -28,6 +29,10 @@ const maxStatement = 256 << 10
 //go:embed lean_statement.lean
 var leanStatement string
 
+// latinLooking are the Greek letters drawn like Latin ones. Ι is also Mathlib's
+// notation for Set.uIoc, which a file can write instead.
+const latinLooking = "οΑΒΕΖΗΙΚΜΝΟΡΤΥΧϲϳϹ"
+
 // proofScopes are the commands besides declarations that a file may hold.
 var proofScopes = []string{"import", "namespace", "section", "end", "open", "variable"}
 
@@ -39,8 +44,9 @@ var proofScopes = []string{"import", "namespace", "section", "end", "open", "var
 // The examples' import of Statement is not followed, which leaves the caller two
 // things to refuse. Examples that don't repeat the statement's own imports: a
 // word that only those make special is read here as a plain name. And examples
-// that open A and then B where the statement declares something in A.B: Lean
-// then opens A.B too, without a warning, so a name may mean the statement's.
+// where any open resolves to more namespaces with the statement loaded than
+// without it: Lean opens them all without a warning, so a name may mean the
+// statement's.
 func (d *Door) parseStatement(ctx context.Context, pair envs.LeanPair, work, source string, examples bool) (entries []records.ProofEntry, refused []string, err error) {
 	if len(source) > maxStatement {
 		return nil, []string{"The file is larger than 256 KiB."}, nil
@@ -84,8 +90,8 @@ func (d *Door) parseStatement(ctx context.Context, pair envs.LeanPair, work, sou
 	return entries, refused, nil
 }
 
-// unreadable names what in source a person could not see on the page, or would
-// see in another order than Lean reads it.
+// unreadable names what in source a person could not see on the page, would see
+// in another order than Lean reads it, or could take for another character.
 func unreadable(source string) (refused []string) {
 	line := 1
 	for i, r := range source {
@@ -100,6 +106,14 @@ func unreadable(source string) (refused []string) {
 			refused = append(refused, fmt.Sprintf("Line %d has a space that isn't a plain one: %U.", line, r))
 		case rightToLeft(r):
 			refused = append(refused, fmt.Sprintf("Line %d has a right-to-left character: %U.", line, r))
+		case strings.ContainsRune(latinLooking, r):
+			refused = append(refused, fmt.Sprintf("Line %d has a Greek letter drawn like a Latin one: %U.", line, r))
+		default:
+			// The letter with the accents after it, which only together may differ.
+			letter := source[i:][:norm.NFC.NextBoundaryInString(source[i:], true)]
+			if !norm.NFC.IsNormalString(letter) {
+				refused = append(refused, fmt.Sprintf("Line %d has text that isn't in Unicode's normal form (NFC): %s.", line, strings.Trim(fmt.Sprintf("%U", []rune(letter)), "[]")))
+			}
 		}
 		if len(refused) == maxLeanReasons {
 			break
@@ -136,7 +150,7 @@ func statementEntries(output, source string) (entries []records.ProofEntry, refu
 			if refused != nil {
 				return nil, refused, nil
 			}
-			if !slices.ContainsFunc(entries, func(e records.ProofEntry) bool { return e.Kind != "import" }) {
+			if !slices.ContainsFunc(entries, records.ProofEntry.Declares) {
 				return nil, []string{"The file states nothing."}, nil
 			}
 			entries[len(entries)-1].Source += strings.TrimRight(source[from:], " \t\n")

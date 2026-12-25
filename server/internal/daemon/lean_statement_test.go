@@ -20,8 +20,9 @@ func fakeParser(script string) string {
 ` + script
 }
 
-func TestStatementRefusesInvisibleCharacters(t *testing.T) {
+func TestStatementRefusesUnclearCharacters(t *testing.T) {
 	const invisible, leftward, space = "an invisible character", "a right-to-left character", "a space that isn't a plain one"
+	const greek, form = "a Greek letter drawn like a Latin one", "text that isn't in Unicode's normal form (NFC)"
 	for name, c := range map[string]struct{ text, what, char string }{
 		"zero width space":   {"def a\u200b := 1", invisible, "U+200B"},
 		"override":           {"def a\u202e := 1", invisible, "U+202E"},
@@ -42,6 +43,13 @@ func TestStatementRefusesInvisibleCharacters(t *testing.T) {
 		"hair space":         {"theorem a : ∀ «n» «n\u200a» : Nat, True := by simp", space, "U+200A"},
 		"no-break space":     {"-- a\u00a0b", space, "U+00A0"},
 		"ideographic space":  {"-- a\u3000b", space, "U+3000"},
+		"Greek omicron":      {"def a (o \u03bf : Nat) : Prop := o = o", greek, "U+03BF"},
+		"Greek Alpha":        {"def C (A \u0391 : Prop) : Prop := A → A", greek, "U+0391"},
+		"lunate sigma":       {"-- \u03f2", greek, "U+03F2"},
+		"Kelvin sign":        {"def a (K \u212a : Nat) : Prop := K = K", form, "U+212A"},
+		"Ohm sign":           {"def a (Ω \u2126 : Nat) : Prop := Ω = Ω", form, "U+2126"},
+		"Greek semicolon":    {"-- \u037e", form, "U+037E"},
+		"accent apart":       {"def a : Prop := \"\u00e9\" = \"e\u0301\"", form, "U+0065 U+0301"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ran := filepath.Join(t.TempDir(), "ran")
@@ -55,6 +63,18 @@ func TestStatementRefusesInvisibleCharacters(t *testing.T) {
 				t.Fatal("Lean ran")
 			}
 		})
+	}
+}
+
+func TestStatementKeepsMathematicalLetters(t *testing.T) {
+	const text = "αβγδεζηθικλμνξπρςστυφχψω ϕϑϵ ΓΔΘΛΞΠΣΦΨΩ ℕℤℚℝℂ𝔽𝓝𝒜𝔸 ∀∃∑∏∫∈∉≠≤⟨⟩‖⁻¹₀ᵢ·×→↦∣ éüñ"
+	if refused := unreadable(text); refused != nil {
+		t.Fatalf("%q", refused)
+	}
+	for _, r := range "οΑΒΕΖΗΙΚΜΝΟΡΤΥΧϲϳϹ" {
+		if len(unreadable(string(r))) != 1 {
+			t.Errorf("%U is accepted", r)
+		}
 	}
 }
 
@@ -132,6 +152,8 @@ func TestStatementParserRefusals(t *testing.T) {
 func TestStatementWithoutCommands(t *testing.T) {
 	for text, output := range map[string]string{
 		"-- nothing\n":                 "",
+		"open Nat\n":                   `{"kind":"open","line":1,"end":8}`,
+		"section\nend\n":               `{"kind":"section","line":1,"end":7}{"kind":"end","line":2,"end":11}`,
 		"import Mathlib.Tactic\n-- \n": `{"kind":"import","name":"Mathlib.Tactic","line":1,"end":21}`,
 	} {
 		d, pair := leanDoor(t, fakeParser("echo "+shq(output+`{"end":`+strconv.Itoa(len(text))+`}`)), nil)
