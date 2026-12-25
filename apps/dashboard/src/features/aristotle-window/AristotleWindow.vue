@@ -963,6 +963,7 @@ header {
 .chat-menu-header, .chat-menu-row { display: flex; align-items: center; min-width: 0; }
 .chat-menu-header small { flex: 1; }
 .menu .chat-new, .menu .chat-delete { flex: none; justify-content: center; width: 30px; height: 30px; padding: 0; color: var(--muted); }
+.menu .chat-delete { color: var(--danger-text); }
 .chat-menu-row .chat-select { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chat-delete { opacity: 0; }
 .chat-menu-row:hover .chat-delete, .chat-menu-row:focus-within .chat-delete { opacity: 1; }

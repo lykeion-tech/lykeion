@@ -32,8 +32,27 @@ test('links both Coresearch modes and gives a project peer read-only access', as
         ? `/#/coresearch/${conversation.project_id}/${conversation.chat_id}`
         : `/#/coresearch/conversations/${conversation.id}`,
     );
-    if (mode === 'cowrite') await page.getByRole('tab', { name: 'Chats', exact: true }).click();
-    await page.getByRole('button', { name: `Actions for ${conversation.title}`, exact: true }).click();
+    if (mode === 'cowrite') {
+      await page.getByRole('button', { name: 'Add a file', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'New file', exact: true }).click();
+      await page.getByRole('textbox', { name: 'New file', exact: true }).fill('notes.tex');
+      await page.keyboard.press('Enter');
+      await page.getByTestId('manuscript-file').filter({ hasText: 'notes.tex' }).hover();
+      await page.getByRole('button', { name: 'More — notes.tex', exact: true }).click();
+      const removeFile = page.getByRole('menuitem', { name: 'Delete', exact: true });
+      await expect(removeFile).toHaveCSS('color', 'rgb(208, 30, 64)');
+      await expect(removeFile.getByText('Delete')).toHaveCSS('color', 'rgb(208, 30, 64)');
+      await page.keyboard.press('Escape');
+      await page.getByRole('tab', { name: 'Chats', exact: true }).click();
+    }
+    const trigger = page.getByRole('button', { name: `Actions for ${conversation.title}`, exact: true });
+    await trigger.click();
+    const menu = page.getByRole('menu', { name: 'Chat actions' });
+    await expect(menu).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    expect((await menu.boundingBox())!.x).toBeLessThan((await trigger.boundingBox())!.x);
+    const remove = menu.getByRole('menuitem', { name: 'Delete', exact: true });
+    await expect(remove.locator('svg')).toHaveCSS('color', 'rgb(208, 30, 64)');
+    await expect(remove).toHaveCSS('color', 'rgb(208, 30, 64)');
     await page.getByRole('menuitem', { name: 'Add to project', exact: true }).click();
     await page.getByRole('button', { name: project.name, exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Add to project', exact: true })).toBeHidden();
