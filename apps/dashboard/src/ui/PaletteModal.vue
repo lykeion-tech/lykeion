@@ -43,6 +43,7 @@ const kinds = {
   study: { icon: 'tasks', name: 'Study' },
   conversation: { icon: 'chat', name: 'Conversation' },
   decision: { icon: 'inbox', name: 'Decision' },
+  page: { icon: 'settings', name: 'Settings' },
 } as const;
 function parts(label: string) {
   const text = query.value.trim();

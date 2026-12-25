@@ -42,11 +42,12 @@ test('a template opens the editor, and the schedule reaches the server as cron',
   page,
 }) => {
   const headers = await inFixture(page);
-  await page.goto('/#/autoresearch');
-  await expect(page.getByRole('link', { name: 'Autoresearch' })).toHaveClass(/selected/);
-  await expect(page.getByRole('link', { name: 'Autoresearch' }).locator('svg')).toHaveClass(
-    /lucide-zap/,
-  );
+  await page.goto('/#/settings/autoresearch');
+  const item = page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('button', { name: 'Autoresearch', exact: true });
+  await expect(item).toHaveAttribute('aria-current', 'page');
+  await expect(item.locator('svg')).toHaveClass(/lucide-zap/);
   await expect(page.getByText('No autoresearch yet')).toBeVisible();
   await page.getByRole('button', { name: /Literature watch/ }).click();
   const dialog = page.getByRole('dialog', { name: 'New autoresearch' });
@@ -63,7 +64,7 @@ test('a template opens the editor, and the schedule reaches the server as cron',
   await dialog.getByRole('button', { name: 'Fri', exact: true }).click();
   await dialog.getByRole('button', { name: 'Create autoresearch' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/autoresearch\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/#\/settings\/autoresearch\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { name: 'Literature watch' })).toBeVisible();
 
   const id = page.url().split('/').pop()!;
@@ -90,15 +91,93 @@ test('a template opens the editor, and the schedule reaches the server as cron',
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(page.getByText(/next run/)).toBeVisible();
 
-  await page.getByRole('link', { name: 'Autoresearch', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to Autoresearch' }).click();
   await expect(page.getByRole('link', { name: /Literature watch/ })).toBeVisible();
 });
+
+test('an old address opens the same autoresearch in Settings, with one step in the Back history', async ({
+  page,
+}) => {
+  const f = await labReportAutoresearch(page.request);
+  await page.addInitScript((ws) => localStorage.setItem('lykeion.workspace', ws), f.workspace_id);
+  const opened = `/#/settings/autoresearch/${f.autoresearch_id}?from=slack`;
+  await page.goto('/#/studies');
+  await expect(page.getByRole('heading', { name: 'Studies', exact: true })).toBeVisible();
+  await page.evaluate((id) => {
+    location.hash = `/autoresearch/${id}?from=slack`;
+  }, f.autoresearch_id);
+  await expect(page).toHaveURL(opened);
+  await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Autoresearch', selected: true })).toBeVisible();
+  await expect(page).toHaveTitle('Autoresearch | Lykeion');
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/studies$/);
+
+  // A tab saved before the move reopens there, and so does the workspace's last page.
+  await page.goForward();
+  await expect(page).toHaveURL(opened);
+  await page.evaluate(() => {
+    for (const store of [localStorage, sessionStorage])
+      for (const key of ['lykeion.last-page', 'lykeion.workspace-tabs']) {
+        const saved = store.getItem(key);
+        if (saved) store.setItem(key, saved.replaceAll('/settings/autoresearch', '/autoresearch'));
+      }
+  });
+  await page.goto('about:blank');
+  await page.goto('/');
+  await expect(page).toHaveURL(opened);
+  await page.getByRole('button', { name: 'Go back' }).click();
+  await expect(page).toHaveURL(/#\/studies$/);
+});
+
+for (const width of [1280, 390])
+  test(`Autoresearch fits in Settings at ${width} px`, async ({ page }) => {
+    const headers = await inFixture(page);
+    if (width < 700)
+      await page.addInitScript(() => localStorage.setItem('lykeion.sidebar-collapsed', 'true'));
+    await page.setViewportSize({ width, height: 844 });
+    const fits = async (name: string) => {
+      const pane = page.locator('.settings-scroll');
+      expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: `${shots}/settings-${name}-${width}.png` });
+    };
+    await page.goto('/#/settings/autoresearch');
+    await expect(page.getByText('No autoresearch yet')).toBeVisible();
+    await fits('empty');
+    await page.getByRole('button', { name: 'New autoresearch' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New autoresearch' });
+    const box = (await dialog.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    await fits('create');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    const agents = await (await page.request.get('/api/agents', { headers })).json();
+    const watcher = agents.find((a: { name: string }) => a.name === 'Watcher');
+    const made = await page.request.post('/api/autoresearch/with-trigger', {
+      headers,
+      data: {
+        title: 'Weekly watch of new beta-cell papers and datasets',
+        description: 'Find new papers.\nCompare them with our open studies.',
+        execution_mode: 'run_only',
+        assignee: { type: 'agent', id: watcher.id },
+        scope: { from: 'experimentation', to: 'experimentation' },
+        trigger: { kind: 'schedule', cron: '0 9 * * 1', tz: 'UTC' },
+      },
+    });
+    expect(made.status()).toBe(201);
+    const row = page.getByRole('link', { name: /Weekly watch/ });
+    await expect(row).toBeVisible();
+    await fits('list');
+    await row.click();
+    await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible();
+    await fits('detail');
+  });
 
 test('a webhook trigger shows its URL once, and Delete removes the autoresearch', async ({
   page,
 }) => {
   const headers = await inFixture(page);
-  await page.goto('/#/autoresearch');
+  await page.goto('/#/settings/autoresearch');
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   const dialog = page.getByRole('dialog', { name: 'New autoresearch' });
   await dialog.getByRole('textbox', { name: 'Autoresearch name' }).fill('On new results');
@@ -122,13 +201,13 @@ test('a webhook trigger shows its URL once, and Delete removes the autoresearch'
 
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Delete' }).click();
-  await expect(page).toHaveURL(/#\/autoresearch$/);
+  await expect(page).toHaveURL(/#\/settings\/autoresearch$/);
   expect((await page.request.get(`/api/autoresearch/${id}`, { headers })).status()).toBe(404);
 });
 
 test('an Autoresearch needs an assignee', async ({ page }) => {
   await inFixture(page);
-  await page.goto('/#/autoresearch');
+  await page.goto('/#/settings/autoresearch');
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   const dialog = page.getByRole('dialog', { name: 'New autoresearch' });
   await dialog.getByRole('textbox', { name: 'Autoresearch name' }).fill('Needs someone');
@@ -149,7 +228,7 @@ test('an invalid schedule keeps the editor open without creating an Autoresearch
   page,
 }) => {
   const headers = await inFixture(page);
-  await page.goto('/#/autoresearch');
+  await page.goto('/#/settings/autoresearch');
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   const dialog = page.getByRole('dialog', { name: 'New autoresearch' });
   await dialog.getByRole('textbox', { name: 'Autoresearch name' }).fill('Invalid schedule');
@@ -169,7 +248,7 @@ test('an invalid schedule keeps the editor open without creating an Autoresearch
 test('a Team set Autoresearch shows its range', async ({ page }) => {
   const headers = await inFixture(page);
   await labTeam(page.request, headers['X-Workspace-ID']!);
-  await page.goto('/#/autoresearch');
+  await page.goto('/#/settings/autoresearch');
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   const dialog = page.getByRole('dialog', { name: 'New autoresearch' });
   await dialog.getByRole('textbox', { name: 'Autoresearch name' }).fill('Set watch');
@@ -212,7 +291,7 @@ test('a single-Team Autoresearch sends no scope and shows the Team’s column', 
     if (route.request().method() === 'POST') sent = route.request().postDataJSON();
     return route.continue();
   });
-  await page.goto('/#/autoresearch');
+  await page.goto('/#/settings/autoresearch');
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   const dialog = page.getByRole('dialog', { name: 'New autoresearch' });
   await dialog.getByRole('textbox', { name: 'Autoresearch name' }).fill('One Team');
@@ -228,7 +307,7 @@ test('a single-Team Autoresearch sends no scope and shows the Team’s column', 
 
 test('run-only history opens the full report', async ({ page }) => {
   const f = await reportFixture(page, 'completed', fullAutoresearchReport);
-  await page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+  await page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
   await page.getByRole('button', { name: /Completed.*Open report/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Autoresearch run' });
   await expect(dialog.getByRole('heading', { name: 'Report literature watch' })).toBeVisible();
@@ -248,7 +327,7 @@ test('run-only history opens the full report', async ({ page }) => {
 
 test('report arrival does not complete a running run', async ({ page }) => {
   const f = await reportFixture(page, 'running');
-  await page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+  await page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
   await page.getByRole('button', { name: /Running.*View run/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Autoresearch run' });
   await expect(dialog.getByText('Waiting for a report', { exact: true })).toBeVisible();
@@ -271,7 +350,7 @@ test('report arrival does not complete a running run', async ({ page }) => {
 
 test('failed run can keep a report', async ({ page }) => {
   const f = await reportFixture(page, 'failed', fullAutoresearchReport, 'provider_network');
-  await page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+  await page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
   await page.getByRole('button', { name: /Failed.*Open report/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Autoresearch run' });
   await expect(dialog.getByText('provider_network', { exact: true })).toBeVisible();
@@ -281,7 +360,7 @@ test('failed run can keep a report', async ({ page }) => {
 
 test('completed run without a report says so', async ({ page }) => {
   const f = await reportFixture(page, 'completed');
-  await page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+  await page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
   await page.getByRole('button', { name: /Completed.*View run/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Autoresearch run' });
   await expect(dialog.getByText('No report was submitted', { exact: true })).toBeVisible();
@@ -295,7 +374,7 @@ test('create-card history opens the linked study', async ({ page }) => {
     status: 'completed',
     card_id: f.card_id,
   });
-  await page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+  await page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
   await page.getByRole('link', { name: /Completed.*Open study/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/studies/${f.card_id}$`));
   await expect(page.getByRole('region', { name: 'Study', exact: true })).toBeVisible();
@@ -319,7 +398,7 @@ test('failed report reads retry and refresh failures retain the shown report', a
   await page.route(`**/api/autoresearch-runs/${f.report_run_id}`, (route) =>
     refuse ? route.abort('failed') : route.continue(),
   );
-  await page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+  await page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
   await page.getByRole('button', { name: /Running.*Open report/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Autoresearch run' });
   await expect(dialog.getByRole('alert')).toBeVisible();
@@ -343,7 +422,7 @@ test('failed report reads retry and refresh failures retain the shown report', a
 test('report module-load failure preserves complete safe recorded report', async ({ page }) => {
   const f = await reportFixture(page, 'completed', fullAutoresearchReport);
   await page.route('**/RecordedMarkdown.vue*', (route) => route.abort('failed'));
-  await page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+  await page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
   await page.getByRole('button', { name: /Completed.*Open report/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Autoresearch run' });
   await expect(dialog.getByRole('status')).toHaveText(

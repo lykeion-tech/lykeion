@@ -12,7 +12,6 @@ import CoresearchList from './features/coresearch/CoresearchList.vue';
 import AristotleChat from './features/coresearch/AristotleChat.vue';
 import StudyBoard from './features/studies/StudyBoard.vue';
 import ResearchesView from './features/projects/ResearchesView.vue';
-import AutoresearchView from './features/autoresearch/AutoresearchView.vue';
 import ProofsView from './features/proofs/ProofsView.vue';
 import ProofPage from './features/proofs/ProofPage.vue';
 import AgentsView from './features/agents/AgentsView.vue';
@@ -50,6 +49,8 @@ declare module 'vue-router' {
     title?: string;
     // Workspace tab label when it differs from the heading.
     tabTitle?: string;
+    // Workspace tab icon when it differs from the sidebar destination's.
+    tabIcon?: string;
     // Shown without the sidebar and tab strip.
     bare?: boolean;
     // Reachable without a session.
@@ -114,10 +115,9 @@ const routes: RouteRecordRaw[] = [
     meta: { page: 'projects', title: 'Projects', ownHeader: true },
   },
   {
+    // Where Autoresearch was before Settings: id, query and hash carry over.
     path: '/autoresearch/:id?',
-    component: AutoresearchView,
-    props: true,
-    meta: { page: 'autoresearch', title: 'Autoresearch' },
+    redirect: { name: 'autoresearch' },
   },
   { path: '/proofs', component: ProofsView, meta: { page: 'proofs', title: 'Proofs' } },
   {
@@ -240,6 +240,13 @@ const routes: RouteRecordRaw[] = [
     props: (route) => ({ section: 'plugins', pluginSlug: param(route, 'slug') }),
   },
   {
+    path: '/settings/autoresearch/:id?',
+    name: 'autoresearch',
+    component: SettingsView,
+    meta: { page: 'settings', title: 'Autoresearch', tabIcon: 'zap' },
+    props: (route) => ({ section: 'autoresearch', autoresearchId: param(route, 'id') }),
+  },
+  {
     path: '/settings/:section?',
     component: SettingsView,
     meta: { page: 'settings', title: 'Settings' },
@@ -260,7 +267,9 @@ if (typeof window !== 'undefined') followEarlyAddressChanges(router, window);
 // Old Settings → Machines and Settings → Updates links, including same-route query
 // changes that skip beforeEnter.
 router.beforeEach((to) => {
-  if (to.meta.page !== 'settings') return true;
+  // An Autoresearch link keeps its query, whatever it holds.
+  if (to.meta.page !== 'settings' || to.name === 'autoresearch') return true;
+  if (to.query.tab === 'autoresearch') return '/settings/autoresearch';
   if ((to.query.tab ?? param(to, 'section')) === 'updates') return '/updates';
   return legacyMachinesTarget(param(to, 'section'), to.query) ?? true;
 });

@@ -25,7 +25,6 @@ test('the sidebar shows the implemented workspace destinations only', async ({ p
     'Machines',
     'Projects',
     'Proofs',
-    'Autoresearch',
     'Agents',
     'Coresearch',
     'Colleagues',
@@ -36,8 +35,8 @@ test('the sidebar shows the implemented workspace destinations only', async ({ p
         .or(nav.getByRole('button', { name, exact: true })),
     ).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Decisions', exact: true })).toBeVisible();
-  // Lykeion and Settings live in the Lab menu at the bottom.
-  for (const name of ['Lykeion', 'Settings'])
+  // Lykeion and Settings live in the Lab menu at the bottom, and Autoresearch in Settings.
+  for (const name of ['Lykeion', 'Settings', 'Autoresearch'])
     await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
   for (const name of ['Inbox', 'Skills', 'Connectors', 'Search...'])
     await expect(nav.getByText(name, { exact: true })).toHaveCount(0);
@@ -74,11 +73,7 @@ test('the sidebar shows the implemented workspace destinations only', async ({ p
   await page.goto('/#/settings?tab=updates');
   await expect(page).toHaveURL(/#\/updates$/);
   const groups = nav.locator('.nav-group:not(.pinned-study-group)');
-  await expect(groups.nth(0).getByRole('link')).toHaveText([
-    'Proofs',
-    'Autoresearch',
-    'My Studies',
-  ]);
+  await expect(groups.nth(0).getByRole('link')).toHaveText(['Proofs', 'My Studies']);
   await expect(groups.nth(1).getByRole('link')).toHaveText(['Studies', 'Projects', 'Colleagues']);
   await expect(groups.nth(2).getByRole('link')).toHaveText(['Teams', 'Machines', 'Agents']);
   await expect(page.getByRole('button', { name: 'Open Aristotle' })).toHaveCount(0);

@@ -13,6 +13,7 @@ import SkillPanel from './settings/library/SkillPanel.vue';
 import ConnectorPanel from './settings/library/ConnectorPanel.vue';
 import PluginsPanel from './settings/plugins/PluginsPanel.vue';
 import PluginDetailSettings from './settings/plugins/PluginDetailSettings.vue';
+import AutoresearchView from '../autoresearch/AutoresearchView.vue';
 import CodePanel from './settings/CodePanel.vue';
 import PlanPanel from './settings/PlanPanel.vue';
 import CommunicationPanel from './settings/CommunicationPanel.vue';
@@ -29,7 +30,7 @@ import { notify } from '../../state/notice';
 import { usePreferences } from '../../state/preferences';
 
 const router = useRouter();
-const props = defineProps<{ section: string; pluginSlug?: string }>();
+const props = defineProps<{ section: string; pluginSlug?: string; autoresearchId?: string }>();
 const client = useQueryClient();
 const me = useMe();
 const workspace = useWorkspace();
@@ -81,6 +82,7 @@ const groups = computed(() =>
         ...(plan.data.value?.on ? [{ id: 'plan', label: 'Billing', icon: 'card' }] : []),
         { id: 'skills', label: 'Skills', icon: 'sparkles' },
         { id: 'connectors', label: 'Connectors', icon: 'database' },
+        { id: 'autoresearch', label: 'Autoresearch', icon: 'zap' },
       ],
     },
     {
@@ -106,6 +108,7 @@ const titles: Record<string, string> = {
   plan: 'Billing',
   skills: 'Skills',
   connectors: 'Connectors',
+  autoresearch: 'Autoresearch',
   plugins: 'Plugins',
   communication: 'Communication',
   code: 'Code',
@@ -442,6 +445,7 @@ async function copySlug() {
           v-if="
             section !== 'skills' &&
             section !== 'connectors' &&
+            section !== 'autoresearch' &&
             !(section === 'plugins' && pluginSlug)
           "
           class="settings-heading"
@@ -459,6 +463,7 @@ async function copySlug() {
         <StoragePanel v-else-if="section === 'storage'" />
         <SkillPanel v-else-if="section === 'skills'" />
         <ConnectorPanel v-else-if="section === 'connectors'" />
+        <AutoresearchView v-else-if="section === 'autoresearch'" :id="autoresearchId" />
         <PluginDetailSettings
           v-else-if="section === 'plugins' && pluginSlug"
           :key="pluginSlug"

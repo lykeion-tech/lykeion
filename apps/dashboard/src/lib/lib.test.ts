@@ -20,6 +20,7 @@ describe('workspace search palette', () => {
       '/studies/s1',
       '/studies/s2',
       '/studies/s3',
+      '/settings/autoresearch',
     ]);
     expect(entries.find((entry) => entry.path === '/studies/s2')?.research).toBe('Metabolism');
     expect(entries.find((entry) => entry.path === '/studies/s1')?.research).toBeUndefined();
@@ -33,6 +34,11 @@ describe('workspace search palette', () => {
       '/studies/s2',
     ]);
     expect(rankPaletteEntries(entries, 'unfindable')).toEqual([]);
+  });
+  it('finds Autoresearch, which has no place in the sidebar', () => {
+    expect(rankPaletteEntries(paletteEntries([], [], 'LAB'), 'auto')).toMatchObject([
+      { label: 'Autoresearch', subtitle: 'Settings', path: '/settings/autoresearch' },
+    ]);
   });
   it('finds an entry by its extra search text, below a label match', () => {
     const entry = (id: string, label: string, search?: string) => ({

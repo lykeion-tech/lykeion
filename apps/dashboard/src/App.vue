@@ -186,7 +186,6 @@ const groups = [
     name: '',
     items: [
       { id: 'proofs', name: 'Proofs', icon: 'sigma' },
-      { id: 'autoresearch', name: 'Autoresearch', icon: 'zap' },
       { id: 'my-studies', name: 'My Studies', icon: 'tasks' },
     ],
   },
@@ -247,7 +246,7 @@ const tabTitle = computed(() =>
         : (route.meta.tabTitle ?? heading.value),
 );
 const headingIcon = computed(
-  () => destinations.find((x) => x.id === current.value)?.icon ?? 'tasks',
+  () => route.meta.tabIcon ?? destinations.find((x) => x.id === current.value)?.icon ?? 'tasks',
 );
 const rail = usePaneResize('lykeion.sidebar-width', 219, 219, 360);
 const collapsed = ref(readText('lykeion.sidebar-collapsed') === 'true');

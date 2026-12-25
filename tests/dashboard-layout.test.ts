@@ -215,6 +215,15 @@ describe('the rail icons', () => {
       /\{ id: 'lab-chart', name: 'Lykeion', icon: 'network' \},\s*\{ id: 'settings'/,
     );
   });
+  it('starts the sidebar with Proofs and My Studies, without Autoresearch', () => {
+    const groups = app.slice(app.indexOf('const groups = ['), app.indexOf('const destinations = ['));
+    const ids = [...groups.matchAll(/id: '([a-z-]+)'/g)].map((m) => m[1]);
+    expect(ids).toEqual([
+      ...['proofs', 'my-studies'],
+      ...['studies', 'projects', 'colleagues'],
+      ...['teams', 'machines', 'agents'],
+    ]);
+  });
   it('draws the team glyph as one rect and two filled circles', async () => {
     const html = await renderToString(createSSRApp({ render: () => h(Icon, { name: 'team' }) }));
     expect(html.match(/<rect/g)).toHaveLength(1);

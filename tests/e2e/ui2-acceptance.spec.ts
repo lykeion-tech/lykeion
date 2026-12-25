@@ -229,7 +229,7 @@ test('fresh daemon work completes a report visible from history, raises no Decis
     .toBe('completed');
   expect(report).toContain('end-of-real-daemon-report');
   expect(report.length).toBeGreaterThan(5000);
-  await page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+  await page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
   await page.getByRole('button', { name: /Completed.*Open report/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Autoresearch run', exact: true });
   await expect(dialog.getByText('end-of-real-daemon-report', { exact: true })).toBeVisible();
@@ -262,7 +262,7 @@ test('fresh daemon work completes a report visible from history, raises no Decis
   expect(response.status()).toBe(201);
   const cardRun = await response.json();
   expect(cardRun.card_id).toBeTruthy();
-  await page.goto(`/#/autoresearch/${ar.id}`);
+  await page.goto(`/#/settings/autoresearch/${ar.id}`);
   await page.getByRole('link', { name: /Open study/ }).click();
   await expect(page).toHaveURL(new RegExp(cardRun.card_id));
   await expect(page.getByRole('region', { name: 'Study', exact: true })).toBeVisible();

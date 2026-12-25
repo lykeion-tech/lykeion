@@ -7,7 +7,7 @@ export function matchesQuery(text: string, query: string) {
 
 export interface PaletteEntry {
   id: string;
-  kind: 'research' | 'study' | 'conversation' | 'decision';
+  kind: 'research' | 'study' | 'conversation' | 'decision' | 'page';
   label: string;
   title: string;
   subtitle: string;
@@ -53,6 +53,14 @@ export function paletteEntries(
         updated: study.updated_at,
       };
     }),
+    {
+      id: 'page-autoresearch',
+      kind: 'page',
+      label: 'Autoresearch',
+      title: 'Autoresearch',
+      subtitle: 'Settings',
+      path: '/settings/autoresearch',
+    },
   ];
 }
 

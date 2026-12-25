@@ -1,5 +1,6 @@
 import type { RouteLocationNormalized, Router } from 'vue-router';
 import { workspaceId } from '../api/session';
+import { movedPath } from '../lib/moved-path';
 import { readJSON, writeJSON } from '../storage';
 
 // The one owner of 'lykeion.last-page': the last page opened in each workspace,
@@ -17,7 +18,7 @@ function saved(): Record<string, string> {
 export function lastPage(workspace = workspaceId.value): string {
   const path = workspace ? saved()[workspace] : undefined;
   return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && path !== '/'
-    ? path
+    ? movedPath(path)
     : '/coresearch';
 }
 
