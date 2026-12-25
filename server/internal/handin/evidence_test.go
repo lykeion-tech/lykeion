@@ -312,3 +312,19 @@ func TestHostedArxivSearchAndFetchHaveDifferentPublicationEvidence(t *testing.T)
 		t.Errorf("journal identifier should be discovered only by search: %v", refs)
 	}
 }
+
+func TestALeanCheckIsEvidence(t *testing.T) {
+	ev := NewEvidence([]db.Record{
+		rec(board.Experimentation, "run", "x1", map[string]any{"tool": "check_lean", "language": "lean", "path": "outputs/Proof.lean", "exit_status": 0}),
+		rec(board.Experimentation, "run", "x2", map[string]any{"tool": "check_lean", "language": "lean", "path": "outputs/Wrong.lean", "exit_status": 1}),
+	})
+	if ref, why := ev.Observation("run:x1"); ref != "run:x1" || why != "" {
+		t.Errorf("accepted check: %q %q", ref, why)
+	}
+	if ref, why := ev.Observation("run:x2"); ref != "" || !strings.Contains(why, "did not exit 0") {
+		t.Errorf("rejected check: %q %q", ref, why)
+	}
+	if path, ok := ev.ScriptPath("run:x1"); !ok || path != "outputs/Proof.lean" {
+		t.Errorf("a value cannot name the check: %q %v", path, ok)
+	}
+}

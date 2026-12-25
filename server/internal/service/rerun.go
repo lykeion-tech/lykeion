@@ -136,8 +136,12 @@ func (st Standing) ValueRuns(file string, cites []string) []string {
 	return ScriptRuns(st.Records, file)
 }
 
+// Replayable reports whether a rerun repeats runs of tool: saved scripts and
+// Lean checks, never run_code.
+func Replayable(tool string) bool { return tool == "run_script" || tool == "check_lean" }
+
 // ScriptRuns are the script runs, run:KEY, behind file among a study's
-// Experimentation records: the run_script runs of the script at that path;
+// Experimentation records: the runs of the script or Lean file at that path;
 // else, when file is a saved output, the run_script runs that exited 0 made
 // by the run that saved it, in the round it saved it. Nil when none.
 func ScriptRuns(exp []db.Record, file string) []string {
@@ -149,7 +153,7 @@ func ScriptRuns(exp []db.Record, file string) []string {
 	var out []string
 	for _, r := range exp {
 		var b run
-		if r.Kind == "run" && json.Unmarshal(r.Body, &b) == nil && b.Tool == "run_script" && b.Path == file {
+		if r.Kind == "run" && json.Unmarshal(r.Body, &b) == nil && Replayable(b.Tool) && b.Path == file {
 			out = append(out, "run:"+r.Key)
 		}
 	}
@@ -173,9 +177,51 @@ func ScriptRuns(exp []db.Record, file string) []string {
 	return out
 }
 
-// RerunSteps are the script runs the standing values rest on that exited
-// 0, in the order they ran, each with the sha256 of the package list it
-// saved, empty when it saved none. Code run with run_code is never replayed.
+// evidence are the runs, by key, the newest standing evidence list cites.
+func (st Standing) evidence() map[string]bool {
+	keys := map[string]bool{}
+	for _, r := range slices.Backward(st.Records) {
+		if r.Kind != "observation" {
+			continue
+		}
+		var b struct{ Refs []string }
+		_ = json.Unmarshal(r.Body, &b)
+		for _, ref := range b.Refs {
+			if k, ok := strings.CutPrefix(ref, "run:"); ok {
+				keys[k] = true
+			}
+		}
+		break
+	}
+	return keys
+}
+
+// OnlyLean leaves out the values that rest on no Lean check, so that only the
+// cited checks are replayed. A study that cites none is returned as it is.
+func (st Standing) OnlyLean() Standing {
+	lean := map[string]bool{}
+	for _, s := range st.RerunSteps() {
+		if s.Lean() {
+			lean["run:"+s.Key] = true
+		}
+	}
+	if len(lean) == 0 {
+		return st
+	}
+	var values []db.Record
+	for _, v := range st.Values {
+		if slices.ContainsFunc(valueOf(v).Cites, func(c string) bool { return lean[c] }) {
+			values = append(values, v)
+		}
+	}
+	st.Values = values
+	return st
+}
+
+// RerunSteps are the script runs and Lean checks the standing values rest on,
+// and the Lean checks the standing evidence cites, that exited 0, in the
+// order they ran, each with the sha256 of the package list it saved, empty
+// when it saved none. Code run with run_code is never replayed.
 func (st Standing) RerunSteps() []RerunStep {
 	cited := map[string]bool{}
 	outputs := map[string][]string{}
@@ -191,15 +237,18 @@ func (st Standing) RerunSteps() []RerunStep {
 			}
 		}
 	}
+	evidence := st.evidence()
 	var runs []db.Record
 	for _, r := range st.Records {
-		if cited[r.Key] {
+		if cited[r.Key] || evidence[r.Key] {
 			runs = append(runs, r)
 		}
 	}
-	steps := RerunSteps(runs)
+	steps := slices.DeleteFunc(RerunSteps(runs), func(s RerunStep) bool { return !cited[s.Key] && !s.Lean() })
 	for i := range steps {
-		steps[i].OutputPaths = outputs[steps[i].Key]
+		if !steps[i].Lean() { // a check writes no output
+			steps[i].OutputPaths = outputs[steps[i].Key]
+		}
 	}
 	return steps
 }
@@ -212,9 +261,13 @@ func ReplayOutputName(key, name string) string {
 
 // ReplayInputs restores published files from the runs that produced cited
 // scripts. Measured output paths and replayed scripts must be written anew.
+// A Lean check reads no files, so it neither adds nor excludes any.
 func (st Standing) ReplayInputs(steps []RerunStep) []ReplayInput {
 	keys, excluded := map[string]bool{}, map[string]bool{}
 	for _, step := range steps {
+		if step.Lean() {
+			continue
+		}
 		keys[step.Key] = true
 		excluded[strings.ToLower(step.Path)] = true
 		for _, name := range step.OutputPaths {
@@ -252,9 +305,9 @@ func (st Standing) ReplayInputs(steps []RerunStep) []ReplayInput {
 	return slices.DeleteFunc(inputs, func(in ReplayInput) bool { return excluded[strings.ToLower(in.Name)] })
 }
 
-// RerunSteps are the script runs in recs that exited 0, in order, each with
-// the sha256 of the package list it saved, empty when it saved none. Code run
-// with run_code is never replayed.
+// RerunSteps are the script runs and Lean checks in recs that exited 0, in
+// order, each with the sha256 of the package list it saved, empty when it
+// saved none. Code run with run_code is never replayed.
 func RerunSteps(recs []db.Record) []RerunStep {
 	var steps []RerunStep
 	for _, r := range recs {
@@ -266,7 +319,7 @@ func RerunSteps(recs []db.Record) []RerunStep {
 			ExitStatus                   *int   `json:"exit_status"`
 			Packages                     string `json:"packages_sha256"`
 		}
-		if json.Unmarshal(r.Body, &b) != nil || b.Tool != "run_script" || b.ExitStatus == nil || *b.ExitStatus != 0 {
+		if json.Unmarshal(r.Body, &b) != nil || !Replayable(b.Tool) || b.ExitStatus == nil || *b.ExitStatus != 0 {
 			continue
 		}
 		steps = append(steps, RerunStep{Key: r.Key, Path: b.Path, Language: b.Language, Script: b.Script, packagesSHA: b.Packages})

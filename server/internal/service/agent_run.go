@@ -210,6 +210,9 @@ type RerunStep struct {
 	packagesSHA string
 }
 
+// Lean reports whether the step repeats a Lean check, not a script.
+func (s RerunStep) Lean() bool { return s.Language == "lean" }
+
 // SavedOutput is an output a rerun's earlier attempt already saved.
 type SavedOutput struct {
 	Name   string `json:"name"`
@@ -409,9 +412,12 @@ type AgentRuns struct {
 	// OnAttemptEnded releases transient resources after a committed attempt end.
 	// Replayed receipts do not invoke it.
 	OnAttemptEnded func(workspace, run uuid.UUID, attempt int32)
-	afterClaim     func(context.Context, *store.Tx, db.AgentRun) error
-	Stale          time.Duration // a runtime silent this long is offline; default 60 s
-	Plan           *plan.Service // nil limits nothing
+	// ReplaysLeanOnly reports whether a rerun of the study replays only the
+	// Lean checks it cites. The server sets it: the study's hypotheses decide.
+	ReplaysLeanOnly func(ctx context.Context, tx *store.Tx, card uuid.UUID) (bool, error)
+	afterClaim      func(context.Context, *store.Tx, db.AgentRun) error
+	Stale           time.Duration // a runtime silent this long is offline; default 60 s
+	Plan            *plan.Service // nil limits nothing
 }
 
 func agentRunEvent(t db.AgentRun) map[string]any {
@@ -1232,6 +1238,15 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						st, err := StandingExperimentation(ctx, tx, *t.CardID)
 						if err != nil {
 							return err
+						}
+						if s.ReplaysLeanOnly != nil {
+							leanOnly, err := s.ReplaysLeanOnly(ctx, tx, *t.CardID)
+							if err != nil {
+								return err
+							}
+							if leanOnly {
+								st = st.OnlyLean()
+							}
 						}
 						own, err := tx.Q.AgentRunRecords(ctx, db.AgentRunRecordsParams{WorkspaceID: ref.WorkspaceID, AgentRunID: &t.ID})
 						if err != nil {

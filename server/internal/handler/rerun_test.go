@@ -563,3 +563,32 @@ func TestAnOldDaemonNeverClaimsALeanRecheck(t *testing.T) {
 		})
 	}
 }
+
+func TestAStudyWithoutHypothesesReplaysOnlyItsLeanChecks(t *testing.T) {
+	l := newRerunLab(t)
+	const pair, proof = "{\"lean\": \"v4.35.0\"}\n\n", "theorem t : 1 < 2 := by decide\n"
+	l.script(t, "x1", "fit.py", 0, "")
+	l.record(t, "experimentation", "value", "r1", map[string]any{"name": "auc", "value": "0.873", "file": "fit.py", "cites": []string{"run:x1"}}, nil)
+	sum := hexSHA(pair)
+	if err := l.s.H.Blobs.Put(t.Context(), l.ws+"/"+l.card.String()+"/"+sum, strings.NewReader(pair), int64(len(pair))); err != nil {
+		t.Fatal(err)
+	}
+	l.record(t, "experimentation", "run", "x2", map[string]any{"tool": "check_lean", "language": "lean", "path": "outputs/Proof.lean", "script": proof,
+		"exit_status": 0, "output": "Lean check: accepted\n", "packages_sha256": sum}, nil)
+	l.record(t, "experimentation", "observation", "r2", map[string]any{"refs": []string{"run:x2"}}, nil)
+	l.enqueue(t)
+	cl := l.claim(t)
+	if len(cl.Rerun.Steps) != 1 {
+		t.Fatalf("steps %+v", cl.Rerun.Steps)
+	}
+	if s := cl.Rerun.Steps[0]; s.Key != "x2" || s.Language != "lean" || s.Path != "outputs/Proof.lean" || s.Script != proof || s.Packages != pair {
+		t.Fatalf("step %+v", s)
+	}
+	if c := l.result(t, cl, map[string]any{"steps": []any{map[string]any{"key": "x2", "exit_status": 0, "output": "Lean check: accepted\n"}}, "outputs": []any{}}); c != 204 && c != 200 {
+		t.Fatalf("result %d", c)
+	}
+	// The script was not replayed, so its value is not called irreproducible.
+	if rs := l.rerunRecords(t); len(rs) != 1 || len(rs[0].Steps) != 1 || rs[0].Steps[0].Of != "x2" || len(rs[0].Reproduced) != 0 {
+		t.Fatalf("records %+v", rs)
+	}
+}

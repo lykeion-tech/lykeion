@@ -3,7 +3,11 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -129,5 +133,72 @@ func TestADepartingMemberLosesQueuedReruns(t *testing.T) {
 	}
 	if s := f.status(t, run); s != "cancelled" {
 		t.Fatalf("the rerun is %s", s)
+	}
+}
+
+func leanRun(key string, exit int) db.Record {
+	return db.Record{BoardColumn: "experimentation", Round: 1, Kind: "run", Key: key,
+		Body: fmt.Appendf(nil, `{"tool":"check_lean","language":"lean","path":"outputs/Proof.lean","script":"theorem t : True := trivial","exit_status":%d,"packages_sha256":"abc"}`, exit)}
+}
+
+func TestLeanEvidenceIsReplayed(t *testing.T) {
+	observation := func(round int32, refs string) db.Record {
+		return db.Record{BoardColumn: "experimentation", Round: round, Kind: "observation", Body: []byte(`{"refs":[` + refs + `]}`)}
+	}
+	script := db.Record{BoardColumn: "experimentation", Round: 1, Kind: "run", Key: "x2",
+		Body: []byte(`{"tool":"run_script","language":"python","path":"fit.py","script":"print(1)","exit_status":0}`)}
+	keys := func(recs ...db.Record) []string {
+		out := []string{}
+		for _, s := range NewStanding(append([]db.Record{leanRun("x1", 0), script, leanRun("x3", 1)}, recs...)).RerunSteps() {
+			out = append(out, s.Key)
+		}
+		return out
+	}
+	steps := NewStanding([]db.Record{leanRun("x1", 0), script, observation(1, `"run:x1","run:x2"`)}).RerunSteps()
+	if len(steps) != 1 || !reflect.DeepEqual(steps[0], RerunStep{Key: "x1", Path: "outputs/Proof.lean", Language: "lean", Script: "theorem t : True := trivial", packagesSHA: "abc"}) {
+		t.Fatalf("steps %+v", steps)
+	}
+	if got := keys(observation(1, `"run:x3"`)); len(got) != 0 {
+		t.Errorf("a rejected check is replayed: %v", got)
+	}
+	// Only the evidence that stands counts.
+	if got := keys(observation(1, `"run:x1"`), observation(2, `"run:x2"`)); len(got) != 0 {
+		t.Errorf("a later hand-in's evidence did not replace the earlier: %v", got)
+	}
+	old := observation(1, `"run:x1"`)
+	now := time.Now()
+	old.SupersededAt = &now
+	if got := keys(old); len(got) != 0 {
+		t.Errorf("superseded evidence is replayed: %v", got)
+	}
+	// A value may name the checked file itself; the file is not the check's output.
+	value := db.Record{BoardColumn: "experimentation", Round: 1, Kind: "value", Key: "r1", Body: []byte(`{"name":"proof","value":"accepted","file":"outputs/Proof.lean","cites":["run:x1"]}`)}
+	if steps := NewStanding([]db.Record{leanRun("x1", 0), value}).RerunSteps(); len(steps) != 1 || steps[0].OutputPaths != nil {
+		t.Errorf("a value's check: %+v", steps)
+	}
+	if got := ScriptRuns([]db.Record{leanRun("x1", 0)}, "outputs/Proof.lean"); !slices.Equal(got, []string{"run:x1"}) {
+		t.Errorf("runs behind the checked file: %v", got)
+	}
+}
+
+func TestLeanChecksDoNotChangeReplayInputs(t *testing.T) {
+	scripts, lean := uuid.New(), uuid.New()
+	output := func(key, name, digest string, by uuid.UUID) db.Record {
+		return db.Record{Key: key, Kind: "output", AgentRunID: &by, Body: []byte(`{"name":"` + name + `","sha256":"` + digest + `"}`)}
+	}
+	check := leanRun("x2", 0)
+	check.AgentRunID = &lean
+	st := Standing{Records: []db.Record{
+		{Key: "x1", Kind: "run", AgentRunID: &scripts}, check,
+		output("o1", "outputs/data.csv", "a", scripts),
+		output("o2", "outputs/Proof.lean", "b", scripts),
+		output("o3", "outputs/data.csv", "changed", lean),
+		output("o4", "outputs/notes.txt", "c", lean),
+	}}
+	script := RerunStep{Key: "x1", Path: "fit.py", Language: "python"}
+	want := st.ReplayInputs([]RerunStep{script})
+	got := st.ReplayInputs([]RerunStep{script, {Key: "x2", Path: "outputs/Proof.lean", Language: "lean"}})
+	if len(want) != 2 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("inputs %+v, want %+v", got, want)
 	}
 }

@@ -476,3 +476,31 @@ func TestExplicitScriptRunCannotBeReproducedByAnUnrelatedFile(t *testing.T) {
 		t.Fatal("matching cited script did not reproduce its result")
 	}
 }
+
+func TestAnOutcomeCanBeAccepted(t *testing.T) {
+	made := uuid.New()
+	runs := map[string]Run{
+		"x1": {Tool: "check_lean", Stdout: "Lean check: accepted\n", AgentRunID: made},
+		"x2": {Tool: "check_lean", Stdout: "Lean check: rejected\n", ExitStatus: 1, AgentRunID: made},
+	}
+	recs := []db.Record{{Kind: "output", Key: "o1", AgentRunID: &made, Body: []byte(`{"name":"outputs/Proof.lean"}`)}}
+	files := map[string]string{"o1": "-- accepted, with 0.873"}
+	for _, tc := range []struct {
+		value, run string
+		want       bool
+	}{
+		{"accepted", "x1", true},
+		{"accepted", "x2", false},
+		// The checked file's own text proves nothing.
+		{"0.873", "x1", false},
+	} {
+		value := valueRec("r1", "value", map[string]any{"name": "proof", "value": tc.value, "file": "outputs/Proof.lean", "cites": []string{"run:" + tc.run}})
+		if ms := MatchValuesIn(append(recs, value), runs, files); len(ms) != 1 || ms[0].Matched != tc.want {
+			t.Errorf("%s citing %s: %+v", tc.value, tc.run, ms)
+		}
+	}
+	rejected := valueRec("r1", "value", map[string]any{"name": "proof", "value": "rejected", "cites": []string{"run:x2"}})
+	if ms := MatchValues([]db.Record{rejected}, runs); len(ms) != 1 || !ms[0].Failed || ms[0].Exploration {
+		t.Errorf("a rejected check's verdict: %+v", ms)
+	}
+}

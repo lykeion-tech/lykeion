@@ -135,6 +135,66 @@ func replayEvidence(rec db.Record) string {
 	return capped(lines, 7500)
 }
 
+// ReplaysLeanOnly reports whether the study is checked by its claims, whose
+// rerun replays only the Lean checks it cites.
+func ReplaysLeanOnly(ctx context.Context, tx *store.Tx, card uuid.UUID) (bool, error) {
+	mode, err := validationMode(ctx, tx, card)
+	return mode != modeRuns, err
+}
+
+// standingReplay is the study's Experimentation as its rerun replays it.
+func standingReplay(ctx context.Context, tx *store.Tx, card uuid.UUID) (service.Standing, error) {
+	st, err := service.StandingExperimentation(ctx, tx, card)
+	if err != nil {
+		return st, err
+	}
+	if leanOnly, err := ReplaysLeanOnly(ctx, tx, card); err != nil || !leanOnly {
+		return st, err
+	}
+	return st.OnlyLean(), nil
+}
+
+// awaitsRerun says whether Validation waits for the study's rerun: always
+// when it checks the study's runs, else only when the study cites a Lean check.
+func awaitsRerun(ctx context.Context, tx *store.Tx, card uuid.UUID) (bool, error) {
+	leanOnly, err := ReplaysLeanOnly(ctx, tx, card)
+	if err != nil || !leanOnly {
+		return err == nil, err
+	}
+	st, err := service.StandingExperimentation(ctx, tx, card)
+	return err == nil && slices.ContainsFunc(st.RerunSteps(), service.RerunStep.Lean), err
+}
+
+// leanRecheck is what a rerun found wrong with the Lean checks a study cites:
+// those it rejected, and those no machine could repeat, which says nothing
+// against them.
+type leanRecheck struct {
+	rejected, unchecked []review.Item
+}
+
+func recheckedLean(steps []service.RerunStep, rerun db.Record) leanRecheck {
+	var out leanRecheck
+	ran := records.Body[rerunBody](rerun).Steps
+	for _, s := range steps {
+		if !s.Lean() {
+			continue
+		}
+		it := review.Item{Key: s.Key, Kind: review.KindObservation, Identity: "run:" + s.Key, Checks: []review.Check{}}
+		i := slices.IndexFunc(ran, func(r rerunStep) bool { return r.Of == s.Key })
+		switch {
+		case i < 0:
+			it.Label, it.Status = "Lean check run:"+s.Key+" could not be rechecked", review.Inconclusive
+			out.unchecked = append(out.unchecked, it)
+		case ran[i].ExitStatus != 0:
+			it.Label, it.Status = "Lean check run:"+s.Key+" was rejected when rechecked", review.Invalid
+			out.rejected = append(out.rejected, it)
+		}
+	}
+	return out
+}
+
+func (l leanRecheck) failed() bool { return len(l.rejected)+len(l.unchecked) > 0 }
+
 // startRerun queues, once per Validation round, the job that replays the
 // study's newest Experimentation round on its machine. A round with no
 // script run to replay needs no job: its values are recorded as not
@@ -156,7 +216,7 @@ func (e *Engine) startRerun(ctx context.Context, tx *store.Tx, c db.Card) error 
 	if slices.ContainsFunc(recs, func(r db.Record) bool { return r.Kind == "rerun" && r.Round == c.Round }) {
 		return nil
 	}
-	st, err := service.StandingExperimentation(ctx, tx, c.ID)
+	st, err := standingReplay(ctx, tx, c.ID)
 	if err != nil {
 		return err
 	}
@@ -166,6 +226,9 @@ func (e *Engine) startRerun(ctx context.Context, tx *store.Tx, c db.Card) error 
 		var source *uuid.UUID
 		var snapshot []uuid.UUID
 		for _, step := range steps {
+			if step.Lean() { // reads no attachments
+				continue
+			}
 			for _, record := range st.Records {
 				if record.Key != step.Key || record.AgentRunID == nil {
 					continue
@@ -187,7 +250,7 @@ func (e *Engine) startRerun(ctx context.Context, tx *store.Tx, c db.Card) error 
 		if err != nil {
 			return err
 		}
-		run, err := e.AgentRuns.EnqueueRerun(ctx, tx, c.OwnerID, c.ID, c.Round, requiresOutputAttestation, false)
+		run, err := e.AgentRuns.EnqueueRerun(ctx, tx, c.OwnerID, c.ID, c.Round, requiresOutputAttestation, slices.ContainsFunc(steps, service.RerunStep.Lean))
 		if err != nil {
 			return err
 		}
@@ -242,7 +305,7 @@ func (e *Engine) RerunResult(ctx context.Context, user uuid.UUID, ref service.Ru
 				saved = append(saved, r)
 			}
 		}
-		st, err := service.StandingExperimentation(ctx, tx, *t.CardID)
+		st, err := standingReplay(ctx, tx, *t.CardID)
 		if err != nil {
 			return err
 		}
@@ -315,7 +378,7 @@ func (e *Engine) afterRerun(ctx context.Context, t db.AgentRun) error {
 		if err != nil || slices.ContainsFunc(recs, func(r db.Record) bool { return r.Kind == "rerun" && r.Round == t.Round }) {
 			return err
 		}
-		st, err := service.StandingExperimentation(ctx, tx, *t.CardID)
+		st, err := standingReplay(ctx, tx, *t.CardID)
 		if err != nil {
 			return err
 		}
@@ -376,6 +439,13 @@ func (e *Engine) rerunRecord(ctx context.Context, exp, saved []db.Record, plan [
 	body.Reproduced, body.Notes, body.BoundValues = reproduce(exp, steps, files, tolerance, measures)
 	if !in.ScopedOutputs {
 		body.markLegacyReplayUnavailable(exp, plan, steps, files)
+	}
+	// A Lean check prints no numbers, and its failure says nothing about a
+	// script's saved files.
+	for _, s := range plan {
+		if s.Lean() {
+			delete(steps, s.Key)
+		}
 	}
 	body.Printed = printedNumbers(steps, files)
 	return body, nil

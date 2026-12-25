@@ -299,9 +299,11 @@ func MatchValuesIn(recs []db.Record, runs map[string]Run, files map[string]strin
 			n, ok := parseNumber(v)
 			textual := !numberText.MatchString(v) && utf8.RuneCountInString(v) <= 2000
 			matches := func(text string) bool { return textual && wordsIn([]string{text}, v) }
-			// Only a script run that exited with status 0 counts; a timeout's
-			// status is -1.
-			counts := func(r Run) bool { return r.Tool == "run_script" && r.ExitStatus == 0 }
+			// Only a script run or Lean check that exited with status 0 counts;
+			// a timeout's status is -1.
+			counts := func(r Run) bool { return service.Replayable(r.Tool) && r.ExitStatus == 0 }
+			// A Lean check shows only its verdict: no file's text stands in for it.
+			ownOutput := scriptRun || slices.ContainsFunc(cites, func(k string) bool { return runs[k].Tool == "check_lean" })
 			var failed, explored, unchecked string
 			for _, k := range cites {
 				r, cited := runs[k]
@@ -313,9 +315,9 @@ func MatchValuesIn(recs []db.Record, runs map[string]Run, files map[string]strin
 						m.Matched, m.Run = true, k
 						break
 					}
-					if r.Tool == "run_script" && failed == "" {
+					if service.Replayable(r.Tool) && failed == "" {
 						failed = k
-					} else if r.Tool != "run_script" && explored == "" {
+					} else if !service.Replayable(r.Tool) && explored == "" {
 						explored = k
 					}
 				}
@@ -325,7 +327,7 @@ func MatchValuesIn(recs []db.Record, runs map[string]Run, files map[string]strin
 			}
 		files:
 			for _, k := range cites {
-				if m.Matched || (!ok && !textual) || scriptRun {
+				if m.Matched || (!ok && !textual) || ownOutput {
 					break
 				}
 				r, cited := runs[k]
@@ -340,7 +342,7 @@ func MatchValuesIn(recs []db.Record, runs map[string]Run, files map[string]strin
 				}
 			}
 			for _, f := range named[file] {
-				if m.Matched || (!ok && !textual) || scriptRun {
+				if m.Matched || (!ok && !textual) || ownOutput {
 					break
 				}
 				if (ok && in(true, f, n)) || matches(files[f]) {
