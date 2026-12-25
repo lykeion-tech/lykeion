@@ -12,12 +12,16 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM
 
 # shellcheck disable=SC2086
-ssh $opts "$host" 'test -f ~/lykeion/.env || { echo "missing ~/lykeion/.env" >&2; exit 1; }'
+ssh $opts "$host" '
+  test -f ~/lykeion/.env || { echo "missing ~/lykeion/.env" >&2; exit 1; }
+  flock -n ~/lykeion/deploy.lock true || { echo "another deploy is running; see ~/lykeion/deploy.log" >&2; exit 1; }
+'
 git archive --format=tar.gz -o "$tmp/src.tgz" "$ref"
-sum=$(shasum -a 256 "$tmp/src.tgz" | cut -d' ' -f1)
+sum=$({ sha256sum "$tmp/src.tgz" 2>/dev/null || shasum -a 256 "$tmp/src.tgz"; } | cut -d' ' -f1)
 
+# Named by checksum, so another deploy never overwrites this archive.
 try=1
-until rsync --partial -e "ssh $opts" "$tmp/src.tgz" "$host:lykeion/upload.tgz"; do
+until rsync --partial -e "ssh $opts" "$tmp/src.tgz" "$host:lykeion/upload.$sum.tgz"; do
   [ "$try" -lt 10 ] || { echo "upload failed $try times; nothing was deployed" >&2; exit 1; }
   try=$((try + 1))
   echo "upload interrupted, resuming (try $try)" >&2
@@ -31,14 +35,16 @@ set -eu
 cd ~/lykeion
 exec 9>deploy.lock
 flock -n 9 || { echo "another deploy is running; see ~/lykeion/deploy.log" >&2; exit 1; }
+: >deploy.log
 (
   trap '' HUP
   trap 'echo "EXIT=$?"' EXIT
-  echo "$sum  upload.tgz" | sha256sum -c
+  echo "$sum  upload.$sum.tgz" | sha256sum -c
   rm -rf src.new && mkdir src.new
-  tar -xz -C src.new -f upload.tgz
+  tar -xz -C src.new -f "upload.$sum.tgz"
   rm -rf src && mv src.new src
-  rm -f upload.tgz
+  rm -f "upload.$sum.tgz"
+  find . -maxdepth 1 -name 'upload.*.tgz' -mtime +0 -delete # left by abandoned deploys
   cd src/deploy
   docker compose --env-file ~/lykeion/.env up -d --build --remove-orphans
   docker compose --env-file ~/lykeion/.env --profile backup build -q backup
@@ -52,7 +58,7 @@ seen=0
 while :; do
   code=0
   # shellcheck disable=SC2086
-  ssh $opts "$host" "cd ~/lykeion; code=75; flock -n deploy.lock true && code=0; tail -c +$((seen + 1)) deploy.log; exit \$code" >"$tmp/out" || code=$?
+  ssh $opts "$host" "cd ~/lykeion || exit 1; code=75; flock -n deploy.lock true && code=0; tail -c +$((seen + 1)) deploy.log || exit 1; exit \$code" >"$tmp/out" || code=$?
   case $code in
     0 | 75)
       cat "$tmp/out"
