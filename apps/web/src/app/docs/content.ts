@@ -361,7 +361,7 @@ Validation then repeats the checks that the study's results cite, adding Lean's 
 
 A saved file with no label has not passed a check in that exact version.
 
-If the recheck accepts every cited check, Validation carries on as usual. If it rejects one, the study goes back to Experimentation, unless Validation has already sent it back for any reason: it does so only once per study, and then the owner decides. A check that could not be rechecked also goes to the owner.
+If the recheck accepts every cited check, Validation carries on as usual. If it rejects one, the study goes back to Experimentation, unless Validation has already sent it back for any reason: it does so only once per study, and then the owner decides. A check that could not be rechecked also goes to the owner. In both cases, the owner's redo runs Experimentation again, where the agents can fix the file or split it into smaller ones.
 
 **Read the statement.** Lean confirms the proof, not that the statement is what you meant. A checked file can still state the wrong thing.
 
@@ -693,6 +693,8 @@ Open the detected computer and inspect its runtimes. Confirm the intended CLI is
 ## Set up Lean
 
 Studies that [check proofs with Lean](/docs/studies/#check-a-proof-with-lean) need Lean v4.35.0 or later. The agent sets it up for you; Linux also needs fuse2fs, e2fsprogs and util-linux installed first. The first time, this downloads Lean and Mathlib, its mathematics library, and can take up to 30 minutes. Later studies on the same machine reuse it, but each other version of Lean or Mathlib needs its own setup and space.
+
+The Mathlib version can be a version tag or a commit of Mathlib's main branch. Lykeion doesn't install commits that exist only in a pull request or another branch. Earlier versions of Lykeion didn't make this check. A Lean they installed still runs, but the agent has to set it up again, which takes the same time and space, before it can check proofs.
 
 - **Disk space:** setup needs 18 GB free. Once installed, Lean and Mathlib take about 12 GB on a Mac and 16 GB on Linux.
 - **Memory:** importing all of Mathlib is slow on a computer with 8 GB of memory. Ask the agent to import only the Mathlib modules the proof needs.
