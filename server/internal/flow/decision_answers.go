@@ -106,7 +106,7 @@ func (e *Engine) AnswerQuestionSet(ctx context.Context, ws, item, user uuid.UUID
 			return err
 		}
 		if !row.MayAnswer {
-			return ErrNotAnswerer
+			return mayNotAnswer(row)
 		}
 		if row.InboxItem.CardID == nil {
 			return ErrNotWaiting

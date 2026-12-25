@@ -5,13 +5,19 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"lykeion/server/internal/handin"
 	"lykeion/server/internal/records"
 	db "lykeion/server/pkg/db/generated"
 )
+
+// zipTime dates every file, so that a proof always packs to the same bytes.
+var zipTime = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
 const mathlibRepository = "https://github.com/leanprover-community/mathlib4"
 
@@ -50,8 +56,10 @@ that check without Lykeion.
 - Solution.lean: the solution as an agent wrote it.
 - comparator.json: what is compared, and the three axioms allowed.
 
-Read Statement.lean first. Lean checks the solution against that statement. It
-can't tell whether the statement says what you mean.
+Lean runs code from the files it builds or opens, and an agent wrote these. Read
+them in a plain text viewer, not in an editor with Lean. Read Statement.lean
+first: Lean checks the solution against that statement, and can't tell whether
+the statement says what you mean.
 
 ## What you need
 
@@ -59,15 +67,20 @@ Linux, with git, bubblewrap and Lean's installer, elan
 (https://github.com/leanprover/elan). On Windows use WSL 2, on a Mac a Linux
 virtual machine. Mathlib takes several gigabytes. Don't work as root.
 
+Unpack these files into a new, empty folder for every check.
+
 ## Get Mathlib
 
-In this folder:
+In that folder:
 
     lake update
     lake exe cache get
 
 These download Lean, and Mathlib at the commit in lakefile.toml with its built
 files. They run Mathlib's code and none of the solution's.
+
+Lean's help asks for no .lake folder before a check. These commands make one,
+but in a new folder it holds only Mathlib, which the check trusts anyway.
 
 ## Check
 
@@ -76,18 +89,24 @@ files. They run Mathlib's code and none of the solution's.
 It builds the statement and the challenge, then the solution, and compares the
 two. It ends with "Your solution is okay!" when the check passes.
 
-## Whose code runs
+## After the check
 
-Building Solution.lean runs code that its author wrote. Opening it in an editor
-with Lean does too. lake comparator builds it in a sandbox, as Lykeion did, so:
+Whatever it said, delete the whole folder, and run no lake command and no editor
+with Lean in it again. The solution is built in a sandbox, as Lykeion did, but
+that build can change everything in .lake, Mathlib's own programs included. The
+next lake command or editor would run them without a sandbox.
 
-- Don't run lake build or open Solution.lean in an editor first. Neither has a
-  sandbox, and what they leave in .lake could change the check. Unpack the files
-  again if you did.
-- lake comparator stops where it has no sandbox. Its option
-  --inadvisably-no-sandbox goes on without one: the solution's code then has all
-  your rights and could forge the outcome. Use it only on a virtual machine that
-  holds nothing of yours, and don't rely on what it says of code you don't trust.
+## Without a sandbox
+
+- lake build and editors with Lean have none. If you used one here, delete
+  the whole folder and start again in a new one.
+- lake comparator stops where it has none. Its option --inadvisably-no-sandbox
+  goes on, and the solution's code could then forge the outcome. Use it only on
+  a virtual machine that holds nothing of yours, and don't rely on what it says
+  of code you don't trust.
+- If the solution was ever built without a sandbox, by any of these, a new folder
+  isn't enough. Its code had all your rights and could have changed any of your
+  files, Lean included. Check on another machine.
 `
 
 // Project is a proved or disproved proof as a Lean project that repeats the
@@ -116,10 +135,10 @@ func Project(p db.Proof, solution string) (map[string]string, error) {
 func Zip(files map[string]string) ([]byte, error) {
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)
-	for name, text := range files {
-		w, err := z.Create(name)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: zipTime})
 		if err == nil {
-			_, err = w.Write([]byte(text))
+			_, err = w.Write([]byte(files[name]))
 		}
 		if err != nil {
 			return nil, err
@@ -153,7 +172,11 @@ func Summary(v View) string {
 	}
 	b.WriteString("## Statement\n\n")
 	if a := v.Approval; a == nil {
-		b.WriteString("No statement was approved.\n\n")
+		if len(v.History) > 0 {
+			b.WriteString("The approved statement was withdrawn, and no other was approved.\n\n")
+		} else {
+			b.WriteString("No statement was approved.\n\n")
+		}
 	} else {
 		if v.Check != nil && v.Check.StatementSHA256 == a.StatementSHA256 {
 			var parts []records.ProofEntry

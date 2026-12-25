@@ -1,6 +1,8 @@
 package proof
 
 import (
+	"archive/zip"
+	"bytes"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,52 @@ func TestProjectNeedsWhatLeanChecked(t *testing.T) {
 	}
 	if _, err := Project(db.Proof{Statement: &statement, Result: records.Proved}, ""); err == nil {
 		t.Error("a proof with no solution")
+	}
+}
+
+// The README's steps keep what a solution's build left out of the next check.
+func TestReadmeKeepsChecksApart(t *testing.T) {
+	statement := "def Statement : Prop := True\n"
+	files, err := Project(db.Proof{Statement: &statement, Result: records.Proved}, "import Statement\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(strings.Fields(files["README.md"]), " ")
+	for _, want := range []string{"into a new, empty folder for every check", "plain text viewer", "delete the whole folder", "run no lake command", "a new folder isn't enough"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the README has no %q", want)
+		}
+	}
+	if strings.Contains(text, "Unpack the files again") {
+		t.Error("the README unpacks over a used folder")
+	}
+}
+
+func TestZipIsTheSameEachTime(t *testing.T) {
+	files := map[string]string{"c": "3", "a": "1", "d": "4", "b": "2", "e": "5"}
+	first, err := Zip(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		if again, err := Zip(files); err != nil || !bytes.Equal(first, again) {
+			t.Fatalf("other bytes, %v", err)
+		}
+	}
+	z, err := zip.NewReader(bytes.NewReader(first), int64(len(first)))
+	if err != nil || z.File[0].Name != "a" || z.File[4].Name != "e" || !z.File[0].Modified.Equal(zipTime) {
+		t.Fatalf("%v %+v", err, z.File[0])
+	}
+}
+
+func TestSummaryNamesAWithdrawnApproval(t *testing.T) {
+	v := View{Row: Row{Number: 9, Title: "x", Status: records.NotSettled}}
+	if got := Summary(v); !strings.Contains(got, "No statement was approved.") {
+		t.Errorf("never approved:\n%s", got)
+	}
+	v.History = []Approval{{}}
+	if got := Summary(v); strings.Contains(got, "No statement was approved.") || !strings.Contains(got, "The approved statement was withdrawn, and no other was approved.") {
+		t.Errorf("withdrawn:\n%s", got)
 	}
 }
 

@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -859,52 +858,53 @@ func TestRealProofDownload(t *testing.T) {
 	repeatProofDownload(t, env, dir, db.Proof{LeanVersion: pair.Toolchain, MathlibCommit: pair.Commit})
 }
 
+// repeatProofDownload checks each proof as its README says: all its commands, in
+// a new folder that is deleted afterwards.
 func repeatProofDownload(t *testing.T, env []string, dir string, p db.Proof) {
-	work := filepath.Join(dir, "download")
-	must(t, errors.Join(os.MkdirAll(work, 0o700), os.MkdirAll(filepath.Join(dir, "home"), 0o700)))
-	unpack := func(statement, solution, result string) (commands [][]string) {
+	must(t, os.MkdirAll(filepath.Join(dir, "home"), 0o700))
+	check := func(statement, solution, result string) (out string, err error) {
 		p.Statement, p.Result = &statement, result
 		files, err := proof.Project(p, solution)
 		must(t, err)
+		work, err := os.MkdirTemp(dir, "download")
+		must(t, err)
+		defer os.RemoveAll(work)
 		for name, text := range files {
 			must(t, os.WriteFile(filepath.Join(work, name), []byte(text), 0o600))
 		}
+		var commands [][]string
 		for line := range strings.Lines(files["README.md"]) {
 			if command, ok := strings.CutPrefix(line, "    "); ok {
 				commands = append(commands, strings.Fields(command))
 			}
 		}
-		return commands
-	}
-	run := func(command []string) (string, error) {
-		if command[1] == "comparator" && runtime.GOOS == "darwin" {
+		if len(commands) != 3 || commands[2][1] != "comparator" {
+			t.Fatalf("the README's commands: %q", commands)
+		}
+		if runtime.GOOS == "darwin" {
 			// It has no sandbox here, and the solutions are this file's own.
-			command = append(command, "--inadvisably-no-sandbox")
+			commands[2] = append(commands[2], "--inadvisably-no-sandbox")
 		}
-		start := time.Now()
-		cmd := exec.CommandContext(t.Context(), "/usr/bin/env", append(append([]string{"-i"}, env...), command...)...)
-		cmd.Dir = work
-		out, err := cmd.CombinedOutput()
-		t.Logf("%s | %s | %v\n%s", strings.Join(command, " "), time.Since(start).Round(time.Second), err, tail(string(out)))
-		return string(out), err
+		for i, command := range commands {
+			start := time.Now()
+			cmd := exec.CommandContext(t.Context(), "/usr/bin/env", append(append([]string{"-i"}, env...), command...)...)
+			cmd.Dir = work
+			b, runErr := cmd.CombinedOutput()
+			out, err = string(b), runErr
+			t.Logf("%s | %s | %v\n%s", strings.Join(command, " "), time.Since(start).Round(time.Second), err, tail(out))
+			if err != nil && i < 2 {
+				t.Fatalf("%q failed: %v", command, err)
+			}
+		}
+		return out, err
 	}
-
-	commands := unpack(realPrimes, realPrimesProof, records.Proved)
-	if len(commands) != 3 {
-		t.Fatalf("the README's commands: %q", commands)
-	}
-	for _, command := range commands {
-		if out, err := run(command); err != nil || command[1] == "comparator" && !strings.Contains(out, "Your solution is okay!") {
-			t.Fatalf("%q failed: %v", command, err)
+	for _, c := range []struct{ statement, solution, result string }{
+		{realPrimes, realPrimesProof, records.Proved}, {realOdd, realOddDisproof, records.Disproved}} {
+		if out, err := check(c.statement, c.solution, c.result); err != nil || !strings.Contains(out, "Your solution is okay!") {
+			t.Errorf("%s: %v, want accepted", c.result, err)
 		}
 	}
-	for _, c := range []struct {
-		solution, result string
-		accepted         bool
-	}{{realOddDisproof, records.Disproved, true}, {realOddDisproof, records.Proved, false}} {
-		must(t, os.RemoveAll(filepath.Join(work, ".lake", "build")))
-		if out, err := run(unpack(realOdd, c.solution, c.result)[2]); (err == nil) != c.accepted || !c.accepted && !strings.Contains(out, "do not match") {
-			t.Errorf("%s: %v, want accepted %v", c.result, err, c.accepted)
-		}
+	if out, err := check(realOdd, realOddDisproof, records.Proved); err == nil || !strings.Contains(out, "do not match") {
+		t.Errorf("a disproof as a proof: %v, want refused", err)
 	}
 }

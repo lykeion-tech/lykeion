@@ -31,11 +31,27 @@ func holdForDecision(ctx context.Context, tx *store.Tx, c db.Card, kind, cause, 
 
 var (
 	ErrNotAnswerer    = errors.New("only the study's owner or a workspace owner or admin may answer this decision")
-	ErrNotProofOwner  = errors.New("Only the proof's owner or a workspace owner or admin may answer this decision.")
 	ErrNotApprover    = errors.New("Only the proof's owner can decide on its statement.")
 	ErrDecisionClosed = errors.New("this decision is no longer open")
 	ErrNotWaiting     = errors.New("the study is no longer waiting on this decision")
 )
+
+// notAnswerer is an ErrNotAnswerer in a proof's words.
+type notAnswerer string
+
+func (e notAnswerer) Error() string        { return string(e) }
+func (e notAnswerer) Is(target error) bool { return target == ErrNotAnswerer }
+
+// mayNotAnswer refuses a person who may not answer row.
+func mayNotAnswer(row db.GetDecisionRow) error {
+	switch {
+	case ptrOr(row.InboxItem.Cause) == proof.ApprovalCause:
+		return ErrNotApprover
+	case row.ProofTitle != "":
+		return notAnswerer("Only the proof's owner or a workspace owner or admin may answer this decision.")
+	}
+	return ErrNotAnswerer
+}
 
 // notWaiting is an ErrNotWaiting that says in a proof's words why.
 type notWaiting string
@@ -92,13 +108,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 			return err
 		}
 		if !row.MayAnswer {
-			if ptrOr(row.InboxItem.Cause) == proof.ApprovalCause {
-				return ErrNotApprover
-			}
-			if row.ProofTitle != "" {
-				return ErrNotProofOwner
-			}
-			return ErrNotAnswerer
+			return mayNotAnswer(row)
 		}
 		if row.InboxItem.CardID == nil {
 			return ErrNotWaiting

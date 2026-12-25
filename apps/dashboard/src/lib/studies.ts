@@ -462,6 +462,12 @@ export function decisionRaiser(item: { raised_by: string; from_member: string })
   return item.from_member ? `Agent (${item.from_member})` : 'Agent';
 }
 
+// Who may answer a decision, for a person who may not.
+export function whoAnswers(item: Pick<DecisionItem, 'cause' | 'proof_title'>): string {
+  if (item.cause === 'statement_approval') return "Only the proof's owner can decide on its statement.";
+  return `Only the ${item.proof_title ? 'proof' : 'study'} owner or a workspace owner or admin can answer this decision.`;
+}
+
 // What became of a decision that is no longer open.
 export function decisionOutcome(item: {
   status: string;

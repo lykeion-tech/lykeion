@@ -101,7 +101,7 @@ func TestInfraFailureRequeuesWithoutChargingAnAttempt(t *testing.T) {
 	if r := f.unhealthy(t, ref.RuntimeID); r != "sign_in" {
 		t.Fatalf("unhealthy %q", r)
 	}
-	want := "Claude Code on laptop is signed out. Sign in again on that machine (run `claude login`); waiting studies continue by themselves."
+	want := "Claude Code on laptop is signed out. Sign in again on that machine (run `claude login`); waiting work continues by itself."
 	if w := f.openWaits(t, ref.RuntimeID); len(w) != 1 || w[0].User != f.Owner || w[0].Cause != "sign_in" || w[0].Text != want {
 		t.Fatalf("items %+v", w)
 	}
@@ -152,7 +152,7 @@ func TestFiveStudiesOneSignedOutMachineOneInboxItem(t *testing.T) {
 		}
 	}
 	w := f.openWaits(t, ref.RuntimeID)
-	want := "Codex on Lab Mac is signed out. Sign in again on that machine (run `codex login`); waiting studies continue by themselves."
+	want := "Codex on Lab Mac is signed out. Sign in again on that machine (run `codex login`); waiting work continues by itself."
 	if len(w) != 1 || w[0].Text != want {
 		t.Fatalf("items %+v", w)
 	}
@@ -188,7 +188,7 @@ func TestBackoffSchedule(t *testing.T) {
 	if r := f.unhealthy(t, runtime.RuntimeID); r != "provider_network" {
 		t.Fatalf("unhealthy %q", r)
 	}
-	want := "Claude Code on laptop cannot reach its provider. Waiting studies continue once the connection is back."
+	want := "Claude Code on laptop cannot reach its provider. Waiting work continues once the connection is back."
 	if w := f.openWaits(t, runtime.RuntimeID); len(w) != 1 || w[0].Text != want {
 		t.Fatalf("items %+v", w)
 	}
@@ -283,7 +283,7 @@ func TestThreeRunsFailingOnceFlagTheRuntime(t *testing.T) {
 		}
 		f.failOnce(t, runtime, "timeout")
 	}
-	want := "Runs of Claude Code on laptop keep running out of time. Waiting studies continue once it recovers."
+	want := "Runs of Claude Code on laptop keep running out of time. Waiting work continues once it recovers."
 	if w := f.openWaits(t, runtime.RuntimeID); f.unhealthy(t, runtime.RuntimeID) != "timeout" || len(w) != 1 || w[0].Text != want {
 		t.Fatalf("items %+v", w)
 	}

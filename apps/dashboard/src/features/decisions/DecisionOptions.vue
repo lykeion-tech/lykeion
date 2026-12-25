@@ -6,7 +6,7 @@ import QuestionSetOptions from './QuestionSetOptions.vue';
 import { keys } from '../../api/keys';
 import { useMembers } from '../../api/queries';
 import type { DecisionItem } from '../../api/types';
-import { decisionOutcome, timeAgo } from '../../lib/studies';
+import { decisionOutcome, timeAgo, whoAnswers } from '../../lib/studies';
 
 const props = defineProps<{ item: DecisionItem }>();
 const client = useQueryClient();
@@ -69,7 +69,7 @@ function refresh() {
       </p>
     </template>
     <template v-else-if="item.status === 'open'">
-      <p v-if="!item.can_answer" class="permission-note">Only the {{ item.proof_title ? 'proof' : 'study' }} owner or a workspace owner or admin can answer this decision.</p>
+      <p v-if="!item.can_answer" class="permission-note">{{ whoAnswers(item) }}</p>
       <div class="decision-buttons" role="group" aria-label="Decision options">
         <button v-for="option in options" :key="option.id" type="button" class="choice"
           :class="{ selected: selected === option.id }" :disabled="!answerable || busy"

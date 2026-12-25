@@ -160,6 +160,8 @@ func TestAProofIsNeverCalledAStudy(t *testing.T) {
 	l.s.H.Engine = &flow.Engine{Store: l.s.H.Store, AgentRuns: l.s.H.AgentRuns, Inline: true}
 	code = l.s.call(t, "POST", "/api/decisions/"+item+"/decide", colleague, l.ws, map[string]string{"option": "park"}, &e)
 	says("a colleague answers its Decision", code, 403, e.Error, "Only the proof's owner")
+	code = l.s.call(t, "POST", "/api/decisions/"+item+"/answers", colleague, l.ws, map[string]any{"answers": []any{}}, &e)
+	says("a colleague answers its questions", code, 403, e.Error, "Only the proof's owner")
 	study := l.s.idleCard(t, l.jwt, l.ws, "A study")
 	l.s.seedDecision(t, l.ws, study.ID, l.s.userID(t, l.jwt), "Which method?")
 	var items []map[string]any

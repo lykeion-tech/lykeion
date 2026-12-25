@@ -297,6 +297,10 @@ it('names a proof and opens its page', async () => {
   expect(all(root).some((n) => n.props.to === '/proofs/c1')).toBe(true);
   rows.value = [item({ can_answer: false, proof_title: 'Primes' })];
   expect(textOf(mount(DecisionsView, { itemId: 'd1' }))).toContain('Only the proof owner or');
+  rows.value = [item({ can_answer: false, cause: 'statement_approval', proof_title: 'Primes' })];
+  const approval = textOf(mount(DecisionsView, { itemId: 'd1' }));
+  expect(approval).toContain("Only the proof's owner can decide on its statement.");
+  expect(approval).not.toContain('admin');
   rows.value = [item({ kind: 'done', text: 'Proved: Primes', proof_title: 'Primes' })];
   mount(DecisionsView, { itemId: 'd1' });
   await new Promise((r) => setTimeout(r));
@@ -441,6 +445,8 @@ it('requires a text answer, permits skipped optional questions and disables cont
   expect(api).toHaveBeenCalledWith('POST', '/api/decisions/d1/answers', { answers: [{ question_id: 'note', option_ids: [], text: '  Answer with spaces  ' }] });
   const other = mount(DecisionOptions, { item: item({ kind: 'agent_decision', options: [], question_set: questionSet, can_answer: false } as never) });
   expect(textOf(other)).toContain('Only the study owner');
+  const onProof = mount(DecisionOptions, { item: item({ kind: 'agent_decision', options: [], question_set: questionSet, can_answer: false, proof_title: 'Primes' } as never) });
+  expect(textOf(onProof)).toContain('Only the proof owner or');
   expect(buttonFor(other, 'Children')?.props.disabled).toBe(true);
   expect(buttonFor(other, 'Submit')).toBeUndefined();
 });
