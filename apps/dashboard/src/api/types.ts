@@ -428,6 +428,7 @@ export interface AgentRun {
   // must fix; '' otherwise. GET /api/cards/:id/runs only.
   waiting?: string;
   requires_output_attestation?: boolean;
+  requires_lean_check?: boolean; // absent from older servers
 }
 
 export interface AttemptEnd {

@@ -6,8 +6,10 @@ import { workspaceId } from '../../api/session';
 import { formatSize } from '../../lib/attachments';
 import { columnName, roleLabel } from '../../lib/studies';
 import { agentNameWithoutCli } from '../../lib/agent-name';
+import { leanFileStatus } from '../../lib/lean-file';
 import type { AgentRun, Card, StudyRecord } from '../../api/types';
 import { ArtifactViewer } from '../coresearch/viewers/lazy-artifact-viewer';
+import LeanLabel from './LeanLabel.vue';
 import StudyFileThumbnail from './StudyFileThumbnail.vue';
 import Icon from '../../ui/Icon.vue';
 
@@ -24,6 +26,7 @@ type Entry = {
   provenance?: string;
   group: string;
   url: string;
+  sha256?: string;
 };
 const entries = computed<Entry[]>(() => [
   ...props.attachments.map((a) => ({
@@ -44,8 +47,19 @@ const entries = computed<Entry[]>(() => [
     })(),
     group: `${columnName(r.board_column)} · Round ${r.round}`,
     url: `/api/cards/${encodeURIComponent(props.cardId)}/outputs/${encodeURIComponent(r.key)}`,
+    sha256: typeof r.body.sha256 === 'string' ? r.body.sha256 : undefined,
   })),
 ]);
+// Lean's checks are read only for a study that saved a Lean file.
+const isLean = (entry: Entry) => !!entry.sha256 && entry.name.endsWith('.lean');
+const hasLean = computed(() => entries.value.some(isLean));
+const checks = useKindRecords(() => props.cardId, 'run', hasLean);
+const rechecks = useKindRecords(() => props.cardId, 'rerun', hasLean);
+// No label unless both loaded: one without the other could say too much.
+function leanStatus(entry: Entry) {
+  if (!isLean(entry) || !checks.isSuccess.value || !rechecks.isSuccess.value) return;
+  return leanFileStatus(entry.sha256!, checks.data.value ?? [], rechecks.data.value ?? []);
+}
 const query = ref('');
 const layout = ref<'grid' | 'list'>('grid');
 const visible = computed(() =>
@@ -156,6 +170,7 @@ function download() {
           Download
         </button>
       </header>
+      <LeanLabel class="preview-lean" :status="leanStatus(selected)" />
       <p v-if="loading" role="status">Loading file…</p>
       <p v-else-if="error" role="alert">
         {{ error }} <button type="button" @click="open(selected)">Retry</button>
@@ -220,7 +235,8 @@ function download() {
               />
               <span class="file-details"
                 ><strong>{{ entry.name }}</strong
-                ><small v-if="entry.provenance">{{ entry.provenance }}</small
+                ><LeanLabel :status="leanStatus(entry)"
+                /><small v-if="entry.provenance">{{ entry.provenance }}</small
                 ><small
                   ><template v-if="entry.date">{{ new Date(entry.date).toLocaleString() }}</template
                   ><template v-if="entry.size !== undefined"
@@ -324,6 +340,7 @@ ul.grid {
 }
 ul.list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .file-card {
@@ -377,6 +394,9 @@ ul.list {
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
+}
+.preview-lean {
+  margin: -8px 0 16px;
 }
 .preview-header strong {
   flex: 1;

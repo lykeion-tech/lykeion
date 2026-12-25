@@ -79,6 +79,15 @@ it('shows the server upgrade message for a queued frozen comparison', () => {
   expect(composerAvailability('working', [{ ...run, requires_output_attestation: false }], [])).toBe('');
 });
 
+it('shows why a queued Lean check waits', () => {
+  const waiting =
+    'Waiting for a machine that can check Lean files. Update Lykeion on this machine.';
+  const run = { status: 'queued', runtime_id: null, requires_lean_check: true, waiting };
+  expect(composerAvailability('working', [run], [])).toBe(waiting);
+  // An older server sends neither field.
+  expect(composerAvailability('working', [{ status: 'queued', runtime_id: null }], [])).toBe('');
+});
+
 it('reports an agent reply while it is pending, failed or answered', () => {
   const reply = (status: 'queued' | 'running' | 'answered' | 'failed', waiting?: string) => ({
     agent_run_id: 'r1',

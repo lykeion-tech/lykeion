@@ -152,6 +152,9 @@ func ToolStepTitle(tool string, input map[string]any) string {
 		}
 		return "Run a notebook cell"
 	}
+	if name == "check_lean" {
+		return "Check a Lean file"
+	}
 	command := firstString(text(input["command"]), text(input["CommandLine"]), text(input["cmd"]))
 	switch {
 	case command != "" || shellTool.MatchString(name):

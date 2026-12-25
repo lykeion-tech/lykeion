@@ -9,6 +9,7 @@ export function composerAvailability(
     cancel_reason?: string | null;
     queue_reason?: string | null;
     requires_output_attestation?: boolean;
+    requires_lean_check?: boolean;
     waiting?: string;
   }[],
   runtimes: readonly { id: string; status: string }[],
@@ -18,7 +19,11 @@ export function composerAvailability(
   if (runs.some((run) => run.status === 'running' || run.status === 'dispatched')) return '';
   const latest = [...runs].reverse().find((run) => run.status === 'queued') ?? runs.at(-1);
   if (!latest) return '';
-  if (latest.status === 'queued' && latest.requires_output_attestation && latest.waiting)
+  if (
+    latest.status === 'queued' &&
+    (latest.requires_output_attestation || latest.requires_lean_check) &&
+    latest.waiting
+  )
     return latest.waiting;
   if (
     latest.status === 'queued' &&
