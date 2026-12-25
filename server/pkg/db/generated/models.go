@@ -306,6 +306,7 @@ type Card struct {
 	StartDate         *time.Time      `json:"start_date"`
 	Priority          string          `json:"priority"`
 	Report            bool            `json:"report"`
+	Kind              string          `json:"kind"`
 }
 
 type CardTeam struct {
@@ -987,6 +988,24 @@ type PluginOauthState struct {
 	CreatedAt         time.Time  `json:"created_at"`
 }
 
+type Proof struct {
+	CardID          uuid.UUID  `json:"card_id"`
+	WorkspaceID     uuid.UUID  `json:"workspace_id"`
+	AskedIn         string     `json:"asked_in"`
+	LeanVersion     string     `json:"lean_version"`
+	MathlibRevision string     `json:"mathlib_revision"`
+	MathlibCommit   string     `json:"mathlib_commit"`
+	Statement       *string    `json:"statement"`
+	StatementSha256 *string    `json:"statement_sha256"`
+	StatementCheck  *string    `json:"statement_check"`
+	ApprovedBy      *uuid.UUID `json:"approved_by"`
+	ApprovedAt      *time.Time `json:"approved_at"`
+	RoundsLeft      int32      `json:"rounds_left"`
+	RecheckTimeouts int32      `json:"recheck_timeouts"`
+	Result          string     `json:"result"`
+	SourceCardID    *uuid.UUID `json:"source_card_id"`
+}
+
 type Record struct {
 	ID                   uuid.UUID       `json:"id"`
 	WorkspaceID          uuid.UUID       `json:"workspace_id"`
@@ -1128,6 +1147,8 @@ type Runtime struct {
 	UnhealthyReason *string         `json:"unhealthy_reason"`
 	InfraStreak     int32           `json:"infra_streak"`
 	CodexSteering   bool            `json:"codex_steering"`
+	LeanPairs       json.RawMessage `json:"lean_pairs"`
+	Proofs          bool            `json:"proofs"`
 }
 
 type RuntimeShare struct {

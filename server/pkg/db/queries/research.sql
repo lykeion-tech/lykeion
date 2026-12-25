@@ -11,7 +11,7 @@ SELECT * FROM research WHERE workspace_id = @workspace_id AND id = @id;
 UPDATE research SET name = @name, description = @description, status = @status, priority = @priority, lead_type = sqlc.narg(lead_type), lead_id = sqlc.narg(lead_id), start_date = sqlc.narg(start_date), due_date = sqlc.narg(due_date), updated_at = now() WHERE workspace_id = @workspace_id AND id = @id RETURNING *;
 
 -- name: ResearchStudies :many
-SELECT * FROM card WHERE workspace_id = @workspace_id AND research_id = @research_id ORDER BY number;
+SELECT * FROM card WHERE workspace_id = @workspace_id AND research_id = @research_id AND kind = 'study' ORDER BY number;
 
 -- name: UpdateCardProperties :one
 UPDATE card SET research_id = sqlc.narg(research_id), version = version + 1

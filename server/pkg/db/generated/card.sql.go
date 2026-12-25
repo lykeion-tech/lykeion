@@ -363,12 +363,13 @@ func (q *Queries) CopyRunCommentSnapshot(ctx context.Context, arg CopyRunComment
 
 const createCard = `-- name: CreateCard :one
 INSERT INTO card (workspace_id, number, title, question, owner_id, deadline, position,
-  scope_from, scope_to, assignee_type, assignee_id, board_column, round, research_id, machine, study_cli, auditor_cli)
+  scope_from, scope_to, assignee_type, assignee_id, board_column, round, research_id, machine, study_cli, auditor_cli, kind)
 VALUES ($1, $2, $3, $4, $5, $6,
   COALESCE((SELECT min(b.position) FROM card b WHERE b.workspace_id = $1 AND b.board_column = $7::text), 1) - 1,
   COALESCE(NULLIF($8::text, ''), 'grounding'), COALESCE(NULLIF($9::text, ''), 'validation'),
-  $10, $11, $7::text, $12, $13, $14, $15, $16)
-RETURNING id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report
+  $10, $11, $7::text, $12, $13, $14, $15, $16,
+  COALESCE(NULLIF($17::text, ''), 'study'))
+RETURNING id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report, kind
 `
 
 type CreateCardParams struct {
@@ -388,10 +389,12 @@ type CreateCardParams struct {
 	Machine      *string    `json:"machine"`
 	StudyCli     *string    `json:"study_cli"`
 	AuditorCli   *string    `json:"auditor_cli"`
+	Kind         string     `json:"kind"`
 }
 
 // A new card goes to the top of its column. NextCardNumber has already locked
-// the workspace row, so two creates never read the same minimum.
+// the workspace row, so two creates never read the same minimum. kind is study
+// unless given.
 func (q *Queries) CreateCard(ctx context.Context, arg CreateCardParams) (Card, error) {
 	row := q.db.QueryRow(ctx, createCard,
 		arg.WorkspaceID,
@@ -410,6 +413,7 @@ func (q *Queries) CreateCard(ctx context.Context, arg CreateCardParams) (Card, e
 		arg.Machine,
 		arg.StudyCli,
 		arg.AuditorCli,
+		arg.Kind,
 	)
 	var i Card
 	err := row.Scan(
@@ -450,6 +454,7 @@ func (q *Queries) CreateCard(ctx context.Context, arg CreateCardParams) (Card, e
 		&i.StartDate,
 		&i.Priority,
 		&i.Report,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -507,7 +512,7 @@ func (q *Queries) DeleteCard(ctx context.Context, arg DeleteCardParams) error {
 }
 
 const getCard = `-- name: GetCard :one
-SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report, kind FROM card WHERE workspace_id = $1 AND id = $2
 `
 
 type GetCardParams struct {
@@ -556,6 +561,7 @@ func (q *Queries) GetCard(ctx context.Context, arg GetCardParams) (Card, error) 
 		&i.StartDate,
 		&i.Priority,
 		&i.Report,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -699,7 +705,7 @@ func (q *Queries) ListAllRecords(ctx context.Context, arg ListAllRecordsParams) 
 }
 
 const listCards = `-- name: ListCards :many
-SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report,
+SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report, c.kind,
   COALESCE((SELECT w FROM agent_run t, agent_run_waiting(t.workspace_id, t.id) w
     WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id AND t.status = 'queued' AND w IS NOT NULL
       AND NOT (t.kind = 'rerun' AND (t.requires_output_attestation OR t.requires_lean_check))
@@ -719,7 +725,7 @@ SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadli
   COALESCE((SELECT t.role FROM agent_run t WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id
     AND t.status IN ('queued', 'dispatched', 'running') ORDER BY t.created_at DESC, t.id DESC LIMIT 1), '')::text AS role,
   GREATEST(c.created_at, (SELECT max(e.created_at) FROM event e WHERE e.workspace_id = c.workspace_id AND e.card_id = c.id))::timestamptz AS updated_at
-FROM card c WHERE c.workspace_id = $1
+FROM card c WHERE c.workspace_id = $1 AND c.kind = 'study'
 ORDER BY c.board_column, c.position, c.number
 `
 
@@ -761,6 +767,7 @@ type ListCardsRow struct {
 	StartDate         *time.Time      `json:"start_date"`
 	Priority          string          `json:"priority"`
 	Report            bool            `json:"report"`
+	Kind              string          `json:"kind"`
 	Waiting           string          `json:"waiting"`
 	Queued            bool            `json:"queued"`
 	AgentRunning      bool            `json:"agent_running"`
@@ -768,7 +775,7 @@ type ListCardsRow struct {
 	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
-// The board's cards. queued: an agent run of the card waits with a reason
+// The board's studies, never proofs. queued: an agent run of the card waits with a reason
 // (budget or runtime_offline). role: the role of its latest queued,
 // dispatched or running agent run, empty when it has none. updated_at: the
 // card's newest event, or its creation when it has none. waiting: why the
@@ -821,6 +828,7 @@ func (q *Queries) ListCards(ctx context.Context, workspaceID uuid.UUID) ([]ListC
 			&i.StartDate,
 			&i.Priority,
 			&i.Report,
+			&i.Kind,
 			&i.Waiting,
 			&i.Queued,
 			&i.AgentRunning,

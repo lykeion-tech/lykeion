@@ -70,7 +70,7 @@ func (t *Tx) studyRunRows(ctx context.Context, pageSQL string, args ...any) ([]S
  (array_agg(r.status ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS last_status,
  (array_agg(w.agent_name ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS worker,
  (array_agg(w.team_name ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS team_name
- FROM agent_run r JOIN card c ON c.workspace_id=r.workspace_id AND c.id=r.card_id
+ FROM agent_run r JOIN card c ON c.workspace_id=r.workspace_id AND c.id=r.card_id AND c.kind='study'
  LEFT JOIN study_run_worker w ON w.workspace_id=r.workspace_id AND w.run_id=r.id
  WHERE r.workspace_id=$1 AND r.kind IN ('role','rerun','report','reply') AND r.card_id IS NOT NULL AND ($2::uuid IS NULL OR c.research_id=$2)
  AND r.board_column IN ('grounding','hypotheses','experimentation','validation') AND r.round>0
@@ -86,7 +86,7 @@ func (t *Tx) studyRunRows(ctx context.Context, pageSQL string, args ...any) ([]S
  ELSE coalesce(g.last_status,'completed') END,
  coalesce(g.worker,''),g.team_name,g.created,g.started,g.ended,
  CASE WHEN c.state='stopped' AND c.round=g.round THEN c.end_reason ELSE '' END
- FROM page g JOIN card c ON c.workspace_id=$1 AND c.id=g.card_id
+ FROM page g JOIN card c ON c.workspace_id=$1 AND c.id=g.card_id AND c.kind='study'
  LEFT JOIN research p ON p.workspace_id=c.workspace_id AND p.id=c.research_id
  ORDER BY g.created DESC,g.card_id DESC,g.board_column DESC,g.round DESC`, args...)
 	if err != nil {

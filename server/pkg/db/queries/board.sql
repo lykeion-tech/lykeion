@@ -45,12 +45,12 @@ SELECT mark_queue_offline();
 -- A study still open asks the question: not stopped, and not done.
 -- name: ActiveDuplicate :one
 SELECT id, number FROM card
-WHERE workspace_id = @workspace_id AND ending = '' AND state <> 'done'
+WHERE workspace_id = @workspace_id AND kind = 'study' AND ending = '' AND state <> 'done'
   AND (norm_text(title) = norm_text(@title::text) OR norm_text(question) = norm_text(@question::text))
 ORDER BY number LIMIT 1;
 
 -- name: GetCardByNumber :one
-SELECT * FROM card WHERE workspace_id = @workspace_id AND number = @number;
+SELECT * FROM card WHERE workspace_id = @workspace_id AND number = @number AND kind = 'study';
 
 -- name: SupersedeRoleKinds :exec
 UPDATE record SET superseded_at = now()

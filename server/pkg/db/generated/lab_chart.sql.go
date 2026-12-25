@@ -14,7 +14,7 @@ import (
 
 const labChartActiveRuns = `-- name: LabChartActiveRuns :many
 SELECT r.agent_id, r.card_id, c.title, r.runtime_id, r.harness, COALESCE(r.started_at, r.dispatched_at, r.created_at)::timestamptz AS since
-FROM agent_run r JOIN card c ON c.workspace_id = r.workspace_id AND c.id = r.card_id
+FROM agent_run r JOIN card c ON c.workspace_id = r.workspace_id AND c.id = r.card_id AND c.kind = 'study'
 WHERE r.workspace_id = $1 AND r.kind = 'role' AND r.agent_id IS NOT NULL AND r.status IN ('dispatched', 'running')
 ORDER BY since, r.id
 `
@@ -61,7 +61,7 @@ SELECT i.card_id, i.created_at, c.title,
   (SELECT r.agent_id FROM agent_run r WHERE r.workspace_id = i.workspace_id AND r.card_id = i.card_id AND r.kind = 'role' AND r.agent_id IS NOT NULL
     ORDER BY r.created_at DESC, r.id DESC LIMIT 1)::uuid AS agent_id,
   ((jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL) AND ($1::bool OR c.owner_id = $2::uuid))::bool AS may_answer
-FROM inbox_item i JOIN card c ON c.workspace_id = i.workspace_id AND c.id = i.card_id
+FROM inbox_item i JOIN card c ON c.workspace_id = i.workspace_id AND c.id = i.card_id AND c.kind = 'study'
 WHERE i.workspace_id = $3 AND i.kind = 'agent_decision' AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
 `
 
@@ -110,7 +110,9 @@ func (q *Queries) LabChartDecisions(ctx context.Context, arg LabChartDecisionsPa
 const labChartLastFinished = `-- name: LabChartLastFinished :many
 SELECT a.id AS agent_id, l.completed_at::timestamptz AS at FROM agent a
 JOIN LATERAL (SELECT r.completed_at FROM agent_run r WHERE r.workspace_id = a.workspace_id AND r.agent_id = a.id
-  AND r.kind = 'role' AND r.status = 'completed' AND r.completed_at IS NOT NULL ORDER BY r.completed_at DESC LIMIT 1) l ON true
+  AND r.kind = 'role' AND r.status = 'completed' AND r.completed_at IS NOT NULL
+  AND EXISTS (SELECT 1 FROM card c WHERE c.workspace_id = r.workspace_id AND c.id = r.card_id AND c.kind = 'study')
+  ORDER BY r.completed_at DESC LIMIT 1) l ON true
 WHERE a.workspace_id = $1 AND a.stage <> '' AND a.deleted_at IS NULL AND a.archived_at IS NULL
 `
 
@@ -119,7 +121,7 @@ type LabChartLastFinishedRow struct {
 	At      time.Time `json:"at"`
 }
 
-// Each agent's last finished run, one index probe per agent.
+// Each agent's last finished run in a study.
 func (q *Queries) LabChartLastFinished(ctx context.Context, workspaceID uuid.UUID) ([]LabChartLastFinishedRow, error) {
 	rows, err := q.db.Query(ctx, labChartLastFinished, workspaceID)
 	if err != nil {
@@ -143,7 +145,7 @@ func (q *Queries) LabChartLastFinished(ctx context.Context, workspaceID uuid.UUI
 const labChartPeople = `-- name: LabChartPeople :many
 SELECT m.user_id, m.role, u.name,
   (SELECT count(*) FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
-    WHERE i.workspace_id = m.workspace_id AND (i.card_id IS NOT NULL OR i.user_id = m.user_id) AND i.kind <> 'manual_decision' AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
+    WHERE i.workspace_id = m.workspace_id AND (c.kind = 'study' OR i.card_id IS NULL AND i.user_id = m.user_id) AND i.kind <> 'manual_decision' AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
       AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
       AND (m.role IN ('owner', 'admin') OR c.owner_id = m.user_id OR (i.card_id IS NULL AND i.user_id = m.user_id)))::bigint AS open_decisions
 FROM member m JOIN "user" u ON u.id = m.user_id WHERE m.workspace_id = $1 ORDER BY m.created_at
@@ -156,7 +158,8 @@ type LabChartPeopleRow struct {
 	OpenDecisions int64     `json:"open_decisions"`
 }
 
-// Each member's open answerable decisions, as their own Decisions view counts them.
+// Each member's open answerable decisions, as their own Decisions view counts
+// them but without those of proofs.
 func (q *Queries) LabChartPeople(ctx context.Context, workspaceID uuid.UUID) ([]LabChartPeopleRow, error) {
 	rows, err := q.db.Query(ctx, labChartPeople, workspaceID)
 	if err != nil {
@@ -247,20 +250,20 @@ const labChartTicker = `-- name: LabChartTicker :one
 SELECT at, event, agent_name, stage, title FROM (
   (SELECT r.started_at AS at, 'started' AS event, a.name AS agent_name, r.board_column AS stage, c.title
   FROM agent_run r JOIN agent a ON a.workspace_id = r.workspace_id AND a.id = r.agent_id
-    JOIN card c ON c.workspace_id = r.workspace_id AND c.id = r.card_id
+    JOIN card c ON c.workspace_id = r.workspace_id AND c.id = r.card_id AND c.kind = 'study'
   WHERE r.workspace_id = $1 AND r.kind = 'role' AND r.started_at IS NOT NULL
     AND (a.visibility = 'workspace' OR a.owner_id = $2::uuid OR $3::bool)
   ORDER BY r.started_at DESC LIMIT 1)
   UNION ALL
   (SELECT r.completed_at, 'finished', a.name, r.board_column, c.title
   FROM agent_run r JOIN agent a ON a.workspace_id = r.workspace_id AND a.id = r.agent_id
-    JOIN card c ON c.workspace_id = r.workspace_id AND c.id = r.card_id
+    JOIN card c ON c.workspace_id = r.workspace_id AND c.id = r.card_id AND c.kind = 'study'
   WHERE r.workspace_id = $1 AND r.kind = 'role' AND r.status = 'completed' AND r.completed_at IS NOT NULL
     AND (a.visibility = 'workspace' OR a.owner_id = $2::uuid OR $3::bool)
   ORDER BY r.completed_at DESC LIMIT 1)
   UNION ALL
   (SELECT i.created_at, 'waiting', a.name, c.board_column, c.title
-  FROM inbox_item i JOIN card c ON c.workspace_id = i.workspace_id AND c.id = i.card_id
+  FROM inbox_item i JOIN card c ON c.workspace_id = i.workspace_id AND c.id = i.card_id AND c.kind = 'study'
     JOIN LATERAL (SELECT r.agent_id, r.board_column FROM agent_run r WHERE r.workspace_id = i.workspace_id AND r.card_id = i.card_id
       AND r.kind = 'role' AND r.agent_id IS NOT NULL ORDER BY r.created_at DESC, r.id DESC LIMIT 1) lr ON true
     JOIN agent a ON a.workspace_id = i.workspace_id AND a.id = lr.agent_id

@@ -163,11 +163,11 @@ UPDATE card SET origin = @origin WHERE workspace_id = @workspace_id AND id = @id
 
 -- name: ActiveOriginDuplicate :one
 SELECT id, number FROM card
-WHERE workspace_id = @workspace_id AND origin = @origin AND ending = '' AND state <> 'done' AND norm_text(title) = norm_text(@title::text)
+WHERE workspace_id = @workspace_id AND kind = 'study' AND origin = @origin AND ending = '' AND state <> 'done' AND norm_text(title) = norm_text(@title::text)
 ORDER BY number LIMIT 1;
 
 -- name: LastOriginCard :one
-SELECT id FROM card WHERE workspace_id = @workspace_id AND origin = @origin ORDER BY number DESC LIMIT 1;
+SELECT id FROM card WHERE workspace_id = @workspace_id AND kind = 'study' AND origin = @origin ORDER BY number DESC LIMIT 1;
 
 -- name: HasOnlineRuntime :one
 SELECT EXISTS (SELECT 1 FROM runtime WHERE workspace_id = @workspace_id AND owner_id = @owner_id

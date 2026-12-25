@@ -2,14 +2,16 @@
 UPDATE workspace SET card_counter = card_counter + 1 WHERE id = @id RETURNING card_counter;
 
 -- A new card goes to the top of its column. NextCardNumber has already locked
--- the workspace row, so two creates never read the same minimum.
+-- the workspace row, so two creates never read the same minimum. kind is study
+-- unless given.
 -- name: CreateCard :one
 INSERT INTO card (workspace_id, number, title, question, owner_id, deadline, position,
-  scope_from, scope_to, assignee_type, assignee_id, board_column, round, research_id, machine, study_cli, auditor_cli)
+  scope_from, scope_to, assignee_type, assignee_id, board_column, round, research_id, machine, study_cli, auditor_cli, kind)
 VALUES (@workspace_id, @number, @title, @question, @owner_id, @deadline,
   COALESCE((SELECT min(b.position) FROM card b WHERE b.workspace_id = @workspace_id AND b.board_column = @board_column::text), 1) - 1,
   COALESCE(NULLIF(@scope_from::text, ''), 'grounding'), COALESCE(NULLIF(@scope_to::text, ''), 'validation'),
-  sqlc.narg(assignee_type), sqlc.narg(assignee_id), @board_column::text, @round, sqlc.narg(research_id), sqlc.narg(machine), sqlc.narg(study_cli), sqlc.narg(auditor_cli))
+  sqlc.narg(assignee_type), sqlc.narg(assignee_id), @board_column::text, @round, sqlc.narg(research_id), sqlc.narg(machine), sqlc.narg(study_cli), sqlc.narg(auditor_cli),
+  COALESCE(NULLIF(@kind::text, ''), 'study'))
 RETURNING *;
 
 -- name: InsertCardTeam :exec
@@ -26,7 +28,7 @@ INSERT INTO card_team (workspace_id, card_id, board_column, pack_id)
 VALUES (@workspace_id, @card_id, @board_column, @pack_id)
 ON CONFLICT (card_id, board_column) DO UPDATE SET pack_id = EXCLUDED.pack_id;
 
--- The board's cards. queued: an agent run of the card waits with a reason
+-- The board's studies, never proofs. queued: an agent run of the card waits with a reason
 -- (budget or runtime_offline). role: the role of its latest queued,
 -- dispatched or running agent run, empty when it has none. updated_at: the
 -- card's newest event, or its creation when it has none. waiting: why the
@@ -53,7 +55,7 @@ SELECT c.*,
   COALESCE((SELECT t.role FROM agent_run t WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id
     AND t.status IN ('queued', 'dispatched', 'running') ORDER BY t.created_at DESC, t.id DESC LIMIT 1), '')::text AS role,
   GREATEST(c.created_at, (SELECT max(e.created_at) FROM event e WHERE e.workspace_id = c.workspace_id AND e.card_id = c.id))::timestamptz AS updated_at
-FROM card c WHERE c.workspace_id = @workspace_id
+FROM card c WHERE c.workspace_id = @workspace_id AND c.kind = 'study'
 ORDER BY c.board_column, c.position, c.number;
 
 -- name: GetCard :one

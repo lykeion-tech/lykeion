@@ -15,7 +15,7 @@ import (
 
 const activeDuplicate = `-- name: ActiveDuplicate :one
 SELECT id, number FROM card
-WHERE workspace_id = $1 AND ending = '' AND state <> 'done'
+WHERE workspace_id = $1 AND kind = 'study' AND ending = '' AND state <> 'done'
   AND (norm_text(title) = norm_text($2::text) OR norm_text(question) = norm_text($3::text))
 ORDER BY number LIMIT 1
 `
@@ -255,7 +255,7 @@ func (q *Queries) DismissMachineFailures(ctx context.Context, arg DismissMachine
 }
 
 const getCardByNumber = `-- name: GetCardByNumber :one
-SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE workspace_id = $1 AND number = $2
+SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report, kind FROM card WHERE workspace_id = $1 AND number = $2 AND kind = 'study'
 `
 
 type GetCardByNumberParams struct {
@@ -304,6 +304,7 @@ func (q *Queries) GetCardByNumber(ctx context.Context, arg GetCardByNumberParams
 		&i.StartDate,
 		&i.Priority,
 		&i.Report,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -493,7 +494,7 @@ func (q *Queries) LiveCardRecordByKey(ctx context.Context, arg LiveCardRecordByK
 }
 
 const lockCard = `-- name: LockCard :one
-SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE id = $1 AND workspace_id = $2 FOR NO KEY UPDATE
+SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report, kind FROM card WHERE id = $1 AND workspace_id = $2 FOR NO KEY UPDATE
 `
 
 type LockCardParams struct {
@@ -542,6 +543,7 @@ func (q *Queries) LockCard(ctx context.Context, arg LockCardParams) (Card, error
 		&i.StartDate,
 		&i.Priority,
 		&i.Report,
+		&i.Kind,
 	)
 	return i, err
 }

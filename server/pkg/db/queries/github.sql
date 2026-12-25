@@ -167,7 +167,7 @@ WHERE id = @workspace_id;
 SELECT EXISTS (SELECT 1 FROM github_webhook_delivery WHERE id = @id);
 
 -- name: GithubMatchCards :many
-SELECT id, number FROM card WHERE workspace_id = @workspace_id AND number = ANY(@numbers::integer[]);
+SELECT id, number FROM card WHERE workspace_id = @workspace_id AND number = ANY(@numbers::integer[]) AND kind = 'study';
 
 -- name: ListGithubSnapshotTargets :many
 SELECT p.id, p.number, p.head_sha, c.created_at AS connected_at,

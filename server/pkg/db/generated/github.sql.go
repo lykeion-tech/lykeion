@@ -279,7 +279,7 @@ func (q *Queries) GithubInstallationWorkspaces(ctx context.Context, installation
 }
 
 const githubMatchCards = `-- name: GithubMatchCards :many
-SELECT id, number FROM card WHERE workspace_id = $1 AND number = ANY($2::integer[])
+SELECT id, number FROM card WHERE workspace_id = $1 AND number = ANY($2::integer[]) AND kind = 'study'
 `
 
 type GithubMatchCardsParams struct {
