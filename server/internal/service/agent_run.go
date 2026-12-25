@@ -178,6 +178,8 @@ type NewAgentRun struct {
 	ContinuityScope           string `json:"-"`
 	kind                      string // empty is a role run
 	RequiresOutputAttestation bool
+	RequiresLeanCheck         bool
+	LeanOnly                  bool // a rerun of the Lean checks alone
 }
 
 type WorkspaceConnectorClaim struct {
@@ -209,6 +211,9 @@ type RerunStep struct {
 	packagesSHA string
 }
 
+// Lean reports whether the step repeats a Lean check, not a script.
+func (s RerunStep) Lean() bool { return s.Language == "lean" }
+
 // SavedOutput is an output a rerun's earlier attempt already saved.
 type SavedOutput struct {
 	Name   string `json:"name"`
@@ -238,6 +243,7 @@ type ClaimedRerun struct {
 
 type Claimed struct {
 	OutputAttestation  string             `json:"output_attestation,omitempty"`
+	LeanCheck          string             `json:"lean_check,omitempty"`
 	HasCommentSnapshot bool               `json:"has_comment_snapshot,omitempty"`
 	ReservedCommentIDs []uuid.UUID        `json:"reserved_comment_ids,omitempty"`
 	Coresearch         *ClaimedCoresearch `json:"coresearch,omitempty"`
@@ -465,7 +471,7 @@ func (s *AgentRuns) Enqueue(ctx context.Context, tx *store.Tx, owner uuid.UUID, 
 		WorkspaceID: tx.WS, CardID: &n.Card, ResponsibleUserID: owner, BoardColumn: n.Column, Round: n.Round, Role: n.Role,
 		Harness: n.Harness, Prompt: n.Prompt, Skill: n.Skill, MaxAttempts: n.MaxAttempts,
 		ContinuityScope: scope, RequestedModel: n.Model,
-		AgentID: n.Agent, Assignment: n.Assignment, Kind: n.kind, RequiresOutputAttestation: n.RequiresOutputAttestation,
+		AgentID: n.Agent, Assignment: n.Assignment, Kind: n.kind, RequiresOutputAttestation: n.RequiresOutputAttestation, RequiresLeanCheck: n.RequiresLeanCheck, LeanOnly: n.LeanOnly,
 	})
 	if err != nil {
 		return t, err
@@ -869,6 +875,7 @@ type ClaimOptions struct {
 
 	GuestIsolation    string
 	OutputAttestation string
+	LeanCheck         string
 }
 
 // Claim fills up to slots agent runs across the caller's runtimes, one run per
@@ -880,6 +887,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 	coresearchOnly := len(options) > 0 && options[0].CoresearchOnly
 	guestIsolation := len(options) > 0 && options[0].GuestIsolation == agent.GuestIsolationProtocol
 	outputAttestation := len(options) > 0 && options[0].OutputAttestation == agent.OutputAttestationProtocol
+	leanCheck := len(options) > 0 && options[0].LeanCheck == agent.LeanCheckProtocol
 	var out []Claimed
 	var refused []db.AgentRun
 	teams := map[uuid.UUID]TeamClaim{}
@@ -958,7 +966,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					if !coresearchOnly && runtime.MaxConcurrent != nil && active >= int(*runtime.MaxConcurrent) {
 						return nil
 					}
-					claim, err := tx.Q.ClaimAgentRun(ctx, db.ClaimAgentRunParams{RuntimeID: &ref.RuntimeID, WorkspaceID: ref.WorkspaceID, GuestIsolation: guestIsolation, CoresearchOnly: coresearchOnly, OutputAttestation: outputAttestation})
+					claim, err := tx.Q.ClaimAgentRun(ctx, db.ClaimAgentRunParams{RuntimeID: &ref.RuntimeID, WorkspaceID: ref.WorkspaceID, GuestIsolation: guestIsolation, CoresearchOnly: coresearchOnly, OutputAttestation: outputAttestation, LeanCheck: leanCheck})
 					if errors.Is(err, pgx.ErrNoRows) {
 						return nil
 					}
@@ -1242,7 +1250,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 								}
 							}
 						}
-						steps := st.RerunSteps()
+						steps := st.StepsOf(t)
 						rerun = &ClaimedRerun{Steps: steps, Python: python, Attachments: files, Inputs: st.ReplayInputs(steps), Saved: saved, ScopedOutputs: outputAttestation}
 						rerunPackages[t.ID] = ref.WorkspaceID.String() + "/" + t.CardID.String() + "/"
 					}
@@ -1274,6 +1282,9 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					c = &Claimed{HasCommentSnapshot: launch.HasSnapshot, ReservedCommentIDs: launch.CommentIDs, Coresearch: core, Rerun: rerun, PythonVersion: python, AgentRun: t, Token: plain, CallToken: callPlain, MCPURL: mcpURL, MCP: mcp, Connectors: conns, WorkspaceConnectors: workspace, Attachments: files, Services: services}
 					if outputAttestation {
 						c.OutputAttestation = agent.OutputAttestationProtocol
+					}
+					if leanCheck {
+						c.LeanCheck = agent.LeanCheckProtocol
 					}
 					return emitAgentRunEvent(ctx, tx, t, "agent_run.dispatched", store.System, agentRunEvent(t))
 				}()

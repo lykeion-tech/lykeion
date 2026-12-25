@@ -392,6 +392,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	}
 	door := &Door{RunID: c.AgentRun.ID, Attempt: c.AgentRun.Attempt, Lab: lab, NoTools: report, labURL: d.labURL(), Guest: guest != "", Leader: c.Leader, HandIn: c.OutputSchema != "", Server: d.cfg.Server, Sources: d.sourcesURL(), RunToken: c.Token, CallToken: c.CallToken, Connectors: c.Connectors, WorkspaceConnectors: c.WorkspaceConnectors, Addons: c.MCP, Harness: c.AgentRun.Harness, Study: study, ServiceEnv: services.Env(), PrivatePaths: private, PrivateRoots: []string{d.cfg.Home},
 		OutputAttestation: c.OutputAttestation == agent.OutputAttestationProtocol,
+		LeanCheck:         c.checksLean(),
 		Planning:          c.OutputSchema != "" && (c.AgentRun.BoardColumn == board.Grounding || c.AgentRun.BoardColumn == board.Hypotheses),
 		SandboxErr:        d.sandboxStatus(), Child: func() agent.ExecOptions {
 			if guest != "" {
@@ -1139,10 +1140,12 @@ func copyReadOnly(src, dst string) error {
 type capWriter struct {
 	w    io.Writer
 	left int64
+	over bool // whether it refused any
 }
 
 func (c *capWriter) Write(p []byte) (int, error) {
 	if int64(len(p)) > c.left {
+		c.over = true
 		return 0, errors.New("more bytes than the file's size")
 	}
 	c.left -= int64(len(p))

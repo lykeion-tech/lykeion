@@ -21,6 +21,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"lykeion/server/internal/apiclient"
+	"lykeion/server/internal/board"
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/internal/pack"
@@ -90,8 +91,15 @@ type runtimeRef struct {
 	WorkspaceID uuid.UUID `json:"workspace_id"`
 	RuntimeID   uuid.UUID `json:"runtime_id"`
 }
+
+// checksLean says whether the run may record Lean checks.
+func (c claimed) checksLean() bool {
+	return c.LeanCheck == agent.LeanCheckProtocol && c.AgentRun.BoardColumn == board.Experimentation
+}
+
 type claimed struct {
 	OutputAttestation  string                     `json:"output_attestation,omitempty"`
+	LeanCheck          string                     `json:"lean_check,omitempty"`
 	HasCommentSnapshot bool                       `json:"has_comment_snapshot,omitempty"`
 	ReservedCommentIDs []uuid.UUID                `json:"reserved_comment_ids,omitempty"`
 	Coresearch         *service.ClaimedCoresearch `json:"coresearch,omitempty"`
@@ -104,10 +112,12 @@ type claimed struct {
 		ResponsibleUserID uuid.UUID  `json:"responsible_user_id"`
 		RuntimeID         *uuid.UUID `json:"runtime_id"`
 		Attempt           int32      `json:"attempt"`
-		Harness           string     `json:"harness"`
-		Prompt            string     `json:"prompt"`
-		Skill             string     `json:"skill"`
-		SessionID         string     `json:"session_id"`
+		// InfraFailures is how often the run already failed for a machine's sake.
+		InfraFailures int32  `json:"infra_failures"`
+		Harness       string `json:"harness"`
+		Prompt        string `json:"prompt"`
+		Skill         string `json:"skill"`
+		SessionID     string `json:"session_id"`
 		// ContinuityScope keys session continuity; empty never resumes.
 		ContinuityScope string `json:"continuity_scope"`
 		// RequestedModel is the agent's model; empty runs the CLI's default.
@@ -304,6 +314,7 @@ func Run(ctx context.Context, cfg Config) error {
 	background(func() { d.probeModels(ctx); d.every(ctx, time.Hour, d.probeModels) })
 	background(func() { d.every(ctx, cfg.Flush, func(ctx context.Context) { d.fatal(d.flush(ctx)) }) })
 	background(func() { d.every(ctx, time.Hour, func(ctx context.Context) { d.fatal(d.gc(ctx)) }) })
+	background(func() { d.sweepLean(ctx); d.every(ctx, time.Hour, d.sweepLean) })
 	background(func() { d.hints(ctx) })
 	background(func() { d.every(ctx, min(time.Second, chatIdle/2), d.reapChats) })
 	background(func() { d.every(ctx, 5*time.Second, d.sampleKernels) })
@@ -508,7 +519,7 @@ func (d *daemon) claimTurns(ctx context.Context, currentRefs []runtimeRef, free 
 		if runtime.GOOS == "linux" {
 			body["guest_isolation"] = agent.GuestIsolationProtocol
 		}
-		if err := d.api.Do(ctx, "POST", "/api/daemon/agent-runs/claim?output_attestation="+agent.OutputAttestationProtocol, body, &got); err != nil {
+		if err := d.api.Do(ctx, "POST", "/api/daemon/agent-runs/claim?output_attestation="+agent.OutputAttestationProtocol+"&lean_check="+agent.LeanCheckProtocol, body, &got); err != nil {
 			slog.Warn("claim failed", "err", err)
 			var he *apiclient.HTTPError
 			if errors.As(err, &he) && he.Status == 404 {

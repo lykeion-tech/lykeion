@@ -443,6 +443,13 @@ it('shows Validation statuses with the objections upheld against them', async ()
   expect(textOf(root)).toContain('Sent back to Experimentation once');
 });
 
+it('says when it was the owner who sent the study back', async () => {
+  const { root } = setup(validation({ route_back: { to: 'experimentation', owner: true } }));
+  await nextTick();
+  expect(textOf(root)).toContain('Sent back to Experimentation by the study’s owner');
+  expect(textOf(root)).not.toContain('Sent back to Experimentation once');
+});
+
 it('links final Validation objections by their record keys without guessing uncited targets', async () => {
   const { root } = setup(
     validation({

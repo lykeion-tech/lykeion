@@ -5,15 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"lykeion/server/internal/records"
 )
 
 var leanToolchainPattern = regexp.MustCompile(`^leanprover/lean4:v[0-9A-Za-z.\-]+$`)
 var mathlibRevisionPattern = regexp.MustCompile(`^([0-9a-f]{7,40}|v[0-9A-Za-z.\-]+)$`)
+
+// leanReleased starts the folder name of a pair whose Mathlib commit was
+// checked before any of its code ran. Earlier versions installed pairs without
+// it: they still run Lean, but never check a proof.
+const leanReleased = "released-"
 
 func leanPair(toolchain, mathlib string) (string, error) {
 	if !leanToolchainPattern.MatchString(toolchain) {
@@ -48,16 +56,27 @@ func (b *Bases) EnsureLeanRoot() error {
 // EnsureLean installs a toolchain and Mathlib pair once, in its own capped
 // volume. Without a volume to cap the install, only a ready pair is used.
 func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (string, error) {
-	slug, err := leanPair(toolchain, mathlib)
+	older, err := leanPair(toolchain, mathlib)
 	if err != nil {
 		return "", err
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	slug := leanReleased + older
 	dir := filepath.Join(b.Dir, "lean", slug)
 	if ready, err := b.leanReady(slug, dir); ready || err != nil {
 		return dir, err
+	}
+	// A full commit may already be installed under its tag.
+	if p, ok := b.leanAt(toolchain, mathlib); ok {
+		return p.Dir, nil
+	}
+	if b.vol == nil || !records.LeanChecks(toolchain) {
+		dir := filepath.Join(b.Dir, "lean", older)
+		if ready, err := b.leanReady(older, dir); ready || err != nil {
+			return dir, err
+		}
 	}
 	if b.vol == nil {
 		return "", fmt.Errorf("Lean environment: %w", b.unavailable())
@@ -73,11 +92,23 @@ func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (stri
 		}
 	}
 	defer l.Unlock()
+	if err := b.EnsureLeanRoot(); err != nil {
+		return "", err
+	}
 	if ready, err := b.leanReady(slug, dir); ready || err != nil {
 		return dir, err
 	}
-	if err := b.EnsureLeanRoot(); err != nil {
+	// Other daemons on this machine share the folder.
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
+	}
+	release, err := projectFileLease(ctx, b.Dir, dir)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	if ready, err := b.leanReady(slug, dir); ready || err != nil {
+		return dir, err
 	}
 	_, rev, _ := strings.Cut(slug, "@")
 	err = b.provision(ctx, "lean-"+slug, dir, filepath.Join(dir, "ready"), baseSizes["lean"], func(ctx context.Context) error {
@@ -90,6 +121,58 @@ func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (stri
 		return "", err
 	}
 	return dir, nil
+}
+
+// abandonedInstall is how old an unfinished install's image must be to be
+// removed. Versions that take no lease end an install after setupLimit; the
+// rest allows for a machine that slept meanwhile.
+const abandonedInstall = 24 * time.Hour
+
+// SweepLean removes the images of Lean installs that a crash cut short, never
+// one that a daemon on this machine may still be installing.
+func (b *Bases) SweepLean(ctx context.Context) {
+	if b.vol == nil {
+		return
+	}
+	entries, _ := os.ReadDir(b.images()) // no folder yet means no installs
+	for _, e := range entries {
+		slug, building := strings.CutSuffix(e.Name(), ".building"+b.vol.ext())
+		slug, lean := strings.CutPrefix(slug, "lean-")
+		info, err := e.Info()
+		if !building || !lean || !strings.HasPrefix(strings.TrimPrefix(slug, leanReleased), "leanprover-lean4-") ||
+			err != nil || info.Mode()&os.ModeSymlink != 0 || time.Since(info.ModTime()) < abandonedInstall {
+			continue
+		}
+		if err := b.removeAbandoned(ctx, slug, filepath.Join(b.images(), e.Name())); err != nil {
+			slog.Warn("an unfinished Lean install was left", "image", e.Name(), "err", err)
+		}
+	}
+}
+
+func (b *Bases) removeAbandoned(ctx context.Context, slug, image string) error {
+	l := b.lock("lean:" + slug)
+	if !l.TryLock() {
+		return nil
+	}
+	defer l.Unlock()
+	dir := filepath.Join(b.Dir, "lean", slug)
+	try, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	release, err := projectFileLease(try, b.Dir, dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	// Where a sealed image exists it is the one mounted, and may be in use.
+	if _, err := os.Lstat(b.sealedImage("lean-" + slug)); errors.Is(err, os.ErrNotExist) && b.vol.mounted(dir) {
+		// Not forced: this fails while anything still uses the volume.
+		if err := b.vol.detach(ctx, dir); err != nil {
+			return err
+		}
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.RemoveAll(image)
 }
 
 // leanReady reports a ready pair, mounting its sealed volume when needed.
@@ -122,13 +205,15 @@ func (b *Bases) checkedLean(dir string) (string, error) {
 	if filepath.Dir(dir) != root {
 		return "", errors.New("Lean pair is outside the trusted base folder")
 	}
-	tag, rev, ok := strings.Cut(strings.TrimPrefix(filepath.Base(dir), "leanprover-lean4-"), "@")
+	name := filepath.Base(dir)
+	older := strings.TrimPrefix(name, leanReleased)
+	tag, rev, ok := strings.Cut(strings.TrimPrefix(older, "leanprover-lean4-"), "@")
 	toolchain := "leanprover/lean4:" + tag
 	slug, err := leanPair(toolchain, rev)
-	if err != nil || !ok || slug != filepath.Base(dir) {
+	if err != nil || !ok || slug != older {
 		return "", errors.New("invalid Lean pair")
 	}
-	b.attachSealed("lean-"+slug, dir)
+	b.attachSealed("lean-"+name, dir)
 	for _, p := range []string{root, dir} {
 		fi, e := os.Lstat(p)
 		if e != nil {
@@ -192,19 +277,16 @@ func (s *Study) UseLean(ctx context.Context, dir string) error {
 		return err
 	}
 	defer unlock()
-	manifest, err := leanStudyManifest(dir)
+	files, err := LeanPair{Dir: dir, Toolchain: toolchain}.Project("Study")
 	if err != nil {
 		return err
 	}
-	// JSON string quoting is also valid for these TOML basic string values.
-	path, _ := json.Marshal(filepath.Join(dir, "mathlib"))
-	config := "name = \"study\"\ndefaultTargets = [\"Study\"]\n\n[[lean_lib]]\nname = \"Study\"\n\n[[require]]\nname = \"mathlib\"\npath = " + string(path) + "\n"
 	_, err = s.Run(ctx, nil, s.Dir, "/bin/sh", "-c", `set -eu
 mkdir -p lean
 printf '%s' "$1" > lean/lakefile.toml
-printf '%s\n' "$2" > lean/lean-toolchain
+printf '%s' "$2" > lean/lean-toolchain
 printf '%s' "$3" > lean/lake-manifest.json
-printf '%s' "$4" > lean/.lyk-pair`, "sh", config, toolchain, string(manifest), filepath.Base(dir))
+printf '%s' "$4" > lean/.lyk-pair`, "sh", files["lakefile.toml"], files["lean-toolchain"], files["lake-manifest.json"], filepath.Base(dir))
 	if err == nil {
 		s.rememberLean(dir)
 	}

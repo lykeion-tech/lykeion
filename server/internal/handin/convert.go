@@ -303,7 +303,9 @@ func (c *converter) experimentation(h HandIn) {
 			scriptRun = true
 		}
 		if run := strings.TrimSpace(deref(v.Run)); run != "" {
-			if !slices.Contains(runs, run) {
+			// Scripts names only a Lean file's newest check; an older one can be named here.
+			path, ok := c.ev.ScriptPath(run)
+			if !slices.Contains(runs, run) && (!ok || path != v.File) {
 				c.problem("value %d: %s does not identify a recorded script run for %s", i+1, run, v.File)
 				continue
 			}

@@ -51,6 +51,7 @@ const replaySteps = computed(() =>
     of: string;
     exit_status: number;
     stderr?: string;
+    lean?: boolean;
   }[],
 );
 const replayFailure = computed(() => typeof rerun.value?.failure === 'string' ? rerun.value.failure : '');
@@ -362,7 +363,7 @@ const lastActive = computed(
           <template v-if="isRerun && rerun">
             <p v-if="replayFailure" role="alert">{{ replayFailure }}</p>
             <div v-for="step in replaySteps" :key="step.of">
-              <p>Script {{ step.of }} · Exit status {{ step.exit_status }}</p>
+              <p>{{ step.lean ? 'Lean check' : 'Script' }} {{ step.of }} · Exit status {{ step.exit_status }}</p>
               <pre v-if="step.stderr" class="replay-stderr" aria-label="Standard error">{{ step.stderr }}</pre>
               <p v-else-if="step.exit_status !== 0">No standard error was recorded.</p>
             </div>

@@ -3,6 +3,7 @@ import { h, nextTick, ref, type Component } from 'vue';
 import { useCoresearchContent } from './api';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import FilesPane from './FilesPane.vue';
+import { langForPath } from './tool-detail';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
@@ -365,6 +366,14 @@ describe('Coresearch files', () => {
     expect(
       (await highlightToolCode('unchanged <text>', 'text'))?.[0]?.map((t) => t.content).join(''),
     ).toBe('unchanged <text>');
+  });
+  it('highlights Lean files', async () => {
+    const { highlightToolCode } = await import('../../lib/tool-code');
+    expect(langForPath('a.lean')).toBe('lean');
+    for (const language of ['lean', 'lean4'])
+      expect(
+        (await highlightToolCode('theorem a : True := trivial', language))?.[0]?.length,
+      ).toBeGreaterThan(1);
   });
   it('comparison with an older binary version is honestly unavailable', async () => {
     const { root, settle } = await mount(FilesPane, {}, (c) => {

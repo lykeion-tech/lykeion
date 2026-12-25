@@ -274,13 +274,18 @@ func (d *Door) command(ctx context.Context, name string, args ...string) (*exec.
 	if err := d.sandboxReady(); err != nil {
 		return nil, err
 	}
+	return d.commandIn(ctx, d.policy, name, args...)
+}
+
+// commandIn is command under another policy, once the sandbox is ready.
+func (d *Door) commandIn(ctx context.Context, policy sandbox.Policy, name string, args ...string) (*exec.Cmd, error) {
 	wrap := d.wrap
 	if wrap == nil {
 		wrap = func(ctx context.Context, p sandbox.Policy, name string, args ...string) (*exec.Cmd, error) {
 			return p.Command(ctx, name, args...)
 		}
 	}
-	cmd, err := wrap(ctx, d.policy, name, args...)
+	cmd, err := wrap(ctx, policy, name, args...)
 	if err != nil {
 		return nil, unsandboxed(err)
 	}

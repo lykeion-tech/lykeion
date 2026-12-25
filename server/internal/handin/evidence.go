@@ -511,7 +511,7 @@ func (e Evidence) ScriptPath(ref string) (string, bool) {
 			Tool string `json:"tool"`
 			Path string `json:"path"`
 		}
-		if json.Unmarshal(r.Body, &b) == nil && b.Tool == "run_script" && strings.TrimSpace(b.Path) != "" {
+		if json.Unmarshal(r.Body, &b) == nil && service.Replayable(b.Tool) && strings.TrimSpace(b.Path) != "" {
 			return b.Path, true
 		}
 	}
@@ -573,8 +573,8 @@ func (e Evidence) Observation(ref string) (string, string) {
 			}
 			return ref, ""
 		}
-		if b.Tool != "run_code" && b.Tool != "run_script" {
-			return "", fmt.Sprintf("%s is not a recorded run_code or run_script run", ref)
+		if b.Tool != "run_code" && !service.Replayable(b.Tool) {
+			return "", fmt.Sprintf("%s is not a recorded run_code, run_script or check_lean run", ref)
 		}
 		if b.ExitStatus == nil || *b.ExitStatus != 0 {
 			return "", fmt.Sprintf("%s is a code run that did not exit 0; cite a run that succeeded", ref)

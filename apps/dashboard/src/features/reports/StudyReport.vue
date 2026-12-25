@@ -192,7 +192,7 @@ const showToggle = computed(() => !(paneOpen.value && (paneFocused.value || narr
           <p v-else-if="!report.replay.steps?.length">No scripts were recorded as replayed.</p>
           <ul v-else>
             <li v-for="step in report.replay.steps" :key="step.of">
-              Script {{ step.of }} · Exit status {{ step.exit_status }}
+              {{ step.lean ? 'Lean check' : 'Script' }} {{ step.of }} · Exit status {{ step.exit_status }}
               <pre v-if="step.stderr" aria-label="Standard error">{{ step.stderr }}</pre>
             </li>
           </ul>

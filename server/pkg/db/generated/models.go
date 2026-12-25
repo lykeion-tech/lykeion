@@ -99,6 +99,8 @@ type AgentRun struct {
 	FirstStartedAt            *time.Time      `json:"first_started_at"`
 	LegacyUnverifiedStarted   bool            `json:"legacy_unverified_started"`
 	RequiresOutputAttestation bool            `json:"requires_output_attestation"`
+	RequiresLeanCheck         bool            `json:"requires_lean_check"`
+	LeanOnly                  bool            `json:"lean_only"`
 }
 
 type AgentRunMachineAttempt struct {

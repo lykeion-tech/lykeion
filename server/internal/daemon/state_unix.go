@@ -42,6 +42,21 @@ func ownState(dir string) (*os.File, error) {
 	return f, nil
 }
 
+// lockDir holds the folder dir for this process, without following a link. The
+// kernel lets go after a crash; a folder someone holds is an error.
+func lockDir(dir string) (*os.File, error) {
+	fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), dir)
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 // linkCount is how many names the file has.
 func linkCount(info os.FileInfo) uint64 {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {

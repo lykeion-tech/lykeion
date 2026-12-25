@@ -238,3 +238,71 @@ it('streams large attachments directly through the browser download', async () =
   expect(clicked).toHaveBeenCalledOnce();
   t.dispose();
 });
+
+const accepted = 'c6f767de8d8698126664417d4ee957f4fb7284abb673d921be429ac243577762';
+const rejected = '3d0933db9aabab679384d52ee37d9d92c41a89e99e4f4a8e10d493646ac3aa19';
+const proof = { ...output, id: 'lean', key: 'o2', body: { name: 'outputs/a.lean', size_bytes: 4, sha256: 'bytes' } };
+const check = { key: 'x1', body: { tool: 'check_lean', script_sha256: 'bytes', exit_status: 0 } };
+const recheck = (exit_status: number, output_sha256: string) => ({
+  key: 'x2',
+  body: { steps: [{ of: 'x1', exit_status, output_sha256, lean: true }] },
+});
+const kind = (name: string) => [...keys.recordsAll('w', 'c'), 'kind', name];
+
+it('says what Lean confirmed about a file, in the list and its preview', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['data']), { status: 200 })));
+  const t = setup();
+  t.client.setQueryData(kind('run'), [check]);
+  t.client.setQueryData(kind('rerun'), []);
+  t.client.setQueryData(kind('output'), [output, proof]);
+  const button = (name: string) =>
+    all(t.root).find((n) => n.tag === 'button' && textOf(n).includes(name))!;
+  const seen = async (...texts: string[]) => {
+    await vi.waitFor(() => texts.forEach((text) => expect(textOf(t.root)).toContain(text)));
+    expect(textOf(t.root)).not.toContain('Proved');
+  };
+  await seen('Builds in Lean, not rechecked yet');
+  expect(textOf(button('a.lean'))).toContain('Builds in Lean');
+  expect(textOf(button('a.csv'))).not.toContain('Lean');
+
+  t.client.setQueryData(kind('rerun'), [recheck(0, accepted)]);
+  await seen('Lean checked this file', 'Nobody has approved what it states.');
+  expect(textOf(t.root)).not.toContain('not rechecked yet');
+
+  await (button('a.lean').props.onClick as () => Promise<void>)();
+  await nextTick();
+  expect(all(t.root).some((n) => n.tag === 'h2')).toBe(false);
+  await seen('Lean checked this file', 'Nobody has approved what it states.');
+
+  t.client.setQueryData(kind('rerun'), [recheck(0, accepted), recheck(1, rejected)]);
+  await seen("Lean's recheck rejected this file");
+  expect(textOf(t.root)).not.toContain('Lean checked this file');
+  t.dispose();
+});
+
+it('shows a Lean file without a label when its checks fail to load', async () => {
+  const fetch = vi.fn(async (url: string) =>
+    url.includes('kind=rerun')
+      ? new Response(JSON.stringify({ error: 'Records failed' }), { status: 500 })
+      : new Response(JSON.stringify([check]), { status: 200 }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const t = setup();
+  t.client.setQueryData(kind('output'), [proof]);
+  await vi.waitFor(() => expect(t.client.getQueryState(kind('rerun'))?.status).toBe('error'));
+  await vi.waitFor(() => expect(t.client.getQueryState(kind('run'))?.status).toBe('success'));
+  await nextTick();
+  expect(textOf(t.root)).toContain('a.lean');
+  expect(textOf(t.root)).not.toContain('Lean,');
+  expect(textOf(t.root)).not.toContain('Records failed');
+  t.dispose();
+});
+
+it('reads no checks for a study without Lean files', async () => {
+  const fetch = vi.fn(async () => new Response('[]', { status: 200 }));
+  vi.stubGlobal('fetch', fetch);
+  const t = setup();
+  await nextTick();
+  expect(fetch).not.toHaveBeenCalled();
+  t.dispose();
+});

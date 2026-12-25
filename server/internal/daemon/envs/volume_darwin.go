@@ -3,15 +3,18 @@ package envs
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // hdiutil makes and mounts disk images as the person, without administrator
 // rights. A UDIF image reserves its whole size when made; an ULFO image is
-// compressed and read-only by format.
+// compressed and read-only by format. A Lean image is left as it was made.
 type hdiutil struct{}
 
 func platformVolume() (volume, error) {
@@ -44,7 +47,20 @@ func (hdiutil) detach(ctx context.Context, dir string) error {
 	return hdiutilRun(ctx, "detach", "-quiet", dir)
 }
 
-func (hdiutil) seal(ctx context.Context, building, sealed string) error {
+func (hdiutil) seal(ctx context.Context, building, sealed string, uncompressed bool) error {
+	if uncompressed {
+		if err := os.Rename(building, sealed); err != nil {
+			return err
+		}
+		// The image already has its sealed name, so a cancelled install
+		// still shrinks it. Resizing only gives back unused space.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		defer cancel()
+		if err := hdiutilRun(ctx, "resize", "-size", "min", sealed); err != nil {
+			slog.Warn("shrink the sealed image", "image", sealed, "err", err)
+		}
+		return nil
+	}
 	return hdiutilRun(ctx, "convert", "-quiet", building, "-format", "ULFO", "-o", sealed)
 }
 

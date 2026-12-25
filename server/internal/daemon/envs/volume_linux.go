@@ -57,7 +57,9 @@ func (v fuse2fs) create(ctx context.Context, image string, size int64) error {
 }
 
 func (v fuse2fs) attach(ctx context.Context, image, dir string, readOnly bool) error {
-	opts := "rw"
+	// fakeroot skips fuse2fs's own permission checks: Git makes read-only
+	// pack files, which fuse2fs otherwise refuses to create.
+	opts := "rw,fakeroot"
 	if readOnly {
 		opts = "ro"
 	}
@@ -69,7 +71,7 @@ func (v fuse2fs) detach(ctx context.Context, dir string) error {
 }
 
 // seal keeps the ext4 image; it is only ever mounted read-only afterwards.
-func (fuse2fs) seal(_ context.Context, building, sealed string) error {
+func (fuse2fs) seal(_ context.Context, building, sealed string, _ bool) error {
 	return os.Rename(building, sealed)
 }
 

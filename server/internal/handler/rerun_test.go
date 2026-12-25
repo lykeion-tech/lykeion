@@ -15,6 +15,7 @@ import (
 
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
+	"lykeion/server/pkg/agent"
 )
 
 type rerunLab struct {
@@ -68,11 +69,16 @@ func (l *rerunLab) script(t *testing.T, key, path string, exit int, packages str
 // enqueue moves the study to Validation and queues its rerun job.
 func (l *rerunLab) enqueue(t *testing.T) {
 	t.Helper()
+	l.enqueueNeeding(t, false, false, false)
+}
+
+func (l *rerunLab) enqueueNeeding(t *testing.T, outputAttestation, leanCheck, leanOnly bool) {
+	t.Helper()
 	if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE card SET board_column = 'validation', round = 1 WHERE id = $1", l.card); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.H.Store.InWorkspace(t.Context(), uuid.MustParse(l.ws), l.owner, func(tx *store.Tx) error {
-		_, err := l.s.H.AgentRuns.EnqueueRerun(t.Context(), tx, l.owner, l.card, 1, false)
+		_, err := l.s.H.AgentRuns.EnqueueRerun(t.Context(), tx, l.owner, l.card, 1, outputAttestation, leanCheck, leanOnly)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -496,5 +502,93 @@ func TestARerunsFilesAreNotTheStudysFiles(t *testing.T) {
 	}
 	if n := l.s.count(t, "SELECT count(*) FROM record WHERE card_id = $1 AND kind = 'rerun_output' AND key = 'o1'", l.card); n != 1 {
 		t.Fatalf("the rerun's file was not kept as its own: %d", n)
+	}
+}
+
+func TestAnOldDaemonNeverClaimsALeanRecheck(t *testing.T) {
+	for _, attested := range []bool{false, true} {
+		t.Run(fmt.Sprintf("output attestation %v", attested), func(t *testing.T) {
+			l := newRerunLab(t)
+			// A rerun runs no agent CLI, so the study's CLIs never explain its wait.
+			l.s.mustUpdate(t, "UPDATE card SET study_cli = 'claude', auditor_cli = 'codex' WHERE id = $1", l.card)
+			l.enqueueNeeding(t, attested, true, false)
+			// Run history lists a round once an agent has worked on it.
+			l.s.mustUpdate(t, `INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, status, completed_at)
+				VALUES ($1, $2, $3, 'validation', 1, 'agent', 'claude', 'validate', 'completed', now())`, l.ws, l.card, l.owner)
+			waits := func(want string) {
+				t.Helper()
+				for _, path := range []string{"/api/cards", "/api/cards/" + l.card.String() + "/runs"} {
+					var got []struct{ Status, Waiting string }
+					c := l.s.call(t, "GET", path, l.jwt, l.ws, nil, &got)
+					got = slices.DeleteFunc(got, func(r struct{ Status, Waiting string }) bool { return r.Status == "completed" })
+					if c != 200 || len(got) != 1 || got[0].Waiting != want {
+						t.Fatalf("%s: %d %+v, want waiting %q", path, c, got, want)
+					}
+				}
+				var round struct{ Status, Progress string }
+				if c := l.s.call(t, "GET", "/api/study-runs/"+l.card.String()+"/validation/1", l.jwt, l.ws, nil, &round); c != 200 || round.Status != "queued" || round.Progress != want {
+					t.Fatalf("run history: %d %+v, want progress %q", c, round, want)
+				}
+			}
+			type claimed struct {
+				LeanCheck string `json:"lean_check"`
+				AgentRun  struct {
+					Kind    string
+					Attempt int32
+				} `json:"agent_run"`
+			}
+			claim := func(query string) (got []claimed) {
+				t.Helper()
+				ref := map[string]any{"workspace_id": l.ws, "runtime_id": l.rts}
+				if c := l.s.call(t, "POST", "/api/daemon/agent-runs/claim?output_attestation="+agent.OutputAttestationProtocol+query, l.personal, "",
+					map[string]any{"runtimes": []any{ref}, "slots": 1}, &got); c != 200 {
+					t.Fatalf("claim%s: %d", query, c)
+				}
+				return got
+			}
+			const update = "Waiting for a machine that can check Lean files. Update Lykeion on this machine."
+			waits(update)
+			for _, query := range []string{"", "&lean_check=", "&lean_check=lean-check-v0"} {
+				if got := claim(query); len(got) != 0 {
+					t.Fatalf("claimed with %q: %+v", query, got)
+				}
+			}
+			waits(update)
+			l.s.mustUpdate(t, "UPDATE agent_run SET queue_reason = 'runtime_offline' WHERE card_id = $1", l.card)
+			waits("Waiting for a machine: reconnect the daemon.")
+			got := claim("&lean_check=lean-check-v1")
+			if len(got) != 1 || got[0].AgentRun.Kind != "rerun" || got[0].AgentRun.Attempt != 1 || got[0].LeanCheck != agent.LeanCheckProtocol {
+				t.Fatalf("a capable daemon's claim: %+v", got)
+			}
+		})
+	}
+}
+
+func TestAStudyWithoutHypothesesReplaysOnlyItsLeanChecks(t *testing.T) {
+	l := newRerunLab(t)
+	const pair, proof = "{\"lean\": \"v4.35.0\"}\n\n", "theorem t : 1 < 2 := by decide\n"
+	l.script(t, "x1", "fit.py", 0, "")
+	l.record(t, "experimentation", "value", "r1", map[string]any{"name": "auc", "value": "0.873", "file": "fit.py", "cites": []string{"run:x1"}}, nil)
+	sum := hexSHA(pair)
+	if err := l.s.H.Blobs.Put(t.Context(), l.ws+"/"+l.card.String()+"/"+sum, strings.NewReader(pair), int64(len(pair))); err != nil {
+		t.Fatal(err)
+	}
+	l.record(t, "experimentation", "run", "x2", map[string]any{"tool": "check_lean", "language": "lean", "path": "outputs/Proof.lean", "script": proof,
+		"exit_status": 0, "output": "Lean check: accepted\n", "packages_sha256": sum}, nil)
+	l.record(t, "experimentation", "observation", "r2", map[string]any{"refs": []string{"run:x2"}}, nil)
+	l.enqueueNeeding(t, false, false, true)
+	cl := l.claim(t)
+	if len(cl.Rerun.Steps) != 1 {
+		t.Fatalf("steps %+v", cl.Rerun.Steps)
+	}
+	if s := cl.Rerun.Steps[0]; s.Key != "x2" || s.Language != "lean" || s.Path != "outputs/Proof.lean" || s.Script != proof || s.Packages != pair {
+		t.Fatalf("step %+v", s)
+	}
+	if c := l.result(t, cl, map[string]any{"steps": []any{map[string]any{"key": "x2", "exit_status": 0, "output": "Lean check: accepted\n"}}, "outputs": []any{}}); c != 204 && c != 200 {
+		t.Fatalf("result %d", c)
+	}
+	// The script was not replayed, so its value is not called irreproducible.
+	if rs := l.rerunRecords(t); len(rs) != 1 || len(rs[0].Steps) != 1 || rs[0].Steps[0].Of != "x2" || len(rs[0].Reproduced) != 0 {
+		t.Fatalf("records %+v", rs)
 	}
 }

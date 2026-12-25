@@ -11,6 +11,7 @@ const languages = {
   json: () => import('shiki/langs/json.mjs'),
   sql: () => import('shiki/langs/sql.mjs'),
   julia: () => import('shiki/langs/julia.mjs'),
+  lean: () => import('shiki/langs/lean4.mjs'),
 };
 const loaded = new Map<string, Promise<void>>();
 export async function highlightToolCode(code: string, language: string) {
@@ -25,6 +26,7 @@ export async function highlightToolCode(code: string, language: string) {
         js: 'javascript',
         ts: 'typescript',
         md: 'markdown',
+        lean4: 'lean',
       } as Record<string, string>
     )[name] ?? name;
   const grammar = languages[lang as keyof typeof languages];

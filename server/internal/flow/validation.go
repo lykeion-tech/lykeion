@@ -229,13 +229,15 @@ type validating struct {
 	values      []db.Record                  // Experimentation's newest round's values
 	outputs     []db.Record                  // and the files it saved
 	statuses    []review.StatusResult        // the code's, one per hypothesis
+	lean        leanRecheck                  // the cited Lean checks the rerun did not accept
 	objections  []db.Record                  // the objector's, not yet judged
 	sameFamily  bool
 	objector    review.ObjectorRun
 }
 
 // reviewValidation reviews the study's Validation round. A study with no
-// recorded runs has its claims reviewed as the other columns' items are.
+// recorded runs has its claims reviewed as the other columns' items are, once
+// a rerun has accepted the Lean checks it cites, if any.
 // Otherwise its hypotheses get statuses from code once the rerun has
 // reported, the blind objector looks for errors in them, Jev judges each
 // objection, and upheld ones lower the statuses. The study then ends, goes
@@ -243,7 +245,7 @@ type validating struct {
 // transaction open; when it cannot answer the study stays where it is.
 func (e *Engine) reviewValidation(ctx context.Context, ws uuid.UUID, in scoring) error {
 	var v validating
-	claims, judge := false, false
+	claims, judge, moved := false, false, false
 	err := e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
 		c, err := lockCard(ctx, tx, in.card.ID)
 		if err != nil || c.ID == uuid.Nil {
@@ -262,14 +264,41 @@ func (e *Engine) reviewValidation(ctx context.Context, ws uuid.UUID, in scoring)
 		if err != nil {
 			return err
 		}
-		if handin.ModeOf(study) != modeRuns {
-			claims = true
-			return nil
-		}
 		// Every wait lets go of the lease: the run waited on kicks the next
 		// pass when it settles.
 		wait := func() error {
 			return tx.Q.SetGatingLease(ctx, db.SetGatingLeaseParams{ID: c.ID, WorkspaceID: tx.WS})
+		}
+		if handin.ModeOf(study) != modeRuns {
+			if waits, err := awaitsRerun(ctx, tx, c.ID); err != nil || !waits {
+				claims = err == nil
+				return err
+			}
+			if err := e.startRerun(ctx, tx, c); err != nil {
+				return err
+			}
+			rerun, err := roundReplay(ctx, tx, c)
+			if err != nil {
+				return err
+			}
+			if rerun == nil {
+				return wait()
+			}
+			st, err := standingReplay(ctx, tx, c.ID)
+			if err != nil {
+				return err
+			}
+			lean := recheckedLean(st, *rerun)
+			if !lean.failed() {
+				claims = true
+				return nil
+			}
+			if err := wait(); err != nil {
+				return err
+			}
+			decision, err := e.settleValidation(ctx, tx, c, review.Result{Column: c.BoardColumn, Attempt: in.attempt, Items: []review.Item{}}, nil, lean)
+			moved = decision == decideRouteBack
+			return err
 		}
 		if err := e.startRerun(ctx, tx, c); err != nil {
 			return err
@@ -324,6 +353,9 @@ func (e *Engine) reviewValidation(ctx context.Context, ws uuid.UUID, in scoring)
 		return err
 	case claims:
 		return e.reviewColumn(ctx, ws, in)
+	case moved:
+		e.Kick(ws, in.card.ID)
+		return nil
 	case !judge:
 		return nil
 	}
@@ -341,7 +373,7 @@ func (e *Engine) reviewValidation(ctx context.Context, ws uuid.UUID, in scoring)
 		judged, jerr = e.judgeObjections(ctx, ws, in, checked, texts)
 	}
 	markReviewFailed(ctx, jerr)
-	moved, err := e.applyValidation(ctx, ws, in, v, judged, jerr)
+	moved, err = e.applyValidation(ctx, ws, in, v, judged, jerr)
 	if err != nil {
 		return err
 	}
@@ -421,6 +453,7 @@ func (v *validating) read(ctx context.Context, tx *store.Tx, c db.Card, study []
 		return nil, written, err
 	}
 	v.values = st.Values
+	v.lean = recheckedLean(st, *rerun)
 	for _, r := range st.Records {
 		if r.Kind == "output" {
 			v.outputs = append(v.outputs, r)
@@ -477,7 +510,7 @@ func nonNil(s []string) []string {
 // objector was shown under each target: a hypothesis's block in its brief, a
 // value as recorded, or a saved file's text.
 func hasInvalidReplay(v validating) bool {
-	return slices.ContainsFunc(v.statuses, func(s review.StatusResult) bool { return s.Status == review.Invalid })
+	return v.lean.failed() || slices.ContainsFunc(v.statuses, func(s review.StatusResult) bool { return s.Status == review.Invalid })
 }
 
 func (e *Engine) checkObjections(ctx context.Context, in scoring, v validating) ([]review.Objection, map[string]string, error) {
@@ -698,29 +731,9 @@ func (e *Engine) applyValidation(ctx context.Context, ws uuid.UUID, in scoring, 
 				invalid = append(invalid, review.LabelOf(h)+": "+strings.Join(s.Reasons, "; "))
 			}
 		}
-		recs, err := tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: tx.WS, CardID: c.ID, BoardColumn: c.BoardColumn})
-		if err != nil {
+		if res.Decision, err = e.settleValidation(ctx, tx, c, res, invalid, v.lean); err != nil || res.Decision != review.DecidePass {
+			moved = res.Decision == decideRouteBack
 			return err
-		}
-		switch {
-		case len(invalid) == 0:
-		case !slices.ContainsFunc(recs, func(r db.Record) bool { return r.Kind == "route_back" }):
-			res.Decision = decideRouteBack
-		default:
-			res.Decision = review.DecideAsk
-		}
-		if err := writeServer(ctx, tx, c, "review", res); err != nil {
-			return err
-		}
-		if err := writeServer(ctx, tx, c, "outcome", map[string]any{"verdict": res.Decision, "attempt": in.attempt}); err != nil {
-			return err
-		}
-		switch res.Decision {
-		case decideRouteBack:
-			moved = true
-			return e.routeBack(ctx, tx, c, board.Experimentation, "Validation sent this back: "+strings.Join(invalid, "; "), invalid)
-		case review.DecideAsk:
-			return e.holdInvalid(ctx, tx, c, invalid)
 		}
 		if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: "done",
 			Round: c.Round, Redos: c.Redos}); err != nil {
@@ -738,11 +751,68 @@ func (e *Engine) applyValidation(ctx context.Context, ws uuid.UUID, in scoring, 
 	return moved, err
 }
 
+// settleValidation writes a Validation round's review and outcome and returns
+// its decision. Invalid results and rejected Lean checks send the study back
+// to Experimentation once, then ask its owner. A Lean check no machine could
+// repeat asks the owner at once: the file may not be at fault.
+func (e *Engine) settleValidation(ctx context.Context, tx *store.Tx, c db.Card, res review.Result, invalid []string, lean leanRecheck) (string, error) {
+	recs, err := tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: tx.WS, CardID: c.ID, BoardColumn: c.BoardColumn})
+	if err != nil {
+		return "", err
+	}
+	res.Items = append(append(res.Items, lean.rejected...), lean.unchecked...)
+	for _, it := range lean.rejected {
+		invalid = append(invalid, it.Label)
+	}
+	unfinished := len(lean.rejected) == 0 && len(lean.unchecked) > 0
+	res.Decision = review.DecidePass
+	switch {
+	case unfinished:
+		res.Decision = review.DecideAsk
+		for _, it := range lean.unchecked {
+			invalid = append(invalid, it.Label)
+		}
+	case len(invalid) == 0:
+	case !slices.ContainsFunc(recs, func(r db.Record) bool { return r.Kind == "route_back" && !records.Body[routeBackBody](r).Owner }):
+		res.Decision = decideRouteBack
+	default:
+		res.Decision = review.DecideAsk
+	}
+	if err := writeServer(ctx, tx, c, "review", res); err != nil {
+		return "", err
+	}
+	if err := writeServer(ctx, tx, c, "outcome", map[string]any{"verdict": res.Decision, "attempt": res.Attempt}); err != nil {
+		return "", err
+	}
+	switch {
+	case unfinished:
+		err = e.holdValidation(ctx, tx, c, "could_not_do", validationUnfinishedText(c.Number, invalid), true)
+	case res.Decision == decideRouteBack:
+		err = e.routeBack(ctx, tx, c, board.Experimentation, "Validation sent this back: "+strings.Join(invalid, "; "), invalid)
+	case res.Decision == review.DecideAsk:
+		text := validationInvalidText
+		if len(lean.rejected) > 0 {
+			text = leanRejectedText
+		}
+		err = e.holdValidation(ctx, tx, c, "validation_invalid", text(c.Number, invalid), len(lean.rejected) > 0)
+	}
+	return res.Decision, err
+}
+
+// routeBackBody is a `route_back` record: where a study was sent back from and
+// to, and why. Owner says its owner's redo did it, not Validation itself.
+type routeBackBody struct {
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Reasons []string `json:"reasons"`
+	Owner   bool     `json:"owner,omitempty"`
+}
+
 // routeBack sends the study from its current column back to column, as a
 // fresh round with no redo spent and note for its first run, and records
 // that it did and why, one reason a line.
 func (e *Engine) routeBack(ctx context.Context, tx *store.Tx, c db.Card, column, note string, reasons []string) error {
-	if err := writeServer(ctx, tx, c, "route_back", map[string]any{"from": c.BoardColumn, "to": column, "reasons": reasons}); err != nil {
+	if err := writeServer(ctx, tx, c, "route_back", routeBackBody{From: c.BoardColumn, To: column, Reasons: reasons}); err != nil {
 		return err
 	}
 	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: column, State: board.Working,
@@ -752,21 +822,38 @@ func (e *Engine) routeBack(ctx context.Context, tx *store.Tx, c db.Card, column,
 	return tx.Emit(ctx, "card.steered", &c.ID, store.System, map[string]any{"column": column, "state": board.Working, "verdict": decideRouteBack})
 }
 
-// holdInvalid holds a study whose Validation found invalid statuses after
-// it had already been routed back once, and asks its owner; the owner's
-// redo restarts Validation.
-func (e *Engine) holdInvalid(ctx context.Context, tx *store.Tx, c db.Card, invalid []string) error {
+// holdValidation holds a study whose Validation found invalid results after
+// it had already been routed back once, or could not finish, and asks its
+// owner. The owner's redo restarts Validation or, when a Lean check failed
+// its recheck, Experimentation.
+func (e *Engine) holdValidation(ctx context.Context, tx *store.Tx, c db.Card, cause, text string, lean bool) error {
 	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: "blocked",
 		Round: c.Round, Redos: c.Redos, HandoffNote: c.HandoffNote}); err != nil {
 		return err
 	}
-	if err := holdForDecision(ctx, tx, c, "needs_decision", "validation_invalid", validationInvalidText(c.Number, invalid), e.now()); err != nil {
+	hold := func() error { return holdForDecision(ctx, tx, c, "needs_decision", cause, text, e.now()) }
+	if lean {
+		hold = func() error { return service.HoldForLean(ctx, tx, c, cause, text, e.now()) }
+	}
+	if err := hold(); err != nil {
 		return err
 	}
 	if err := tx.Emit(ctx, "inbox.created", &c.ID, store.System, map[string]any{"card_id": c.ID}); err != nil {
 		return err
 	}
 	return tx.Emit(ctx, "card.steered", &c.ID, store.System, map[string]any{"column": c.BoardColumn, "state": "blocked", "verdict": review.DecideAsk})
+}
+
+func validationUnfinishedText(number int32, reasons []string) string {
+	return fmt.Sprintf("Study #%d's Validation could not finish: %s. "+leanRedoText, number, strings.Join(reasons, "; "))
+}
+
+// leanRedoText is what the owner can do about a Lean file that failed its
+// recheck, which Validation can't change.
+const leanRedoText = "Redo with guidance runs Experimentation again, where the Lean file can be changed. You can also close the study."
+
+func leanRejectedText(number int32, reasons []string) string {
+	return fmt.Sprintf("Study #%d's Validation still finds problems after sending it back to Experimentation once: %s. "+leanRedoText, number, strings.Join(reasons, "; "))
 }
 
 func validationInvalidText(number int32, invalid []string) string {

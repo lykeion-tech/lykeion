@@ -6,11 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"lykeion/server/internal/board"
 	"lykeion/server/internal/flow"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/records"
@@ -25,7 +28,61 @@ const (
 	// maxStudyPackages bounds the study's own part of the package list a
 	// record keeps inline.
 	maxStudyPackages = 64 << 10
+	// maxLeanDeclarations is the most one Lean check may list.
+	maxLeanDeclarations = 1000
 )
+
+var mathlibCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// checkLeanRun is what's wrong with a posted Lean check, empty when nothing
+// is. The daemon reports the verdict, so an accepted check must agree with
+// the declarations it lists.
+func checkLeanRun(column, path, output string, exit int, version, commit string, decls []records.LeanDeclaration) string {
+	if column != board.Experimentation {
+		return "check_lean records only in Experimentation"
+	}
+	if !filepath.IsLocal(path) || strings.ContainsRune(path, 0) || filepath.Ext(path) != ".lean" {
+		return "path must be a .lean file inside the working folder"
+	}
+	if !records.LeanChecks(version) {
+		return "lean_version must be leanprover/lean4:v4.35.0 or later"
+	}
+	if !mathlibCommit.MatchString(commit) {
+		return "mathlib_commit must be a full commit"
+	}
+	if len(decls) > maxLeanDeclarations {
+		return "over 1,000 declarations"
+	}
+	if records.LeanDeclarationsSize(decls) > records.MaxLeanDeclarationsSize {
+		return "the declarations are over 1 MiB"
+	}
+	for _, d := range decls {
+		if d.Name == "" || d.Axioms == nil {
+			return "each declaration needs a name and a list of axioms"
+		}
+	}
+	switch exit {
+	case 0:
+		if output != records.LeanAccepted+"\n" {
+			return "output does not match exit_status"
+		}
+		if len(decls) == 0 {
+			return "an accepted check lists its declarations"
+		}
+		for _, d := range decls {
+			if d.Sorry || !records.LeanAxiomsPermitted(d.Axioms) {
+				return "an accepted check cannot rest on sorry or on another axiom"
+			}
+		}
+	case 1:
+		if output != records.LeanRejected+"\n" {
+			return "output does not match exit_status"
+		}
+	default:
+		return "exit_status must be 0 or 1 for check_lean"
+	}
+	return ""
+}
 
 func hexSHA(s string) string {
 	sum := sha256.Sum256([]byte(s))
@@ -43,10 +100,10 @@ func studyPackages(packages, language string) string {
 	return kept
 }
 
-// postRun records code the daemon's door ran on the run's behalf, a cell or a
-// script, as the study's next run record. The whole output, when the body
-// keeps only part of it, and the package list go to blobs first; only the
-// blob.created events committed with the record make them readable.
+// postRun records code the daemon's door ran on the run's behalf, a cell, a
+// script or a Lean check, as the study's next run record. The whole output,
+// when the body keeps only part of it, and the package list go to blobs first;
+// only the blob.created events committed with the record make them readable.
 func (h *H) postRun(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Tool         string            `json:"tool"`
@@ -59,6 +116,10 @@ func (h *H) postRun(w http.ResponseWriter, r *http.Request) {
 		ExitStatus   *int              `json:"exit_status"`
 		Packages     string            `json:"packages"`
 		OutputHashes map[string]string `json:"output_hashes"`
+		// What a Lean check adds.
+		LeanVersion   string                    `json:"lean_version"`
+		MathlibCommit string                    `json:"mathlib_commit"`
+		Declarations  []records.LeanDeclaration `json:"declarations"`
 		// Older daemons still send these; they are read and dropped.
 		Results      json.RawMessage `json:"results"`
 		ResultsError string          `json:"results_error"`
@@ -67,14 +128,18 @@ func (h *H) postRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid run: "+err.Error())
 		return
 	}
-	if in.Tool != "run_code" && in.Tool != "run_script" {
-		writeErr(w, 400, "tool must be run_code or run_script")
+	if in.Tool != "run_code" && in.Tool != "run_script" && in.Tool != "check_lean" {
+		writeErr(w, 400, "tool must be run_code, run_script or check_lean")
 		return
 	}
 	switch in.Language {
-	case "python", "r", "julia":
+	case "python", "r", "julia", "lean":
+		if (in.Language == "lean") != (in.Tool == "check_lean") {
+			writeErr(w, 400, "check_lean, and no other tool, takes the language lean")
+			return
+		}
 	default:
-		writeErr(w, 400, "language must be python, r or julia")
+		writeErr(w, 400, "language must be python, r, julia or lean")
 		return
 	}
 	if len(in.Script) > maxScript {
@@ -110,6 +175,12 @@ func (h *H) postRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	role := middleware.RoleFrom(r.Context())
+	if in.Tool == "check_lean" {
+		if wrong := checkLeanRun(role.Column, in.Path, in.Output, *in.ExitStatus, in.LeanVersion, in.MathlibCommit, in.Declarations); wrong != "" {
+			writeErr(w, 400, wrong)
+			return
+		}
+	}
 	if role.CardID == uuid.Nil {
 		// a run with no card keeps no run record
 		if err := h.roleTx(r, func(*store.Tx, middleware.Role) error { return nil }); err != nil {
@@ -133,6 +204,12 @@ func (h *H) postRun(w http.ResponseWriter, r *http.Request) {
 		body["path"], body["script"], body["script_sha256"] = in.Path, in.Script, hexSHA(in.Script)
 		if in.OutputHashes != nil {
 			body["output_hashes"] = in.OutputHashes
+		}
+		if in.Tool == "check_lean" {
+			if in.Declarations == nil {
+				in.Declarations = []records.LeanDeclaration{}
+			}
+			body["lean_version"], body["mathlib_commit"], body["declarations"] = in.LeanVersion, in.MathlibCommit, in.Declarations
 		}
 	}
 	// the whole texts a body keeps only part of, and the package list, by sha256

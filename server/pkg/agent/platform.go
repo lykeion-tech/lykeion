@@ -11,6 +11,9 @@ const GuestIsolationProtocol = "linux-v1"
 // OutputAttestationProtocol advertises script output receipts and scoped replay.
 const OutputAttestationProtocol = "json-output-v1"
 
+// LeanCheckProtocol advertises check_lean and its recheck in a rerun.
+const LeanCheckProtocol = "lean-check-v1"
+
 // Platform is what a daemon reports about the machine its runtimes run on,
 // for people reading a run. An empty field was not detected; none is guessed.
 type Platform struct {

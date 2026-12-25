@@ -101,6 +101,7 @@ export function toolStepTitle(tool: string, input: Record<string, unknown>): str
       ? `Run ${languages[lang]} notebook cell`
       : 'Run a notebook cell';
   }
+  if (name === 'check_lean') return 'Check a Lean file';
   const command = text(input.command) || text(input.CommandLine) || text(input.cmd);
   if (command || /^(bash|shell|run_command|exec_command|command_execution)$/i.test(name))
     return shellTitle(command);

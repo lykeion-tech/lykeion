@@ -62,6 +62,12 @@ func readMathlibDependencies(dir, rev string) ([]mathlibPackage, error) {
 	return manifest.Packages, nil
 }
 
+// releasedCommit is the git command that names one ref holding commit: Mathlib's
+// main branch or a tag. It prints nothing for any other commit.
+func releasedCommit(commit string) []string {
+	return []string{"for-each-ref", "--count=1", "--contains=" + commit, "refs/remotes/origin/master", "refs/tags"}
+}
+
 func (b *Bases) buildLean(ctx context.Context, dir, toolchain, revision string) error {
 	plat, err := platform()
 	if err != nil {
@@ -125,6 +131,16 @@ func (b *Bases) buildLean(ctx context.Context, dir, toolchain, revision string) 
 	if !gitCommitPattern.MatchString(strings.TrimSpace(string(mainCommit))) {
 		return errors.New("Mathlib checkout has no full commit")
 	}
+	// The clone fetches a commit it lacks, and GitHub also serves those that
+	// exist only in someone's pull request. Lake runs the checkout's own code,
+	// so nothing runs before this.
+	holds, err := git(mathlib, releasedCommit(strings.TrimSpace(string(mainCommit)))...)
+	if err != nil {
+		return err
+	}
+	if len(holds) == 0 {
+		return fmt.Errorf("Mathlib %s isn't part of Mathlib's released history. Use a Mathlib version tag, or a commit of its main branch", revision)
+	}
 	packages, err := readMathlibDependencies(mathlib, revision)
 	if err != nil {
 		return err
@@ -140,7 +156,16 @@ func (b *Bases) buildLean(ctx context.Context, dir, toolchain, revision string) 
 			}
 		}
 	}
-	if _, err := b.Run(ctx, env, mathlib, filepath.Join(elanHome, "bin", "lake"), "exe", "cache", "get"); err != nil {
+	lake := filepath.Join(elanHome, "bin", "lake")
+	if _, err := b.Run(ctx, env, mathlib, lake, "exe", "cache", "get"); err != nil {
+		return err
+	}
+	// The download leaves out a few hash files that a study's Lake would try
+	// to write into the sealed pair.
+	if _, err := b.Run(ctx, env, mathlib, lake, "build", "Mathlib"); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "cache")); err != nil {
 		return err
 	}
 	for _, p := range append(packages, mathlibPackage{Name: "", Rev: strings.TrimSpace(string(mainCommit))}) {

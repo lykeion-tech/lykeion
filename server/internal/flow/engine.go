@@ -227,11 +227,11 @@ func (e *Engine) Start(ctx context.Context, tx *store.Tx, c db.Card) error {
 		return err
 	}
 	if c.BoardColumn == board.Validation {
-		mode, err := validationMode(ctx, tx, c.ID)
+		waits, err := awaitsRerun(ctx, tx, c.ID)
 		if err != nil {
 			return err
 		}
-		if mode == modeRuns {
+		if waits {
 			if err := e.startRerun(ctx, tx, c); err != nil {
 				return err
 			}

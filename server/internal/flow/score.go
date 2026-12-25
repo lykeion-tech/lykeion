@@ -878,22 +878,32 @@ func bookkeeping(kind string) bool {
 // because its lead could not do the column, or parked. The guidance becomes
 // the leader's (or agent's) note, and the redo count stays. The study's
 // stops are answered with the redo, and runs its machines kept failing in
-// the old round are cancelled with the item that asked about them. It says
-// false for a study that is not blocked.
+// the old round are cancelled with the item that asked about them. A study
+// held because a Lean file failed its recheck goes back to Experimentation
+// instead, as Validation itself would send it: Validation can't change the
+// file. It says false for a study that is not blocked.
 func (e *Engine) Redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.UUID, comment string) (bool, error) {
 	if !board.Redoable(c) {
 		return false, nil
 	}
 	note := "The researcher asked for this column to be redone:\n" + comment
-	still, err := stillFailing(ctx, tx, c)
+	still, lean, err := stillFailing(ctx, tx, c)
 	if err != nil {
 		return false, err
+	}
+	next := db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: board.Working, Round: c.Round + 1, Redos: c.Redos}
+	if len(lean) > 0 {
+		next.BoardColumn, next.Redos = board.Experimentation, 0
+		note = "The researcher sent this study back from Validation to Experimentation:\n" + comment
+		if err := writeServer(ctx, tx, c, "route_back", routeBackBody{From: c.BoardColumn, To: next.BoardColumn, Reasons: lean, Owner: true}); err != nil {
+			return false, err
+		}
 	}
 	if still != "" {
 		note += "\n\n" + still
 	}
-	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: board.Working,
-		Round: c.Round + 1, Redos: c.Redos, HandoffNote: note}); err != nil {
+	next.HandoffNote = note
+	if err := tx.Q.SaveCardFlow(ctx, next); err != nil {
 		return false, err
 	}
 	ids, err := tx.Q.RedoCardStops(ctx, db.RedoCardStopsParams{WorkspaceID: tx.WS, CardID: c.ID, Guidance: comment, DecidedBy: author})
@@ -916,21 +926,22 @@ func (e *Engine) Redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.
 	if err := e.cancelInTx(ctx, tx, held); err != nil {
 		return false, err
 	}
-	return true, tx.Emit(ctx, "card.steered", &c.ID, store.User(author), map[string]any{"column": c.BoardColumn, "state": board.Working})
+	return true, tx.Emit(ctx, "card.steered", &c.ID, store.User(author), map[string]any{"column": next.BoardColumn, "state": board.Working})
 }
 
 // stillFailing is what the review that held the study's round sent back,
 // for the run its owner's comment restarts: the failed items and missed
 // papers it may answer in its replies, or the hypotheses Validation found
-// invalid. Empty when the round has no review, or nothing in it failed.
-func stillFailing(ctx context.Context, tx *store.Tx, c db.Card) (string, error) {
+// invalid and the Lean checks that failed their recheck, which it also gives
+// one by one. Empty when the round has no review, or nothing in it failed.
+func stillFailing(ctx context.Context, tx *store.Tx, c db.Card) (string, []string, error) {
 	recs, err := tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: tx.WS, CardID: c.ID, BoardColumn: c.BoardColumn})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	res, err := lastReview(recs, c.Round+1)
 	if err != nil || res.Column == "" || review.AllWithdrawn(res) {
-		return "", err
+		return "", nil, err
 	}
 	var invalid []string
 	for _, r := range recs {
@@ -941,13 +952,33 @@ func stillFailing(ctx context.Context, tx *store.Tx, c db.Card) (string, error) 
 			invalid = append(invalid, oneLine(s.Hypothesis)+": "+strings.Join(s.Reasons, "; "))
 		}
 	}
+	// Validation reviews an observation only when it is a failed Lean check.
+	var lean, parts []string
+	unchecked := false
+	for _, it := range res.Items {
+		if c.BoardColumn == board.Validation && it.Kind == review.KindObservation {
+			lean = append(lean, it.Label)
+			unchecked = unchecked || it.Status == review.Inconclusive
+		}
+	}
 	if len(invalid) > 0 {
-		return "Validation found these hypotheses invalid:\n- " + strings.Join(invalid, "\n- "), nil
+		parts = append(parts, "Validation found these hypotheses invalid:\n- "+strings.Join(invalid, "\n- "))
+	}
+	if len(lean) > 0 {
+		parts = append(parts, "Validation could not accept these Lean files:\n- "+strings.Join(lean, "\n- "))
+	}
+	if unchecked {
+		parts = append(parts, "A Lean file that could not be rechecked may be too much for the machine or for Lean's checker, not wrong. "+
+			"Split it into smaller files, import only the Mathlib modules it uses, and avoid macros and derived instances. Then check it again.")
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, "\n\n"), lean, nil
 	}
 	if d := review.Decide(res, 0); d != review.DecideRedo {
-		return "", nil
+		return "", nil, nil
 	}
-	return redoNote(ctx, tx, c, res)
+	note, err := redoNote(ctx, tx, c, res)
+	return note, nil, err
 }
 
 func latestAuditor(runs []db.AgentRun) int {

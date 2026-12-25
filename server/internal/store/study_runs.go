@@ -135,7 +135,14 @@ type StudyParticipant struct {
 func (t *Tx) StudyParticipantsForGroup(ctx context.Context, g RunGroup) ([]StudyParticipant, error) {
 	rows, err := t.raw.Query(ctx, `SELECT r.id,r.role,r.kind,coalesce(w.agent_name,''),coalesce(w.agent_id,r.agent_id),w.team_id,w.team_name,r.status,r.first_started_at,r.completed_at,h.body->'hand_in',
  coalesce(nullif(r.cancel_reason,''),nullif(r.failure_reason,''),''),attempts.items,
- CASE WHEN r.status='queued' THEN coalesce(agent_run_waiting(r.workspace_id,r.id), CASE WHEN r.queue_reason='runtime_offline' THEN 'Waiting for a machine to come online.' END,'') ELSE '' END
+ CASE WHEN r.status='queued' THEN coalesce(
+ -- As CardAgentRuns: a rerun that needs a daemon protocol runs no CLI to wait for.
+ CASE WHEN r.kind<>'rerun' OR NOT (r.requires_output_attestation OR r.requires_lean_check) THEN agent_run_waiting(r.workspace_id,r.id) END,
+ CASE WHEN r.requires_output_attestation OR r.requires_lean_check THEN
+ CASE WHEN r.queue_reason='runtime_offline' THEN 'Waiting for a machine: reconnect the daemon.'
+ WHEN r.requires_lean_check THEN 'Waiting for a machine that can check Lean files. Update Lykeion on this machine.'
+ ELSE 'Waiting for a daemon with output attestation. Upgrade if the daemon does not support frozen comparisons.' END END,
+ CASE WHEN r.queue_reason='runtime_offline' THEN 'Waiting for a machine to come online.' END,'') ELSE '' END
  FROM agent_run r LEFT JOIN study_run_worker w ON w.workspace_id=r.workspace_id AND w.run_id=r.id
  LEFT JOIN LATERAL(SELECT b.body FROM record b WHERE b.workspace_id=r.workspace_id AND b.card_id=r.card_id AND b.agent_run_id=r.id
  AND b.board_column=r.board_column AND b.round=r.round AND b.kind='hand_in' AND b.superseded_at IS NULL

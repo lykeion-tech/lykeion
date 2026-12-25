@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 )
 
@@ -15,17 +16,20 @@ type fakeVolume struct {
 	readOnly map[string]bool
 	busy     bool // detach fails, as while an installer's process lives
 	creates  int
+	size     int64           // of the last image made
+	sealed   map[string]bool // sealed image's name → left uncompressed
 }
 
 func newFakeVolume() *fakeVolume {
-	return &fakeVolume{mounts: map[string]string{}, readOnly: map[string]bool{}}
+	return &fakeVolume{mounts: map[string]string{}, readOnly: map[string]bool{}, sealed: map[string]bool{}}
 }
 
 func (*fakeVolume) ext() string { return ".img" }
 
-func (v *fakeVolume) create(_ context.Context, image string, _ int64) error {
+func (v *fakeVolume) create(_ context.Context, image string, size int64) error {
 	v.mu.Lock()
 	v.creates++
+	v.size = size
 	v.mu.Unlock()
 	return os.Mkdir(image, 0o755)
 }
@@ -53,6 +57,7 @@ func (v *fakeVolume) detach(_ context.Context, dir string) error {
 	if !ok {
 		return errors.New("not mounted")
 	}
+	os.Remove(image) // an empty folder a test left in the attached image's place
 	if err := os.Rename(dir, image); err != nil {
 		return err
 	}
@@ -61,7 +66,10 @@ func (v *fakeVolume) detach(_ context.Context, dir string) error {
 	return os.Mkdir(dir, 0o755)
 }
 
-func (*fakeVolume) seal(_ context.Context, building, sealed string) error {
+func (v *fakeVolume) seal(_ context.Context, building, sealed string, uncompressed bool) error {
+	v.mu.Lock()
+	v.sealed[filepath.Base(sealed)] = uncompressed
+	v.mu.Unlock()
 	return os.Rename(building, sealed)
 }
 

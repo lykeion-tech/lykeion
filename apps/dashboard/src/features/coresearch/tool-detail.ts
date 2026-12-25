@@ -19,6 +19,7 @@ const EXT_LANG: Record<string, string> = {
   markdown: 'markdown',
   diff: 'diff',
   patch: 'diff',
+  lean: 'lean',
 };
 
 /** The highlighter language for a path, by its extension — or undefined when

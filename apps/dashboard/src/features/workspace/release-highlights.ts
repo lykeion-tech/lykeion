@@ -11,6 +11,16 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.10': [
+    {
+      title: 'Check proofs with Lean',
+      description:
+        'In Experimentation, an agent can check a Lean 4 file, with Mathlib if it needs it. Validation rechecks the files your results cite, and Files shows what Lean confirmed. Lean checks the proof; read the statement to see that it says what you meant.',
+      icon: 'check',
+      color: 'green',
+      details: ['Builds in Lean', 'Rechecked in Validation', 'You read the statement'],
+    },
+  ],
   '0.2.9': [
     {
       title: 'Performance improvements and UI refinements',

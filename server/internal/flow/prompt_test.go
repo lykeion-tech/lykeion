@@ -68,7 +68,7 @@ func TestNoPromptNamesAReportingStage(t *testing.T) {
 func TestExperimentationRunsAreToldToSaveOutputs(t *testing.T) {
 	const put = "outputs/"
 	const install = "Install any package you need into the study's folder"
-	const python = "run_script"
+	const python = "comes from a `run_script` or `check_lean` run"
 	for _, role := range []string{"leader", "agent", "Curie"} {
 		p := Protocol(role, "experimentation", "", nil)
 		for _, want := range []string{put, install, python, "read_output"} {
@@ -153,6 +153,9 @@ func TestItemsPromptPerColumn(t *testing.T) {
 	}
 	if !strings.Contains(itemsPrompt(board.Experimentation), "At least one is required") {
 		t.Errorf("the Experimentation prompt does not ask for an output file")
+	}
+	if n := strings.Count(itemsPrompt(board.Experimentation), "check_lean"); n != 2 || !strings.Contains(workOutputs, "check_lean") {
+		t.Errorf("the Experimentation prompt names check_lean %d times among its items", n)
 	}
 	if !strings.Contains(itemsPrompt(board.Experimentation), "run_script") {
 		t.Errorf("the Experimentation prompt does not tie numbers to run_script runs")
