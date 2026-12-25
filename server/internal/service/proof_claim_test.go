@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -88,8 +89,42 @@ func TestOldDaemonNeverClaimsAProof(t *testing.T) {
 			}
 		})
 	}
-	// A study's runs never wait for this.
+	// Updating a colleague's machine helps only while it is shared.
 	f := setup(t)
+	f.runtime(t, f.member(t, "colleague@lab.org"), "shared", "claude")
+	var run uuid.UUID
+	if err := f.T.Store.InWorkspace(t.Context(), f.WS, f.Owner, func(tx *store.Tx) error {
+		c, err := tx.Q.CreateCard(t.Context(), db.CreateCardParams{BoardColumn: "grounding", WorkspaceID: f.WS, Number: 2, Title: "t", Question: "q", OwnerID: f.Owner, Kind: "proof"})
+		if err != nil {
+			return err
+		}
+		r, err := f.T.Enqueue(t.Context(), tx, f.Owner, NewAgentRun{Card: c.ID, Column: "grounding", Round: 1, Role: "leader", Harness: "claude", Prompt: "p"})
+		run = r.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`UPDATE card SET machine = 'shared' WHERE kind = 'proof'`, `UPDATE runtime SET visibility = 'workspace'`} {
+		if _, err := f.Env.Owner.Exec(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ sql, want string }{{`SELECT 1`, update}, {`UPDATE runtime SET visibility = 'private'`, ""},
+		{`INSERT INTO runtime_share (workspace_id, runtime_id, user_id) SELECT workspace_id, id, $1 FROM runtime`, update}} {
+		var args []any
+		if strings.Contains(tc.sql, "$1") {
+			args = append(args, f.Owner)
+		}
+		if _, err := f.Env.Owner.Exec(t.Context(), tc.sql, args...); err != nil {
+			t.Fatal(err)
+		}
+		var got *string
+		if err := f.Env.Owner.QueryRow(t.Context(), `SELECT proof_run_waiting(workspace_id, id) FROM agent_run WHERE id = $1`, run).Scan(&got); err != nil || (got == nil) != (tc.want == "") {
+			t.Fatalf("after %s: %v %v, want %q", tc.sql, got, err, tc.want)
+		}
+	}
+	// A study's runs never wait for this.
+	f = setup(t)
 	f.enqueue(t, 1, "claude")
 	f.runtime(t, f.Owner, "mine", "claude")
 	var got *string

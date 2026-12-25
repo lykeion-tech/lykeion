@@ -101,8 +101,24 @@ func (b *Bases) leanAt(toolchain, commit string) (LeanPair, bool) {
 	return LeanPair{}, false
 }
 
-// ReadyLeanPairs lists the installed pairs that can check proofs.
+// ReadyLeanPairs lists the installed pairs that can check proofs, as last
+// read. Reading them may mount each one, so a call only starts the next read.
 func (b *Bases) ReadyLeanPairs() []LeanPair {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.readingLean {
+		b.readingLean = true
+		go func() {
+			pairs := b.readLeanPairs()
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.leanPairs, b.readingLean = pairs, false
+		}()
+	}
+	return b.leanPairs
+}
+
+func (b *Bases) readLeanPairs() []LeanPair {
 	root := filepath.Join(b.Dir, "lean")
 	entries, _ := os.ReadDir(root)
 	var out []LeanPair

@@ -453,9 +453,10 @@ func heldBy(ctx context.Context, tx *store.Tx, c db.Card, stop db.InboxItem) (bo
 	return c.State == "blocked" && slices.Contains([]string{"", "low_score"}, c.BlockKind), nil
 }
 
-// waitsOnQuestion is whether the study is blocked on its lead's question.
+// waitsOnQuestion is whether the study is blocked on its lead's question. A
+// proof has no study lead to wake.
 func waitsOnQuestion(c db.Card) bool {
-	return c.State == "blocked" && c.BlockKind == "decision"
+	return c.Kind != "proof" && c.State == "blocked" && c.BlockKind == "decision"
 }
 
 // applyOption applies a stop's option to its locked study, for user, or for

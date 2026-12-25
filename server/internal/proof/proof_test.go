@@ -2,6 +2,7 @@ package proof
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"lykeion/server/internal/board"
@@ -66,6 +67,11 @@ func TestReadyVersionsDropsWhatItCannotUse(t *testing.T) {
 		{"lean_version":"leanprover/lean4:v4.34.0","mathlib_revision":"v4.34.0","mathlib_commit":"` + commit + `"},
 		{"lean_version":"leanprover/lean4:v4.36.0","mathlib_revision":"v4.36.0","mathlib_commit":"58f6"},
 		{"lean_version":"leanprover/lean4:v4.36.0","mathlib_revision":"a b","mathlib_commit":"` + commit + `"},
+		{"lean_version":"leanprover/lean4:v4.36.0","mathlib_revision":"--upload-pack","mathlib_commit":"` + commit + `"},
+		{"lean_version":"leanprover/lean4:v4.36.0","mathlib_revision":"main","mathlib_commit":"` + commit + `"},
+		{"lean_version":"leanprover/lean4:v4.36.0","mathlib_revision":"v` + strings.Repeat("4", 100) + `","mathlib_commit":"` + commit + `"},
+		{"lean_version":"leanprover/lean4:v4.36","mathlib_revision":"v4.36.0","mathlib_commit":"` + commit + `"},
+		{"lean_version":"leanprover/lean4:v4.36.0","mathlib_revision":"v4.36.0","mathlib_commit":"` + strings.ToUpper(commit) + `"},
 		5, {"lean_version":7}]`))
 	if len(got) != 1 || got[0] != (Version{LeanVersion: "leanprover/lean4:v4.36.0", MathlibRevision: "v4.36.0", MathlibCommit: commit, Ready: true}) {
 		t.Fatalf("%+v", got)

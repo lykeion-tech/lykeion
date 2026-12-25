@@ -214,6 +214,83 @@ func TestProofVersionsAreOnesThePersonMayUse(t *testing.T) {
 	}
 }
 
+// Nobody else's machine chooses the Mathlib of a version the person has, and
+// what they get is what the menu showed.
+func TestAPersonsOwnPairComesFirst(t *testing.T) {
+	s := newServer(t)
+	s.H.Shipped = pack.Shipped()
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab")
+	b := s.member(t, a, w.ID, "b@lab.org", "member")
+	theirs := leanPair("v4.36.0")
+	theirs.MathlibCommit = strings.Repeat("f", 40)
+	linux := s.prover(t, b, w.ID, "server", "linux", theirs, leanPair("v4.99.0"), leanPair("v4.100.0-rc1"), leanPair("v4.100.0"))
+	s.mustUpdate(t, `UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, linux.RuntimeID)
+	mine := leanPair("v4.36.0")
+	mine.MathlibRevision = proofCommit // installed by its commit: still before a colleague's release
+	s.prover(t, a, w.ID, "mac", "darwin", mine)
+	var got []proof.Version
+	if code := s.call(t, "GET", "/api/proofs/versions", a, w.ID, nil, &got); code != 200 {
+		t.Fatal(code)
+	}
+	var names []string
+	for _, v := range got[1:] {
+		names = append(names, v.LeanVersion[len("leanprover/lean4:"):])
+	}
+	if !slices.Equal(names, []string{"v4.100.0", "v4.100.0-rc1", "v4.99.0", "v4.36.0"}) || got[4].MathlibCommit != proofCommit {
+		t.Fatalf("%+v", got)
+	}
+	in := map[string]any{"asked": "x", "asked_in": "words", "lean_version": mine.LeanVersion}
+	if code, v, e := s.newProof(t, a, w.ID, in); code != 201 || v.MathlibCommit != proofCommit || v.MathlibRevision != proofCommit {
+		t.Fatalf("%d %s %+v", code, e, v)
+	}
+	in["mathlib_commit"] = proofCommit
+	if code, _, e := s.newProof(t, a, w.ID, in); code != 201 {
+		t.Fatalf("the pair shown: %d %s", code, e)
+	}
+	before := s.count(t, `SELECT count(*) FROM card`)
+	in["mathlib_commit"] = theirs.MathlibCommit
+	if code, _, e := s.newProof(t, a, w.ID, in); code != 409 || !strings.Contains(e, "Mathlib") {
+		t.Fatalf("another pair: %d %s", code, e)
+	}
+	delete(in, "lean_version")
+	if code, _, _ := s.newProof(t, a, w.ID, in); code != 409 {
+		t.Fatalf("not the default's: %d", code)
+	}
+	if n := s.count(t, `SELECT count(*) FROM card`); n != before {
+		t.Fatalf("%d cards left behind", n-before)
+	}
+}
+
+// A recheck with no machine online says so everywhere, and never looks at work.
+func TestAWaitingRecheckSaysWhy(t *testing.T) {
+	s := newServer(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab")
+	p := s.seedProof(t, a, w.ID, "Primes")
+	ref := s.prover(t, a, w.ID, "mac", "darwin")
+	s.mustUpdate(t, `UPDATE card SET board_column = 'validation' WHERE id = $1`, p.ID)
+	ws, owner, card := uuid.MustParse(w.ID), uuid.MustParse(s.userID(t, a)), uuid.MustParse(p.ID)
+	if err := s.H.Store.InWorkspace(t.Context(), ws, owner, func(tx *store.Tx) error {
+		_, err := s.H.AgentRuns.EnqueueRerun(t.Context(), tx, owner, card, 1, false, false, false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.mustUpdate(t, `UPDATE runtime SET status = 'offline' WHERE id = $1`, ref.RuntimeID)
+	if _, err := s.Env.Owner.Exec(t.Context(), `SELECT mark_queue_offline()`); err != nil {
+		t.Fatal(err)
+	}
+	v := s.proofView(t, a, w.ID, p.ID)
+	if v.Status != "waiting" || v.Waiting == "" {
+		t.Fatalf("status %q, waiting %q", v.Status, v.Waiting)
+	}
+	var runs []struct{ Waiting string }
+	if code := s.call(t, "GET", "/api/cards/"+p.ID+"/runs", a, w.ID, nil, &runs); code != 200 || len(runs) != 1 || runs[0].Waiting != v.Waiting {
+		t.Fatalf("%d %+v, want %q", code, runs, v.Waiting)
+	}
+}
+
 func TestProofsAreScopedToTheirWorkspace(t *testing.T) {
 	s := newServer(t)
 	s.H.Shipped = pack.Shipped()
@@ -350,6 +427,9 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 	}
 	if err := json.Unmarshal(mine.OpenDecision, &open); err != nil || open.Cause != "statement_approval" || !open.CanAnswer {
 		t.Fatalf("open decision %s: %v", mine.OpenDecision, err)
+	}
+	if err := json.Unmarshal(theirs.OpenDecision, &open); err != nil || open.CanAnswer {
+		t.Fatalf("an admin may answer for the owner: %s %v", theirs.OpenDecision, err)
 	}
 	// Only once the owner has left may an admin step in; a member never.
 	c := s.member(t, a, w.ID, "c@lab.org", "member")

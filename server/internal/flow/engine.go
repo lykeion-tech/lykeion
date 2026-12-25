@@ -340,6 +340,9 @@ func (e *Engine) runPrompt(ctx context.Context, tx *store.Tx, c db.Card, role, n
 // enqueueWithInput accepts only research inputs from an interrupted run. Agent
 // instructions and role protocol are current; execution state is minted anew.
 func (e *Engine) enqueueWithInput(ctx context.Context, tx *store.Tx, c db.Card, role string, m *pack.Manifest, a db.Agent, runPrompt, runAssignment string) (db.AgentRun, error) {
+	if c.Kind == "proof" { // every prompt that comes here is a study's
+		return db.AgentRun{}, fmt.Errorf("%w: a proof runs no study work", ErrNotWaiting)
+	}
 	agentID := a.ID
 	harness, model := a.Harness, a.Model
 	if m != nil && c.StudyCli != nil && c.AuditorCli != nil {

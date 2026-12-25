@@ -23,3 +23,15 @@ func TestLeanDeclarationsSizeCountsTextUnescaped(t *testing.T) {
 		t.Errorf("3,000 bytes of source count as %d", got)
 	}
 }
+
+func TestCompareLean(t *testing.T) {
+	order := []string{"v4.35.0", "v4.36.0-rc2", "v4.36.0-rc10", "v4.36.0", "v4.99.0", "v4.100.0"}
+	for i, a := range order {
+		for j, b := range order {
+			got := CompareLean("leanprover/lean4:"+a, "leanprover/lean4:"+b)
+			if got < 0 != (i < j) || got > 0 != (i > j) {
+				t.Errorf("%s and %s: %d", a, b, got)
+			}
+		}
+	}
+}

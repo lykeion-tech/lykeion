@@ -13,7 +13,7 @@ SELECT * FROM proof WHERE workspace_id = @workspace_id AND card_id = @card_id;
 SELECT sqlc.embed(c), sqlc.embed(p),
   COALESCE(NULLIF(u.name, ''), u.email)::text AS owner_name,
   f.id AS team_id, COALESCE(a.name, f.name, '')::text AS assignee_name,
-  COALESCE((SELECT w FROM agent_run t, COALESCE(proof_run_waiting(t.workspace_id, t.id), agent_run_waiting(t.workspace_id, t.id)) w
+  COALESCE((SELECT w FROM agent_run t, card_run_waiting(t.workspace_id, t.id) w
     WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id AND t.status = 'queued' AND w IS NOT NULL
     ORDER BY t.created_at, t.id LIMIT 1), '')::text AS waiting,
   COALESCE((SELECT t.role FROM agent_run t WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id

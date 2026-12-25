@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"time"
 
@@ -35,11 +34,6 @@ type Version struct {
 var Default = Version{LeanVersion: "leanprover/lean4:v4.37.1", MathlibRevision: "v4.37.1",
 	MathlibCommit: "58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf", Default: true}
 
-var (
-	revisionPattern = regexp.MustCompile(`^[0-9A-Za-z.\-]{1,100}$`)
-	commitPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
-)
-
 // ReadyVersions reads the pairs a daemon reported, leaving out what no proof
 // can use. It never returns nil.
 func ReadyVersions(reported json.RawMessage) []Version {
@@ -49,7 +43,7 @@ func ReadyVersions(reported json.RawMessage) []Version {
 	for _, e := range entries[:min(len(entries), 64)] {
 		var v Version
 		if json.Unmarshal(e, &v) == nil && len(v.LeanVersion) <= 100 && records.LeanChecks(v.LeanVersion) &&
-			revisionPattern.MatchString(v.MathlibRevision) && commitPattern.MatchString(v.MathlibCommit) {
+			len(v.MathlibRevision) <= 100 && records.MathlibRevision.MatchString(v.MathlibRevision) && records.MathlibCommit.MatchString(v.MathlibCommit) {
 			v.Default, v.Ready = false, true
 			out = append(out, v)
 		}

@@ -101,7 +101,7 @@ DELETE FROM card WHERE id = @id AND workspace_id = @workspace_id;
 -- A card's runs with what the study page shows about each: the name of the
 -- agent it was started as, the latest text of its current attempt, when
 -- that attempt last recorded anything, how each earlier attempt ended and on
--- which machine, why the run waits on a machine (agent_run_waiting), and the
+-- which machine, why the run waits on a machine (card_run_waiting), and the
 -- answer of its latest hand-in. Text an ACP CLI streams in chunks is joined.
 -- name: CardAgentRuns :many
 SELECT t.*, a.name AS agent_name,
@@ -111,15 +111,7 @@ SELECT t.*, a.name AS agent_name,
       'machine', COALESCE(rc.result->>'machine_name', rt.custom_name, rt.device_name, '')) ORDER BY rc.attempt)
     FROM agent_run_receipt rc LEFT JOIN runtime rt ON rt.workspace_id = rc.workspace_id AND rt.id = rc.runtime_id
     WHERE rc.workspace_id = t.workspace_id AND rc.agent_run_id = t.id AND rc.attempt < t.attempt), '[]')::jsonb AS attempt_ends,
-  -- Reruns that need a daemon protocol use queue_reason for machine availability because they have no CLI.
-  COALESCE(proof_run_waiting(t.workspace_id, t.id),
-    CASE WHEN t.kind <> 'rerun' OR NOT (t.requires_output_attestation OR t.requires_lean_check) THEN agent_run_waiting(t.workspace_id, t.id) END,
-    CASE WHEN t.status = 'queued' AND (t.requires_output_attestation OR t.requires_lean_check) THEN
-      CASE WHEN t.queue_reason = 'runtime_offline' THEN 'Waiting for a machine: reconnect the daemon.'
-        WHEN t.requires_lean_check THEN 'Waiting for a machine that can check Lean files. Update Lykeion on this machine.'
-        ELSE 'Waiting for a daemon with output attestation. Upgrade if the daemon does not support frozen comparisons.' END
-    END,
-    '')::text AS waiting,
+  COALESCE(card_run_waiting(t.workspace_id, t.id), '')::text AS waiting,
   COALESCE(h.body->'hand_in'->>'answer', '')::text AS answer,
   h.body->'hand_in' AS hand_in,
   COALESCE(h.id::text, '')::text AS hand_in_id,

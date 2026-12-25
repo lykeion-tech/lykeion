@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -94,4 +95,36 @@ func TestTheEngineLeavesProofsAlone(t *testing.T) {
 		}
 	}
 	untouched("a study's answers", "blocked", 2)
+
+	// An agent's question, answered or expired, wakes no study lead.
+	ask := func() uuid.UUID {
+		t.Helper()
+		if _, err := l.env.Owner.Exec(ctx, "UPDATE card SET state = 'blocked', block_kind = 'decision' WHERE id = $1", c.ID); err != nil {
+			t.Fatal(err)
+		}
+		var id uuid.UUID
+		if err := l.env.Owner.QueryRow(ctx, `INSERT INTO inbox_item (workspace_id, card_id, user_id, kind, text, options, raised_by, expires_at)
+			VALUES ($1, $2, $3, 'agent_decision', 'Which?', '[{"id":"a","label":"A"},{"id":"b","label":"B"}]', 'agent', now() + interval '1 hour') RETURNING id`, l.ws, c.ID, l.owner).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	question := ask()
+	if err := l.e.Decide(ctx, l.ws, question, l.owner, "a", ""); !errors.Is(err, ErrNotWaiting) {
+		t.Fatalf("an answer: %v", err)
+	}
+	untouched("an answered question", "blocked", 2)
+	if err := l.e.sweepDecisions(ctx, time.Now().Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	untouched("an expired question", "blocked", 2)
+	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE id = $1 AND status = 'open'", question); n != 0 {
+		t.Fatal("the expired question is still open")
+	}
+	if err := l.e.Store.InWorkspace(ctx, l.ws, l.owner, func(tx *store.Tx) error {
+		_, err := l.e.enqueueWithInput(ctx, tx, l.card(t, c.ID), "leader", &l.man, db.Agent{Harness: "claude"}, "p", "")
+		return err
+	}); !errors.Is(err, ErrNotWaiting) {
+		t.Fatalf("a study's run on a proof: %v", err)
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/proof"
+	"lykeion/server/internal/records"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -33,6 +34,7 @@ func (h *H) createProof(w http.ResponseWriter, r *http.Request) {
 		Assignee      *assigneeIn `json:"assignee"`
 		ResearchID    *uuid.UUID  `json:"research_id"`
 		LeanVersion   *string     `json:"lean_version"`
+		MathlibCommit *string     `json:"mathlib_commit"` // of the version as the person was shown it
 		AttachmentIDs []uuid.UUID `json:"attachment_ids"`
 		SourceCardID  *uuid.UUID  `json:"source_card_id"`
 	}
@@ -86,6 +88,9 @@ func (h *H) createProof(w http.ResponseWriter, r *http.Request) {
 			}
 			version = offered[i]
 		}
+		if in.MathlibCommit != nil && *in.MathlibCommit != version.MathlibCommit {
+			return conflict("The Mathlib for this Lean version has changed. Choose the version again.")
+		}
 		var c studyView
 		if err := h.createCardTx(r, tx, user, card, files, &c); err != nil {
 			return err
@@ -120,14 +125,19 @@ func proofWorker(a *assigneeIn) (map[string]uuid.UUID, *uuid.UUID, error) {
 
 // proofVersionsFor lists the versions a person may pick: the default first,
 // then, newest first, each other one ready on a machine they may use. Of two
-// Mathlibs with one Lean, the released one is offered.
+// Mathlibs with one Lean, the one on their own machine is offered, then the
+// released one.
 func proofVersionsFor(r *http.Request, tx *store.Tx, user uuid.UUID) ([]proof.Version, error) {
 	rows, err := tx.Q.ListRuntimes(r.Context(), tx.WS)
 	if err != nil {
 		return nil, err
 	}
 	def := proof.Default
-	other := map[string]proof.Version{}
+	type offer struct {
+		proof.Version
+		own bool
+	}
+	other := map[string]offer{}
 	released := func(v proof.Version) bool { return strings.HasSuffix(v.LeanVersion, ":"+v.MathlibRevision) }
 	for _, row := range rows {
 		pairs := proof.ReadyVersions(row.LeanPairs)
@@ -147,17 +157,25 @@ func proofVersionsFor(r *http.Request, tx *store.Tx, user uuid.UUID) ([]proof.Ve
 				continue
 			}
 			// The choice doesn't hang on which machine reported first.
+			own := row.OwnerID == user
 			have, ok := other[v.LeanVersion]
-			if !ok || released(v) && !released(have) || released(v) == released(have) && v.MathlibCommit > have.MathlibCommit {
-				other[v.LeanVersion] = v
+			better := v.MathlibCommit > have.MathlibCommit
+			if released(v) != released(have.Version) {
+				better = released(v)
+			}
+			if own != have.own {
+				better = own
+			}
+			if !ok || better {
+				other[v.LeanVersion] = offer{v, own}
 			}
 		}
 	}
 	out := []proof.Version{def}
 	for _, v := range other {
-		out = append(out, v)
+		out = append(out, v.Version)
 	}
-	slices.SortFunc(out[1:], func(a, b proof.Version) int { return strings.Compare(b.LeanVersion, a.LeanVersion) })
+	slices.SortFunc(out[1:], func(a, b proof.Version) int { return records.CompareLean(b.LeanVersion, a.LeanVersion) })
 	return out, nil
 }
 
@@ -246,6 +264,9 @@ func readProof(r *http.Request, tx *store.Tx, user, id uuid.UUID) (proof.View, e
 	d, err := tx.Q.GetDecision(ctx, db.GetDecisionParams{ID: open.ID, WorkspaceID: tx.WS, Viewer: user, IsAdmin: agentAdmin(r)})
 	if err != nil {
 		return v, err
+	}
+	if open.Cause != nil && *open.Cause == proof.ApprovalCause {
+		d.MayAnswer = v.MayApprove
 	}
 	v.OpenDecision, err = json.Marshal(viewDecision(d.InboxItem, d.MayAnswer))
 	return v, err

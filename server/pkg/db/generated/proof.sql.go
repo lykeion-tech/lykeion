@@ -216,7 +216,7 @@ const proofRows = `-- name: ProofRows :many
 SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report, c.kind, p.card_id, p.workspace_id, p.asked_in, p.lean_version, p.mathlib_revision, p.mathlib_commit, p.statement, p.statement_sha256, p.statement_check, p.approved_by, p.approved_at, p.rounds_left, p.recheck_timeouts, p.result, p.source_card_id,
   COALESCE(NULLIF(u.name, ''), u.email)::text AS owner_name,
   f.id AS team_id, COALESCE(a.name, f.name, '')::text AS assignee_name,
-  COALESCE((SELECT w FROM agent_run t, COALESCE(proof_run_waiting(t.workspace_id, t.id), agent_run_waiting(t.workspace_id, t.id)) w
+  COALESCE((SELECT w FROM agent_run t, card_run_waiting(t.workspace_id, t.id) w
     WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id AND t.status = 'queued' AND w IS NOT NULL
     ORDER BY t.created_at, t.id LIMIT 1), '')::text AS waiting,
   COALESCE((SELECT t.role FROM agent_run t WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id
