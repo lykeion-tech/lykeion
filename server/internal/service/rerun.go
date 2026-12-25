@@ -151,9 +151,9 @@ func (st Standing) ValueRuns(file string, cites []string) []string {
 func Replayable(tool string) bool { return tool == "run_script" || tool == "check_lean" }
 
 // ScriptRuns are the script runs, run:KEY, behind file among a study's
-// Experimentation records, oldest first: the runs of the script at that path,
-// or only the newest check of the Lean file there, whose text replaced the
-// earlier ones; else, when file is a saved output, the run_script runs that exited 0 made
+// Experimentation records: the runs of the script at that path, or only the
+// newest check of the Lean file there, whose text replaced the earlier ones;
+// else, when file is a saved output, the run_script runs that exited 0 made
 // by the run that saved it, in the round it saved it. Nil when none.
 func ScriptRuns(exp []db.Record, file string) []string {
 	type run struct {
@@ -162,16 +162,21 @@ func ScriptRuns(exp []db.Record, file string) []string {
 		ExitStatus *int   `json:"exit_status"`
 	}
 	var out []string
+	// The newest check has the highest key number. Keys are taken under the
+	// card's lock; records are ordered by when their transactions began.
 	check := ""
 	for _, r := range exp {
 		var b run
 		if r.Kind == "run" && json.Unmarshal(r.Body, &b) == nil && Replayable(b.Tool) && b.Path == file {
-			if b.Tool == "check_lean" {
-				out = slices.DeleteFunc(out, func(ref string) bool { return ref == check })
-				check = "run:" + r.Key
+			if b.Tool != "check_lean" {
+				out = append(out, "run:"+r.Key)
+			} else if len(r.Key) > len(check) || len(r.Key) == len(check) && r.Key > check {
+				check = r.Key
 			}
-			out = append(out, "run:"+r.Key)
 		}
+	}
+	if check != "" {
+		out = append(out, "run:"+check)
 	}
 	if out != nil {
 		return out

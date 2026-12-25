@@ -245,6 +245,13 @@ func TestAPathNamesOnlyItsNewestLeanCheck(t *testing.T) {
 	if got := ScriptRuns(exp, "outputs/Proof.lean"); !slices.Equal(got, []string{"run:x3"}) {
 		t.Errorf("Lean checks %v", got)
 	}
+	// Records are ordered by when their transactions began, not by key.
+	for _, tc := range []struct{ first, second, want string }{{"x2", "x1", "x2"}, {"x10", "x9", "x10"}, {"x9", "x10", "x10"}} {
+		exp := []db.Record{leanRun(tc.first, 0), leanRun(tc.second, 0)}
+		if got := ScriptRuns(exp, "outputs/Proof.lean"); !slices.Equal(got, []string{"run:" + tc.want}) {
+			t.Errorf("%s then %s: %v, want %s", tc.first, tc.second, got, tc.want)
+		}
+	}
 	if got := ScriptRuns(exp, "fit.py"); !slices.Equal(got, []string{"run:x2", "run:x4"}) {
 		t.Errorf("script runs %v", got)
 	}
