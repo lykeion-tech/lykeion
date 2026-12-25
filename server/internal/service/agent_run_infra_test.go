@@ -474,6 +474,36 @@ func TestTheFifthParkHoldsTheRunAndAsksItsOwner(t *testing.T) {
 	}
 }
 
+// A machine without room for Lean still works studies, so it isn't flagged,
+// and the proof's owner reads what to do on which machine.
+func TestLeanSetupFailuresParkTheProofAndAskItsOwner(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.enqueue(t, 1, "claude")
+	runtime := f.runtime(t, f.Owner, "d1", "claude")
+	for n := 1; n <= ParkLimit; n++ {
+		f.clearBackoff(t)
+		ref, id := f.claimStart(t, runtime)
+		if n == ParkLimit {
+			// A card keeps its kind, so only a test can turn one into a proof.
+			if _, err := f.Env.Owner.Exec(ctx, "ALTER TABLE card DISABLE TRIGGER card_kind_fixed; UPDATE card SET kind = 'proof'; ALTER TABLE card ENABLE TRIGGER card_kind_fixed"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := f.T.Fail(ctx, f.Owner, ref, id, Report{FailureReason: "lean_setup", Error: "Ada's laptop couldn't set up Lean: this install needs 18 GB of free disk space and 5 GB is free. Free some space in Storage settings"})
+		if err != nil || got.Status != "queued" || got.InfraFailures != int32(n) || got.Round != 1 {
+			t.Fatalf("park %d: %+v %v", n, got, err)
+		}
+	}
+	if w := f.openWaits(t, runtime.RuntimeID); len(w) != 0 || f.unhealthy(t, runtime.RuntimeID) != "" {
+		t.Errorf("the machine was flagged: %+v, %q", w, f.unhealthy(t, runtime.RuntimeID))
+	}
+	want := "Proof #1 “t” has stopped trying: its run failed 5 times for reasons outside the agent's work, last because its machine could not set up Lean (Ada's laptop couldn't set up Lean: this install needs 18 GB of free disk space and 5 GB is free. Free some space in Storage settings). Choose Try again or Park."
+	if d := f.openDecisions(t); len(d) != 1 || d[0].Text != want {
+		t.Fatalf("items %+v", d)
+	}
+}
+
 // A preflight report takes the workspace's locks in the order every other
 // writer does: a writer holding them and then locking the runtime row, as a
 // skill claim does, must not deadlock with it.

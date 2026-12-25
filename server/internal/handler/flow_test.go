@@ -187,7 +187,7 @@ func TestMembersCannotWriteServerKinds(t *testing.T) {
 	leader := l.claim(t)
 	l.step(t, leader.token, map[string]any{"member": "member-1", "content": "one"})
 	m := l.claim(t)
-	for _, kind := range []string{"score", "delegation", "self_step", "summary", "audit", "outcome", "call", "tools", "Bad Kind", "1note"} {
+	for _, kind := range []string{"score", "delegation", "self_step", "summary", "audit", "outcome", "call", "tools", "proof_check", "proof_approval", "proof_recheck", "Bad Kind", "1note"} {
 		if c := l.s.call(t, "POST", "/api/role/records", m.token, "", map[string]any{"kind": kind, "body": map[string]any{}}, nil); c != 400 {
 			t.Fatalf("%s: %d", kind, c)
 		}

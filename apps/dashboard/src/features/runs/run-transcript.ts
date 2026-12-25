@@ -481,6 +481,7 @@ export function attemptDivider(attempt: number, end: AttemptEnd | undefined): st
     door: `${on} lost its connection to Lykeion`,
     sandbox: `the sandbox on ${on} did not start`,
     fence_breach: "it used a tool outside Lykeion's sources, so its work was discarded",
+    lean_setup: `${on} could not set up Lean`,
   };
   return `Attempt ${attempt} — ${why[end?.failure_reason ?? ''] ?? 'it stopped'}; continued below`;
 }

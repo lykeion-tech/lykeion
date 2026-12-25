@@ -117,7 +117,8 @@ func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (stri
 		return nil
 	})
 	if err != nil {
-		return "", err
+		// A command stopped at the limit says only that it was killed.
+		return "", errors.Join(err, ctx.Err())
 	}
 	return dir, nil
 }

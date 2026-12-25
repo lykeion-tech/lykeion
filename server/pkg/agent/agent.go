@@ -105,6 +105,7 @@ const (
 	ReasonCLIBroken         = "cli_broken"
 	ReasonSandbox           = "sandbox"
 	ReasonFenceBreach       = "fence_breach"
+	ReasonLeanSetup         = "lean_setup"
 	ReasonHandInInvalid     = "hand_in_invalid"
 	ReasonLabContextChanged = "lab_context_changed"
 )

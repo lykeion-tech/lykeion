@@ -16,7 +16,7 @@ type Writer struct {
 
 // ServerKinds are the record kinds only the server writes: no role command
 // stores one, except the auditor's own `audit`.
-var ServerKinds = []string{"delegation", DelegationWaitRecord, "self_step", "summary", "audit", "score", "outcome", "call", "tools", "run", "output", "rerun_output", "python_version", "review", "server_checks", "hand_in", "declined", "comment_delivery", "rerun", "objection", "validation_status", "route_back", "observation"}
+var ServerKinds = []string{"delegation", DelegationWaitRecord, "self_step", "summary", "audit", "score", "outcome", "call", "tools", "run", "output", "rerun_output", "python_version", "review", "server_checks", "hand_in", "declined", "comment_delivery", "rerun", "objection", "validation_status", "route_back", "observation", "proof_check", "proof_approval", "proof_recheck"}
 
 // DelegationWaitRecord links a yielded leader or its continuation to the original delegation.
 const DelegationWaitRecord = "delegation_wait"

@@ -336,7 +336,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		pair, err := d.setUpProof(runCtx, *c.Proof, dir, sink)
 		if err != nil {
 			// The machine's fault, so the run is not held against the agent.
-			r.FailureReason = agent.ReasonRuntimeOffline
+			r.FailureReason = agent.ReasonLeanSetup
 			fail(err)
 			return nil
 		}

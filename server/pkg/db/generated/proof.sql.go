@@ -345,3 +345,63 @@ func (q *Queries) ProofRows(ctx context.Context, arg ProofRowsParams) ([]ProofRo
 	}
 	return items, nil
 }
+
+const proofWork = `-- name: ProofWork :one
+SELECT p.lean_version, p.mathlib_revision, p.mathlib_commit,
+  COALESCE(p.statement, s.body->>'statement', '')::text AS statement,
+  COALESCE(s.body->>'examples', '')::text AS examples,
+  COALESCE(s.body->>'messages', '')::text AS statement_messages,
+  COALESCE(k.body->>'solution', '')::text AS solution,
+  COALESCE(k.body->>'messages', '')::text AS solution_messages
+FROM proof p
+LEFT JOIN LATERAL (
+  SELECT r.body FROM record r
+  WHERE r.workspace_id = p.workspace_id AND r.card_id = p.card_id AND r.kind = 'proof_check'
+    AND jsonb_typeof(r.body->'statement') = 'string' AND COALESCE(r.body->>'solution', '') = ''
+    AND CASE WHEN p.statement IS NULL THEN r.superseded_at IS NULL ELSE r.key = p.statement_check END
+  ORDER BY r.created_at DESC, r.id DESC LIMIT 1
+) s ON true
+LEFT JOIN LATERAL (
+  SELECT r.body FROM record r
+  WHERE r.workspace_id = p.workspace_id AND r.card_id = p.card_id AND r.kind = 'proof_check' AND r.superseded_at IS NULL
+    AND r.body->>'solution' <> '' AND r.body->>'statement_sha256' = p.statement_sha256
+  ORDER BY r.created_at DESC, r.id DESC LIMIT 1
+) k ON true
+WHERE p.workspace_id = $1 AND p.card_id = $2
+`
+
+type ProofWorkParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+type ProofWorkRow struct {
+	LeanVersion       string `json:"lean_version"`
+	MathlibRevision   string `json:"mathlib_revision"`
+	MathlibCommit     string `json:"mathlib_commit"`
+	Statement         string `json:"statement"`
+	Examples          string `json:"examples"`
+	StatementMessages string `json:"statement_messages"`
+	Solution          string `json:"solution"`
+	SolutionMessages  string `json:"solution_messages"`
+}
+
+// What a proof's run starts from: the approved statement with the check it was
+// approved from, or the latest check of a statement; and the latest check of a
+// solution to the approved statement. A record with no readable statement is
+// passed over.
+func (q *Queries) ProofWork(ctx context.Context, arg ProofWorkParams) (ProofWorkRow, error) {
+	row := q.db.QueryRow(ctx, proofWork, arg.WorkspaceID, arg.CardID)
+	var i ProofWorkRow
+	err := row.Scan(
+		&i.LeanVersion,
+		&i.MathlibRevision,
+		&i.MathlibCommit,
+		&i.Statement,
+		&i.Examples,
+		&i.StatementMessages,
+		&i.Solution,
+		&i.SolutionMessages,
+	)
+	return i, err
+}

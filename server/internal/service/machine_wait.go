@@ -37,6 +37,7 @@ var failureWords = map[string]string{
 	agent.ReasonCLIBroken:       "the agent's CLI failed to start or answer",
 	agent.ReasonSandbox:         "the sandbox could not start",
 	agent.ReasonFenceBreach:     "it used a tool outside Lykeion's sources",
+	agent.ReasonLeanSetup:       "its machine could not set up Lean",
 }
 
 // holdForOwner holds a study's run parked ParkLimit times and asks the
@@ -57,7 +58,11 @@ func holdForOwner(ctx context.Context, tx *store.Tx, run db.AgentRun, reason, de
 	if r := []rune(detail); len(r) > 300 {
 		detail = string(r[:300]) + "…"
 	}
-	text := fmt.Sprintf("Study #%d “%s” has stopped trying: its run failed %d times for reasons outside the agent's work, last because %s", c.Number, name, ParkLimit, failureWords[reason])
+	what := "Study"
+	if c.Kind == "proof" {
+		what = "Proof"
+	}
+	text := fmt.Sprintf("%s #%d “%s” has stopped trying: its run failed %d times for reasons outside the agent's work, last because %s", what, c.Number, name, ParkLimit, failureWords[reason])
 	if detail != "" {
 		text += " (" + detail + ")"
 	}
@@ -143,8 +148,9 @@ func (s *AgentRuns) parkInfra(ctx context.Context, tx *store.Tx, run db.AgentRun
 		}
 	}
 	// A machine that went offline already shows as offline, so a lost
-	// attempt neither counts toward its streak nor flags it.
-	if run.RuntimeID == nil || reason == agent.ReasonRuntimeOffline {
+	// attempt neither counts toward its streak nor flags it. One that can't set
+	// up Lean still works studies.
+	if run.RuntimeID == nil || reason == agent.ReasonRuntimeOffline || reason == agent.ReasonLeanSetup {
 		return nil
 	}
 	streak, err := tx.Q.BumpRuntimeStreak(ctx, db.BumpRuntimeStreakParams{WorkspaceID: tx.WS, ID: *run.RuntimeID})

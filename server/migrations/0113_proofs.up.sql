@@ -89,3 +89,8 @@ ALTER TABLE agent DROP CONSTRAINT agent_stage_check,
   ADD CONSTRAINT agent_stage_check CHECK (stage IN ('', 'grounding', 'hypotheses', 'experimentation', 'validation', 'proof'));
 ALTER TABLE field_pack DROP CONSTRAINT field_pack_stage_check,
   ADD CONSTRAINT field_pack_stage_check CHECK (stage IN ('', 'grounding', 'hypotheses', 'experimentation', 'validation', 'proof'));
+
+-- A machine that could not set up a proof's Lean.
+ALTER TABLE agent_run DROP CONSTRAINT agent_run_failure_reason_check,
+  ADD CONSTRAINT agent_run_failure_reason_check CHECK (failure_reason IN ('runtime_offline','timeout','provider_network','provider_quota','context_exhausted','agent_error','runtime_access_denied','coresearch_access_revoked',
+    'sign_in','cli_missing','cli_too_old','door','cli_broken','sandbox','fence_breach','hand_in_invalid','lab_context_changed','lean_setup'));

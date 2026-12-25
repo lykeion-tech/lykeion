@@ -51,6 +51,9 @@ func TestProofsRollBackAndApplyAgain(t *testing.T) {
 	exec(`UPDATE proof SET result='not_settled' WHERE card_id=$1`, proof)
 	exec(`UPDATE proof SET statement='s', statement_sha256='h', approved_by=$2, approved_at=now(), result='proved' WHERE card_id=$1`, proof, user)
 
+	const failed = `INSERT INTO agent_run(workspace_id,card_id,responsible_user_id,board_column,round,role,harness,prompt,failure_reason) VALUES($1,$2,$3,'grounding',1,'agent','claude','p','lean_setup')`
+	exec(failed, ws, proof, user)
+	exec(failed, ws, study, user)
 	for _, name := range []string{"0113_proofs.down.sql", "0113_proofs.up.sql"} {
 		b, err := fs.ReadFile(migrations.FS, name)
 		if err != nil {
@@ -59,6 +62,9 @@ func TestProofsRollBackAndApplyAgain(t *testing.T) {
 		exec(string(b))
 		if n := count(t, env.Owner, `SELECT count(*) FROM card`); n != 1 {
 			t.Fatalf("%s left %d cards, want only the study", name, n)
+		}
+		if n := count(t, env.Owner, `SELECT count(*) FROM agent_run WHERE failure_reason='runtime_offline'`); n != 1 {
+			t.Fatalf("%s: the run's reason was lost", name)
 		}
 	}
 	if n := count(t, env.Owner, `SELECT count(*) FROM agent WHERE stage='' AND laboratory='' AND runtime_id IS NULL`); n != 2 {

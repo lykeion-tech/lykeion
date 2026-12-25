@@ -70,9 +70,9 @@ func (l *proofLab) claim(t *testing.T, card, column string) proofClaim {
 	return claims[0]
 }
 
-func (l *proofLab) approve(t *testing.T, statement string) {
+func (l *proofLab) approve(t *testing.T, statement, check string) {
 	t.Helper()
-	l.s.mustUpdate(t, `UPDATE proof SET statement = $2, statement_sha256 = $3, approved_at = now() WHERE card_id = $1`, l.card, statement, records.StatementSHA256(statement))
+	l.s.mustUpdate(t, `UPDATE proof SET statement = $2, statement_sha256 = $3, statement_check = $4, approved_at = now() WHERE card_id = $1`, l.card, statement, records.StatementSHA256(statement), check)
 }
 
 func (l *proofLab) post(t *testing.T, token string, body any) (int, string, string) {
@@ -117,6 +117,11 @@ func TestProofCheckRecord(t *testing.T) {
 	// The agent's own token posts nothing, nor does a person's.
 	if code, _, _ := l.post(t, run.Token, statementCheck()); code != 403 {
 		t.Errorf("an agent's own token: %d", code)
+	}
+	for _, kind := range []string{"proof_check", "proof_approval", "proof_recheck"} {
+		if code := l.s.call(t, "POST", "/api/role/records", run.Token, "", map[string]any{"kind": kind, "body": statementCheck()}, nil); code != 400 {
+			t.Errorf("an agent's own %s record: %d", kind, code)
+		}
 	}
 	if code, _, _ := l.post(t, l.personal, statementCheck()); code != 401 {
 		t.Errorf("a person's token: %d", code)
@@ -166,7 +171,7 @@ func TestProofCheckRecord(t *testing.T) {
 		t.Errorf("a proof check in Statement: %d %s", code, e)
 	}
 
-	l.approve(t, checkedStatement)
+	l.approve(t, checkedStatement, "check:1")
 	run = l.claim(t, l.card, board.Experimentation)
 	if code, _, e := l.post(t, run.CallToken, statementCheck()); code != 400 || !strings.Contains(e, "Background and Statement") {
 		t.Errorf("a statement check in Proof: %d %s", code, e)
@@ -232,8 +237,16 @@ func TestProofClaimCarriesTheLatestChecks(t *testing.T) {
 	check(draft)
 	want("a refused draft", board.Hypotheses, "draft", "draft examples", "", "no")
 
-	// Once approved, only what was checked with the approved text counts.
-	l.approve(t, checkedStatement)
+	// A record that can't be read stops no claim, and leaves the one before it.
+	l.s.proofRecord(t, l.ws, l.card, "hypotheses", "proof_check", map[string]any{"statement": 5, "steps": "x"})
+	run = want("an unreadable record", board.Hypotheses, "draft", "draft examples", "", "no")
+
+	// Once approved, only what was checked with the approved text counts, and
+	// the examples are those approved with it.
+	later := statementCheck()
+	later.Examples, later.Accepted = "refused examples", false
+	check(later)
+	l.approve(t, checkedStatement, "check:1")
 	run = want("approved", board.Experimentation, checkedStatement, "import Statement\n", "", "")
 	open := proofCheck()
 	open.Accepted, open.Finished, open.Solution, open.Messages = false, "", "open", "⊢ False"
@@ -241,6 +254,6 @@ func TestProofClaimCarriesTheLatestChecks(t *testing.T) {
 	check(open)
 	want("a round later", board.Experimentation, checkedStatement, "import Statement\n", "open", "⊢ False")
 	other := "def Statement : Prop := False\n"
-	l.approve(t, other)
+	l.approve(t, other, "check:9")
 	want("another statement", board.Experimentation, other, "", "", "")
 }

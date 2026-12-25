@@ -141,14 +141,14 @@ var (
 // and the network's fault from the agent's. Runtime access denial is recorded
 // only by the server.
 var FailureReasons = []string{"runtime_offline", "timeout", "provider_network", "context_exhausted", "agent_error", "runtime_access_denied", "coresearch_access_revoked",
-	agent.ReasonProviderQuota, agent.ReasonSignIn, agent.ReasonCLIMissing, agent.ReasonCLITooOld, agent.ReasonDoor, agent.ReasonCLIBroken, agent.ReasonSandbox, agent.ReasonFenceBreach, agent.ReasonHandInInvalid, agent.ReasonLabContextChanged}
+	agent.ReasonProviderQuota, agent.ReasonSignIn, agent.ReasonCLIMissing, agent.ReasonCLITooOld, agent.ReasonDoor, agent.ReasonCLIBroken, agent.ReasonSandbox, agent.ReasonFenceBreach, agent.ReasonLeanSetup, agent.ReasonHandInInvalid, agent.ReasonLabContextChanged}
 
 // Infra reports whether a reason is the machine's or its tooling's fault
 // rather than the agent's, so the run is not held against the agent.
 func Infra(reason string) bool {
 	switch reason {
 	case "runtime_offline", "timeout", "provider_network", agent.ReasonProviderQuota, agent.ReasonSignIn, agent.ReasonCLIMissing, agent.ReasonCLITooOld,
-		agent.ReasonDoor, agent.ReasonCLIBroken, agent.ReasonSandbox, agent.ReasonFenceBreach:
+		agent.ReasonDoor, agent.ReasonCLIBroken, agent.ReasonSandbox, agent.ReasonFenceBreach, agent.ReasonLeanSetup:
 		return true
 	}
 	return false
@@ -242,8 +242,8 @@ type ClaimedRerun struct {
 }
 
 // ClaimedProof is what a proof's run works on: its exact Lean and Mathlib, the
-// approved statement, or the latest checked one before that, and what the
-// latest checks of that statement left.
+// approved statement and examples, or the latest checked ones before that, and
+// the latest solution checked against the approved statement.
 type ClaimedProof struct {
 	LeanVersion     string `json:"lean_version"`
 	MathlibRevision string `json:"mathlib_revision"`
@@ -260,44 +260,19 @@ func claimedProof(ctx context.Context, tx *store.Tx, t db.AgentRun) (*ClaimedPro
 	if t.CardID == nil || t.Kind != "role" {
 		return nil, nil
 	}
-	p, err := tx.Q.GetProof(ctx, db.GetProofParams{WorkspaceID: tx.WS, CardID: *t.CardID})
+	w, err := tx.Q.ProofWork(ctx, db.ProofWorkParams{WorkspaceID: tx.WS, CardID: *t.CardID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	out := &ClaimedProof{LeanVersion: p.LeanVersion, MathlibRevision: p.MathlibRevision, MathlibCommit: p.MathlibCommit}
-	if p.Statement != nil {
-		out.Statement = *p.Statement
+	messages := w.StatementMessages
+	if t.BoardColumn == "experimentation" {
+		messages = w.SolutionMessages
 	}
-	recs, err := tx.Q.ProofRecords(ctx, db.ProofRecordsParams{WorkspaceID: tx.WS, CardID: *t.CardID})
-	if err != nil {
-		return nil, err
-	}
-	proving := t.BoardColumn == "experimentation"
-	for _, r := range recs {
-		if r.Kind != "proof_check" {
-			continue
-		}
-		// records.ProofCheck, whose package imports this one.
-		var c struct{ Statement, Examples, Solution, Messages string }
-		if err := json.Unmarshal(r.Body, &c); err != nil {
-			return nil, err
-		}
-		if p.Statement != nil && c.Statement != *p.Statement {
-			continue
-		}
-		if c.Solution == "" {
-			out.Statement, out.Examples = c.Statement, c.Examples
-		} else {
-			out.Solution = c.Solution
-		}
-		if proving == (c.Solution != "") {
-			out.Messages = c.Messages
-		}
-	}
-	return out, nil
+	return &ClaimedProof{LeanVersion: w.LeanVersion, MathlibRevision: w.MathlibRevision, MathlibCommit: w.MathlibCommit,
+		Statement: w.Statement, Examples: w.Examples, Solution: w.Solution, Messages: messages}, nil
 }
 
 type Claimed struct {

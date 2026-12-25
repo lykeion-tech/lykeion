@@ -173,7 +173,7 @@ func TestProofToolsRefuseOtherFiles(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
 	}
 	for path, want := range map[string]string{"a.py": ".lean", "link.lean": "not inside your working folder", outside: "not inside your working folder", "../x.lean": "not inside your working folder",
-		"missing.lean": "missing.lean", "big.lean": "256 KiB", "empty.lean": "empty", "nul.lean": "UTF-8", "latin.lean": "UTF-8"} {
+		"missing.lean": "missing.lean", "big.lean": `"big.lean" is over 256 KiB`, "empty.lean": "empty", "nul.lean": "UTF-8", "latin.lean": "UTF-8"} {
 		if got, err := useTool(t, d, "check_statement", map[string]any{"statement": "Statement.lean", "examples": path}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %q %v", path, got, err)
 		}
@@ -338,7 +338,7 @@ func TestAFailedLeanSetupStartsNoAgent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := newProofRun(t, func(context.Context, envs.LeanPair) (envs.LeanPair, error) { return envs.LeanPair{}, c.err })
 			r := p.run(t)
-			if r.Kind != "fail" || !service.Infra(r.FailureReason) || len(p.started) != 0 {
+			if r.Kind != "fail" || r.FailureReason != agent.ReasonLeanSetup || len(p.started) != 0 {
 				t.Fatalf("%s %q, %d agents", r.Kind, r.FailureReason, len(p.started))
 			}
 			for _, want := range c.want {
@@ -350,6 +350,16 @@ func TestAFailedLeanSetupStartsNoAgent(t *testing.T) {
 				t.Errorf("%q", r.Error)
 			}
 		})
+	}
+}
+
+// The claim's files are part of the setup, so a failure to write one is the
+// machine's too.
+func TestProofFilesThatCannotBeWrittenNameTheMachine(t *testing.T) {
+	d := &daemon{cfg: Config{Device: "Ada's laptop"}, bases: fakeStudy(t).Bases, ensureLean: func(_ context.Context, p envs.LeanPair) (envs.LeanPair, error) { return p, nil }}
+	_, err := d.setUpProof(t.Context(), service.ClaimedProof{Statement: "s"}, filepath.Join(t.TempDir(), "gone"), func(agent.Message) error { return nil })
+	if err == nil || !strings.HasPrefix(err.Error(), "Ada's laptop couldn't set up Lean: ") {
+		t.Fatal(err)
 	}
 }
 

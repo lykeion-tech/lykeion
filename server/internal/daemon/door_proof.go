@@ -101,6 +101,9 @@ func (d *Door) checkProofFiles(ctx context.Context, paths []string, check func(c
 			return nil, nil, fmt.Errorf("%q is not inside your working folder: give a path relative to it", path)
 		}
 		_, contents, err := readScript(d.Child().Dir, path)
+		if errors.Is(err, errLongScript) {
+			return nil, nil, fmt.Errorf("%q is over 256 KiB, more than a check's record keeps", path)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -205,10 +208,13 @@ func (d *daemon) setUpProof(ctx context.Context, p service.ClaimedProof, dir str
 		ensure = d.bases.EnsureLeanPair
 	}
 	pair, err := ensure(ctx, envs.LeanPair{Toolchain: p.LeanVersion, Revision: p.MathlibRevision, Commit: p.MathlibCommit})
+	if err == nil {
+		err = placeProof(dir, p)
+	}
 	var space envs.NoSpaceError
 	switch {
 	case err == nil:
-		return pair, placeProof(dir, p)
+		return pair, nil
 	case ctx.Err() != nil:
 		return pair, ctx.Err()
 	case errors.As(err, &space):
