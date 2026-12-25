@@ -80,7 +80,8 @@ These download Lean, and Mathlib at the commit in lakefile.toml with its built
 files. They run Mathlib's code and none of the solution's.
 
 Lean's help asks for no .lake folder before a check. These commands make one,
-but in a new folder it holds only Mathlib, which the check trusts anyway.
+but in a new folder it holds only Mathlib and what it needs, which the check
+trusts anyway.
 
 ## Check
 
@@ -99,7 +100,8 @@ next lake command or editor would run them without a sandbox.
 ## Without a sandbox
 
 - lake build and editors with Lean have none. If you used one here, delete
-  the whole folder and start again in a new one.
+  the whole folder; if it built or opened Solution.lean, see the last point
+  below.
 - lake comparator stops where it has none. Its option --inadvisably-no-sandbox
   goes on, and the solution's code could then forge the outcome. Use it only on
   a virtual machine that holds nothing of yours, and don't rely on what it says

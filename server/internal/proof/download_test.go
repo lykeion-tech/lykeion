@@ -31,13 +31,16 @@ func TestReadmeKeepsChecksApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Join(strings.Fields(files["README.md"]), " ")
-	for _, want := range []string{"into a new, empty folder for every check", "plain text viewer", "delete the whole folder", "run no lake command", "a new folder isn't enough"} {
+	for _, want := range []string{"into a new, empty folder for every check", "plain text viewer", "delete the whole folder", "run no lake command", "a new folder isn't enough",
+		"if it built or opened Solution.lean, see the last point below", "only Mathlib and what it needs"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the README has no %q", want)
 		}
 	}
-	if strings.Contains(text, "Unpack the files again") {
-		t.Error("the README unpacks over a used folder")
+	for _, wrong := range []string{"Unpack the files again", "start again in a new one"} {
+		if strings.Contains(text, wrong) {
+			t.Errorf("the README says %q", wrong)
+		}
 	}
 }
 
