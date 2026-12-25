@@ -163,7 +163,7 @@ func (h *H) saveTeamCapabilities(w http.ResponseWriter, r *http.Request, connect
 		target.Skills = in.Skills
 	}
 	folders := map[string]map[string][]byte{}
-	for _, mem := range append([]pack.Member{m.Leader, m.Auditor}, m.Members...) {
+	for _, mem := range m.All() {
 		for _, name := range mem.Skills {
 			key := mem.Name + "/" + name
 			if files, ok := base.Skills[key]; ok {

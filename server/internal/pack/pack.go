@@ -82,22 +82,33 @@ type Member struct {
 }
 
 type Manifest struct {
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Description string   `json:"description"` // shown when a researcher picks their field
-	Domain      string   `json:"domain"`
-	Stage       string   `json:"stage"` // the column the Team works, or "" for a set
-	Leader      Member   `json:"leader"`
-	Auditor     Member   `json:"auditor"`
-	Members     []Member `json:"members"`
-	Criteria    []string `json:"criteria"`
-	Steps       int      `json:"steps"` // per column; 0 means DefaultSteps
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description"` // shown when a researcher picks their field
+	Domain      string `json:"domain"`
+	Stage       string `json:"stage"` // the column the Team works, or "" for a set
+	Leader      Member `json:"leader"`
+	// Auditor is empty when a proof Team has none. It is still sent: installed
+	// clients read its fields without checking.
+	Auditor  Member   `json:"auditor"`
+	Members  []Member `json:"members"`
+	Criteria []string `json:"criteria"`
+	Steps    int      `json:"steps"` // per column; 0 means DefaultSteps
 	// Validation is how Validation's rerun treats this Team's numbers.
 	Validation struct {
 		// Tolerance widens "reproduced" to a relative difference this large,
 		// for work that involves randomness; 0 keeps the reported digits.
 		Tolerance float64 `json:"tolerance"`
 	} `json:"validation,omitzero"`
+}
+
+// All is the leader, the auditor if the Team has one, then the members.
+func (m Manifest) All() []Member {
+	all := []Member{m.Leader}
+	if m.Auditor.Name != "" {
+		all = append(all, m.Auditor)
+	}
+	return append(all, m.Members...)
 }
 
 // MemberFor is the Team agent a run's role names: "leader", "auditor" or a
@@ -107,7 +118,7 @@ func (m Manifest) MemberFor(role string) (Member, bool) {
 	case "leader":
 		return m.Leader, true
 	case "auditor":
-		return m.Auditor, true
+		return m.Auditor, m.Auditor.Name != ""
 	}
 	for _, mem := range m.Members {
 		if mem.Name == role {
@@ -230,7 +241,7 @@ func (p *Pack) validate() error {
 	if m.Name == "" || m.Version == "" {
 		return errors.New("pack: name and version are required")
 	}
-	if m.Stage != "" && !slices.Contains(board.Stages, m.Stage) {
+	if m.Stage != "" && !slices.Contains(board.TeamStages, m.Stage) {
 		return fmt.Errorf("pack: stage %q is not a stage", m.Stage)
 	}
 	if len(m.Members) < 1 || len(m.Members) > MaxMembers {
@@ -253,8 +264,12 @@ func (p *Pack) validate() error {
 	if t := m.Validation.Tolerance; !(t >= 0 && t <= MaxTolerance) {
 		return fmt.Errorf("pack: validation tolerance must be 0 to %g", MaxTolerance)
 	}
+	// Lean checks a proof, so only a proof Team may leave its auditor out.
+	if m.Auditor.Name == "" && (m.Stage != board.Proof || !reflect.ValueOf(m.Auditor).IsZero()) {
+		return errors.New("pack: the auditor needs a name")
+	}
 	seen := map[string]bool{}
-	all := slices.Concat([]Member{m.Leader, m.Auditor}, m.Members)
+	all := m.All()
 	for _, mem := range all {
 		if !memberName.MatchString(mem.Name) {
 			return fmt.Errorf("pack: member name %q is not a valid name", mem.Name)
@@ -266,10 +281,10 @@ func (p *Pack) validate() error {
 	}
 	for i, mem := range all {
 		where := "members"
-		switch i {
-		case 0:
+		switch {
+		case i == 0:
 			where = "leader"
-		case 1:
+		case mem.Name == m.Auditor.Name:
 			where = "auditor"
 		}
 		if len(mem.Agent.Models) > 0 {

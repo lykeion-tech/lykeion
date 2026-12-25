@@ -146,7 +146,7 @@ func checkStudyAgent(ctx context.Context, tx *store.Tx, ws, creator, id uuid.UUI
 	return checkAgentStage(a, from, to)
 }
 
-// checkAgentStage refuses an agent with no stage, or a scope beyond its stage.
+// checkAgentStage refuses an agent that takes no study, or a scope beyond its stage.
 func checkAgentStage(a db.Agent, from, to string) error {
 	if err := board.CheckAgentStage(a.Stage, from, to); err != nil {
 		return cardInputError(err.Error())
@@ -255,7 +255,7 @@ func checkAssigneeRefs(r *http.Request, tx *store.Tx, ws, user uuid.UUID, a *ass
 		return checkAssignee(r.Context(), tx, ws, user, a.Type, *a.ID)
 	}
 	for _, pack := range a.Teams {
-		if err := ensureTeam(r, tx, user, pack); err != nil {
+		if err := ensureTeam(r, tx, user, pack, "study"); err != nil {
 			return err
 		}
 	}
@@ -289,10 +289,10 @@ func checkAssignee(ctx context.Context, tx *store.Tx, ws, creator uuid.UUID, typ
 	return nil
 }
 
-// ensureTeam readies a Team for the person: a shipped Team gives them their
-// agents on the spot, an uploaded one must already be added.
-func ensureTeam(r *http.Request, tx *store.Tx, user, pack uuid.UUID) error {
-	err := team.Ensure(r.Context(), tx, user, pack)
+// ensureTeam readies a Team for the person to work a card of kind: a shipped
+// Team gives them their agents on the spot, an uploaded one must already be added.
+func ensureTeam(r *http.Request, tx *store.Tx, user, pack uuid.UUID, kind string) error {
+	err := team.Ensure(r.Context(), tx, user, pack, kind)
 	if errors.Is(err, team.ErrNotAdded) {
 		return cardInputError(err.Error())
 	}
@@ -483,7 +483,7 @@ func (in preparedCard) checkAssignment(r *http.Request, tx *store.Tx, user uuid.
 			return nil, err
 		}
 		for _, col := range board.Stages[board.StageIndex(in.from) : board.StageIndex(in.to)+1] {
-			if err := ensureTeam(r, tx, user, teams[col]); err != nil {
+			if err := ensureTeam(r, tx, user, teams[col], "study"); err != nil {
 				return nil, err
 			}
 		}
@@ -655,7 +655,7 @@ func (h *H) setCardTeams(w http.ResponseWriter, r *http.Request) {
 			if c.Ending != "" || i <= board.StageIndex(c.BoardColumn) {
 				return errTeamStarted
 			}
-			if err := ensureTeam(r, tx, c.OwnerID, pack); err != nil {
+			if err := ensureTeam(r, tx, c.OwnerID, pack, c.Kind); err != nil {
 				return err
 			}
 			if err := tx.Q.SetCardTeam(r.Context(), db.SetCardTeamParams{WorkspaceID: ws, CardID: id, BoardColumn: col, PackID: pack}); err != nil {

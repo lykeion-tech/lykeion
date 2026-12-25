@@ -899,6 +899,7 @@ describe('shared library queries and mutations', () => {
       name: { value: string };
       leader: { value: { agent: string; role: string } };
       auditor: { value: { agent: string; role: string } };
+      stage: { value: string };
       members: {
         value: Array<{
           name: string;
@@ -927,6 +928,12 @@ describe('shared library queries and mutations', () => {
       },
     ];
     await vi.waitFor(() => expect(form.canCreate.value).toBe(true));
+    form.auditor.value = { agent: '', role: '' };
+    expect(form.problem.value).toBe('The auditor needs an agent and a role.');
+    form.stage.value = 'proof';
+    expect(form.problem.value).toBe('');
+    form.stage.value = '';
+    form.auditor.value = { agent: 'a2', role: 'Audit' };
     client.setQueryData(keys.skills('w1'), []);
     await vi.waitFor(() => expect(form.canCreate.value).toBe(false));
     expect(form.members.value[0]!.skills).toEqual(['method']);

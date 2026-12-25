@@ -622,7 +622,7 @@ export interface AgentDefinition {
   instructions: string;
   harness: string;
   model: string;
-  stage: '' | 'grounding' | 'hypotheses' | 'experimentation' | 'validation';
+  stage: '' | 'grounding' | 'hypotheses' | 'experimentation' | 'validation' | 'proof';
   laboratory: '' | 'built-in';
   runtime_id: string | null;
   visibility: 'workspace' | 'private';
@@ -655,6 +655,7 @@ export interface TeamManifest {
   domain: string;
   stage: string;
   leader: TeamMember;
+  // Named '' when a proof Team has none.
   auditor: TeamMember;
   members: TeamMember[];
   criteria: string[];

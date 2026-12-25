@@ -95,7 +95,13 @@ func FromForm(ctx context.Context, tx *store.Tx, in Form) (pack.Manifest, error)
 	m := pack.Manifest{Name: in.Name, Version: "1", Description: in.Description, Domain: in.Domain,
 		Stage: in.Stage, Criteria: in.Criteria, Steps: in.Steps}
 	names := map[string]bool{}
-	for _, s := range append([]Slot{in.Leader, in.Auditor}, in.Members...) {
+	// A proof Team may have no auditor.
+	audited := in.Stage != board.Proof || in.Auditor.Name != "" || in.Auditor.AgentID != uuid.Nil
+	slots := append([]Slot{in.Leader}, in.Members...)
+	if audited {
+		slots = append(slots, in.Auditor)
+	}
+	for _, s := range slots {
 		if names[s.Name] {
 			return m, fmt.Errorf("%w: the name %q is used by more than one slot", ErrInvalid, s.Name)
 		}
@@ -105,8 +111,10 @@ func FromForm(ctx context.Context, tx *store.Tx, in Form) (pack.Manifest, error)
 	if m.Leader, err = slot(in.Leader); err != nil {
 		return m, err
 	}
-	if m.Auditor, err = slot(in.Auditor); err != nil {
-		return m, err
+	if audited {
+		if m.Auditor, err = slot(in.Auditor); err != nil {
+			return m, err
+		}
 	}
 	for _, s := range in.Members {
 		mem, err := slot(s)
@@ -153,9 +161,10 @@ func ColumnTeams(ctx context.Context, tx *store.Tx, from, to string, chosen map[
 // ErrNotAdded: an uploaded Team the user has no agents for.
 var ErrNotAdded = errors.New("add this Team to your workspace first")
 
-// Ensure readies a Team for user: a shipped Team works with the workspace's
-// shared laboratory agents, an uploaded one must already be added.
-func Ensure(ctx context.Context, tx *store.Tx, user, packID uuid.UUID) error {
+// Ensure readies a Team for user to work a card of kind ("study" or "proof")
+// and refuses one whose stage doesn't take it. A shipped Team works with the
+// workspace's shared laboratory agents, an uploaded one must already be added.
+func Ensure(ctx context.Context, tx *store.Tx, user, packID uuid.UUID, kind string) error {
 	p, err := tx.Q.GetFieldPack(ctx, db.GetFieldPackParams{WorkspaceID: tx.WS, ID: packID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotAdded
@@ -165,6 +174,9 @@ func Ensure(ctx context.Context, tx *store.Tx, user, packID uuid.UUID) error {
 	}
 	if p.DeletedAt != nil || (p.Source != "shipped" && p.Visibility != "workspace" && (p.UploadedBy == nil || *p.UploadedBy != user)) {
 		return ErrNotAdded
+	}
+	if err := board.CheckWorker(kind, "Team", p.Stage); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if p.Source == "shipped" {
 		// No user id matches uuid.Nil, so only the shared rows come back.
@@ -182,8 +194,8 @@ func Ensure(ctx context.Context, tx *store.Tx, user, packID uuid.UUID) error {
 }
 
 // Add records user's approval of the Team version and gives them an agent for
-// the leader, the auditor and each member: private, owned by them, named
-// "<member> · <Team>". A repeat for the same user and version changes nothing.
+// each of its members: private, owned by them, named "<member> · <Team>". A
+// repeat for the same user and version changes nothing.
 func Add(ctx context.Context, tx *store.Tx, p db.FieldPack, m pack.Manifest, user uuid.UUID) ([]db.TeamAgent, error) {
 	// Serialises with other creators of live names in the workspace.
 	if err := tx.Q.LockWorkspaceEvents(ctx, tx.WS); err != nil {
@@ -200,7 +212,7 @@ func Add(ctx context.Context, tx *store.Tx, p db.FieldPack, m pack.Manifest, use
 	if err != nil {
 		return nil, err
 	}
-	for _, mem := range slices.Concat([]pack.Member{m.Leader, m.Auditor}, m.Members) {
+	for _, mem := range m.All() {
 		harness, model := mem.Agent.Harness, mem.Agent.Model
 		if len(mem.Agent.Models) > 0 {
 			// owned is sorted, so the first match is the same on every run.
@@ -249,7 +261,7 @@ func InstallLaboratory(ctx context.Context, tx *store.Tx) error {
 	}
 	var owner uuid.UUID
 	installed, reset := false, []string{}
-	for _, stage := range board.Stages {
+	for _, stage := range board.TeamStages {
 		p, err := tx.Q.BuiltInStageTeam(ctx, db.BuiltInStageTeamParams{WorkspaceID: tx.WS, Stage: stage})
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
@@ -265,7 +277,7 @@ func InstallLaboratory(ctx context.Context, tx *store.Tx) error {
 		if err != nil {
 			return err
 		}
-		for _, mem := range slices.Concat([]pack.Member{m.Leader, m.Auditor}, m.Members) {
+		for _, mem := range m.All() {
 			if slices.ContainsFunc(shared, func(r db.TeamAgent) bool { return r.Member == mem.Name }) {
 				continue
 			}
@@ -394,7 +406,7 @@ func freeName(ctx context.Context, tx *store.Tx, base string) (string, error) {
 // SkillNames is the distinct library selection made by the Team's members.
 func SkillNames(m pack.Manifest) []string {
 	var out []string
-	for _, mem := range append([]pack.Member{m.Leader, m.Auditor}, m.Members...) {
+	for _, mem := range m.All() {
 		for _, name := range mem.Skills {
 			if !slices.Contains(out, name) {
 				out = append(out, name)
@@ -407,7 +419,7 @@ func SkillNames(m pack.Manifest) []string {
 // SkillFolders embeds a selected import only for the members declaring it.
 func SkillFolders(m pack.Manifest, files map[string]map[string][]byte) map[string]map[string][]byte {
 	out := map[string]map[string][]byte{}
-	for _, mem := range append([]pack.Member{m.Leader, m.Auditor}, m.Members...) {
+	for _, mem := range m.All() {
 		for _, name := range mem.Skills {
 			if folder, ok := files[name]; ok {
 				out[mem.Name+"/"+name] = folder
@@ -428,7 +440,7 @@ func LaboratoryDef(ctx context.Context, tx *store.Tx, agent uuid.UUID) (pack.Age
 	if err := json.Unmarshal(row.Manifest, &m); err != nil {
 		return pack.AgentDef{}, err
 	}
-	for _, mem := range slices.Concat([]pack.Member{m.Leader, m.Auditor}, m.Members) {
+	for _, mem := range m.All() {
 		if mem.Name == row.Member {
 			return mem.Agent, nil
 		}

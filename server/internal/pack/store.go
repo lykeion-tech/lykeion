@@ -55,7 +55,7 @@ func Replace(ctx context.Context, tx *store.Tx, row db.FieldPack, key string, p 
 // checkedManifest refuses connector references to another workspace's
 // servers and returns the manifest as the row stores it.
 func checkedManifest(ctx context.Context, tx *store.Tx, p *Pack) ([]byte, error) {
-	for _, member := range append([]Member{p.Manifest.Leader, p.Manifest.Auditor}, p.Manifest.Members...) {
+	for _, member := range p.Manifest.All() {
 		for _, c := range member.Connectors {
 			if c.Workspace == "" {
 				continue

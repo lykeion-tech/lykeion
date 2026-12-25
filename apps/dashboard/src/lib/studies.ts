@@ -70,7 +70,10 @@ export const boardColumns: { id: BoardColumn; name: string }[] = [
   { id: 'blocked', name: 'Blocked' },
 ];
 export const stages: Column[] = ['grounding', 'hypotheses', 'experimentation', 'validation'];
-export const columnName = (id: string) => boardColumns.find((c) => c.id === id)?.name ?? id;
+// The stages a Team or an agent may have. 'proof' works proofs and never a study.
+export const teamStages = [...stages, 'proof'];
+export const columnName = (id: string) =>
+  id === 'proof' ? 'Proof' : (boardColumns.find((c) => c.id === id)?.name ?? id);
 
 // A study scored low twice, or flagged for a person, sits in Blocked; its
 // board_column still names the column it is stuck in, and it returns there

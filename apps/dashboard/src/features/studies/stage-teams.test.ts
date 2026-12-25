@@ -723,6 +723,57 @@ describe('Teams table', () => {
   });
 });
 
+describe('a Team of the proof stage', () => {
+  const proofManifest = {
+    ...manifest('Proof Team', 'proof'),
+    auditor: { name: '', role: '', agent: { instructions: '' } },
+  };
+  const seed = (c: QueryClient) => {
+    const teams = [
+      { ...storeTeam('p', 'Proof Team', 'proof', 'shipped'), manifest: proofManifest },
+      storeTeam('g', 'Grounding Team', 'grounding', 'shipped'),
+    ];
+    c.setQueryData(keys.teams('w', '', ''), teams);
+    c.setQueryData(keys.team('w', 'p'), {
+      id: 'p',
+      uploaded_by: null,
+      visibility: 'workspace',
+      manifest: proofManifest,
+    });
+  };
+
+  it('shows its members, no auditor and no New study', async () => {
+    const t = await mount(TeamDetail, () => ({ id: 'p' }), '/teams/p', seed);
+    try {
+      const cards = t.nodes().filter((n) => n.props.class === 'canvas-agent');
+      expect(cards).toHaveLength(2);
+      expect(t.text()).toContain('2 agents');
+      expect(t.text()).not.toContain('Auditor');
+      expect(t.button(/^New study$/)).toBeUndefined();
+      expect(t.button(/^Add Team$/)).toBeUndefined();
+    } finally {
+      t.unmount();
+    }
+  });
+
+  it('is not offered to a study', async () => {
+    const t = await mount(
+      AssignPicker,
+      () => ({ modelValue: null, range: { from: 'grounding', to: 'validation' } }),
+      '/',
+      seed,
+    );
+    try {
+      (t.nodes().find((n) => /assignee-pill/.test(String(n.props.class)))!.props.onClick as () => void)();
+      await nextTick();
+      expect(t.text()).toContain('Grounding Team');
+      expect(t.text()).not.toContain('Proof Team');
+    } finally {
+      t.unmount();
+    }
+  });
+});
+
 describe('Team availability', () => {
   it('shows a Team as inactive without all of its healthy runtimes', async () => {
     const t = await mount(

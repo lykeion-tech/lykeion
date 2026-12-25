@@ -53,9 +53,9 @@ it('lists the public routes and every docs article in the sitemap, and nothing p
   expect(urls.some(url => /\/app\/|\/api\//.test(url))).toBe(false);
 });
 
-it('puts the 4 plugin index pages and 216 plugin detail pages in the sitemap with the catalog date', () => {
+it('puts the 4 plugin index pages and 217 plugin detail pages in the sitemap with the catalog date', () => {
   const entries = sitemap().filter(entry => new URL(entry.url).pathname.startsWith('/plugins/'));
-  expect(entries).toHaveLength(220);
+  expect(entries).toHaveLength(221);
   expect(entries.every(entry => entry.lastModified === updatedAt)).toBe(true);
   expect(entries.map(entry => entry.url)).toContain('https://app.lykeion.tech/plugins/apps/notion/');
 });

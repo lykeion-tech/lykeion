@@ -58,7 +58,7 @@ func TestTeamSettingsProfileAndWorkspaceAccess(t *testing.T) {
 		t.Fatalf("private Team visible: %d", c)
 	}
 	ws, memberID, teamID := uuid.MustParse(w.ID), uuid.MustParse(s.userID(t, b)), uuid.MustParse(up.ID)
-	err := s.H.Store.InWorkspace(t.Context(), ws, memberID, func(tx *store.Tx) error { return team.Ensure(t.Context(), tx, memberID, teamID) })
+	err := s.H.Store.InWorkspace(t.Context(), ws, memberID, func(tx *store.Tx) error { return team.Ensure(t.Context(), tx, memberID, teamID, "study") })
 	if !errors.Is(err, team.ErrNotAdded) {
 		t.Fatalf("unshared Team remains usable: %v", err)
 	}

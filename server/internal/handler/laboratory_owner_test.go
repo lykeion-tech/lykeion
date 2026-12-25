@@ -25,8 +25,8 @@ func labOwnerFixture(t *testing.T) (s *server, a, b, ws string) {
 	if err != nil || len(rs) != 1 {
 		t.Fatalf("register: %v", err)
 	}
-	if n := s.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND owner_id = $2 AND runtime_id = $3`, ws, s.userID(t, a), rs[0].ID); n != 18 {
-		t.Fatalf("%d laboratory agents owned by a and bound to a's machine, want 18", n)
+	if n := s.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND owner_id = $2 AND runtime_id = $3`, ws, s.userID(t, a), rs[0].ID); n != 22 {
+		t.Fatalf("%d laboratory agents owned by a and bound to a's machine, want 22", n)
 	}
 	return s, a, b, ws
 }
@@ -35,8 +35,8 @@ func labOwnerFixture(t *testing.T) (s *server, a, b, ws string) {
 // unbound, and that the agents' open machine notices went with them.
 func labHandedTo(t *testing.T, s *server, ws, user string) {
 	t.Helper()
-	if n := s.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND owner_id = $2 AND runtime_id IS NULL`, ws, user); n != 18 {
-		t.Fatalf("%d laboratory agents handed over and unbound, want 18", n)
+	if n := s.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND owner_id = $2 AND runtime_id IS NULL`, ws, user); n != 22 {
+		t.Fatalf("%d laboratory agents handed over and unbound, want 22", n)
 	}
 	if n := s.count(t, `SELECT count(*) FROM inbox_item WHERE workspace_id = $1 AND cause LIKE 'unbound:%' AND resolved_at IS NULL AND user_id <> $2`, ws, user); n != 0 {
 		t.Fatalf("%d machine notices left with the former owner", n)
@@ -77,7 +77,7 @@ func TestDemotedOwnersSharedMachineStaysBound(t *testing.T) {
 	if code := s.call(t, "PATCH", "/api/workspaces/"+ws+"/members/"+s.userID(t, a), b, "", map[string]string{"role": "member"}, nil); code != 204 {
 		t.Fatalf("demote: %d", code)
 	}
-	if n := s.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND owner_id = $2 AND runtime_id IS NOT NULL`, ws, s.userID(t, b)); n != 18 {
-		t.Fatalf("%d laboratory agents handed over and still bound, want 18", n)
+	if n := s.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND owner_id = $2 AND runtime_id IS NOT NULL`, ws, s.userID(t, b)); n != 22 {
+		t.Fatalf("%d laboratory agents handed over and still bound, want 22", n)
 	}
 }

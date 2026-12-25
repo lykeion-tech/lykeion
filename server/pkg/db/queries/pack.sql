@@ -60,6 +60,13 @@ FROM team_agent t
 WHERE t.workspace_id = @workspace_id AND t.pack_id = @pack_id AND t.member = @member
   AND a.workspace_id = t.workspace_id AND a.id = t.agent_id AND a.instructions = @old_instructions::text;
 
+-- A shipped Team's shared agents that lost their stage take it back.
+-- name: RestoreLaboratoryAgents :exec
+UPDATE agent a SET stage = @stage, laboratory = 'built-in', updated_at = now()
+FROM team_agent t
+WHERE t.workspace_id = @workspace_id AND t.pack_id = @pack_id AND t.user_id IS NULL
+  AND a.workspace_id = t.workspace_id AND a.id = t.agent_id AND a.stage = '' AND a.laboratory = '';
+
 -- name: PackNameInUse :one
 SELECT EXISTS (SELECT 1 FROM field_pack WHERE workspace_id = @workspace_id AND name = @name AND deleted_at IS NULL) AS used;
 

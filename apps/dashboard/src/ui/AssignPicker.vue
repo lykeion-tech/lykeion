@@ -17,7 +17,8 @@ import { stages, coversStage, type Picked, type Range } from '../lib/studies';
 // by a Team or a Team set, and the built-in Teams work every stage nobody
 // picked a Team for; with oneAgent it may instead be worked by one agent alone.
 // An Autoresearch (agents) may name an agent, alone or beside its Teams.
-// Teams are the built-in ones and the ones the researcher has added.
+// Teams are the built-in ones and the ones the researcher has added; Teams and
+// agents of the proof stage take no study.
 const props = defineProps<{
   agents?: boolean;
   oneAgent?: boolean;
@@ -53,7 +54,7 @@ const setPick = ref<Picked | null>(null);
 const set = computed(() => !!assignee.value && toRaw(assignee.value) === toRaw(setPick.value));
 
 const addedTeams = computed(() =>
-  (store.data.value ?? []).filter((t) => t.added || t.source === 'shipped'),
+  (store.data.value ?? []).filter((t) => t.stage !== 'proof' && (t.added || t.source === 'shipped')),
 );
 const stageName = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : '');
 // The owner of the study or Autoresearch is the researcher, so a private agent
@@ -68,6 +69,7 @@ const assignableAgents = computed(() =>
           !a.archived_at &&
           (props.agents || a.built_in_key !== 'aristotle') &&
           !!a.stage &&
+          a.stage !== 'proof' &&
           (a.visibility === 'workspace' || a.owner_id === me.data.value?.id) &&
           (!props.oneAgent ||
             assignee.value?.type === 'agent' ||

@@ -256,7 +256,7 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
 | `server/cmd/server`            | The HTTP, WebSocket and MCP server (chi, PostgreSQL 17 with row-level security per workspace, Redis 8)              |
 | `server/cmd/lyk`               | The `lyk` CLI, used by people and agents: sign-in, workspaces, the board, the daemon, outputs, Teams and Coresearch |
 | `server/cmd/migrate`           | Applies the embedded SQL migrations in `server/migrations`                                                          |
-| `server/internal/pack/shipped` | The four built-in stage Teams                                                                                       |
+| `server/internal/pack/shipped` | The built-in Teams: one for each study stage, and the Proof Team                                                    |
 | `apps/dashboard/`              | The Vue 3 + Vite + TypeScript dashboard                                                                             |
 | `apps/web/`                    | The landing page, which links signed-in visitors into the dashboard                                                 |
 | `apps/desktop/`                | The Electron shell around the dashboard, which also manages the local daemon                                        |

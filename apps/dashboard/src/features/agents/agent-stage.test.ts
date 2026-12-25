@@ -354,6 +354,7 @@ describe('agent stage', () => {
       'Hypotheses',
       'Experimentation',
       'Validation',
+      'Proof',
       'No stage',
     ]);
     const name = t.find('input', (n) => n.props['aria-label'] === 'Agent name')!;
@@ -498,7 +499,20 @@ describe('agent stage', () => {
     agent({ id: 'h', name: 'Hypo Agent', stage: 'hypotheses' }),
     agent({ id: 'g', name: 'Ground Agent', stage: 'grounding' }),
     agent({ id: 'n', name: 'Nostage Agent', stage: '' }),
+    agent({ id: 'p', name: 'Proof Agent', stage: 'proof' }),
   ];
+  it('offers an agent of the proof stage no study', async () => {
+    for (const props of [{ oneAgent: true }, { agents: true }]) {
+      const t = await mount(AssignPicker, props, roster);
+      if ('oneAgent' in props) t.range.value = { from: 'grounding', to: 'validation' };
+      await t.click(/^(Assignee|Unassigned)/);
+      expect(t.text()).toContain('Hypo Agent');
+      expect(t.text()).not.toContain('Proof Agent');
+    }
+    const detail = await mount(AgentDetail, { id: 'p' }, [roster[3]!]);
+    expect(detail.text()).toContain('Proof');
+    expect(detail.button(/^New study$/)).toBeUndefined();
+  });
   it('offers a one-agent study only the agents of the chosen stage and fixes the scope', async () => {
     const t = await mount(AssignPicker, { oneAgent: true }, roster);
     await t.click(/^Assignee/);

@@ -1,3 +1,5 @@
+import { teamStages } from './studies';
+
 export function teamDisplayParts(name: string): { label: string; cli?: 'claude' | 'codex' } {
   const match = /^(.*\bTeam)\s+([a-f\d]{8})\s+(claude|codex)$/i.exec(name);
   if (!match || !/\d/.test(match[2]!)) return { label: name };
@@ -10,7 +12,7 @@ export function teamDomain(source: string | undefined, stage: string, domain: st
   if (
     !domain &&
     source === 'shipped' &&
-    ['grounding', 'hypotheses', 'experimentation', 'validation'].includes(stage)
+    teamStages.includes(stage)
   )
     return generalPurposeDomain;
   return domain;

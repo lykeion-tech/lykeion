@@ -7,6 +7,7 @@ import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
 import TeamsView from './TeamsView.vue';
 import { backendLabel } from '../../lib/backends';
+import { teamStages } from '../../lib/studies';
 import { api } from '../../api/client';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
@@ -28,7 +29,6 @@ type Slot = { name: string; agent: string; role: string; skills: string[]; conne
 
 const MAX_MEMBERS = 12;
 const MAX_CRITERIA = 10;
-const stages = ['grounding', 'hypotheses', 'experimentation', 'validation'];
 const core = [
   'Does the work cite where its facts came from?',
   'Does it answer what the researcher asked?',
@@ -92,12 +92,14 @@ const envPairs = (c: Conn) =>
     .filter(Boolean)
     .map((l) => [l.split('=')[0]!.trim(), l.slice(l.indexOf('=') + 1)] as [string, string]);
 
+// Lean checks a proof, so a proof Team has no auditor.
+const audited = computed(() => stage.value !== 'proof');
 const names = computed(() => members.value.map((m) => m.name));
 const problem = computed(() => {
   if (!name.value.trim()) return 'Name the Team.';
   if (!leader.value.agent || !leader.value.role.trim())
     return 'The leader needs an agent and a role.';
-  if (!auditor.value.agent || !auditor.value.role.trim())
+  if (audited.value && (!auditor.value.agent || !auditor.value.role.trim()))
     return 'The auditor needs an agent and a role.';
   for (const m of members.value) {
     if (!memberName.test(m.name)) return 'A member name is lowercase letters, digits and hyphens.';
@@ -168,7 +170,7 @@ async function create() {
       domain: domain.value.trim(),
       stage: stage.value,
       leader: slot(leader.value, 'leader'),
-      auditor: slot(auditor.value, 'auditor'),
+      ...(audited.value ? { auditor: slot(auditor.value, 'auditor') } : {}),
       members: members.value.map((m) => slot(m, m.name)),
       criteria: criteria.value.map((c) => c.trim()),
       steps: steps.value,
@@ -408,8 +410,14 @@ async function create() {
         </button>
 
         <h2>Independent Auditor</h2>
-        <p class="section-description">The auditor checks the work before scoring.</p>
-        <div class="slot">
+        <p class="section-description">
+          {{
+            audited
+              ? 'The auditor checks the work before scoring.'
+              : 'Lean checks a proof, so this Team has no auditor.'
+          }}
+        </p>
+        <div v-if="audited" class="slot">
           <SelectPicker align="end"
             ><select v-model="auditor.agent" aria-label="Auditor agent">
               <option value="" disabled>Choose an agent</option>
@@ -437,7 +445,7 @@ async function create() {
           <SelectPicker
             ><select v-model="stage" aria-label="Built for">
               <option value="">Built for a set of stages</option>
-              <option v-for="s in stages" :key="s" :value="s">Built for {{ label(s) }}</option>
+              <option v-for="s in teamStages" :key="s" :value="s">Built for {{ label(s) }}</option>
             </select></SelectPicker
           >
         </div>

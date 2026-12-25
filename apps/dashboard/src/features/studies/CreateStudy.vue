@@ -42,6 +42,7 @@ const availableAgents = computed(() =>
   (agents.data.value ?? []).filter(
     (agent) =>
       !agent.archived_at &&
+      agent.stage !== 'proof' &&
       (agent.visibility === 'workspace' || agent.owner_id === me.data.value?.id),
   ),
 );

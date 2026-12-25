@@ -29,7 +29,7 @@ import {
   boardColumnOf,
   boardColumns,
   columnName,
-  stages,
+  teamStages,
   studyDisplayTitle,
   studyNumber,
   timeAgo,
@@ -337,7 +337,11 @@ function toggle(id: string) {
             <Icon name="trash" :size="14" />Delete agent
           </button>
           <button
-            v-if="!agent.archived_at && (agent.visibility === 'workspace' || mine)"
+            v-if="
+              !agent.archived_at &&
+              agent.stage !== 'proof' &&
+              (agent.visibility === 'workspace' || mine)
+            "
             class="button primary"
             @click="builtin ? (studyUnavailable = true) : openComposer({ type: 'agent', id })"
           >
@@ -616,7 +620,7 @@ function toggle(id: string) {
                       label="Stage"
                       :models="[
                         ...(!general.stage ? [{ value: '', label: 'No stage' }] : []),
-                        ...stages.map((s) => ({ value: s, label: columnName(s) })),
+                        ...teamStages.map((s) => ({ value: s, label: columnName(s) })),
                       ]"
                       open-up
                       :disabled="!editable"

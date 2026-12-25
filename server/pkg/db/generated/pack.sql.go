@@ -410,6 +410,25 @@ func (q *Queries) ReplaceFieldPack(ctx context.Context, arg ReplaceFieldPackPara
 	return i, err
 }
 
+const restoreLaboratoryAgents = `-- name: RestoreLaboratoryAgents :exec
+UPDATE agent a SET stage = $1, laboratory = 'built-in', updated_at = now()
+FROM team_agent t
+WHERE t.workspace_id = $2 AND t.pack_id = $3 AND t.user_id IS NULL
+  AND a.workspace_id = t.workspace_id AND a.id = t.agent_id AND a.stage = '' AND a.laboratory = ''
+`
+
+type RestoreLaboratoryAgentsParams struct {
+	Stage       string    `json:"stage"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	PackID      uuid.UUID `json:"pack_id"`
+}
+
+// A shipped Team's shared agents that lost their stage take it back.
+func (q *Queries) RestoreLaboratoryAgents(ctx context.Context, arg RestoreLaboratoryAgentsParams) error {
+	_, err := q.db.Exec(ctx, restoreLaboratoryAgents, arg.Stage, arg.WorkspaceID, arg.PackID)
+	return err
+}
+
 const setFieldPackAvatar = `-- name: SetFieldPackAvatar :one
 UPDATE field_pack SET avatar_url = $1 WHERE workspace_id = $2 AND id = $3 RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility
 `

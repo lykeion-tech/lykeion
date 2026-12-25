@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -153,7 +154,7 @@ func (h *H) createAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// An agent may start with no stage; it then joins Teams but no one-agent study.
-	if in.Stage != "" && board.StageIndex(in.Stage) < 0 {
+	if in.Stage != "" && !slices.Contains(board.TeamStages, in.Stage) {
 		writeErr(w, 400, "choose a stage for this agent")
 		return
 	}
@@ -369,7 +370,7 @@ func (h *H) updateAgent(w http.ResponseWriter, r *http.Request) {
 			if a.BuiltInKey == "aristotle" {
 				return cardInputError("Aristotle has no stage")
 			}
-			if board.StageIndex(*in.Stage) < 0 {
+			if !slices.Contains(board.TeamStages, *in.Stage) {
 				return cardInputError("choose a stage for this agent")
 			}
 			a.Stage = *in.Stage

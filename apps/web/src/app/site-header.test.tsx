@@ -41,7 +41,7 @@ it('keeps the header counts equal to the catalog', () => {
     count('connectors') + ' scientific databases',
     count('apps') + ' research apps',
   ]);
-  expect(listings('teams')).toHaveLength(4);
+  expect(listings('teams')).toHaveLength(5);
 });
 
 it('opens the Guides panel onto one row per guide, with its kind, an icon and the footer link', () => {

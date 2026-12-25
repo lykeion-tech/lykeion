@@ -62,16 +62,12 @@ func (h *H) getAgentCapabilities(w http.ResponseWriter, r *http.Request) {
 			if err := json.Unmarshal(p.Manifest, &manifest); err != nil {
 				return err
 			}
-			var member *pack.Member
-			for _, candidate := range append([]*pack.Member{&manifest.Leader, &manifest.Auditor}, memberPointers(manifest.Members)...) {
-				if candidate.Name == link.Member {
-					member = candidate
-					break
-				}
-			}
-			if member == nil {
+			members := manifest.All()
+			at := slices.IndexFunc(members, func(m pack.Member) bool { return m.Name == link.Member })
+			if at < 0 {
 				continue
 			}
+			member := members[at]
 			refs := make([]pack.Connector, 0, len(member.Connectors))
 			for _, c := range member.Connectors {
 				name := c.Name

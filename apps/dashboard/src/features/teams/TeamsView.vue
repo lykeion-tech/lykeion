@@ -8,7 +8,7 @@ import { workspaceId } from '../../api/session';
 import { useMe, useRuntimes, useTeams } from '../../api/queries';
 import type { StoreTeam } from '../../api/types';
 import { matchesQuery } from '../../lib/search';
-import { timeAgo } from '../../lib/studies';
+import { teamStages, timeAgo } from '../../lib/studies';
 
 const search = ref('');
 const newestFirst = ref(true);
@@ -55,7 +55,6 @@ onUnmounted(() => {
   document.removeEventListener('pointerdown', outsideFilter);
   directoryObserver?.disconnect();
 });
-const stages = ['grounding', 'hypotheses', 'experimentation', 'validation'];
 const everything = useTeams('', '');
 const me = useMe();
 const runtimes = useRuntimes();
@@ -154,7 +153,7 @@ const label = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
             >Stage<SelectPicker
               ><select v-model="stage" aria-label="Stage">
                 <option value="">All stages</option>
-                <option v-for="s in stages" :key="s" :value="s">{{ label(s) }}</option>
+                <option v-for="s in teamStages" :key="s" :value="s">{{ label(s) }}</option>
               </select></SelectPicker
             ></label
           >

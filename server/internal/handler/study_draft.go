@@ -103,7 +103,7 @@ func DraftingAgentUsable(ctx context.Context, tx *store.Tx, ws, agentID uuid.UUI
 	} else if err != nil {
 		return err
 	}
-	if a.Visibility == "private" || a.ArchivedAt != nil || a.BuiltInKey == "aristotle" || a.Stage == "" {
+	if a.Visibility == "private" || a.ArchivedAt != nil || a.BuiltInKey == "aristotle" || board.CheckWorker("study", "agent", a.Stage) != nil {
 		return refused
 	}
 	return nil
@@ -137,8 +137,8 @@ func (h *H) draftStudy(ctx context.Context, tx *store.Tx, ws, user uuid.UUID, in
 		if in.saveToTodo {
 			stage = board.Grounding
 		}
-		if stage == "" {
-			return cardInputError("this agent has no stage")
+		if err := board.CheckWorker("study", "agent", stage); err != nil {
+			return cardInputError(err.Error())
 		}
 		var online bool
 		if in.saveToTodo {

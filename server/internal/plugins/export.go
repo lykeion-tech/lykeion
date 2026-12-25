@@ -82,7 +82,7 @@ func ExportAll() (Export, error) {
 		}
 		m := p.Manifest
 		t := Team{Slug: TeamSlug(folder), Name: m.Name, Description: m.Description, Domain: m.Domain, Stage: m.Stage, Criteria: append([]string{}, m.Criteria...)}
-		for _, member := range append([]pack.Member{m.Leader, m.Auditor}, m.Members...) {
+		for _, member := range m.All() {
 			t.Members = append(t.Members, TeamMember{Name: member.Name, Role: member.Role, Skills: append([]string{}, member.Skills...)})
 		}
 		out.Teams = append(out.Teams, t)

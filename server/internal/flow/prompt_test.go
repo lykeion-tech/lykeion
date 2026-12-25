@@ -340,7 +340,10 @@ func TestEveryShippedRoleExplainsEvidenceAndUsesItsSchema(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		roles := append([]pack.Member{p.Manifest.Leader, p.Manifest.Auditor}, p.Manifest.Members...)
+		if p.Manifest.Stage == board.Proof {
+			continue // a proof's hand-in depends on where the proof is, so its prompt gives it
+		}
+		roles := p.Manifest.All()
 		for _, role := range roles {
 			instructions := role.Agent.Instructions
 			for _, want := range []string{"exact returned source ID", "already returned text", "no-text result", "sections returned by `find_tools`", "never a source ID, skill path or receipt", "siblings of `answer`", "Placeholder prints", "documented code input"} {
