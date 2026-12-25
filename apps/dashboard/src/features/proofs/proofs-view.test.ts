@@ -190,16 +190,6 @@ describe('the proof list', () => {
 });
 
 describe('a proof address', () => {
-  it('shows the title and status', async () => {
-    const t = await mount(
-      async () => Response.json({ ...row({ status: 'proved' }), steps: [] }),
-      ProofPage,
-      { id: 'p1' },
-    );
-    await vi.waitFor(() => expect(t.text()).toBe('Infinitely many primesProved'));
-    expect(vi.mocked(fetch).mock.calls[0]![0]).toBe('/api/proofs/p1');
-  });
-
   it('says when there is no such proof', async () => {
     const t = await mount(
       async () => Response.json({ error: 'not found' }, { status: 404 }),

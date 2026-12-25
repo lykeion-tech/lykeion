@@ -1,4 +1,4 @@
-import type { ProofDetail, ProofRow, ProofVersion } from '../../api/types';
+import type { Column, ProofDetail, ProofRow, ProofVersion } from '../../api/types';
 
 type Proof = Pick<ProofRow, 'status' | 'owner_id' | 'owner_name'> & {
   steps: ProofRow['steps'] | ProofDetail['steps'];
@@ -57,3 +57,60 @@ export const mathlibName = (v: Pick<ProofVersion, 'mathlib_revision' | 'mathlib_
       ? v.mathlib_commit.slice(0, 7)
       : v.mathlib_revision.replace(/^v(?=\d)/, '')
   }`;
+
+export const proofStages: Column[] = ['grounding', 'hypotheses', 'experimentation', 'validation'];
+export const proofStageName = (stage: string) =>
+  ({
+    grounding: 'Background',
+    hypotheses: 'Statement',
+    experimentation: 'Proof',
+    validation: 'Recheck',
+  })[stage] ?? stage;
+
+type Row = { words: string; lean: string; note?: string; goals?: string[]; context?: boolean };
+const declares = ['def', 'abbrev', 'structure', 'inductive', 'instance', 'theorem'];
+
+// The statement in force, else its latest draft, else what was asked.
+export function statementRows(proof: ProofDetail, me: string): Row[] {
+  const { approval, check } = proof;
+  const text = approval?.statement ?? check?.statement;
+  if (!text)
+    return [
+      proof.asked_in === 'lean'
+        ? { words: '', lean: proof.asked }
+        : { words: proof.asked, lean: '' },
+    ];
+  const by =
+    approval &&
+    (approval.approved_by === me
+      ? 'You approved this statement'
+      : `Approved by ${approval.approved_by_name}`);
+  // The words are the check's, so a check of another text explains nothing.
+  const entries = !approval || approval.check === check?.key ? (check?.entries ?? []) : [];
+  if (!entries.length) return [{ words: '', lean: text, note: by || undefined }];
+  return entries.map((e) => {
+    const context = !declares.includes(e.kind);
+    const note = e.name === 'Statement' ? by : approval && 'Approved with the statement';
+    return { words: e.words, lean: e.lean, context, note: context ? undefined : note || undefined };
+  });
+}
+
+export function stepRows(proof: ProofDetail): Row[] {
+  if (['proved', 'disproved'].includes(proof.status))
+    return proof.steps
+      .filter((s) => s.used)
+      .map((s) => ({ words: s.words, lean: s.lean, note: 'Checked by Lean' }));
+  const next = proof.steps.findIndex((s) => !s.done);
+  return proof.steps.map((s, i) => ({
+    words: s.words,
+    lean: s.lean,
+    goals: s.done ? [] : s.goals,
+    note: s.done
+      ? 'Builds in Lean'
+      : proof.status !== 'proving'
+        ? 'Not finished'
+        : i === next || s.goals.length
+          ? 'Agent working on this'
+          : 'Waiting for the step above',
+  }));
+}

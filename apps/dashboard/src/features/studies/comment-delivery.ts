@@ -47,6 +47,7 @@ export function deliveryLine(
     files,
     fromOwner,
     agentsRan,
+    noun = 'study',
   }: {
     working: boolean;
     who?: string;
@@ -56,6 +57,7 @@ export function deliveryLine(
     files?: boolean;
     fromOwner?: boolean;
     agentsRan?: boolean;
+    noun?: 'study' | 'proof';
   },
 ): string {
   if (cancelled)
@@ -71,7 +73,9 @@ export function deliveryLine(
     if (unavailable) return `Pending · ${unavailable}`;
     if (working) return '';
     if (fromOwner)
-      return agentsRan ? 'Comment saved' : 'Comment saved · no agent has worked on this study yet';
+      return agentsRan ? 'Comment saved' : `Comment saved · no agent has worked on this ${noun} yet`;
+    // A proof's next lead reads every message; none gets a reply of its own.
+    if (noun === 'proof') return 'Comment saved';
     return "Comment saved · only the study owner's messages get an agent reply";
   }
   const name = who || (d.role === 'leader' ? 'the leader' : 'a Team member');

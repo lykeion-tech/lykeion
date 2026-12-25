@@ -15,6 +15,7 @@ import type {
   AutoresearchRun,
   AutoresearchRunDetail,
   ProofDetail,
+  ProofRound,
   ProofRow,
   ProofVersion,
   Research,
@@ -127,6 +128,14 @@ export const useProofs = (researchId?: MaybeRefOrGetter<string | undefined>) =>
   });
 export const useProof = (id: MaybeRefOrGetter<string>) =>
   ofCard<ProofDetail>(id, keys.proof, (p) => `/api/proofs/${encodeURIComponent(p)}`);
+// The rounds with a run, newest first. Below the proof's key, so that whatever
+// refreshes the proof refreshes them.
+export const useProofRounds = (id: MaybeRefOrGetter<string>) =>
+  ofCard<{ items: ProofRound[] }>(
+    id,
+    (w, p) => [...keys.proof(w, p), 'runs'],
+    (p) => `/api/proofs/${encodeURIComponent(p)}/runs?limit=100`,
+  );
 export const useProofVersions = () =>
   list<ProofVersion>((w) => [...keys.proofs(w), 'versions'], '/api/proofs/versions');
 export const useRuntimes = () => list<Runtime>(keys.runtimes, '/api/runtimes');

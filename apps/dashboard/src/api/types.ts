@@ -266,6 +266,7 @@ export interface Card {
   spent_usd: number;
   board_column: Column;
   legacy_column?: Column | '';
+  kind?: 'study' | 'proof'; // absent from older servers
   state: 'working' | 'done' | 'blocked' | 'stopped';
   flag: '' | 'escalated';
   ending: '' | 'released' | 'stopped';
@@ -721,7 +722,9 @@ export interface ProofDetail extends Omit<ProofRow, 'steps'> {
     messages: string;
   } | null;
   approval: ProofApproval | null;
-  steps: ProofStep[];
+  steps: ProofStep[]; // of the newest version that builds
+  // A newer version, which doesn't build.
+  refused: { key: string; at: string; messages: string } | null;
   goals: string[];
   recheck: {
     verdict: string;
@@ -734,6 +737,16 @@ export interface ProofDetail extends Omit<ProofRow, 'steps'> {
   } | null;
   open_decision: DecisionItem | null;
   history: ProofApproval[];
+}
+
+// A round of a proof's stage: an item of GET /api/proofs/:id/runs, whose shape
+// the study run history shares.
+export interface ProofRound {
+  id: string;
+  stage: Column;
+  round: number;
+  status: string;
+  elapsed_seconds: number | null;
 }
 
 // What a Team's manifest holds.
