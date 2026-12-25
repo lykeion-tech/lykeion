@@ -825,6 +825,8 @@ type InboxItem struct {
 	Context           string          `json:"context"`
 	Deadline          pgtype.Date     `json:"deadline"`
 	PushedAt          *time.Time      `json:"pushed_at"`
+	StatementCheck    *string         `json:"statement_check"`
+	StatementSha256   *string         `json:"statement_sha256"`
 }
 
 type LabChat struct {
@@ -1004,6 +1006,7 @@ type Proof struct {
 	RecheckTimeouts int32      `json:"recheck_timeouts"`
 	Result          string     `json:"result"`
 	SourceCardID    *uuid.UUID `json:"source_card_id"`
+	GivenTitle      string     `json:"given_title"`
 }
 
 type Record struct {

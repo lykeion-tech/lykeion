@@ -1,7 +1,35 @@
 -- name: CreateProof :one
-INSERT INTO proof (workspace_id, card_id, asked_in, lean_version, mathlib_revision, mathlib_commit, source_card_id)
-VALUES (@workspace_id, @card_id, @asked_in, @lean_version, @mathlib_revision, @mathlib_commit, sqlc.narg(source_card_id))
+INSERT INTO proof (workspace_id, card_id, asked_in, lean_version, mathlib_revision, mathlib_commit, source_card_id, given_title)
+SELECT c.workspace_id, c.id, @asked_in, @lean_version, @mathlib_revision, @mathlib_commit, sqlc.narg(source_card_id)::uuid, c.title
+FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @card_id
 RETURNING *;
+
+-- Gives the proof a title, unless a person gave it one.
+-- name: GiveProofTitle :exec
+WITH given AS (
+  UPDATE proof p SET given_title = @title FROM card c
+  WHERE p.workspace_id = @workspace_id AND p.card_id = @card_id AND c.workspace_id = p.workspace_id AND c.id = p.card_id AND c.title = p.given_title
+  RETURNING p.card_id
+)
+UPDATE card SET title = @title, version = version + 1 FROM given WHERE card.workspace_id = @workspace_id AND card.id = given.card_id;
+
+-- name: ApproveProofStatement :exec
+UPDATE proof SET statement = @statement::text, statement_sha256 = @statement_sha256::text, statement_check = @statement_check::text,
+  approved_by = @approved_by::uuid, approved_at = @approved_at::timestamptz
+WHERE workspace_id = @workspace_id AND card_id = @card_id;
+
+-- name: ClearProofApproval :exec
+UPDATE proof SET statement = NULL, statement_sha256 = NULL, statement_check = NULL, approved_by = NULL, approved_at = NULL,
+  rounds_left = 3, recheck_timeouts = 0
+WHERE workspace_id = @workspace_id AND card_id = @card_id;
+
+-- name: SetProofResult :exec
+UPDATE proof SET result = @result WHERE workspace_id = @workspace_id AND card_id = @card_id;
+
+-- A proof whose owner left goes on under another person, on their machines.
+-- name: SetProofOwner :exec
+UPDATE card SET owner_id = @owner_id, machine = NULL, version = version + 1
+WHERE workspace_id = @workspace_id AND id = @card_id AND kind = 'proof';
 
 -- name: GetProof :one
 SELECT * FROM proof WHERE workspace_id = @workspace_id AND card_id = @card_id;

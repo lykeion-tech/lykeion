@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/board"
+	"lykeion/server/internal/flow"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/proof"
 	"lykeion/server/internal/records"
@@ -267,11 +268,36 @@ func readProof(r *http.Request, tx *store.Tx, user, id uuid.UUID) (proof.View, e
 	if err != nil {
 		return v, err
 	}
-	if open.Cause != nil && *open.Cause == proof.ApprovalCause {
-		d.MayAnswer = v.MayApprove
-	}
 	v.OpenDecision, err = json.Marshal(viewDecision(d.InboxItem, d.MayAnswer))
 	return v, err
+}
+
+// changeStatement sends a proof back to its Statement stage with its owner's
+// note.
+func (h *H) changeStatement(w http.ResponseWriter, r *http.Request) {
+	id, ok := cardID(w, r)
+	if !ok {
+		return
+	}
+	note, ok := ownerGuidance(w, r)
+	if !ok {
+		return
+	}
+	ws, err := uuid.Parse(middleware.FromHeader(r))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "X-Workspace-ID required")
+		return
+	}
+	switch err := h.Engine.ChangeStatement(r.Context(), ws, id, user(r), note); {
+	case errors.Is(err, flow.ErrNotApprover):
+		writeErr(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, flow.ErrNotWaiting):
+		writeErr(w, http.StatusConflict, err.Error())
+	case err != nil:
+		fail(w, r, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // maxProofCheck is the longest proof_check record: its files, their parts and

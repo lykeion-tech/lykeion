@@ -1,12 +1,10 @@
 -- Manual notes are visible only to their creator while their linked study
 -- is accessible. Other items are visible to study readers or their addressee.
--- may_answer is whether the viewer may answer it: the study's owner, a
--- workspace owner or admin, or the person a studyless item was raised for.
+-- may_answer, the SQL function, is whether the viewer may answer it.
 
 -- name: ListDecisions :many
 SELECT sqlc.embed(i),
-  (i.kind NOT IN ('manual_decision','study_report') AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
-    AND (@is_admin::bool OR c.owner_id = @viewer::uuid OR (i.card_id IS NULL AND i.user_id = @viewer::uuid)))::bool AS may_answer
+  may_answer(i.id, @viewer::uuid, @is_admin::bool)::bool AS may_answer
 FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
 WHERE i.workspace_id = @workspace_id
   AND i.kind NOT IN ('autoresearch_card','autoresearch_report','middle_score','open_doubts','scoring_unavailable')
@@ -23,8 +21,7 @@ LIMIT 200;
 
 -- name: GetDecision :one
 SELECT sqlc.embed(i),
-  (i.kind NOT IN ('manual_decision','study_report') AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
-    AND (@is_admin::bool OR c.owner_id = @viewer::uuid OR (i.card_id IS NULL AND i.user_id = @viewer::uuid)))::bool AS may_answer
+  may_answer(i.id, @viewer::uuid, @is_admin::bool)::bool AS may_answer
 FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
 WHERE i.id = @id AND i.workspace_id = @workspace_id
   AND i.kind NOT IN ('autoresearch_card','autoresearch_report','middle_score','open_doubts','scoring_unavailable')
@@ -40,8 +37,7 @@ WHERE i.workspace_id = @workspace_id
     OR (i.kind NOT IN ('manual_decision','study_report') AND (i.card_id IS NOT NULL OR i.user_id = @viewer::uuid)))
   AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
   AND (i.snoozed_until IS NULL OR i.snoozed_until <= now())
-  AND (i.kind IN ('manual_decision','study_report') OR ((jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
-    AND (@is_admin::bool OR c.owner_id = @viewer::uuid OR (i.card_id IS NULL AND i.user_id = @viewer::uuid))));
+  AND (i.kind IN ('manual_decision','study_report') OR may_answer(i.id, @viewer::uuid, @is_admin::bool));
 
 -- name: SetDecisionTriage :exec
 UPDATE inbox_item SET decide_by = @decide_by, decide_by_date = @decide_by_date, snoozed_until = @snoozed_until, touched_at = now()

@@ -12,31 +12,77 @@ import (
 	"github.com/google/uuid"
 )
 
+const approveProofStatement = `-- name: ApproveProofStatement :exec
+UPDATE proof SET statement = $1::text, statement_sha256 = $2::text, statement_check = $3::text,
+  approved_by = $4::uuid, approved_at = $5::timestamptz
+WHERE workspace_id = $6 AND card_id = $7
+`
+
+type ApproveProofStatementParams struct {
+	Statement       string    `json:"statement"`
+	StatementSha256 string    `json:"statement_sha256"`
+	StatementCheck  string    `json:"statement_check"`
+	ApprovedBy      uuid.UUID `json:"approved_by"`
+	ApprovedAt      time.Time `json:"approved_at"`
+	WorkspaceID     uuid.UUID `json:"workspace_id"`
+	CardID          uuid.UUID `json:"card_id"`
+}
+
+func (q *Queries) ApproveProofStatement(ctx context.Context, arg ApproveProofStatementParams) error {
+	_, err := q.db.Exec(ctx, approveProofStatement,
+		arg.Statement,
+		arg.StatementSha256,
+		arg.StatementCheck,
+		arg.ApprovedBy,
+		arg.ApprovedAt,
+		arg.WorkspaceID,
+		arg.CardID,
+	)
+	return err
+}
+
+const clearProofApproval = `-- name: ClearProofApproval :exec
+UPDATE proof SET statement = NULL, statement_sha256 = NULL, statement_check = NULL, approved_by = NULL, approved_at = NULL,
+  rounds_left = 3, recheck_timeouts = 0
+WHERE workspace_id = $1 AND card_id = $2
+`
+
+type ClearProofApprovalParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+func (q *Queries) ClearProofApproval(ctx context.Context, arg ClearProofApprovalParams) error {
+	_, err := q.db.Exec(ctx, clearProofApproval, arg.WorkspaceID, arg.CardID)
+	return err
+}
+
 const createProof = `-- name: CreateProof :one
-INSERT INTO proof (workspace_id, card_id, asked_in, lean_version, mathlib_revision, mathlib_commit, source_card_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING card_id, workspace_id, asked_in, lean_version, mathlib_revision, mathlib_commit, statement, statement_sha256, statement_check, approved_by, approved_at, rounds_left, recheck_timeouts, result, source_card_id
+INSERT INTO proof (workspace_id, card_id, asked_in, lean_version, mathlib_revision, mathlib_commit, source_card_id, given_title)
+SELECT c.workspace_id, c.id, $1, $2, $3, $4, $5::uuid, c.title
+FROM card c WHERE c.workspace_id = $6 AND c.id = $7
+RETURNING card_id, workspace_id, asked_in, lean_version, mathlib_revision, mathlib_commit, statement, statement_sha256, statement_check, approved_by, approved_at, rounds_left, recheck_timeouts, result, source_card_id, given_title
 `
 
 type CreateProofParams struct {
-	WorkspaceID     uuid.UUID  `json:"workspace_id"`
-	CardID          uuid.UUID  `json:"card_id"`
 	AskedIn         string     `json:"asked_in"`
 	LeanVersion     string     `json:"lean_version"`
 	MathlibRevision string     `json:"mathlib_revision"`
 	MathlibCommit   string     `json:"mathlib_commit"`
 	SourceCardID    *uuid.UUID `json:"source_card_id"`
+	WorkspaceID     uuid.UUID  `json:"workspace_id"`
+	CardID          uuid.UUID  `json:"card_id"`
 }
 
 func (q *Queries) CreateProof(ctx context.Context, arg CreateProofParams) (Proof, error) {
 	row := q.db.QueryRow(ctx, createProof,
-		arg.WorkspaceID,
-		arg.CardID,
 		arg.AskedIn,
 		arg.LeanVersion,
 		arg.MathlibRevision,
 		arg.MathlibCommit,
 		arg.SourceCardID,
+		arg.WorkspaceID,
+		arg.CardID,
 	)
 	var i Proof
 	err := row.Scan(
@@ -55,12 +101,13 @@ func (q *Queries) CreateProof(ctx context.Context, arg CreateProofParams) (Proof
 		&i.RecheckTimeouts,
 		&i.Result,
 		&i.SourceCardID,
+		&i.GivenTitle,
 	)
 	return i, err
 }
 
 const getProof = `-- name: GetProof :one
-SELECT card_id, workspace_id, asked_in, lean_version, mathlib_revision, mathlib_commit, statement, statement_sha256, statement_check, approved_by, approved_at, rounds_left, recheck_timeouts, result, source_card_id FROM proof WHERE workspace_id = $1 AND card_id = $2
+SELECT card_id, workspace_id, asked_in, lean_version, mathlib_revision, mathlib_commit, statement, statement_sha256, statement_check, approved_by, approved_at, rounds_left, recheck_timeouts, result, source_card_id, given_title FROM proof WHERE workspace_id = $1 AND card_id = $2
 `
 
 type GetProofParams struct {
@@ -87,12 +134,34 @@ func (q *Queries) GetProof(ctx context.Context, arg GetProofParams) (Proof, erro
 		&i.RecheckTimeouts,
 		&i.Result,
 		&i.SourceCardID,
+		&i.GivenTitle,
 	)
 	return i, err
 }
 
+const giveProofTitle = `-- name: GiveProofTitle :exec
+WITH given AS (
+  UPDATE proof p SET given_title = $1 FROM card c
+  WHERE p.workspace_id = $2 AND p.card_id = $3 AND c.workspace_id = p.workspace_id AND c.id = p.card_id AND c.title = p.given_title
+  RETURNING p.card_id
+)
+UPDATE card SET title = $1, version = version + 1 FROM given WHERE card.workspace_id = $2 AND card.id = given.card_id
+`
+
+type GiveProofTitleParams struct {
+	Title       string    `json:"title"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// Gives the proof a title, unless a person gave it one.
+func (q *Queries) GiveProofTitle(ctx context.Context, arg GiveProofTitleParams) error {
+	_, err := q.db.Exec(ctx, giveProofTitle, arg.Title, arg.WorkspaceID, arg.CardID)
+	return err
+}
+
 const openProofDecisions = `-- name: OpenProofDecisions :many
-SELECT DISTINCT ON (i.card_id) i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline, i.pushed_at FROM inbox_item i JOIN proof p ON p.workspace_id = i.workspace_id AND p.card_id = i.card_id
+SELECT DISTINCT ON (i.card_id) i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline, i.pushed_at, i.statement_check, i.statement_sha256 FROM inbox_item i JOIN proof p ON p.workspace_id = i.workspace_id AND p.card_id = i.card_id
 WHERE i.workspace_id = $1 AND ($2::uuid IS NULL OR i.card_id = $2)
   AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
   AND i.kind NOT IN ('manual_decision', 'study_report') AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
@@ -153,6 +222,8 @@ func (q *Queries) OpenProofDecisions(ctx context.Context, arg OpenProofDecisions
 			&i.Context,
 			&i.Deadline,
 			&i.PushedAt,
+			&i.StatementCheck,
+			&i.StatementSha256,
 		); err != nil {
 			return nil, err
 		}
@@ -213,7 +284,7 @@ func (q *Queries) ProofRecords(ctx context.Context, arg ProofRecordsParams) ([]R
 }
 
 const proofRows = `-- name: ProofRows :many
-SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report, c.kind, p.card_id, p.workspace_id, p.asked_in, p.lean_version, p.mathlib_revision, p.mathlib_commit, p.statement, p.statement_sha256, p.statement_check, p.approved_by, p.approved_at, p.rounds_left, p.recheck_timeouts, p.result, p.source_card_id,
+SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report, c.kind, p.card_id, p.workspace_id, p.asked_in, p.lean_version, p.mathlib_revision, p.mathlib_commit, p.statement, p.statement_sha256, p.statement_check, p.approved_by, p.approved_at, p.rounds_left, p.recheck_timeouts, p.result, p.source_card_id, p.given_title,
   COALESCE(NULLIF(u.name, ''), u.email)::text AS owner_name,
   f.id AS team_id, COALESCE(a.name, f.name, '')::text AS assignee_name,
   COALESCE((SELECT w FROM agent_run t, card_run_waiting(t.workspace_id, t.id) w
@@ -327,6 +398,7 @@ func (q *Queries) ProofRows(ctx context.Context, arg ProofRowsParams) ([]ProofRo
 			&i.Proof.RecheckTimeouts,
 			&i.Proof.Result,
 			&i.Proof.SourceCardID,
+			&i.Proof.GivenTitle,
 			&i.OwnerName,
 			&i.TeamID,
 			&i.AssigneeName,
@@ -404,4 +476,36 @@ func (q *Queries) ProofWork(ctx context.Context, arg ProofWorkParams) (ProofWork
 		&i.SolutionMessages,
 	)
 	return i, err
+}
+
+const setProofOwner = `-- name: SetProofOwner :exec
+UPDATE card SET owner_id = $1, machine = NULL, version = version + 1
+WHERE workspace_id = $2 AND id = $3 AND kind = 'proof'
+`
+
+type SetProofOwnerParams struct {
+	OwnerID     uuid.UUID `json:"owner_id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// A proof whose owner left goes on under another person, on their machines.
+func (q *Queries) SetProofOwner(ctx context.Context, arg SetProofOwnerParams) error {
+	_, err := q.db.Exec(ctx, setProofOwner, arg.OwnerID, arg.WorkspaceID, arg.CardID)
+	return err
+}
+
+const setProofResult = `-- name: SetProofResult :exec
+UPDATE proof SET result = $1 WHERE workspace_id = $2 AND card_id = $3
+`
+
+type SetProofResultParams struct {
+	Result      string    `json:"result"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+func (q *Queries) SetProofResult(ctx context.Context, arg SetProofResultParams) error {
+	_, err := q.db.Exec(ctx, setProofResult, arg.Result, arg.WorkspaceID, arg.CardID)
+	return err
 }

@@ -26,6 +26,8 @@ CREATE TABLE proof (
   recheck_timeouts int NOT NULL DEFAULT 0,
   result text NOT NULL DEFAULT '' CHECK (result IN ('','proved','disproved','not_settled')),
   source_card_id uuid,
+  -- the title Lykeion last gave the card: any other is a person's
+  given_title text NOT NULL DEFAULT '',
   CHECK ((statement IS NULL) = (statement_sha256 IS NULL) AND (statement IS NULL) = (approved_at IS NULL)),
   CHECK (result NOT IN ('proved','disproved') OR statement IS NOT NULL),
   FOREIGN KEY (workspace_id, card_id) REFERENCES card (workspace_id, id) ON DELETE CASCADE,
@@ -84,6 +86,23 @@ RETURNS text LANGUAGE sql STABLE AS $$
 $$;
 REVOKE ALL ON FUNCTION card_run_waiting(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION card_run_waiting(uuid, uuid) TO lykeion_app;
+
+-- The proof_check a statement's approval shows, by its key and its text's hash.
+ALTER TABLE inbox_item ADD COLUMN statement_check text, ADD COLUMN statement_sha256 text;
+
+-- Whether viewer may answer a Decision: the card's owner, a workspace owner or
+-- admin, or the person an item without a card was raised for. A statement is
+-- approved by the proof's owner alone, and by an owner or admin only once that
+-- person has left. Runs as the caller, under RLS.
+CREATE FUNCTION may_answer(item uuid, viewer uuid, is_admin boolean)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT i.kind NOT IN ('manual_decision','study_report') AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
+    AND COALESCE(c.owner_id = viewer OR (i.card_id IS NULL AND i.user_id = viewer) OR (is_admin AND (i.cause IS DISTINCT FROM 'statement_approval'
+      OR NOT EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = c.workspace_id AND m.user_id = c.owner_id))), false)
+  FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id WHERE i.id = item
+$$;
+REVOKE ALL ON FUNCTION may_answer(uuid, uuid, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION may_answer(uuid, uuid, boolean) TO lykeion_app;
 
 ALTER TABLE agent DROP CONSTRAINT agent_stage_check,
   ADD CONSTRAINT agent_stage_check CHECK (stage IN ('', 'grounding', 'hypotheses', 'experimentation', 'validation', 'proof'));

@@ -145,9 +145,8 @@ func (q *Queries) LabChartLastFinished(ctx context.Context, workspaceID uuid.UUI
 const labChartPeople = `-- name: LabChartPeople :many
 SELECT m.user_id, m.role, u.name,
   (SELECT count(*) FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
-    WHERE i.workspace_id = m.workspace_id AND (c.kind = 'study' OR i.card_id IS NULL AND i.user_id = m.user_id) AND i.kind <> 'manual_decision' AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
-      AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
-      AND (m.role IN ('owner', 'admin') OR c.owner_id = m.user_id OR (i.card_id IS NULL AND i.user_id = m.user_id)))::bigint AS open_decisions
+    WHERE i.workspace_id = m.workspace_id AND (c.kind = 'study' OR i.card_id IS NULL AND i.user_id = m.user_id) AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
+      AND may_answer(i.id, m.user_id, m.role IN ('owner', 'admin')))::bigint AS open_decisions
 FROM member m JOIN "user" u ON u.id = m.user_id WHERE m.workspace_id = $1 ORDER BY m.created_at
 `
 

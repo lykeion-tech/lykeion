@@ -68,11 +68,11 @@ VALUES (@workspace_id, @card_id::uuid, @user_id, 'waiting_for_machine', @text, '
 -- A study's stop is a decision: one open item per study and cause (a needs_decision
 -- item), carrying its options, its default and the moment the default applies.
 -- name: UpsertStopDecision :exec
-INSERT INTO inbox_item (workspace_id, card_id, user_id, kind, text, cause, options, default_option, expires_at)
-VALUES (@workspace_id, @card_id::uuid, @user_id, @kind, @text, @cause::text, @options::jsonb, @default_option, @expires_at)
+INSERT INTO inbox_item (workspace_id, card_id, user_id, kind, text, cause, options, default_option, expires_at, statement_check, statement_sha256)
+VALUES (@workspace_id, @card_id::uuid, @user_id, @kind, @text, @cause::text, @options::jsonb, @default_option, @expires_at, sqlc.narg(statement_check), sqlc.narg(statement_sha256))
 ON CONFLICT (workspace_id, card_id, cause) WHERE kind = 'needs_decision' AND resolved_at IS NULL
 DO UPDATE SET text = EXCLUDED.text, options = EXCLUDED.options, default_option = EXCLUDED.default_option,
-  expires_at = EXCLUDED.expires_at, reminded_at = NULL;
+  expires_at = EXCLUDED.expires_at, reminded_at = NULL, statement_check = EXCLUDED.statement_check, statement_sha256 = EXCLUDED.statement_sha256;
 
 -- One open offline notice per machine; there is no unique index for it, so the
 -- sweep, which runs alone, checks first.
@@ -159,7 +159,7 @@ RETURNING *;
 UPDATE inbox_item SET status = 'decided', chosen_option = 'redo', guidance = @guidance, decided_by = @decided_by::uuid,
   decided_at = now(), resolved_at = now(), touched_at = now()
 WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND resolved_at IS NULL
-  AND (kind = 'blocked' OR kind = 'needs_decision' AND cause IN ('could_not_do', 'all_withdrawn', 'validation_invalid'))
+  AND (kind = 'blocked' OR kind = 'needs_decision' AND cause IN ('could_not_do', 'all_withdrawn', 'validation_invalid', 'statement_approval'))
 RETURNING id;
 
 -- A redone column clears its machine-failure and environment holds.

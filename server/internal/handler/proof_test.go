@@ -500,9 +500,9 @@ func TestProofRunHistory(t *testing.T) {
 	}
 }
 
-// Until proofs have their own flow, nothing starts a run, a review or a report
-// on one, whichever way the engine is called.
-func TestNothingRunsOnAProof(t *testing.T) {
+// Whichever way the engine is called, a proof's stages run its own lead alone:
+// no Jev, auditor, score, reply or report, and nothing in Recheck yet.
+func TestOnlyItsLeadRunsOnAProof(t *testing.T) {
 	s := newServer(t)
 	s.H.Shipped = pack.Shipped()
 	s.H.Engine.Inline = true
@@ -520,7 +520,7 @@ func TestNothingRunsOnAProof(t *testing.T) {
 		t.Fatalf("%d %s", code, e)
 	}
 	path, ws := "/api/cards/"+v.ID.String(), uuid.MustParse(w.ID)
-	for column := range slices.Values(board.Stages) {
+	for i, column := range board.Stages {
 		s.mustUpdate(t, `UPDATE card SET board_column = $2 WHERE id = $1`, v.ID, column)
 		if code := s.call(t, "POST", path+"/comments", a, w.ID, map[string]string{"body": "Hello"}, nil); code != 201 {
 			t.Fatalf("comment: %d", code)
@@ -538,12 +538,15 @@ func TestNothingRunsOnAProof(t *testing.T) {
 		if err := s.H.Engine.Tick(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+		if n := s.count(t, `SELECT count(*) FROM agent_run WHERE role = 'leader' AND kind = 'role'`); n != min(i+1, 3) {
+			t.Fatalf("%s: %d lead runs", column, n)
+		}
 	}
-	if n := s.count(t, `SELECT (SELECT count(*) FROM agent_run) + (SELECT count(*) FROM record) + (SELECT count(*) FROM inbox_item) + (SELECT count(*) FROM report_build)`); n != 0 {
-		t.Fatalf("%d runs, records, Decisions or reports", n)
+	if n := s.count(t, `SELECT (SELECT count(*) FROM agent_run WHERE role <> 'leader') + (SELECT count(*) FROM record) + (SELECT count(*) FROM inbox_item) + (SELECT count(*) FROM report_build)`); n != 0 {
+		t.Fatalf("%d other runs, records, Decisions or reports", n)
 	}
 	s.mustUpdate(t, `UPDATE card SET board_column = 'grounding' WHERE id = $1`, v.ID)
-	if v := s.proofView(t, a, w.ID, v.ID.String()); v.Status != "background" {
+	if v := s.proofView(t, a, w.ID, v.ID.String()); v.Status != "background" && v.Status != "waiting" {
 		t.Fatalf("status %q", v.Status)
 	}
 }
@@ -569,6 +572,7 @@ func TestCardRoutesOnAProof(t *testing.T) {
 	}{
 		{"PATCH", path + "/teams", map[string]string{"hypotheses": s.builtInID(t, w.ID, "proof")}, 409},
 		{"POST", path + "/reopen", map[string]string{"guidance": "g"}, 409},
+		{"POST", path + "/redo", map[string]string{"guidance": "g"}, 200},
 		{"POST", path + "/redo", map[string]string{"guidance": "g"}, 409},
 		{"GET", path + "/report", nil, 409},
 		{"POST", path + "/paper", nil, 409},

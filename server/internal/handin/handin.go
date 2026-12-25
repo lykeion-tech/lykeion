@@ -364,6 +364,12 @@ type HandIn struct {
 	Verdicts             []Verdict           `json:"verdicts"`
 	FlaggedErrs          []FlaggedError      `json:"flagged_errors"`
 	Objections           []ObjectionIn       `json:"objections"`
+	Mathlib              []MathlibRef        `json:"mathlib"`
+	NothingFound         *string             `json:"nothing_found"`
+	Check                *string             `json:"check"`
+	Title                *string             `json:"title"`
+	Assumptions          *string             `json:"assumptions"`
+	AssumptionsExample   *string             `json:"assumptions_example"`
 }
 
 // Body is the review item this hypothesis becomes, citing cites.
@@ -442,8 +448,9 @@ func Parse(k Kind, raw []byte) (HandIn, []string) {
 		return h, probs
 	}
 	// The auditor, the objector and Autoresearch work alone, with no lead to
-	// ask for them, so they never ask.
-	if slices.Contains([]Kind{Auditor, Objector, Autoresearch}, k) {
+	// ask for them, so they never ask. A proof's approved statement leaves the
+	// Proof stage nothing to ask.
+	if slices.Contains([]Kind{Auditor, Objector, Autoresearch, ProofSolution}, k) {
 		add(h.Status == "done" || h.Status == "could_not_do", "status: must be done or could_not_do")
 	} else {
 		add(slices.Contains([]string{"done", "could_not_do", "ask"}, h.Status), "status: must be done, could_not_do or ask")
@@ -541,6 +548,11 @@ func Parse(k Kind, raw []byte) (HandIn, []string) {
 		add(within(p.ID, 200), "papers %d: id must be 1 to 200 characters", i+1)
 		add(within(p.Why, 2000), "papers %d: why must be 1 to 2000 characters", i+1)
 	}
+	for i, m := range h.Mathlib {
+		add(within(m.Name, 1000), "mathlib %d: name must be 1 to 1000 characters", i+1)
+		add(within(m.Why, 2000), "mathlib %d: why must be 1 to 2000 characters", i+1)
+	}
+	add(h.NothingFound == nil || within(*h.NothingFound, 2000), "nothing_found: say what was searched in 1 to 2000 characters, or null")
 	for i, d := range h.Datasets {
 		add(within(d.Accession, 200), "datasets %d: accession must be 1 to 200 characters", i+1)
 		add(within(d.Why, 2000), "datasets %d: why must be 1 to 2000 characters", i+1)

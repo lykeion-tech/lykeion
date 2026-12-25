@@ -99,6 +99,17 @@ var schemas = map[Kind]string{
 			"measure", desc(nullStr(), "ID from an accepted hypothesis for this measurement. Set it together with field, or leave both null for an unbound value."))),
 		"evidence", desc(list(str()), "The reference a connector call returned at the top of its answer, or the execution reference a run_code, run_script or check_lean run returned, from Experimentation, for each recorded call or run a read-only check rests on, exactly as returned. An empty list when the results are handed in as outputs and values."),
 		"replies", list(reply())),
+	ProofBackground: proofSchema(
+		"mathlib", desc(list(object("name", str(), "why", str())), "Each Mathlib declaration that matters here, by its full name."),
+		"papers", list(object("id", str(), "why", str())),
+		"nothing_found", desc(nullStr(), "What was searched, when nothing relevant was found; null otherwise.")),
+	ProofStatement: proofSchema(
+		"check", desc(nullStr(), "The key check:N of this round's latest check_statement, which must have been accepted. Null when status is not done."),
+		"title", desc(nullStr(), "A title for the proof in plain words, on one line. Null when status is not done."),
+		"assumptions", obj{"type": []string{"string", "null"}, "enum": []any{"none", "shown", "not_shown", nil}},
+		"assumptions_example", desc(nullStr(), "When assumptions is shown, the full name of the example that shows it; null otherwise.")),
+	ProofSolution: proofSchema(
+		"check", desc(nullStr(), "The key check:N of this round's latest check_proof, finished or not. Null when status is not done.")),
 	Auditor: build(
 		"concerns", list(object("item", str(), "concern", str())),
 		"replies", list(reply())),

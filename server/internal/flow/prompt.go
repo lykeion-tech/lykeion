@@ -34,6 +34,8 @@ const researchContextHeading = "The lab's research context — background on who
 func asked(c db.Card) string {
 	t, q := strings.TrimSpace(c.Title), strings.TrimSpace(c.Question)
 	switch {
+	case c.Kind == "proof": // its title may be an agent's
+		return q
 	case t == "" || strings.HasPrefix(q, t):
 		return q
 	case q == "":
@@ -58,14 +60,18 @@ const leaderStep = "Your step, from the leader:\n"
 
 func prompt(c db.Card, role string, comments []db.Comment, researchContext string, files []db.Attachment) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "You are the %s on Lykeion study #%d, in its %s column.\n\nWhat the researcher asked:\n%s\n",
-		role, c.Number, title(c.BoardColumn), asked(c))
+	place := title(c.BoardColumn) + " column"
+	if c.Kind == "proof" {
+		place = proofStages[c.BoardColumn] + " stage"
+	}
+	fmt.Fprintf(&b, "You are the %s on Lykeion %s #%d, in its %s.\n\nWhat the researcher asked:\n%s\n",
+		role, noun(c), c.Number, place, asked(c))
 	if len(files) > 0 {
 		// Each file is named as it is in the run folder.
 		listed := make([]string, len(files))
 		for i, f := range files {
 			listed[i] = f.DiskName
-			if c.BoardColumn == board.Hypotheses && f.Name != "" && f.DiskName != f.Name {
+			if c.Kind != "proof" && c.BoardColumn == board.Hypotheses && f.Name != "" && f.DiskName != f.Name {
 				listed[i] = fmt.Sprintf("%q (cite as %q)", f.DiskName, f.Name)
 			}
 		}

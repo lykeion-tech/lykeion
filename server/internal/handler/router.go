@@ -181,6 +181,7 @@ func NewRouter(h *H) http.Handler {
 		r.Post("/api/cards/{id}/stop", h.stopCard)
 		r.Post("/api/cards/{id}/reopen", h.reopenCard)
 		r.Post("/api/cards/{id}/redo", h.redoCard)
+		r.Post("/api/proofs/{id}/statement/change", h.changeStatement)
 		r.Post("/api/decisions/{id}/decide", h.decideDecision)
 		r.Post("/api/decisions/{id}/answers", h.answerDecision)
 

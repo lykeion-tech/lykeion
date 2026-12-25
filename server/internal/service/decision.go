@@ -58,14 +58,49 @@ func HoldForLean(ctx context.Context, tx *store.Tx, c db.Card, cause, text strin
 	return holdWith(ctx, tx, c, "needs_decision", cause, text, []Option{redo, optClose, optPark}, now)
 }
 
+// HoldForApproval asks a proof's owner to approve the statement in text, as
+// its check with this key and hash found it.
+func HoldForApproval(ctx context.Context, tx *store.Tx, c db.Card, text, check, sha string, now time.Time) error {
+	return hold(ctx, tx, c, "needs_decision", approvalCause, text, []Option{
+		{"approve", "Approve statement", "This exact text becomes what the proof must show, and the Proof stage starts."},
+		{"redo", "Ask for changes", "The Statement stage runs again with your note."},
+		{"park", optPark.Label, "The proof stops here until its owner goes on with it."},
+	}, &check, &sha, now)
+}
+
+// approvalCause is proof.ApprovalCause, whose package imports this one.
+const approvalCause = "statement_approval"
+
+// proofOption is a study's option in a proof's words.
+func proofOption(o Option) Option {
+	switch o.ID {
+	case optRedo.ID:
+		o.Consequence = "The stage runs again with your guidance as its brief."
+	case optClose.ID:
+		o.Label, o.Consequence = "End as not settled", "The proof ends here, neither proved nor disproved."
+	case optPark.ID:
+		o.Consequence = "The proof stops here until its owner goes on with it."
+	}
+	return o
+}
+
 func holdWith(ctx context.Context, tx *store.Tx, c db.Card, kind, cause, text string, answers []Option, now time.Time) error {
+	if c.Kind == "proof" {
+		for i := range answers {
+			answers[i] = proofOption(answers[i])
+		}
+	}
+	return hold(ctx, tx, c, kind, cause, text, answers, nil, nil, now)
+}
+
+func hold(ctx context.Context, tx *store.Tx, c db.Card, kind, cause, text string, answers []Option, check, sha *string, now time.Time) error {
 	options, err := json.Marshal(answers)
 	if err != nil {
 		return err
 	}
 	expires := now.Add(DecisionWindow)
 	return tx.Q.UpsertStopDecision(ctx, db.UpsertStopDecisionParams{WorkspaceID: tx.WS, CardID: c.ID, UserID: c.OwnerID,
-		Kind: kind, Text: text, Cause: cause, Options: options, DefaultOption: "park", ExpiresAt: &expires})
+		Kind: kind, Text: text, Cause: cause, Options: options, DefaultOption: "park", ExpiresAt: &expires, StatementCheck: check, StatementSha256: sha})
 }
 
 // EndStudyItems closes what a stopped study asked of people: its open

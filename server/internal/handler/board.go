@@ -18,6 +18,7 @@ import (
 	"lykeion/server/internal/flow"
 	"lykeion/server/internal/jev"
 	"lykeion/server/internal/middleware"
+	"lykeion/server/internal/proof"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	"lykeion/server/pkg/agent"
@@ -206,10 +207,15 @@ func (h *H) redoCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.steer(w, r, false, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
-		if err := refuseProof(c, "A proof's stage can't be redone yet."); err != nil {
-			return nil, err
-		}
-		if c.OwnerID != user(r) {
+		if c.Kind == "proof" {
+			may, err := proof.MayApprove(r.Context(), tx, c, user(r))
+			if err != nil {
+				return nil, err
+			}
+			if !may {
+				return nil, forbidden("Only the proof's owner can redo it.")
+			}
+		} else if c.OwnerID != user(r) {
 			return nil, forbidden("only the study's owner redoes it")
 		}
 		redone, err := h.Engine.Redo(r.Context(), tx, c, user(r), guidance)
@@ -217,6 +223,9 @@ func (h *H) redoCard(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		if !redone {
+			if c.Kind == "proof" {
+				return nil, conflict("This proof is not waiting to be redone.")
+			}
 			return nil, conflict("this study is not blocked")
 		}
 		// Redo saved the card itself; steerCard saves s after act.

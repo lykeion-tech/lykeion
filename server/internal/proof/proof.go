@@ -231,7 +231,8 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 	approved := ""
 	if p.StatementSha256 != nil {
 		approved = *p.StatementSha256
-		a := records.ProofApproval{Statement: *p.Statement, StatementSHA256: approved, ApprovedAt: *p.ApprovedAt}
+		a := records.ProofApproval{Statement: *p.Statement, StatementSHA256: approved, ApprovedAt: *p.ApprovedAt,
+			LeanVersion: p.LeanVersion, MathlibCommit: p.MathlibCommit}
 		if p.StatementCheck != nil {
 			a.Check = *p.StatementCheck
 		}

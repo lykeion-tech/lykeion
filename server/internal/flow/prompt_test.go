@@ -341,7 +341,9 @@ func TestEveryShippedRoleExplainsEvidenceAndUsesItsSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		if p.Manifest.Stage == board.Proof {
-			continue // a proof's hand-in depends on where the proof is, so its prompt gives it
+			// A proof's hand-in depends on its stage, so the protocol gives it.
+			testProofProtocol(t, &p.Manifest)
+			continue
 		}
 		roles := p.Manifest.All()
 		for _, role := range roles {
@@ -362,6 +364,46 @@ func TestEveryShippedRoleExplainsEvidenceAndUsesItsSchema(t *testing.T) {
 			}
 			if _, probs := handin.Parse(k, []byte(example)); len(probs) != 0 {
 				t.Errorf("%s/%s: %v", name, role.Name, probs)
+			}
+		}
+	}
+}
+
+func testProofProtocol(t *testing.T, m *pack.Manifest) {
+	t.Helper()
+	roles := []string{"agent"}
+	for _, r := range m.All() {
+		roles = append(roles, r.Name)
+	}
+	for _, col := range board.Stages[:3] {
+		k := handin.Kind(col).ForProof()
+		var schema struct{ Required []string }
+		if err := json.Unmarshal([]byte(handin.Schema(k)), &schema); err != nil {
+			t.Fatal(err)
+		}
+		for _, role := range roles {
+			p := proofProtocol(role, col, m, "")
+			for _, field := range schema.Required {
+				if !strings.Contains(p, "- `"+field+"`: ") {
+					t.Errorf("%s/%s doesn't explain %s", col, role, field)
+				}
+			}
+			for _, bad := range []string{"Jev", "study", "column", "hypothes", "%!"} {
+				if strings.Contains(p, bad) {
+					t.Errorf("%s/%s says %q", col, role, bad)
+				}
+			}
+			_, rest, _ := strings.Cut(p, "```json\n")
+			example, _, ok := strings.Cut(rest, "\n```")
+			var fields map[string]any
+			if err := json.Unmarshal([]byte(example), &fields); !ok || err != nil || len(fields) != len(schema.Required) {
+				t.Errorf("%s/%s example: %v", col, role, err)
+			}
+			if _, probs := handin.Parse(k, []byte(example)); len(probs) != 0 {
+				t.Errorf("%s/%s example: %v", col, role, probs)
+			}
+			if asks := strings.Contains(p, "`ask`"); asks != (col != board.Experimentation) {
+				t.Errorf("%s/%s asks the researcher: %v", col, role, asks)
 			}
 		}
 	}

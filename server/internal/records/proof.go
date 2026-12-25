@@ -37,6 +37,9 @@ func StatementSHA256(text string) string {
 // ¬ Statement.
 const Proved, Disproved = "proved", "disproved"
 
+// NotSettled is the result of a proof its owner ended without one.
+const NotSettled = "not_settled"
+
 // MathlibMatch is a Mathlib theorem close to a statement.
 type MathlibMatch struct {
 	Name      string `json:"name"`
@@ -84,6 +87,8 @@ type ProofApproval struct {
 	Statement       string    `json:"statement"`
 	StatementSHA256 string    `json:"statement_sha256"`
 	Check           string    `json:"check"` // the key of its proof_check record
+	LeanVersion     string    `json:"lean_version"`
+	MathlibCommit   string    `json:"mathlib_commit"`
 	ApprovedBy      uuid.UUID `json:"approved_by"`
 	ApprovedAt      time.Time `json:"approved_at"`
 }

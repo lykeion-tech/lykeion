@@ -310,7 +310,7 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 			body = map[string]string{"pack_id": c.ID}
 		case route == "/api/me/pack":
 			body = map[string]string{"name": "demo"}
-		case route == "/api/cards/{id}/reopen" || route == "/api/cards/{id}/redo":
+		case route == "/api/cards/{id}/reopen" || route == "/api/cards/{id}/redo" || route == "/api/proofs/{id}/statement/change":
 			body = map[string]string{"guidance": "outsider guidance"}
 		case route == "/api/cards/{id}/properties":
 			body = map[string]any{"research_id": nil}

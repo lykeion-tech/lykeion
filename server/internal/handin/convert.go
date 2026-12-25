@@ -42,7 +42,8 @@ type auditBody struct {
 	Findings []string `json:"findings"`
 }
 
-var columnOf = map[Kind]string{Grounding: board.Grounding, Hypotheses: board.Hypotheses, Experimentation: board.Experimentation, Validation: board.Validation}
+var columnOf = map[Kind]string{Grounding: board.Grounding, Hypotheses: board.Hypotheses, Experimentation: board.Experimentation, Validation: board.Validation,
+	ProofBackground: board.Grounding, ProofStatement: board.Hypotheses, ProofSolution: board.Experimentation}
 
 // identity is how a reply, a sent-back item and a declared item are compared:
 // an id in its one spelling, text without case and with its spacing collapsed.
@@ -81,6 +82,8 @@ func Convert(k Kind, lead bool, h HandIn, ev Evidence, prev Review) ([]NewRecord
 	switch k {
 	case Grounding:
 		c.grounding(h)
+	case ProofBackground:
+		c.background(h)
 	case Hypotheses:
 		c.hypotheses(h, prev.CarriedMeasures)
 	case Experimentation:
@@ -147,16 +150,7 @@ func (c *converter) grounding(h HandIn) {
 	if len(h.Papers) == 0 && len(h.Datasets) == 0 && h.NoQualifying == nil {
 		c.problem("a done Grounding hand-in needs at least one paper, dataset or no_qualifying")
 	}
-	for i, p := range h.Papers {
-		cites, ok := c.calls(p.ID)
-		if !ok {
-			c.problem("paper %d: %s was not found through Lykeion's sources", i+1, p.ID)
-			continue
-		}
-		id := NormID(p.ID)
-		c.declared[identity(id)] = true
-		c.item("paper", i+1, review.KindPaper, review.PaperBody{ID: id, Text: p.Why, Cites: cites})
-	}
+	c.papers(h.Papers)
 	for i, d := range h.Datasets {
 		cites, ok := c.calls(d.Accession)
 		if !ok {
@@ -170,6 +164,19 @@ func (c *converter) grounding(h HandIn) {
 	if n := h.NoQualifying; n != nil {
 		c.declared[identity(n.Reason)] = true
 		c.item("no_qualifying", 1, review.KindNoQualifying, review.NoQualifyingBody{Text: n.Reason})
+	}
+}
+
+func (c *converter) papers(list []Paper) {
+	for i, p := range list {
+		cites, ok := c.calls(p.ID)
+		if !ok {
+			c.problem("paper %d: %s was not found through Lykeion's sources", i+1, p.ID)
+			continue
+		}
+		id := NormID(p.ID)
+		c.declared[identity(id)] = true
+		c.item("paper", i+1, review.KindPaper, review.PaperBody{ID: id, Text: p.Why, Cites: cites})
 	}
 }
 

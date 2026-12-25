@@ -227,7 +227,7 @@ func (h *H) decideDecision(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &opt):
 		writeErr(w, http.StatusBadRequest, opt.Error())
 		return
-	case errors.Is(err, flow.ErrNotAnswerer):
+	case errors.Is(err, flow.ErrNotAnswerer), errors.Is(err, flow.ErrNotApprover):
 		writeErr(w, http.StatusForbidden, err.Error())
 		return
 	case errors.Is(err, flow.ErrDecisionClosed), errors.Is(err, flow.ErrNotWaiting):
@@ -275,7 +275,7 @@ func (h *H) answerDecision(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &opt):
 		writeErr(w, http.StatusBadRequest, opt.Error())
 		return
-	case errors.Is(err, flow.ErrNotAnswerer):
+	case errors.Is(err, flow.ErrNotAnswerer), errors.Is(err, flow.ErrNotApprover):
 		writeErr(w, http.StatusForbidden, err.Error())
 		return
 	case errors.Is(err, flow.ErrDecisionClosed), errors.Is(err, flow.ErrNotWaiting):

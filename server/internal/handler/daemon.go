@@ -209,6 +209,9 @@ func (h *H) daemonClaim(w http.ResponseWriter, r *http.Request) {
 			if c.AgentRun.Kind == "aristotle" {
 				k = handin.LabKind(c.AgentRun.LabPurpose)
 			}
+			if c.Proof != nil {
+				k = k.ForProof()
+			}
 			got[i].OutputSchema, got[i].Lead = handin.Schema(k), handin.Leads(c.AgentRun.Role)
 			got[i].Leader = c.AgentRun.Role == "leader"
 		}
