@@ -344,6 +344,11 @@ example : f 3 = 0 := rfl
 	{"unsafe", false, false, "theorem fine : 1 = 1 := rfl\nunsafe def cheat : 1 = 2 := cheat\n"},
 	// Lean's kernel never saw cheat, which the quick check can't tell.
 	{"past the kernel", true, false, "import Lean\nopen Lean Elab Command\nset_option debug.skipKernelTC true in\nrun_cmd liftCoreM <| addDecl <| .thmDecl {\n  name := `cheat, levelParams := [], type := mkConst ``False, value := mkConst ``True.intro }\ntheorem uses_cheat : False := cheat\n"},
+	// The exporter takes this name for an option, and the next for ok's.
+	{"option name", false, false, underName(`--fake✝`)},
+	{"another's name", false, false, underName(`«ok»`)},
+	{"question name", false, false, underName(`?x`)},
+	{"NUL name", false, false, underName(`a\x00b`)},
 	{"infinitely many primes", true, true, `import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.Nat.Factorial.Basic
 
@@ -357,6 +362,15 @@ theorem infinitely_many_primes (n : ℕ) : ∃ p, n ≤ p ∧ p.Prime := by
   have h2 : p ∣ 1 := (Nat.dvd_add_right h1).mp (Nat.minFac_dvd _)
   exact hp.one_lt.ne' (Nat.dvd_one.mp h2)
 `},
+}
+
+// underName is a file that lists a false theorem under name, past the kernel.
+func underName(name string) string {
+	return "import Lean\nopen Lean Elab Command\ntheorem ok : 1 + 1 = 2 := rfl\nset_option debug.skipKernelTC true in\nrun_cmd do\n" +
+		"  let name := Name.mkSimple \"" + name + "\"\n" +
+		"  liftCoreM <| addDecl <| .thmDecl { name, levelParams := [], type := mkConst ``False, value := mkConst ``True.intro }\n" +
+		"  let some range := (← liftCoreM <| findDeclarationRanges? `ok) | throwError \"no range\"\n" +
+		"  modifyEnv (declRangeExt.insert · name range)\n"
 }
 
 // TestRealLeanCheck checks and rechecks each file with real Lean, in the

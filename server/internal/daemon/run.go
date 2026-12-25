@@ -1140,10 +1140,12 @@ func copyReadOnly(src, dst string) error {
 type capWriter struct {
 	w    io.Writer
 	left int64
+	over bool // whether it refused any
 }
 
 func (c *capWriter) Write(p []byte) (int, error) {
 	if int64(len(p)) > c.left {
+		c.over = true
 		return 0, errors.New("more bytes than the file's size")
 	}
 	c.left -= int64(len(p))

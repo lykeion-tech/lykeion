@@ -14,8 +14,13 @@ def main : IO Unit := do
     -- What Lean generates is left out, unless it rests on more than Lean's own axioms.
     if (user.isInternalDetail || range.isNone) && axs.all [``propext, ``Quot.sound, ``Classical.choice].contains then continue
     let doc ← findDocString? env name
-    IO.println (Json.mkObj [("name", toJson name.toString), ("user", toJson user.toString), ("doc", toJson (doc.getD "")),
+    let printed := name.toString
+    -- The exporter takes names as arguments: it skips one that looks like an
+    -- option, and can read another as a different name. NUL ends an argument.
+    let exportable := !printed.startsWith "--" && !printed.contains '\x00' && Syntax.decodeNameLit ("`" ++ printed) == some name
+    IO.println (Json.mkObj [("name", toJson printed), ("user", toJson user.toString), ("doc", toJson (doc.getD "")),
       ("first", toJson ((range.map (·.range.pos.line)).getD 0)), ("last", toJson ((range.map (·.range.endPos.line)).getD 0)),
+      ("exportable", toJson exportable),
       ("unplaced", toJson range.isNone),
       ("unsafe", toJson ((env.find? name).any (·.isUnsafe))),
       ("axioms", toJson (axs.map (·.toString)))]).compress

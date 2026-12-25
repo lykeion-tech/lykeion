@@ -28,6 +28,8 @@ const (
 	leanCompiled     = leanLibrary + "/Check.olean"
 	maxLeanOlean     = 256 << 20
 	maxLeanName      = 1024
+	// maxLeanNames is well under the 1 MiB of arguments macOS allows.
+	maxLeanNames = 256 << 10
 	// maxLeanDeclarations is the most the server records for one check.
 	maxLeanDeclarations = 1000
 	// leanNoCore is how lean_report.lean exits for a file without Lean's core
@@ -201,10 +203,22 @@ func (d *Door) buildLean(ctx context.Context, pair envs.LeanPair, work string, r
 		r.reject("The file uses a name longer than 1,024 bytes.")
 		return r, nil
 	}
+	if i := slices.IndexFunc(r.Declarations, func(l records.LeanDeclaration) bool { return !l.Exportable }); i >= 0 {
+		name := r.Declarations[i].Name
+		r.Declarations = nil
+		r.reject("The file uses a name that can't be checked: " + name)
+		return r, nil
+	}
 	// The sources are added up first: each may be the whole file.
-	size := 0
+	size, names := 0, 0
 	for _, decl := range r.Declarations {
 		size += len(decl.Source)
+		names += len(decl.FullName)
+	}
+	if names > maxLeanNames {
+		r.Declarations = nil
+		r.reject("The file's names take more than 256 KiB. Split it into smaller files.")
+		return r, nil
 	}
 	if size > records.MaxLeanDeclarationsSize || records.LeanDeclarationsSize(r.Declarations) > records.MaxLeanDeclarationsSize {
 		r.Declarations = nil
@@ -251,11 +265,16 @@ func (d *Door) judgeLean(ctx context.Context, pair envs.LeanPair, work string, r
 	for _, decl := range r.Declarations {
 		args = append(args, decl.FullName)
 	}
-	stderr, exit, err := d.leanStep(ctx, pair, filepath.Join(work, "report"), &capWriter{w: export, left: maxLeanExport}, "lake", append(args, leanTargets...)...)
+	limited := &capWriter{w: export, left: maxLeanExport}
+	stderr, exit, err := d.leanStep(ctx, pair, filepath.Join(work, "report"), limited, "lake", append(args, leanTargets...)...)
 	err = errors.Join(err, export.Close())
 	// The exporter exits 0 when it can't find a name; it only says so.
 	if err == nil && (exit != 0 || stderr != "") {
 		err = fmt.Errorf("exit status %d: %s", exit, tail(strings.TrimSpace(stderr)))
+	}
+	// A refused write may stop the exporter first, whose error doesn't say why.
+	if limited.over {
+		err = fmt.Errorf("it is over the limit of %d bytes", maxLeanExport)
 	}
 	if err != nil {
 		return fmt.Errorf("exporting the Lean file: %w", err)
@@ -392,6 +411,7 @@ func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) 
 			First, Last     int
 			Unplaced        bool // no source position, so first and last are 0
 			Unsafe          bool
+			Exportable      *bool
 			Axioms          []string
 		}
 		if err := dec.Decode(&in); err == io.EOF {
@@ -406,12 +426,15 @@ func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) 
 		if !placed || in.Name == "" || in.User == "" || in.Axioms == nil || slices.Contains(in.Axioms, "") {
 			return nil, errors.New("invalid report: a declaration's name, lines or axioms make no sense")
 		}
+		if in.Exportable == nil {
+			return nil, errors.New("invalid report: a declaration lacks exportable")
+		}
 		var text string
 		if !in.Unplaced {
 			text = source[starts[in.First-1] : starts[in.Last]-1]
 		}
 		decls = append(decls, records.LeanDeclaration{Name: in.User, FullName: in.Name, Doc: in.Doc, Source: text,
-			Sorry: slices.Contains(in.Axioms, "sorryAx"), Axioms: in.Axioms, Unsafe: in.Unsafe})
+			Sorry: slices.Contains(in.Axioms, "sorryAx"), Axioms: in.Axioms, Unsafe: in.Unsafe, Exportable: *in.Exportable})
 	}
 	return decls, nil
 }

@@ -31,7 +31,7 @@ func fakeLeanPair(t *testing.T, b *envs.Bases, tag, script string) envs.LeanPair
 	for name, content := range map[string]string{
 		"ready":                      "",
 		"mathlib/.git/HEAD":          strings.Repeat("a", 40) + "\n",
-		"mathlib/lake-manifest.json": `{"packages":[{"name":"batteries"}]}`,
+		"mathlib/lake-manifest.json": `{"packages":[{"exportable":true,"name":"batteries"}]}`,
 		"elan/bin/lake":              "#!/bin/sh\n" + script,
 	} {
 		path := filepath.Join(dir, name)
@@ -84,7 +84,7 @@ esac
 
 // declares is a report of one declaration, adds, with axioms, a JSON list.
 func declares(axioms string) string {
-	return `echo '{"axioms":` + axioms + `,"doc":"Adds. ","first":3,"last":5,"name":"adds","user":"adds"}'`
+	return `echo '{"exportable":true,"axioms":` + axioms + `,"doc":"Adds. ","first":3,"last":5,"name":"adds","user":"adds"}'`
 }
 
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -131,15 +131,15 @@ func TestLeanCheckRejects(t *testing.T) {
 		"sorry":         {builds + "; echo 'Check.lean:3:8: warning: declaration uses `sorry`'", declares(`["propext","sorryAx"]`), []string{"adds", "sorry"}},
 		"native_decide": {builds, declares(`["Lean.ofReduceBool"]`), []string{"adds", "Lean.ofReduceBool"}},
 		"own axiom":     {builds, declares(`["myAxiom"]`), []string{"adds", "myAxiom"}},
-		"private sorry": {builds, `echo '{"axioms":["sorryAx"],"doc":"","first":3,"last":5,"name":"_private.Check.0.A.h2","user":"A.h2"}'`, []string{"A.h2 is unfinished"}},
+		"private sorry": {builds, `echo '{"exportable":true,"axioms":["sorryAx"],"doc":"","first":3,"last":5,"name":"_private.Check.0.A.h2","user":"A.h2"}'`, []string{"A.h2 is unfinished"}},
 		// A file's own private axiom can share a permitted one's short name.
 		"private axiom": {builds, declares(`["_private.Check.0.propext"]`), []string{"_private.Check.0.propext"}},
 		"no core":       {builds, "exit 3", []string{"The file doesn't import Lean's core library, so its statements can't be checked."}},
 		// Lean keeps no constant for an example, only this warning.
 		"example":       {builds + "; echo \"Check.lean:6:0: warning: declaration uses 'sorry'\"", declares(`[]`), []string{"The file has an unfinished step: it uses sorry."}},
 		"example, 4.35": {builds + "; echo 'Check.lean:6:0: warning: declaration uses `sorry`'", declares(`[]`), []string{"The file has an unfinished step: it uses sorry."}},
-		"no position":   {builds, `echo '{"axioms":["sorryAx"],"doc":"","first":0,"last":0,"unplaced":true,"name":"sneaky","user":"sneaky"}'`, []string{"sneaky is unfinished"}},
-		"long name":     {builds, `echo '{"axioms":[],"doc":"","first":3,"last":5,"name":"'$(printf '%01025d' 0)'","user":"adds"}'`, []string{"name longer than 1,024 bytes"}},
+		"no position":   {builds, `echo '{"exportable":true,"axioms":["sorryAx"],"doc":"","first":0,"last":0,"unplaced":true,"name":"sneaky","user":"sneaky"}'`, []string{"sneaky is unfinished"}},
+		"long name":     {builds, `echo '{"exportable":true,"axioms":[],"doc":"","first":3,"last":5,"name":"'$(printf '%01025d' 0)'","user":"adds"}'`, []string{"name longer than 1,024 bytes"}},
 		"long axiom":    {builds, declares(`["'$(printf '%01025d' 0)'"]`), []string{"name longer than 1,024 bytes"}},
 		"nothing":       {builds, "", []string{"The file states nothing to check."}},
 	} {
@@ -170,11 +170,11 @@ func TestLeanCheckRejects(t *testing.T) {
 
 func TestLeanCheckRejectsTooManyDeclarations(t *testing.T) {
 	const tooMany = "The file states more than 1,000 things. Split it into smaller files.\n"
-	line := `{"axioms":[],"doc":"","first":3,"last":5,"name":"adds","user":"adds"}`
+	line := `{"exportable":true,"axioms":[],"doc":"","first":3,"last":5,"name":"adds","user":"adds"}`
 	limit := maxAnswer
 	maxAnswer = 100 << 10
 	t.Cleanup(func() { maxAnswer = limit })
-	long := `{"axioms":[],"doc":"` + strings.Repeat("d", 10<<10) + `","first":3,"last":5,"name":"adds","user":"adds"}`
+	long := `{"exportable":true,"axioms":[],"doc":"` + strings.Repeat("d", 10<<10) + `","first":3,"last":5,"name":"adds","user":"adds"}`
 	for name, c := range map[string]struct {
 		report string
 		want   string
@@ -201,7 +201,7 @@ func TestLeanCheckRejectsTooManyDeclarations(t *testing.T) {
 // reads past the limit nor copies the source for each entry.
 func TestLeanReportCannotFillTheDaemonsMemory(t *testing.T) {
 	big := strings.Repeat("x\n", 128<<10)
-	entry := `{"axioms":[],"doc":"","first":1,"last":131072,"name":"a","user":"a"}` + "\n"
+	entry := `{"exportable":true,"axioms":[],"doc":"","first":1,"last":131072,"name":"a","user":"a"}` + "\n"
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	decls, err := leanDeclarations(strings.Repeat(entry, 20000), big)
@@ -242,22 +242,23 @@ func TestLeanMachineProblemsAreNotRejections(t *testing.T) {
 		setup  func(*Door)
 		want   string
 	}{
-		"signal":               {fakeLake("echo 'Check.lean:1:0: error: x'; kill -9 $$", ok), nil, "signal"},
-		"child's signal":       {fakeLake("echo 'Check.lean:1:0: error: x'; exit 137", ok), nil, "137"},
-		"full disk":            {fakeLake("echo 'No space left on device'; exit 1", ok), nil, "space"},
-		"full disk, as Lean":   {fakeLake("echo 'resource exhausted (error code: 28, no space left on device)' >&2; exit 1", ok), nil, "space"},
-		"lake said nothing":    {fakeLake("echo 'execvp: no such file' >&2; exit 1", ok), nil, "execvp"},
-		"no compiled file":     {fakeLake("exit 0", ok), nil, "Check.olean"},
-		"report signal":        {fakeLake(builds, "kill -9 $$"), nil, "signal"},
-		"report fails":         {fakeLake(builds, ok+"; echo broken >&2; exit 1"), nil, "broken"},
-		"report not JSON":      {fakeLake(builds, ok+"; echo oops"), nil, "report"},
-		"report without axiom": {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":3,"last":5}'`), nil, "report"},
-		"report without user":  {fakeLake(builds, `echo '{"name":"adds","first":3,"last":5,"axioms":[]}'`), nil, "report"},
-		"report line zero":     {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":0,"last":5,"axioms":[]}'`), nil, "report"},
-		"report past the end":  {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":3,"last":99,"axioms":[]}'`), nil, "report"},
-		"report misplaced":     {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":3,"last":5,"axioms":[],"unplaced":true}'`), nil, "report"},
-		"report backwards":     {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":4,"last":3,"axioms":[]}'`), nil, "report"},
-		"sandbox check failed": {fakeLake(builds, ok), func(d *Door) { d.SandboxErr = errors.New("install bubblewrap") }, "install bubblewrap"},
+		"signal":                {fakeLake("echo 'Check.lean:1:0: error: x'; kill -9 $$", ok), nil, "signal"},
+		"child's signal":        {fakeLake("echo 'Check.lean:1:0: error: x'; exit 137", ok), nil, "137"},
+		"full disk":             {fakeLake("echo 'No space left on device'; exit 1", ok), nil, "space"},
+		"full disk, as Lean":    {fakeLake("echo 'resource exhausted (error code: 28, no space left on device)' >&2; exit 1", ok), nil, "space"},
+		"lake said nothing":     {fakeLake("echo 'execvp: no such file' >&2; exit 1", ok), nil, "execvp"},
+		"no compiled file":      {fakeLake("exit 0", ok), nil, "Check.olean"},
+		"report signal":         {fakeLake(builds, "kill -9 $$"), nil, "signal"},
+		"report fails":          {fakeLake(builds, ok+"; echo broken >&2; exit 1"), nil, "broken"},
+		"report not JSON":       {fakeLake(builds, ok+"; echo oops"), nil, "report"},
+		"report without axiom":  {fakeLake(builds, `echo '{"exportable":true,"name":"adds","user":"adds","first":3,"last":5}'`), nil, "report"},
+		"report without user":   {fakeLake(builds, `echo '{"exportable":true,"name":"adds","first":3,"last":5,"axioms":[]}'`), nil, "report"},
+		"report line zero":      {fakeLake(builds, `echo '{"exportable":true,"name":"adds","user":"adds","first":0,"last":5,"axioms":[]}'`), nil, "report"},
+		"report past the end":   {fakeLake(builds, `echo '{"exportable":true,"name":"adds","user":"adds","first":3,"last":99,"axioms":[]}'`), nil, "report"},
+		"report, no exportable": {fakeLake(builds, `echo '{"name":"adds","user":"adds","first":3,"last":5,"axioms":[]}'`), nil, "exportable"},
+		"report misplaced":      {fakeLake(builds, `echo '{"exportable":true,"name":"adds","user":"adds","first":3,"last":5,"axioms":[],"unplaced":true}'`), nil, "report"},
+		"report backwards":      {fakeLake(builds, `echo '{"exportable":true,"name":"adds","user":"adds","first":4,"last":3,"axioms":[]}'`), nil, "report"},
+		"sandbox check failed":  {fakeLake(builds, ok), func(d *Door) { d.SandboxErr = errors.New("install bubblewrap") }, "install bubblewrap"},
 		"sandbox refused": {fakeLake(builds, ok), func(d *Door) {
 			d.wrap = func(context.Context, sandbox.Policy, string, ...string) (*exec.Cmd, error) {
 				return nil, errors.New("install bubblewrap")
@@ -378,7 +379,7 @@ func TestLeanStepsRunInTheRealSandbox(t *testing.T) {
 	d, pair := leanDoor(t, fakeLake(
 		builds+`; echo x 2>/dev/null > ../planted && echo WROTE; echo x 2>/dev/null > "$ELAN_HOME/planted" && echo WROTE; echo done`,
 		`doc=denied; cat ../build/Check.lean >/dev/null 2>&1 && doc=read
-echo '{"axioms":[],"doc":"'$doc'","first":3,"last":5,"name":"adds","user":"adds"}'`), func(d *Door) { d.wrap = nil })
+echo '{"exportable":true,"axioms":[],"doc":"'$doc'","first":3,"last":5,"name":"adds","user":"adds"}'`), func(d *Door) { d.wrap = nil })
 	r, err := d.quickLeanCheck(t.Context(), pair, source)
 	must(t, err)
 	if !r.Accepted || !strings.Contains(r.Messages, "done") || strings.Contains(r.Messages, "WROTE") || r.Declarations[0].Doc != "denied" {
@@ -474,7 +475,7 @@ func TestRecheckLeanMachineProblems(t *testing.T) {
 		"missing name":          {exports + "; echo 'PANIC: Constant adds not found in environment.' >&2", "exit 0", "not found in environment"},
 		"exporter fails":        {exports + "; exit 1", "exit 0", "exit status 1"},
 		"exporter's signal":     {exports + "; kill -9 $$", "exit 0", "signal"},
-		"export over the limit": {"head -c 1000000 /dev/zero", "exit 0", "exporting the Lean file"},
+		"export over the limit": {"head -c 1000000 /dev/zero", "exit 0", "exporting the Lean file: it is over the limit of 65536 bytes"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &sandboxed{}
@@ -492,7 +493,7 @@ func TestRecheckLeanMachineProblems(t *testing.T) {
 
 // A hostile report could otherwise cost minutes of work and a huge record.
 func TestLeanRejectionsStayShort(t *testing.T) {
-	line := `{"axioms":[%s"zz"],"doc":"","first":3,"last":5,"name":"adds","user":"adds"}` + "\n"
+	line := `{"exportable":true,"axioms":[%s"zz"],"doc":"","first":3,"last":5,"name":"adds","user":"adds"}` + "\n"
 	for name, c := range map[string]struct {
 		report string
 		lines  int
@@ -530,7 +531,7 @@ func TestLeanRejectsWhatItCannotReadWhole(t *testing.T) {
 	})
 	t.Run("declarations", func(t *testing.T) {
 		big := strings.Repeat("x\n", 100<<10)
-		entry := `{"axioms":[],"doc":"","first":1,"last":102400,"name":"a","user":"a"}` + "\n"
+		entry := `{"exportable":true,"axioms":[],"doc":"","first":1,"last":102400,"name":"a","user":"a"}` + "\n"
 		file := filepath.Join(t.TempDir(), "report")
 		for n, accepted := range map[int]bool{3: true, 6: false} {
 			must(t, os.WriteFile(file, []byte(strings.Repeat(entry, n)), 0o600))
@@ -547,11 +548,39 @@ func TestLeanRejectsWhatItCannotReadWhole(t *testing.T) {
 // Lean does not check what is marked unsafe, and the exporter leaves it out
 // without a word.
 func TestLeanRejectsUnsafeDeclarations(t *testing.T) {
-	d, pair := leanDoor(t, fakeLake(builds, `echo '{"axioms":[],"doc":"","first":3,"last":5,"name":"adds","user":"adds","unsafe":true}'`), nil)
+	d, pair := leanDoor(t, fakeLake(builds, `echo '{"exportable":true,"axioms":[],"doc":"","first":3,"last":5,"name":"adds","user":"adds","unsafe":true}'`), nil)
 	r, err := d.quickLeanCheck(t.Context(), pair, source)
 	must(t, err)
 	if r.Accepted || r.Messages != "adds is marked unsafe, so Lean doesn't check it.\n" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// The exporter would skip such a name, or read it as another one's, and the
+// judge would never see what it states.
+func TestLeanRejectsNamesTheExporterMisreads(t *testing.T) {
+	d, pair := leanDoor(t, fakeJudge(builds, declares(`[]`)+`; echo '{"exportable":false,"axioms":[],"doc":"","first":3,"last":5,"name":"--fake✝","user":"--fake✝"}'`, exports, ranJudge+"exit 0"), nil)
+	for name, check := range map[string]func(context.Context, envs.LeanPair, string) (leanResult, error){"quick": d.quickLeanCheck, "recheck": d.recheckLean} {
+		r, err := check(t.Context(), pair, source)
+		must(t, err)
+		if r.Accepted || r.Declarations != nil || r.Messages != "The file uses a name that can't be checked: --fake✝\n" {
+			t.Fatalf("%s: %+v", name, r)
+		}
+	}
+}
+
+// The names are the exporter's arguments, which a machine limits.
+func TestLeanNamesFitTheExportersArguments(t *testing.T) {
+	line := `{"exportable":true,"axioms":[],"doc":"","first":3,"last":5,"user":"adds","name":"` + strings.Repeat("n", 1024) + `"}` + "\n"
+	file := filepath.Join(t.TempDir(), "report")
+	for n, want := range map[int]string{256: "", 257: "The file's names take more than 256 KiB. Split it into smaller files.\n"} {
+		must(t, os.WriteFile(file, []byte(strings.Repeat(line, n)), 0o600))
+		d, pair := leanDoor(t, fakeLake(builds, "cat "+shq(file)), nil)
+		r, err := d.quickLeanCheck(t.Context(), pair, source)
+		must(t, err)
+		if r.Accepted != (want == "") || r.Messages != want || !r.Accepted && r.Declarations != nil {
+			t.Fatalf("%d: %v %.200q", n, r.Accepted, r.Messages)
+		}
 	}
 }
 

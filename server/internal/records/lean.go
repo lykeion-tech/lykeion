@@ -34,11 +34,13 @@ type LeanDeclaration struct {
 	// FullName is Lean's own name, which differs for a private declaration.
 	FullName string `json:"-"`
 	// Unsafe marks what Lean does not check.
-	Unsafe bool     `json:"-"`
-	Doc    string   `json:"doc,omitempty"`
-	Source string   `json:"source"`
-	Sorry  bool     `json:"sorry"`
-	Axioms []string `json:"axioms"`
+	Unsafe bool `json:"-"`
+	// Exportable marks a FullName that Lean's exporter reads as this one.
+	Exportable bool     `json:"-"`
+	Doc        string   `json:"doc,omitempty"`
+	Source     string   `json:"source"`
+	Sorry      bool     `json:"sorry"`
+	Axioms     []string `json:"axioms"`
 }
 
 // LeanAxiomsPermitted reports whether a proof resting on axioms rests only on
