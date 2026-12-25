@@ -48,6 +48,27 @@ func TestARunOnASharedMachineWaitsForThatMachine(t *testing.T) {
 		}
 	}
 	both(false, "shared and online")
+	// A machine that is online but unwell is neither offline nor ready.
+	waiting := func() (s string) {
+		t.Helper()
+		if err := f.Env.Owner.QueryRow(t.Context(), "SELECT COALESCE(card_run_waiting(workspace_id, id), '') FROM agent_run WHERE id = $1", rerun).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	f.exec(t, "UPDATE runtime SET unhealthy_reason = 'sandbox', custom_name = 'Lab box'")
+	both(false, "unwell")
+	if got := waiting(); got != "Waiting for Lab box: it needs attention." {
+		t.Fatalf("%q", got)
+	}
+	f.exec(t, "INSERT INTO inbox_item (workspace_id, user_id, kind, text, runtime_id, cause) VALUES ($1, $2, 'waiting_for_machine', 'its sandbox is missing.', $3, 'sandbox')", f.WS, f.Owner, ref.RuntimeID)
+	if got := waiting(); got != "Waiting for Lab box: its sandbox is missing." {
+		t.Fatalf("%q", got)
+	}
+	f.exec(t, "UPDATE runtime SET unhealthy_reason = NULL")
+	if got := waiting(); got != "" {
+		t.Fatalf("well again: %q", got)
+	}
 	f.exec(t, "UPDATE runtime SET visibility = 'private'")
 	both(true, "no longer shared")
 	f.exec(t, "UPDATE runtime SET visibility = 'workspace', status = 'offline'")

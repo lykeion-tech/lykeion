@@ -630,7 +630,7 @@ func (q *Queries) SettleProof(ctx context.Context, arg SettleProofParams) (int64
 }
 
 const useProofRound = `-- name: UseProofRound :one
-UPDATE proof SET rounds_left = GREATEST(rounds_left - 1, 0) WHERE workspace_id = $1 AND card_id = $2
+UPDATE proof SET rounds_left = GREATEST(rounds_left - 1, 0), recheck_timeouts = 0 WHERE workspace_id = $1 AND card_id = $2
 RETURNING rounds_left
 `
 
@@ -639,6 +639,7 @@ type UseProofRoundParams struct {
 	CardID      uuid.UUID `json:"card_id"`
 }
 
+// A new round writes a new proof, whose recheck has its own retry.
 func (q *Queries) UseProofRound(ctx context.Context, arg UseProofRoundParams) (int32, error) {
 	row := q.db.QueryRow(ctx, useProofRound, arg.WorkspaceID, arg.CardID)
 	var rounds_left int32

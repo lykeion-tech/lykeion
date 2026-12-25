@@ -559,8 +559,8 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 		if err := tx.Q.RenewProofRounds(ctx, db.RenewProofRoundsParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
 			return false, nil, err
 		}
-		note := "The last proof is finished, but its recheck gave no verdict: it ran out of time, or Lean's extra checker could not read the proof. " +
-			"Write one that checks faster, without heavy automation or string literals, or that goes another way."
+		note := "The last proof was handed in as finished, but its recheck gave no verdict. Write another that avoids what stopped it. " +
+			"One that checks faster, without heavy automation or string literals, is safest.\n\n" + fence.Untrusted("What stopped the recheck", decision.Text)
 		if guidance != "" {
 			note += "\nThe researcher added:\n" + guidance
 		}

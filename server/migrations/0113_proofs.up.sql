@@ -42,40 +42,57 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON proof TO lykeion_app;
 -- The Lean and Mathlib pairs ready on a machine, and whether its daemon works proofs.
 ALTER TABLE runtime ADD COLUMN lean_pairs jsonb NOT NULL DEFAULT '[]', ADD COLUMN proofs boolean NOT NULL DEFAULT false;
 
--- What a queued run of a proof waits for when every machine online that could
--- take it (as ClaimAgentRun says) has a daemon that doesn't work proofs; NULL
--- otherwise.
+-- The machines online, well or not, that ClaimAgentRun lets take a study's or
+-- proof's run: shared, chosen and laboratory ones too.
+CREATE FUNCTION run_machines(ws uuid, run uuid)
+RETURNS SETOF runtime LANGUAGE sql STABLE AS $$
+  SELECT r.* FROM agent_run t
+  JOIN card c ON c.workspace_id = t.workspace_id AND c.id = t.card_id
+  LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) la ON true
+  -- whose use of the machine counts
+  CROSS JOIN LATERAL (SELECT CASE WHEN t.kind = 'reply' THEN c.owner_id ELSE COALESCE(la.owner_id, c.owner_id) END AS id) who
+  JOIN runtime r ON r.workspace_id = t.workspace_id AND r.status = 'online'
+    AND (r.owner_id = t.responsible_user_id OR r.os = 'linux')
+    AND (r.owner_id = who.id OR (r.os = 'linux' AND (r.visibility = 'workspace'
+      OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.workspace_id = r.workspace_id AND s.runtime_id = r.id AND s.user_id = who.id))))
+    -- a rerun runs no agent CLI, so any of the machine's runtimes may take it
+    AND (t.kind = 'rerun' OR r.harness = t.harness)
+    AND CASE
+      WHEN t.kind = 'reply' THEN r.id = t.pinned_runtime_id
+      WHEN la.id IS NOT NULL THEN r.id = la.runtime_id OR t.kind = 'rerun'
+        AND r.daemon_id = (SELECT b.daemon_id FROM runtime b WHERE b.workspace_id = t.workspace_id AND b.id = la.runtime_id)
+      WHEN c.machine IS NULL THEN r.owner_id = c.owner_id
+      ELSE r.daemon_id = c.machine END
+  WHERE t.workspace_id = ws AND t.id = run AND t.status = 'queued'
+$$;
+REVOKE ALL ON FUNCTION run_machines(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION run_machines(uuid, uuid) TO lykeion_app;
+
+-- What a queued run of a proof waits for when every machine that could take it
+-- has a daemon that doesn't work proofs; NULL otherwise.
 CREATE FUNCTION proof_run_waiting(ws uuid, run uuid)
 RETURNS text LANGUAGE sql STABLE AS $$
   SELECT 'Update Lykeion on this machine' FROM agent_run t
   JOIN card c ON c.workspace_id = t.workspace_id AND c.id = t.card_id AND c.kind = 'proof'
-  LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) la ON true
-  -- whose use of the machine counts
-  CROSS JOIN LATERAL (SELECT CASE WHEN t.kind = 'reply' THEN c.owner_id ELSE COALESCE(la.owner_id, c.owner_id) END AS id) who
-  JOIN runtime r ON r.workspace_id = t.workspace_id AND r.status = 'online' AND r.unhealthy_reason IS NULL
-    AND (r.owner_id = t.responsible_user_id OR r.os = 'linux')
-    AND (r.owner_id = who.id OR (r.os = 'linux' AND (r.visibility = 'workspace'
-      OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.workspace_id = r.workspace_id AND s.runtime_id = r.id AND s.user_id = who.id))))
-    AND CASE
-      WHEN t.kind = 'reply' THEN r.id = t.pinned_runtime_id
-      -- a rerun runs no agent CLI, so any of the machine's runtimes may take it
-      WHEN la.id IS NOT NULL THEN r.id = la.runtime_id OR t.kind = 'rerun'
-        AND r.daemon_id = (SELECT b.daemon_id FROM runtime b WHERE b.workspace_id = t.workspace_id AND b.id = la.runtime_id)
-      ELSE (t.kind = 'rerun' OR r.harness = t.harness)
-        AND CASE WHEN c.machine IS NULL THEN r.owner_id = c.owner_id ELSE r.daemon_id = c.machine END
-    END
-  WHERE t.workspace_id = ws AND t.id = run AND t.status = 'queued'
+  CROSS JOIN LATERAL run_machines(t.workspace_id, t.id) r
+  WHERE t.workspace_id = ws AND t.id = run AND r.unhealthy_reason IS NULL
   HAVING count(*) > 0 AND NOT bool_or(r.proofs)
 $$;
 REVOKE ALL ON FUNCTION proof_run_waiting(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION proof_run_waiting(uuid, uuid) TO lykeion_app;
 
 -- Why a queued run of a card waits on a machine; NULL when it doesn't. A rerun
--- runs no CLI, so its machines count by queue_reason.
+-- runs no CLI, so agent_run_waiting knows none of the machines it could go to.
 CREATE FUNCTION card_run_waiting(ws uuid, run uuid)
 RETURNS text LANGUAGE sql STABLE AS $$
   SELECT COALESCE(proof_run_waiting(t.workspace_id, t.id),
     CASE WHEN t.kind <> 'rerun' OR NOT (t.requires_output_attestation OR t.requires_lean_check) THEN agent_run_waiting(t.workspace_id, t.id) END,
+    CASE WHEN t.kind = 'rerun' THEN (SELECT 'Waiting for ' || m.name || ': ' || COALESCE(m.wait, 'it needs attention.')
+      FROM (SELECT COALESCE(r.custom_name, r.device_name) AS name, r.created_at, bool_or(r.unhealthy_reason IS NULL) OVER () AS well,
+          (SELECT i.text FROM inbox_item i WHERE i.workspace_id = r.workspace_id AND i.runtime_id = r.id
+            AND i.kind = 'waiting_for_machine' AND i.resolved_at IS NULL ORDER BY i.created_at LIMIT 1) AS wait
+        FROM run_machines(t.workspace_id, t.id) r) m
+      WHERE NOT m.well ORDER BY m.wait IS NULL, m.created_at LIMIT 1) END,
     CASE WHEN t.requires_output_attestation OR t.requires_lean_check THEN
       CASE WHEN t.queue_reason = 'runtime_offline' THEN 'Waiting for a machine: reconnect the daemon.'
         WHEN t.requires_lean_check THEN 'Waiting for a machine that can check Lean files. Update Lykeion on this machine.'
@@ -129,29 +146,18 @@ RETURNS TABLE (id uuid, owner_id uuid, runtime_id uuid, name text) LANGUAGE sql 
   WHERE t.workspace_id = ws AND t.id = run AND t.kind IN ('role', 'rerun')
 $$;
 
--- A study's or proof's queued run waits for the machines that ClaimAgentRun lets
--- take it: shared, chosen and laboratory ones too. A role run on a machine that
--- is online but unwell has a reason of its own (agent_run_waiting).
+-- A study's or proof's queued run waits for the machines that may take it, not
+-- only its person's own. One that is online but unwell isn't offline: its reason
+-- comes from agent_run_waiting or card_run_waiting.
 CREATE OR REPLACE FUNCTION mark_queue_offline() RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   WITH want AS (
-    SELECT t.id, CASE WHEN EXISTS (
-        SELECT 1 FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.status = 'online' AND CASE
-          WHEN t.kind IN ('report', 'reply') THEN r.id = t.pinned_runtime_id
-          WHEN t.kind NOT IN ('role', 'rerun') THEN r.owner_id = t.responsible_user_id AND r.harness = t.harness
-          ELSE (r.owner_id = t.responsible_user_id OR r.os = 'linux')
-            AND CASE WHEN t.kind = 'rerun' THEN r.unhealthy_reason IS NULL ELSE r.harness = t.harness END
-            AND (r.owner_id = COALESCE(la.owner_id, c.owner_id) OR (r.os = 'linux' AND (r.visibility = 'workspace'
-              OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.workspace_id = r.workspace_id AND s.runtime_id = r.id AND s.user_id = COALESCE(la.owner_id, c.owner_id)))))
-            AND CASE
-              WHEN la.id IS NOT NULL THEN r.id = la.runtime_id OR t.kind = 'rerun'
-                AND r.daemon_id = (SELECT b.daemon_id FROM runtime b WHERE b.workspace_id = t.workspace_id AND b.id = la.runtime_id)
-              WHEN c.machine IS NULL THEN r.owner_id = c.owner_id
-              ELSE r.daemon_id = c.machine END
-          END)
+    SELECT t.id, CASE WHEN CASE WHEN t.kind IN ('role', 'rerun') THEN EXISTS (SELECT 1 FROM run_machines(t.workspace_id, t.id))
+        ELSE EXISTS (SELECT 1 FROM runtime r WHERE r.workspace_id = t.workspace_id AND r.status = 'online'
+          AND CASE WHEN t.kind IN ('report', 'reply') THEN r.id = t.pinned_runtime_id
+            ELSE r.owner_id = t.responsible_user_id AND r.harness = t.harness END) END
       THEN NULL ELSE 'runtime_offline' END AS reason
-    FROM agent_run t LEFT JOIN card c ON c.id = t.card_id
-    LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) la ON true
+    FROM agent_run t
     WHERE t.status = 'queued' AND (t.queue_reason IS NULL OR t.queue_reason = 'runtime_offline'))
   UPDATE agent_run SET queue_reason = want.reason FROM want
   WHERE agent_run.id = want.id AND agent_run.queue_reason IS DISTINCT FROM want.reason

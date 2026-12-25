@@ -474,7 +474,7 @@ func TestTimeoutsAreNeverRejections(t *testing.T) {
 	l.decide(t, l.stop(t, c.ID, "recheck_timeout", options...), "faster_proof", "")
 	l.at(t, c.ID, board.Experimentation, board.Working, 8)
 	l.left(t, c.ID, 3, 0, "")
-	if q := l.runs(t, c.ID); len(q) != 1 || !strings.Contains(q[0].Prompt, "checks faster") {
+	if q := l.runs(t, c.ID); len(q) != 1 || !strings.Contains(q[0].Prompt, "checks faster") || !strings.Contains(q[0].Prompt, "ran out of time on this machine") {
 		t.Fatalf("%+v", q)
 	}
 
@@ -505,6 +505,39 @@ func TestTimeoutsAreNeverRejections(t *testing.T) {
 	if q := l.runs(t, c.ID); len(q) != 1 || q[0].Role != "leader" || !strings.Contains(q[0].Prompt, "No strings.") {
 		t.Fatalf("%+v", q)
 	}
+
+	// Each proof has its own retry: one that ran out of time says nothing of the next.
+	l = newProofLab(t)
+	c = l.proving(t)
+	l.round(t, c.ID, solutionCheck(records.Proved))
+	l.verdict(t, says("timeout"))
+	rejected := says("rejected")
+	rejected.Reason = "kernel"
+	l.verdict(t, rejected)
+	l.left(t, c.ID, 2, 0, "")
+	l.round(t, c.ID, solutionCheck(records.Proved))
+	l.verdict(t, says("timeout"))
+	if got := l.at(t, c.ID, board.Validation, board.Working, 8); got.BlockKind != "" {
+		t.Fatal(got.BlockKind)
+	}
+	l.left(t, c.ID, 2, 1, "")
+}
+
+// The next agents read why the recheck gave no verdict, whatever it was.
+func TestADifferentProofIsToldWhatWentWrong(t *testing.T) {
+	l := newProofLab(t)
+	c := l.proving(t)
+	l.round(t, c.ID, solutionCheck(records.Proved))
+	ref, claim := l.recheck(t, l.owner, l.refs...)
+	if _, err := l.e.AgentRuns.Fail(t.Context(), l.owner, ref, claim.AgentRun.ID, service.Report{FailureReason: "agent_error", Error: "the export is over the limit"}); err != nil {
+		t.Fatal(err)
+	}
+	l.tick(t)
+	l.decide(t, l.stop(t, c.ID, "recheck_timeout", "try_again Try again", "faster_proof Ask for a different proof", "park Park"), "faster_proof", "")
+	q := l.runs(t, c.ID)
+	if len(q) != 1 || !strings.Contains(q[0].Prompt, "the export is over the limit") || strings.Contains(q[0].Prompt, "ran out of time") || strings.Contains(q[0].Prompt, "could not read the proof") {
+		t.Fatalf("%+v", q)
+	}
 }
 
 func TestMachineFailuresUseNoRound(t *testing.T) {
@@ -518,6 +551,16 @@ func TestMachineFailuresUseNoRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.at(t, c.ID, board.Validation, board.Working, 4)
+	l.left(t, c.ID, 3, 0, "")
+	// Awake before anyone else took it: its result is refused, and the end it
+	// then reports is taken, so it stops sending.
+	l.manualExec(t, "UPDATE runtime SET status = 'online', last_seen_at = now() WHERE id = $1", ref.RuntimeID)
+	if err := l.e.ProofRecheckResult(t.Context(), l.owner, ref, claim.AgentRun.ID, says("accepted")); !errors.Is(err, service.ErrNotYours) {
+		t.Fatal(err)
+	}
+	if _, err := l.e.AgentRuns.Fail(t.Context(), l.owner, ref, claim.AgentRun.ID, service.Report{FailureReason: "agent_error", Error: "x"}); err != nil {
+		t.Fatal(err)
+	}
 	l.left(t, c.ID, 3, 0, "")
 	l.manualExec(t, "UPDATE agent_run SET retry_after = NULL WHERE card_id = $1", c.ID)
 	second := service.RuntimeRef{WorkspaceID: l.ws, RuntimeID: l.register(t, "d2", "claude")["claude"]}

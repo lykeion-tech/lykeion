@@ -171,14 +171,15 @@ func TestCancellingAProofRecheckEndsIt(t *testing.T) {
 // A result the server no longer wants ends there: nothing stays to be sent
 // again, and an attempt that still runs is ended.
 func TestARefusedRecheckResultIsFinished(t *testing.T) {
-	for _, failStatus := range []int{204, http.StatusConflict} {
+	// 404: a sweep took the attempt from this machine.
+	for _, answers := range [][2]int{{409, 204}, {409, 409}, {404, 204}} {
 		rc := proofRerun(t, "exit 9")
 		var posted []string
 		rc.d.api = &apiclient.Client{Server: "http://lab", HTTP: &http.Client{Transport: coreRoundTrip(func(r *http.Request) (*http.Response, error) {
 			posted = append(posted, filepath.Base(r.URL.Path))
-			status := failStatus
+			status := answers[1]
 			if strings.HasPrefix(r.URL.Path, "/api/daemon/proof-rechecks/") {
-				status = http.StatusConflict
+				status = answers[0]
 			}
 			return &http.Response{StatusCode: status, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
 		})}}

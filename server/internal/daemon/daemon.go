@@ -704,11 +704,12 @@ func (d *daemon) send(ctx context.Context, r Report) error {
 			*records.ProofRecheck
 		}{service.RuntimeRef{WorkspaceID: r.WorkspaceID, RuntimeID: r.RuntimeID, Attempt: r.Attempt}, r.ProofRecheck}
 		err := d.api.Do(ctx, "POST", "/api/daemon/proof-rechecks/"+r.AgentRunID.String()+"/result", body, nil)
-		if !errors.As(err, &refused) || refused.Status != http.StatusConflict {
+		if !errors.As(err, &refused) || refused.Status != http.StatusConflict && refused.Status != http.StatusNotFound {
 			return err
 		}
-		// The proof went on without this result, so the check is over: its
-		// attempt ends too, if it still runs.
+		// The proof went on without this result (409), or a sweep took the
+		// attempt from this machine (404), so the check is over: its attempt
+		// ends too, if it still runs.
 		r.Kind, r.FailureReason, r.Error = "fail", "agent_error", "the proof no longer waited for this recheck"
 	}
 	if err := d.api.Do(ctx, "POST", "/api/daemon/agent-runs/"+r.AgentRunID.String()+"/"+r.Kind, reportBody(r), nil); err != nil {

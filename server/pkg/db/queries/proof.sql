@@ -32,8 +32,9 @@ WHERE workspace_id = @workspace_id AND card_id = @card_id AND result = '' AND st
 -- name: EndProofNotSettled :execrows
 UPDATE proof SET result = 'not_settled' WHERE workspace_id = @workspace_id AND card_id = @card_id AND result = '';
 
+-- A new round writes a new proof, whose recheck has its own retry.
 -- name: UseProofRound :one
-UPDATE proof SET rounds_left = GREATEST(rounds_left - 1, 0) WHERE workspace_id = @workspace_id AND card_id = @card_id
+UPDATE proof SET rounds_left = GREATEST(rounds_left - 1, 0), recheck_timeouts = 0 WHERE workspace_id = @workspace_id AND card_id = @card_id
 RETURNING rounds_left;
 
 -- name: CountRecheckTimeout :one

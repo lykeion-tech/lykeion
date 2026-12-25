@@ -67,7 +67,7 @@ func TestProofsRollBackAndApplyAgain(t *testing.T) {
 			t.Fatalf("%s: the run's reason was lost", name)
 		}
 		// 0100's and 0067's functions come back, and go again.
-		if n := count(t, env.Owner, `SELECT count(*) FROM pg_proc WHERE proname='mark_queue_offline' AND prosrc LIKE '%agent_run_laboratory%' OR proname='agent_run_laboratory' AND prosrc LIKE '%proof%'`); n != map[string]int{"0113_proofs.up.sql": 2}[name] {
+		if n := count(t, env.Owner, `SELECT count(*) FROM pg_proc WHERE proname='mark_queue_offline' AND prosrc LIKE '%run_machines%' OR proname='agent_run_laboratory' AND prosrc LIKE '%proof%'`); n != map[string]int{"0113_proofs.up.sql": 2}[name] {
 			t.Fatalf("%s: %d of its functions", name, n)
 		}
 	}

@@ -47,6 +47,7 @@ DROP FUNCTION may_answer(uuid, uuid, boolean);
 ALTER TABLE inbox_item DROP COLUMN statement_check, DROP COLUMN statement_sha256;
 DROP FUNCTION card_run_waiting(uuid, uuid);
 DROP FUNCTION proof_run_waiting(uuid, uuid);
+DROP FUNCTION run_machines(uuid, uuid);
 ALTER TABLE runtime DROP COLUMN proofs, DROP COLUMN lean_pairs;
 DROP TABLE proof;
 DROP TRIGGER card_kind_fixed ON card;
