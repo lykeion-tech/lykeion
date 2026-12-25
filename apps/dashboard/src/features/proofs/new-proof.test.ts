@@ -235,6 +235,18 @@ describe('what New proof sends', () => {
 });
 
 describe('what New proof offers', () => {
+  it('says which part of a study’s file to keep', async () => {
+    const said = 'If the file has several theorems, keep the one to prove and what it uses.';
+    const t = await open({ lean: 'theorem y : True', sourceStudyId: 'c' });
+    expect(t.text()).toContain(said);
+    await t.click(/^In words$/);
+    expect(t.text()).not.toContain(said);
+    t.close();
+    const own = await open();
+    await own.click(/^In Lean$/);
+    expect(own.text()).not.toContain(said);
+  });
+
   it('offers only Teams and agents that work proofs', async () => {
     const t = await open();
     await t.click('Assignee: Proof Team');
@@ -332,6 +344,18 @@ describe('a choice that is gone', () => {
     expect(t.text()).toContain('The project you chose is no longer available.');
     expect(t.find('Project: No project')).toBeTruthy();
     expect(t.create().props.disabled).toBe(true);
+  });
+
+  it('still says what a 404 means when the project was already gone', async () => {
+    const t = await open({ projectId: 'gone', lean: 'theorem y : True', sourceStudyId: 'c' });
+    expect(t.text()).toContain('The project you chose is no longer available.');
+    served = { '/api/teams': [team('t', 'Proof Team', 'proof')] };
+    refuse = () => Response.json({ error: 'not found' }, { status: 404 });
+    await t.submit();
+    expect(posts[0]!.body).toMatchObject({ research_id: null });
+    expect(t.text()).toContain(
+      'The assignee, project, study or a file is no longer available. Choose them again.',
+    );
   });
 });
 
@@ -451,6 +475,19 @@ describe('the draft', () => {
     const back = await open();
     await back.submit();
     expect(posts[1]!.body).toMatchObject({ asked: 'Mine', asked_in: 'words' });
+  });
+
+  it('is left alone by an empty file of a study', async () => {
+    const mine = await open();
+    await mine.write('Mine');
+    mine.close();
+    const study = await open({ lean: '', sourceStudyId: 'c' });
+    expect(study.find(/^In Lean$/)!.props['aria-pressed']).toBe(true);
+    await study.write('theorem y : True');
+    study.close();
+    const back = await open();
+    await back.submit();
+    expect(posts[0]!.body).toMatchObject({ asked: 'Mine', asked_in: 'words' });
   });
 
   it('ignores a stored draft it cannot read', async () => {

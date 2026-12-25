@@ -2,14 +2,15 @@
 import SelectPicker from '../../ui/SelectPicker.vue';
 import { computed, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
-import { useAgents, useMe, useMembers } from '../../api/queries';
+import { useAgents, useMe, useMembers, useProofs } from '../../api/queries';
 import type { ResearchDetail, Research } from '../../api/types';
 import Icon from '../../ui/Icon.vue';
 import { usePaneResize } from '../../lib/resize';
 import { readText } from '../../storage';
+import ProofsView from '../proofs/ProofsView.vue';
 import StudyBoard from '../studies/StudyBoard.vue';
 import ProjectCoresearch from './ProjectCoresearch.vue';
 const props = defineProps<{ project: ResearchDetail }>();
@@ -21,12 +22,25 @@ const client = useQueryClient(),
 const inspector = usePaneResize('lykeion.project-inspector-width', 240, 240, 480, -1, () =>
   Math.max(160, window.innerWidth - (Number(readText('lykeion.sidebar-width')) || 224) - 400),
 );
-const projectTabs = ['Studies', 'Coresearches'] as const;
-const selectedTab = ref<(typeof projectTabs)[number]>('Studies');
+const tabIcons = { Studies: 'tasks', Coresearches: 'chat', Proofs: 'sigma' } as const;
+type ProjectTab = keyof typeof tabIcons;
+const proofs = useProofs(() => props.project.id);
+const selectedTab = ref<ProjectTab>('Studies');
+const projectTabs = computed<ProjectTab[]>(() => {
+  const e = proofs.error.value;
+  // An older server has no proofs, and answers 404. Opening the tab retries a failed load.
+  const known =
+    selectedTab.value === 'Proofs' ||
+    proofs.data.value ||
+    (e && !(e instanceof ApiError && e.status === 404));
+  return known ? ['Studies', 'Coresearches', 'Proofs'] : ['Studies', 'Coresearches'];
+});
 function switchProjectTab(event: KeyboardEvent) {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
   event.preventDefault();
-  const next = selectedTab.value === 'Studies' ? 'Coresearches' : 'Studies';
+  const tabs = projectTabs.value;
+  const step = event.key === 'ArrowRight' ? 1 : -1;
+  const next = tabs[(tabs.indexOf(selectedTab.value) + step + tabs.length) % tabs.length]!;
   selectedTab.value = next;
   (event.currentTarget as HTMLElement)
     .querySelector<HTMLElement>(`[data-project-tab="${next}"]`)
@@ -159,10 +173,11 @@ function pickLead(event: Event) {
             :tabindex="selectedTab === tab ? 0 : -1"
             @click="selectedTab = tab"
           >
-            <Icon :name="tab === 'Studies' ? 'tasks' : 'chat'" :size="14" />
+            <Icon :name="tabIcons[tab]" :size="14" />
             {{ tab }}
           </button>
         </div>
+        <div v-if="selectedTab === 'Proofs'" id="project-view-actions" class="push-right" />
       </div>
       <div
         v-if="selectedTab === 'Studies'"
@@ -173,6 +188,14 @@ function pickLead(event: Event) {
       >
         <StudyBoard :key="project.id" :project-id="project.id" />
       </div>
+      <ProofsView
+        v-else-if="selectedTab === 'Proofs'"
+        id="project-panel-Proofs"
+        :key="project.id"
+        :project-id="project.id"
+        role="tabpanel"
+        aria-labelledby="project-view-Proofs"
+      />
       <ProjectCoresearch
         v-else
         id="project-panel-Coresearches"
@@ -521,6 +544,7 @@ function pickLead(event: Event) {
   gap: 6px;
 }
 .project-view-toolbar {
+  flex-wrap: wrap;
   padding: 8px var(--project-view-inset);
 }
 @media (max-width: 760px) {

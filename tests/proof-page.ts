@@ -137,10 +137,15 @@ export async function mount(
     vi.fn(async (path: string, init: RequestInit = {}) => {
       const method = init.method ?? 'GET';
       if (method !== 'GET')
-        calls.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+        calls.push({
+          method,
+          path,
+          body:
+            init.body instanceof FormData || !init.body ? init.body : JSON.parse(String(init.body)),
+        });
       const reply = replies[`${method} ${path}`];
       if (reply) {
-        const out = reply();
+        const out = await reply();
         return out instanceof Response ? out : Response.json(out);
       }
       if (path === '/api/proofs/p1') return Response.json(state.proof);

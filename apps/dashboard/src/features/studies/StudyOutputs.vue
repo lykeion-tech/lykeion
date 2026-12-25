@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { api, downloadFile, PreviewTooLargeError } from '../../api/client';
-import { useKindRecords } from '../../api/queries';
+import { api, ApiError, downloadFile, PreviewTooLargeError } from '../../api/client';
+import { useKindRecords, useProofVersions } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import { formatSize } from '../../lib/attachments';
 import { columnName, roleLabel } from '../../lib/studies';
@@ -9,11 +9,12 @@ import { agentNameWithoutCli } from '../../lib/agent-name';
 import { leanFileStatus } from '../../lib/lean-file';
 import type { AgentRun, Card, StudyRecord } from '../../api/types';
 import { ArtifactViewer } from '../coresearch/viewers/lazy-artifact-viewer';
+import NewProof from '../proofs/NewProof.vue';
 import LeanLabel from './LeanLabel.vue';
 import StudyFileThumbnail from './StudyFileThumbnail.vue';
 import Icon from '../../ui/Icon.vue';
 
-const props = withDefaults(defineProps<{ cardId: string; attachments?: Card['attachments']; runs?: AgentRun[] }>(), {
+const props = withDefaults(defineProps<{ cardId: string; projectId?: string | null; attachments?: Card['attachments']; runs?: AgentRun[] }>(), {
   attachments: () => [],
   runs: () => [],
 });
@@ -84,6 +85,28 @@ const downloadOnly = computed(
     !!selected.value &&
     (exceedsLimit.value || selected.value.size === undefined || selected.value.size > previewLimit),
 );
+// A proof starts from the file's text, sent in one JSON request of at most 1 MiB
+// (server/internal/middleware/bounds.go). The rest of that request needs far less than 8 KiB.
+const proofLimit = (1 << 20) - (8 << 10);
+const selectedLean = computed(
+  () => !!selected.value?.name.endsWith('.lean') && selected.value.size !== undefined,
+);
+// An older server has no proofs, and answers 404.
+const versions = useProofVersions(selectedLean);
+const canProve = computed(() => {
+  const e = versions.error.value;
+  const old = e instanceof ApiError && e.status === 404;
+  return selectedLean.value && (versions.isSuccess.value || (!!e && !old));
+});
+const proofText = ref<string>();
+const tooLong = ref(false);
+async function turnIntoProof() {
+  const visit = generation;
+  const text = await blob.value?.text();
+  if (generation !== visit) return;
+  tooLong.value = text === undefined || new Blob([JSON.stringify(text)]).size > proofLimit;
+  if (!tooLong.value) proofText.value = text;
+}
 let generation = 0;
 let request: AbortController | undefined;
 watch(
@@ -96,6 +119,7 @@ watch(
     loading.value = false;
     error.value = '';
     exceedsLimit.value = false;
+    proofText.value = undefined;
   },
   { flush: 'sync' },
 );
@@ -114,6 +138,7 @@ async function open(entry: Entry) {
   blob.value = undefined;
   error.value = '';
   exceedsLimit.value = false;
+  tooLong.value = false;
   if (entry.size === undefined || entry.size > previewLimit) {
     loading.value = false;
     return;
@@ -171,6 +196,18 @@ function download() {
         </button>
       </header>
       <LeanLabel class="preview-lean" :status="leanStatus(selected)" />
+      <button
+        v-if="canProve"
+        type="button"
+        class="text-button to-proof"
+        :disabled="loading || (!blob && !downloadOnly)"
+        @click="turnIntoProof"
+      >
+        Turn into a proof
+      </button>
+      <p v-if="tooLong" role="alert">
+        This file is too long to turn into a proof. The limit is 1 MB.
+      </p>
       <p v-if="loading" role="status">Loading file…</p>
       <p v-else-if="error" role="alert">
         {{ error }} <button type="button" @click="open(selected)">Retry</button>
@@ -249,6 +286,13 @@ function download() {
         </ul>
       </section>
     </template>
+    <NewProof
+      v-if="proofText !== undefined"
+      :lean="proofText"
+      :source-study-id="cardId"
+      :project-id="projectId ?? undefined"
+      @close="proofText = undefined"
+    />
   </section>
 </template>
 <style scoped>
@@ -397,6 +441,11 @@ ul.list {
 }
 .preview-lean {
   margin: -8px 0 16px;
+}
+.to-proof {
+  align-self: flex-start;
+  margin: -8px 0 8px;
+  padding-left: 0;
 }
 .preview-header strong {
   flex: 1;

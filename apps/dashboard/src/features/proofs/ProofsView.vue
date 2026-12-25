@@ -7,7 +7,8 @@ import Icon from '../../ui/Icon.vue';
 import NewProof from './NewProof.vue';
 import ProofStatus from './ProofStatus.vue';
 
-const proofs = useProofs();
+const props = defineProps<{ projectId?: string }>();
+const proofs = useProofs(() => props.projectId);
 const creating = ref(false);
 const needsUpgrade = computed(
   () => proofs.error.value instanceof ApiError && proofs.error.value.status === 404,
@@ -33,8 +34,12 @@ watch(workspaceId, () => (creating.value = false), { flush: 'sync' });
         </button>
       </div>
       <template v-else>
-        <Teleport defer to="#page-header-actions">
-          <button class="button primary directory-header-action" @click="creating = true">
+        <Teleport defer :to="projectId ? '#project-view-actions' : '#page-header-actions'">
+          <button
+            class="button primary directory-header-action"
+            :class="{ compact: projectId }"
+            @click="creating = true"
+          >
             <Icon name="plus" :size="14" />New proof
           </button>
         </Teleport>
@@ -61,7 +66,7 @@ watch(workspaceId, () => (creating.value = false), { flush: 'sync' });
         </table>
       </template>
     </template>
-    <NewProof v-if="creating" @close="creating = false" />
+    <NewProof v-if="creating" :project-id="projectId" @close="creating = false" />
   </section>
 </template>
 <style src="../../ui/directory.css" />

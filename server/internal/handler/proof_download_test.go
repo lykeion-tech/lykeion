@@ -3,6 +3,8 @@ package handler
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"maps"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"lykeion/server/internal/pack"
 	"lykeion/server/internal/proof"
 	"lykeion/server/internal/records"
 )
@@ -172,4 +175,48 @@ func TestDownloadNeedsAResult(t *testing.T) {
 	study := l.s.idleCard(t, l.jwt, l.ws, "A study")
 	l.card = study.ID
 	want("a study", 404, 404)
+}
+
+// A proof's two files go into a study by the ordinary attachment routes, both
+// or neither, by any member.
+func TestAProofsFilesAttachToAStudy(t *testing.T) {
+	l := newProofLab(t)
+	l.settle(t, "proved")
+	member := l.s.member(t, l.jwt, l.ws, "colleague@lab.org", "member")
+	study := l.s.idleCard(t, l.jwt, l.ws, "Primes in progressions")
+	l.s.mustUpdate(t, `UPDATE card SET board_column = 'done', state = 'done' WHERE id = $1`, study.ID)
+	var ids []string
+	for file, name := range map[string]string{"lean.zip": "proof-1.zip", "summary.md": "proof-1-summary.md"} {
+		code, _, b := l.download(t, member, l.ws, file)
+		if code != 200 {
+			t.Fatalf("%s: %d %s", file, code, b)
+		}
+		ids = append(ids, l.s.uploadData(t, member, l.ws, name, b))
+	}
+	path := "/api/cards/" + study.ID + "/attachments"
+	attached := func() int { return l.s.count(t, `SELECT count(*) FROM attachment WHERE card_id = $1`, study.ID) }
+	if code := l.s.call(t, "POST", path, member, l.ws, map[string]any{"attachment_ids": []string{ids[0], uuid.NewString()}}, nil); code == 200 || attached() != 0 {
+		t.Fatalf("one unknown file: %d, %d attached", code, attached())
+	}
+	if code := l.s.call(t, "POST", path, member, l.ws, map[string]any{"attachment_ids": ids}, nil); code != 200 || attached() != 2 {
+		t.Fatalf("attach: %d, %d attached", code, attached())
+	}
+}
+
+// The dashboard starts a proof from a study's file of up to this many bytes.
+func TestAProofTakesALongLeanFile(t *testing.T) {
+	s := newServer(t)
+	s.H.Shipped = pack.Shipped()
+	s.H.Engine = nil
+	tok := s.signIn(t, "pi@lab.org")
+	w := s.workspace(t, tok, "long-file")
+	text := make([]byte, (1<<20-8<<10)/2)
+	if _, err := rand.Read(text); err != nil {
+		t.Fatal(err)
+	}
+	asked := hex.EncodeToString(text)[2:] // JSON adds two quotes
+	code, v, e := s.newProof(t, tok, w.ID, map[string]any{"asked": asked, "asked_in": "lean"})
+	if code != 201 || v.Asked != asked {
+		t.Fatalf("a long file: %d %s, %d bytes kept", code, e, len(v.Asked))
+	}
 }

@@ -4,6 +4,7 @@ import { api, downloadFile } from '../../api/client';
 import { useMe } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import type { AgentRun, ProofDetail } from '../../api/types';
+import UseInStudy from './UseInStudy.vue';
 import { approver, leanName, mathlibName, proofStatusLabel, settled } from './proof-status';
 
 const props = defineProps<{ proof: ProofDetail; runs?: AgentRun[] }>();
@@ -35,6 +36,8 @@ const lastWords = computed(() =>
     : undefined,
 );
 
+const choosing = ref(false);
+const attached = ref<{ id: string; name: string }>();
 const busy = ref(false);
 const error = ref('');
 let gone = false;
@@ -76,9 +79,28 @@ async function download(file: 'lean.zip' | 'summary.md') {
         <button type="button" class="button" :disabled="busy" @click="download('summary.md')">
           Download summary
         </button>
+        <button v-if="checked" type="button" class="button" @click="choosing = true">
+          Use in a study
+        </button>
       </div>
+      <p v-if="attached" class="attached" role="status">
+        Attached to
+        <RouterLink :to="'/studies/' + attached.id">{{ attached.name }}</RouterLink
+        >.
+      </p>
       <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
     </div>
+    <UseInStudy
+      v-if="choosing"
+      :proof="proof"
+      @close="choosing = false"
+      @attached="
+        (study) => {
+          attached = study;
+          choosing = false;
+        }
+      "
+    />
     <ul v-if="checked">
       <li>Rechecked from scratch in a clean environment</li>
       <li>Same statement and definitions {{ approver(proof, viewer) }} approved</li>
@@ -124,6 +146,13 @@ ul {
 }
 .button:disabled {
   opacity: 0.5;
+}
+.attached {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.attached a {
+  text-decoration: underline;
 }
 figure {
   margin: 0;

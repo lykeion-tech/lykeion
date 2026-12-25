@@ -82,11 +82,15 @@ export const usePlan = () =>
     enabled: inWorkspace,
   });
 
-function list<T>(key: (ws: string) => readonly unknown[], path: string) {
+function list<T>(
+  key: (ws: string) => readonly unknown[],
+  path: string,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
   return useQuery({
     queryKey: computed(() => key(ws.value)),
     queryFn: async () => (await api<T[] | null>('GET', path)) ?? [],
-    enabled: inWorkspace,
+    enabled: computed(() => inWorkspace.value && toValue(enabled)),
   });
 }
 export const useStudyProposals = () =>
@@ -136,8 +140,8 @@ export const useProofRounds = (id: MaybeRefOrGetter<string>) =>
     (w, p) => [...keys.proof(w, p), 'runs'],
     (p) => `/api/proofs/${encodeURIComponent(p)}/runs?limit=100`,
   );
-export const useProofVersions = () =>
-  list<ProofVersion>((w) => [...keys.proofs(w), 'versions'], '/api/proofs/versions');
+export const useProofVersions = (enabled: MaybeRefOrGetter<boolean> = true) =>
+  list<ProofVersion>((w) => [...keys.proofs(w), 'versions'], '/api/proofs/versions', enabled);
 export const useRuntimes = () => list<Runtime>(keys.runtimes, '/api/runtimes');
 export const useMembers = () =>
   useQuery({

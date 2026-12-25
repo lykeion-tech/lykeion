@@ -39,7 +39,9 @@ const isMac = navigator.platform.includes('Mac');
 // study's file neither reads nor replaces it.
 const home = workspaceId.value;
 const draftKey =
-  me.data.value && !props.lean ? `lykeion.proof-draft:${me.data.value.id}:${home}` : '';
+  me.data.value && props.lean === undefined
+    ? `lykeion.proof-draft:${me.data.value.id}:${home}`
+    : '';
 const saved = draftKey ? readJSON<Record<string, unknown>>(draftKey, {}) : {};
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 function savedAssignee(): Picked | null {
@@ -50,7 +52,10 @@ function savedAssignee(): Picked | null {
   return null;
 }
 const draft = reactive({
-  mode: props.lean || saved.mode === 'lean' ? ('lean' as const) : ('words' as 'words' | 'lean'),
+  mode:
+    props.lean !== undefined || saved.mode === 'lean'
+      ? ('lean' as const)
+      : ('words' as 'words' | 'lean'),
   words: text(saved.words),
   lean: props.lean ?? text(saved.lean),
   assignee: savedAssignee(),
@@ -102,6 +107,11 @@ const ways = {
     hint: 'Agents explain it in words. You approve both before proof work starts.',
   },
 };
+const hint = computed(() =>
+  props.sourceStudyId && draft.mode === 'lean'
+    ? 'If the file has several theorems, keep the one to prove and what it uses. You approve the final statement before proof work starts.'
+    : ways[draft.mode].hint,
+);
 const area = ref<HTMLTextAreaElement>();
 async function choose(mode: 'words' | 'lean') {
   draft.mode = mode;
@@ -215,7 +225,14 @@ function pickOption(set: () => void) {
 function outside(event: PointerEvent) {
   if (!(event.target as HTMLElement).closest('.property-anchor')) menu.value = '';
 }
-onMounted(() => document.addEventListener('pointerdown', outside));
+onMounted(() => {
+  document.addEventListener('pointerdown', outside);
+  // A file reads from its top; the focused field would show its end.
+  if (props.lean && area.value) {
+    area.value.setSelectionRange(0, 0);
+    area.value.scrollTop = 0;
+  }
+});
 onUnmounted(() => document.removeEventListener('pointerdown', outside));
 function keysDown(event: KeyboardEvent) {
   if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -294,8 +311,9 @@ async function submit() {
       await versions.refetch();
       if (versionNews.value || versionGone.value) return;
     } else if (status === 404) {
+      const goneBefore = projectGone.value;
       await Promise.all([teams.refetch(), agents.refetch(), projects.refetch()]);
-      if (assigneeGone.value || projectGone.value) return;
+      if (assigneeGone.value || (projectGone.value && !goneBefore)) return;
     }
     error.value =
       status === 404
@@ -507,7 +525,7 @@ async function submit() {
           aria-label="Attach files"
           @change="pick"
         />
-        <p class="hint">{{ ways[draft.mode].hint }}</p>
+        <p class="hint">{{ hint }}</p>
         <button type="submit" class="button primary compact" :disabled="blocked">
           {{ busy ? 'Creating…' : 'Create proof' }}<kbd>{{ isMac ? '⌘' : 'Ctrl' }}</kbd>
           <kbd>↵</kbd>
