@@ -330,6 +330,31 @@ it('labels a completed rerun with a failed script and displays its recorded erro
   expect(textOf(root)).toContain('Script r28 · Exit status 1');
   expect(textOf(root)).toContain('FileNotFoundError: data.csv');
 });
+it('names a Lean check in a rerun log and displays why it was rejected', async () => {
+  const { root } = setup(
+    { kind: 'rerun', status: 'completed', answer: '' },
+    null,
+    [],
+    [
+      {
+        agent_run_id: run.id,
+        body: {
+          steps: [
+            { of: 'r28', exit_status: 0 },
+            { of: 'r29', exit_status: 1, stderr: 'bad is unfinished: it uses sorry.', lean: true },
+          ],
+        },
+      },
+    ],
+  );
+  await vi.waitFor(() => expect(textOf(root)).toContain('Replay failed'));
+  const log = all(root).find((n) => n.props['aria-label'] === 'Open full log')!;
+  (log.props.onClick as () => void)();
+  await nextTick();
+  expect(textOf(root)).toContain('Script r28 · Exit status 0');
+  expect(textOf(root)).toContain('Lean check r29 · Exit status 1');
+  expect(textOf(root)).toContain('bad is unfinished: it uses sorry.');
+});
 it('adds a reaction without opening the full log', async () => {
   const { root, fetch } = setup();
   const control = all(root).find((n) => n.props['aria-label'] === 'Add run reaction')!;
