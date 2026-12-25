@@ -169,7 +169,7 @@ func TestRerunKeepsEachStepsLeanPair(t *testing.T) {
 			read = append(read, filepath.Base(p.Read[0]))
 		}
 	}
-	one, two := "leanprover-lean4-v4.35.0@v4.35.0", "leanprover-lean4-v4.36.0@v4.36.0"
+	one, two := "released-leanprover-lean4-v4.35.0@v4.35.0", "released-leanprover-lean4-v4.36.0@v4.36.0"
 	if !slices.Equal(read, []string{one, one, one, one, two, two, two, two}) {
 		t.Fatalf("pairs %q", read)
 	}

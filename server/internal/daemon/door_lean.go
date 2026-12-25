@@ -42,7 +42,7 @@ func (d *Door) checkLean(ctx context.Context, _ *mcp.CallToolRequest, in checkLe
 		return nil, nil, fmt.Errorf("reading the study's Lean version: %w", err)
 	}
 	if !ok || !pair.Checks() {
-		return nil, nil, errors.New("this study has no Lean that check_lean can use: call set_up_environment with a lean version of v4.35.0 or later, for example leanprover/lean4:v4.35.0")
+		return nil, nil, errors.New("this study has no Lean that check_lean can use: call set_up_environment with a lean version of v4.35.0 or later, for example leanprover/lean4:v4.35.0. A Lean that an earlier version of Lykeion installed has to be set up again")
 	}
 	r, err := d.quickLeanCheck(ctx, pair, string(contents))
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {

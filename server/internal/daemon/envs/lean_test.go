@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -178,6 +179,7 @@ type leanBuildFixture struct {
 	head          string // the commit Mathlib was last checked out at
 	wrongCheckout bool
 	moved         bool // a checkout lands on another commit than asked for
+	unreleased    bool // no branch or tag of Mathlib's holds the commit
 	lakeCalls     int
 	gitCalls      int
 }
@@ -215,6 +217,13 @@ func fakeLeanBases(t *testing.T) (*Bases, *leanBuildFixture) {
 				}
 			case "fetch":
 				fixture.fetched[dir] = args[len(args)-1]
+			case "for-each-ref":
+				f.calls = append(f.calls, "git "+strings.Join(args, " "))
+				f.envs = append(f.envs, env)
+				if fixture.unreleased {
+					return nil, nil
+				}
+				return []byte(fixture.head + " commit\trefs/remotes/origin/master\n"), nil
 			case "rev-parse":
 				sha := fixture.fetched[dir]
 				if filepath.Base(dir) == "mathlib" {
@@ -377,5 +386,72 @@ func TestLeanBaseRunnerCancellationStopsChildren(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(dir, "escaped")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("build child survived cancellation: %v", err)
+	}
+}
+
+func TestOnlyReleasedMathlibIsInstalled(t *testing.T) {
+	b, f := fakeLeanBases(t)
+	f.unreleased = true
+	commit := strings.Repeat("e", 40)
+	_, err := b.buildLeanForTest(t.Context(), checkLean, commit)
+	if err == nil || !strings.Contains(err.Error(), "Mathlib "+commit+" isn't part of Mathlib's released history. Use a Mathlib version tag") {
+		t.Fatal(err)
+	}
+	if f.lakeCalls != 0 || len(f.fetched) != 0 {
+		t.Fatalf("ran an unreleased Mathlib: lake=%d dependencies=%v", f.lakeCalls, f.fetched)
+	}
+	if index(f.calls, "git for-each-ref --count=1 --contains="+commit+" refs/remotes/origin/master refs/tags") < 0 {
+		t.Fatal(f.calls)
+	}
+}
+
+// GitHub gives any clone a pull request's commit when it asks for it by hash,
+// as this local repository does.
+func TestGitTellsReleasedCommits(t *testing.T) {
+	dir := t.TempDir()
+	run := func(work string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = work
+		cmd.Env = []string{"HOME=" + dir, "PATH=/usr/bin:/bin", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.invalid", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@example.invalid"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	from, clone := filepath.Join(dir, "from"), filepath.Join(dir, "clone")
+	run(dir, "init", "-q", "-b", "master", from)
+	run(from, "config", "uploadpack.allowFilter", "true")
+	run(from, "config", "uploadpack.allowAnySHA1InWant", "true")
+	commit := func(name string) string {
+		if err := os.WriteFile(filepath.Join(from, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		run(from, "add", name)
+		run(from, "commit", "-q", "-m", name)
+		return run(from, "rev-parse", "HEAD")
+	}
+	old, master := commit("old"), commit("master")
+	run(from, "checkout", "-q", "--detach", old)
+	tagged := commit("tagged")
+	run(from, "tag", "v1")
+	run(from, "checkout", "-q", "-b", "someone", old)
+	branch := commit("branch")
+	run(from, "checkout", "-q", "--detach", old)
+	pull := commit("pull")
+	run(from, "update-ref", "refs/pull/1/head", pull)
+	run(from, "checkout", "-q", "master")
+
+	run(dir, "clone", "-q", "--no-checkout", "--filter=blob:none", "--no-recurse-submodules", "file://"+from, clone)
+	for name, c := range map[string]struct {
+		commit   string
+		released bool
+	}{"old": {old, true}, "master": {master, true}, "tagged": {tagged, true}, "branch": {branch, false}, "pull request": {pull, false}} {
+		run(clone, "checkout", "-q", "--detach", c.commit)
+		if got := run(clone, append([]string{}, releasedCommit(c.commit)...)...) != ""; got != c.released {
+			t.Errorf("%s: released %v", name, got)
+		}
 	}
 }

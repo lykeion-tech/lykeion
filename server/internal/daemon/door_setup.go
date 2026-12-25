@@ -23,7 +23,7 @@ type setupIn struct {
 	Conda   []string `json:"conda,omitempty" jsonschema:"package specs searched in conda-forge then bioconda"`
 	Lock    string   `json:"lock,omitempty" jsonschema:"path relative to the working folder or its attachments to an explicit conda lock file or environment.yml"`
 	Lean    string   `json:"lean,omitempty" jsonschema:"Lean toolchain, for example leanprover/lean4:v4.30.0"`
-	Mathlib string   `json:"mathlib,omitempty" jsonschema:"Mathlib version tag or hexadecimal commit; defaults to the Lean toolchain tag"`
+	Mathlib string   `json:"mathlib,omitempty" jsonschema:"Mathlib version tag or hexadecimal commit from its released history; defaults to the Lean toolchain tag"`
 }
 
 func (d *Door) setPython(ctx context.Context, v string) error {

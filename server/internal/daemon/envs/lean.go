@@ -10,10 +10,17 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"lykeion/server/internal/records"
 )
 
 var leanToolchainPattern = regexp.MustCompile(`^leanprover/lean4:v[0-9A-Za-z.\-]+$`)
 var mathlibRevisionPattern = regexp.MustCompile(`^([0-9a-f]{7,40}|v[0-9A-Za-z.\-]+)$`)
+
+// leanReleased starts the folder name of a pair whose Mathlib commit was
+// checked before any of its code ran. Earlier versions installed pairs without
+// it: they still run Lean, but never check a proof.
+const leanReleased = "released-"
 
 func leanPair(toolchain, mathlib string) (string, error) {
 	if !leanToolchainPattern.MatchString(toolchain) {
@@ -48,13 +55,14 @@ func (b *Bases) EnsureLeanRoot() error {
 // EnsureLean installs a toolchain and Mathlib pair once, in its own capped
 // volume. Without a volume to cap the install, only a ready pair is used.
 func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (string, error) {
-	slug, err := leanPair(toolchain, mathlib)
+	older, err := leanPair(toolchain, mathlib)
 	if err != nil {
 		return "", err
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	slug := leanReleased + older
 	dir := filepath.Join(b.Dir, "lean", slug)
 	if ready, err := b.leanReady(slug, dir); ready || err != nil {
 		return dir, err
@@ -62,6 +70,12 @@ func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (stri
 	// A full commit may already be installed under its tag.
 	if p, ok := b.leanAt(toolchain, mathlib); ok {
 		return p.Dir, nil
+	}
+	if b.vol == nil || !records.LeanChecks(toolchain) {
+		dir := filepath.Join(b.Dir, "lean", older)
+		if ready, err := b.leanReady(older, dir); ready || err != nil {
+			return dir, err
+		}
 	}
 	if b.vol == nil {
 		return "", fmt.Errorf("Lean environment: %w", b.unavailable())
@@ -126,13 +140,15 @@ func (b *Bases) checkedLean(dir string) (string, error) {
 	if filepath.Dir(dir) != root {
 		return "", errors.New("Lean pair is outside the trusted base folder")
 	}
-	tag, rev, ok := strings.Cut(strings.TrimPrefix(filepath.Base(dir), "leanprover-lean4-"), "@")
+	name := filepath.Base(dir)
+	older := strings.TrimPrefix(name, leanReleased)
+	tag, rev, ok := strings.Cut(strings.TrimPrefix(older, "leanprover-lean4-"), "@")
 	toolchain := "leanprover/lean4:" + tag
 	slug, err := leanPair(toolchain, rev)
-	if err != nil || !ok || slug != filepath.Base(dir) {
+	if err != nil || !ok || slug != older {
 		return "", errors.New("invalid Lean pair")
 	}
-	b.attachSealed("lean-"+slug, dir)
+	b.attachSealed("lean-"+name, dir)
 	for _, p := range []string{root, dir} {
 		fi, e := os.Lstat(p)
 		if e != nil {

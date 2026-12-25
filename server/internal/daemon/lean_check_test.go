@@ -27,7 +27,7 @@ func fakeLeanStudy(t *testing.T, script string) (*envs.Study, envs.LeanPair) {
 
 func fakeLeanPair(t *testing.T, b *envs.Bases, tag, script string) envs.LeanPair {
 	t.Helper()
-	dir := filepath.Join(b.Dir, "lean", "leanprover-lean4-"+tag+"@"+tag)
+	dir := filepath.Join(b.Dir, "lean", "released-leanprover-lean4-"+tag+"@"+tag)
 	for name, content := range map[string]string{
 		"ready":                      "",
 		"mathlib/.git/HEAD":          strings.Repeat("a", 40) + "\n",

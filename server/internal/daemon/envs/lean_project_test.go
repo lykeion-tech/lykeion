@@ -12,7 +12,7 @@ const checkLean = "leanprover/lean4:v4.35.0"
 
 func TestLeanVersionFloor(t *testing.T) {
 	for tag, want := range map[string]bool{"v4.34.9": false, "v4.35.0-rc1": false, "v4.35.0": true, "v4.36.0-rc1": true, "v5.0.0": true, "nightly": false} {
-		if got := (LeanPair{Toolchain: "leanprover/lean4:" + tag}).Checks(); got != want {
+		if got := (LeanPair{Dir: "/lean/released-x", Toolchain: "leanprover/lean4:" + tag}).Checks(); got != want {
 			t.Errorf("%s: %v", tag, got)
 		}
 	}
@@ -72,7 +72,7 @@ func TestEnsureLeanPairNeverSubstitutes(t *testing.T) {
 	if err == nil && got.Packages() != want.Packages() {
 		t.Fatalf("recorded list changed: %q", got.Packages())
 	}
-	if err != nil || got.Commit != commit || got.Dir != filepath.Join(b.Dir, "lean", "leanprover-lean4-v4.35.0@"+commit) {
+	if err != nil || got.Commit != commit || got.Dir != filepath.Join(b.Dir, "lean", "released-leanprover-lean4-v4.35.0@"+commit) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	f.moved = true
@@ -93,7 +93,7 @@ func TestAReadyLeanPairIsFoundByItsCommit(t *testing.T) {
 			}
 			// A folder that is not a ready pair is passed over, and a sealed
 			// one is mounted again after a restart.
-			if err := os.Mkdir(filepath.Join(b.Dir, "lean", "leanprover-lean4-v4.35.0@0000000"), 0o755); err != nil {
+			if err := os.Mkdir(filepath.Join(b.Dir, "lean", "released-leanprover-lean4-v4.35.0@0000000"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			b.vol.(*fakeVolume).forget()
@@ -183,5 +183,66 @@ func TestLeanInstallBuildsMathlibAndSealsUncompressed(t *testing.T) {
 	}
 	if uncompressed, ok := v.sealed["python.img"]; !ok || uncompressed {
 		t.Fatal(v.sealed)
+	}
+}
+
+// olderLeanPair is a pair installed before Mathlib's commit was checked.
+func olderLeanPair(t *testing.T, b *Bases, tag string) string {
+	t.Helper()
+	dir := filepath.Join(b.Dir, "lean", "leanprover-lean4-"+tag+"@"+tag)
+	for name, content := range map[string]string{"ready": "", "mathlib/.git/HEAD": strings.Repeat("a", 40) + "\n", "mathlib/lake-manifest.json": `{"packages":[]}`} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestAnOlderLeanPairNeverChecks(t *testing.T) {
+	b, f := fakeLeanBases(t)
+	ctx := t.Context()
+	older := olderLeanPair(t, b, "v4.35.0")
+	// A study that selected it keeps its Lean, without checks.
+	s := newStudy(b, t.TempDir())
+	if err := s.UseLean(ctx, older); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err := newStudy(b, s.Dir).LeanPair()
+	if err != nil || !ok || p.Dir != older || p.Checks() {
+		t.Fatalf("%+v %v %v", p, ok, err)
+	}
+	want := LeanPair{Toolchain: checkLean, Revision: "v4.35.0", Commit: strings.Repeat("a", 40)}
+	vol := b.vol
+	b.vol = nil
+	if dir, err := b.EnsureLean(ctx, checkLean, ""); err != nil || dir != older {
+		t.Fatal(dir, err)
+	}
+	if got, err := b.EnsureLeanPair(ctx, want); err == nil {
+		t.Fatalf("rechecks with %+v", got)
+	}
+	b.vol = vol
+	got, err := b.EnsureLeanPair(ctx, want)
+	if err != nil || got.Dir == older || !got.Checks() || f.lakeCalls == 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if dir, err := b.EnsureLean(ctx, checkLean, ""); err != nil || dir != got.Dir {
+		t.Fatal(dir, err)
+	}
+	if _, err := os.Stat(filepath.Join(older, "ready")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnOlderLeanPairThatCouldNeverCheckIsReused(t *testing.T) {
+	b, f := fakeLeanBases(t)
+	older := olderLeanPair(t, b, "v4.30.0")
+	for _, revision := range []string{"", strings.Repeat("a", 40)} {
+		if dir, err := b.EnsureLean(t.Context(), testLean, revision); err != nil || dir != older || len(f.calls) != 0 {
+			t.Fatal(dir, err, f.calls)
+		}
 	}
 }

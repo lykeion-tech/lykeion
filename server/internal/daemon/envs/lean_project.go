@@ -53,8 +53,11 @@ func (b *Bases) LeanPairAt(dir string) (LeanPair, error) {
 	return LeanPair{Dir: dir, Toolchain: toolchain, Revision: revision, Commit: commit}, nil
 }
 
-// Checks reports whether the pair's Lean can check proofs.
-func (p LeanPair) Checks() bool { return records.LeanChecks(p.Toolchain) }
+// Checks reports whether the pair can check proofs: its Lean is recent enough
+// and its Mathlib is known to be a released one.
+func (p LeanPair) Checks() bool {
+	return records.LeanChecks(p.Toolchain) && strings.HasPrefix(filepath.Base(p.Dir), leanReleased)
+}
 
 // Packages is the run's package list; records compare it byte for byte.
 func (p LeanPair) Packages() string {
@@ -76,7 +79,8 @@ func ParseLeanPackages(list string) (LeanPair, error) {
 }
 
 // leanAt finds a ready pair of toolchain whose Mathlib is at commit, under
-// whichever revision it was installed.
+// whichever revision it was installed. Where toolchain can check proofs, so
+// can the pair.
 func (b *Bases) leanAt(toolchain, commit string) (LeanPair, bool) {
 	slug, err := leanPair(toolchain, commit)
 	if err != nil || !gitCommitPattern.MatchString(commit) {
@@ -86,11 +90,11 @@ func (b *Bases) leanAt(toolchain, commit string) (LeanPair, bool) {
 	// No folder yet means no pairs.
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), strings.TrimSuffix(slug, commit)) {
+		if !strings.HasPrefix(strings.TrimPrefix(e.Name(), leanReleased), strings.TrimSuffix(slug, commit)) {
 			continue
 		}
 		// A folder that is not a ready pair is passed over.
-		if p, err := b.LeanPairAt(filepath.Join(root, e.Name())); err == nil && p.Commit == commit {
+		if p, err := b.LeanPairAt(filepath.Join(root, e.Name())); err == nil && p.Commit == commit && p.Checks() == records.LeanChecks(toolchain) {
 			return p, true
 		}
 	}
@@ -119,6 +123,9 @@ func (b *Bases) EnsureLeanPair(ctx context.Context, want LeanPair) (LeanPair, er
 		}
 		if got, err = b.LeanPairAt(dir); err != nil {
 			return LeanPair{}, err
+		}
+		if !got.Checks() {
+			return LeanPair{}, errors.New("this machine's Lean was installed before Lykeion checked where its Mathlib comes from, and can't be installed again here")
 		}
 		ok = got.Commit == want.Commit
 	}
