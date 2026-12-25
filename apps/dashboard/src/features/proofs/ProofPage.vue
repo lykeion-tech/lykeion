@@ -97,15 +97,22 @@ function situation(p: ProofDetail): string {
 const now = computed(() => (proof.data.value ? situation(proof.data.value) : ''));
 const decision = computed(() => (ended.value ? null : proof.data.value?.open_decision));
 const draft = computed(() => (proof.data.value?.approval ? null : proof.data.value?.check));
-const refused = computed(() => (ended.value ? null : proof.data.value?.refused));
+// Once it ended, only what explains the older steps still on the page.
+const refused = computed(() => {
+  const p = proof.data.value;
+  return p && (!ended.value || p.steps.length) ? p.refused : null;
+});
 const rows = computed(() => {
   const p = proof.data.value;
-  return p ? [...statementRows(p, viewer.value), ...stepRows(p)] : [];
+  return p ? [...statementRows(p, viewer.value), ...stepRows(p, !!active.value)] : [];
 });
 
 const busy = ref(false);
 const error = ref('');
 const renaming = ref(false);
+const saving = ref(false); // a new title, which holds up no other control
+const titleField = ref('');
+let titleBefore = '';
 const heading = ref<HTMLElement>();
 const pane = ref(false);
 const paneFocused = ref(false);
@@ -131,18 +138,23 @@ watch(
   [workspaceId, () => props.id],
   () => {
     visit++;
-    busy.value = renaming.value = pane.value = paneFocused.value = false;
+    busy.value = saving.value = renaming.value = pane.value = paneFocused.value = false;
     error.value = noteError.value = note.value = dialog.value = '';
   },
   { flush: 'sync' },
 );
 
 // Sends one change and reloads what it touches; answers why it was refused.
-async function send(method: string, path: string, body: unknown): Promise<string | undefined> {
+async function send(
+  method: string,
+  path: string,
+  body: unknown,
+  flag = busy,
+): Promise<string | undefined> {
   const own = visit;
   const home = workspaceId.value;
   const id = props.id;
-  busy.value = true;
+  flag.value = true;
   let failure = '';
   try {
     await api(method, path, body, undefined, { workspace: home });
@@ -158,24 +170,38 @@ async function send(method: string, path: string, body: unknown): Promise<string
   ])
     void client.invalidateQueries({ queryKey });
   if (own !== visit) return undefined; // another proof is open by now
-  busy.value = false;
+  flag.value = false;
   return failure;
 }
 
 async function rename(title: string) {
-  const old = proof.data.value;
-  await closeRename();
-  if (!old || busy.value || title === old.title) return;
   error.value = '';
+  await closeRename();
+  // An agent may have named the proof since, which an untouched field leaves be.
+  if (title === titleBefore) return;
   const key = keys.proof(workspaceId.value, props.id);
-  const failure = await send('PATCH', `/api/cards/${props.id}/properties`, { title });
+  const path = `/api/cards/${props.id}/properties`;
+  const failure = await send('PATCH', path, { title }, saving);
   if (failure === '') client.setQueryData<ProofDetail>(key, (p) => p && { ...p, title });
-  else if (failure) error.value = failure;
+  else if (failure) {
+    error.value = failure;
+    titleField.value = title;
+    await openRename(!!heading.value?.contains(document.activeElement));
+  }
 }
 async function startRename() {
+  if (saving.value) return;
+  titleBefore = titleField.value = proof.data.value!.title;
+  await openRename(true);
+}
+async function openRename(focus: boolean) {
   renaming.value = true;
   await nextTick();
-  heading.value?.querySelector('input')?.focus();
+  if (focus) heading.value?.querySelector('input')?.focus();
+}
+async function cancelRename() {
+  error.value = '';
+  await closeRename();
 }
 async function closeRename() {
   // Focus goes back only from the field itself, not from wherever a click took it.
@@ -190,7 +216,7 @@ async function stop() {
   if (!confirm(`Stop ${number.value}? A stopped proof can’t be started again.`)) return;
   error.value = '';
   error.value =
-    (await send('POST', `/api/cards/${props.id}/stop`, { reason: stopReason('') })) ?? '';
+    (await send('POST', `/api/cards/${props.id}/stop`, { reason: stopReason('') })) || error.value;
 }
 
 function openDialog(kind: keyof typeof dialogs) {
@@ -229,10 +255,11 @@ async function togglePane(open: boolean) {
         <h1 ref="heading">
           <InlineRename
             v-if="renaming"
-            :title="proof.data.value.title"
+            :title="titleField"
             label="Proof title"
+            maxlength="200"
             @commit="rename"
-            @cancel="closeRename"
+            @cancel="cancelRename"
           />
           <button
             v-else-if="proof.data.value.may_approve"

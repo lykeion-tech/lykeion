@@ -79,6 +79,14 @@ const base: ProofDetail = {
   open_decision: null,
   history: [],
 };
+const agentRun = (status: string) => ({
+  id: 'r1',
+  status,
+  attempt: 1,
+  latest_text: 'x',
+  kind: 'role',
+  created_at: '2026-12-25T10:00:00Z',
+});
 const proving: Partial<ProofDetail> = {
   status: 'proving',
   stage: 'experimentation',
@@ -104,6 +112,27 @@ async function mount(
   const calls: Call[] = [];
   vi.stubGlobal('Document', class {});
   vi.stubGlobal('ShadowRoot', class {});
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private seen: (entries: { target: unknown }[]) => void) {}
+      observe(target: object) {
+        const attribute = (key: string, on: boolean) =>
+          Object.assign(target, { props: { ...(target as Page['root']).props, [key]: on } });
+        this.seen([
+          {
+            target: Object.assign(target, {
+              scrollHeight: 900,
+              clientHeight: 440,
+              toggleAttribute: attribute,
+            }),
+          },
+        ]);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal('document', { activeElement: null });
   vi.stubGlobal('window', { innerWidth: 1500, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal(
@@ -224,10 +253,12 @@ describe('a proof on its way', () => {
 
   it('shows each step, and the goals exactly as sent', async () => {
     const goal = 'ih : ∀ k ≤ n, k ∣ n !\n⊢ k ∣ (n + 1) !';
-    const t = await mount({
-      ...proving,
-      steps: [step('a', { done: true }), step('b', { goals: [goal] }), step('c')],
-    });
+    const steps = [step('a', { done: true }), step('b', { goals: [goal] }), step('c')];
+    const t = await mount(
+      { ...proving, steps },
+      { replies: { 'GET /api/cards/p1/runs': () => [agentRun('running')] } },
+    );
+    await vi.waitFor(() => expect(notes(t)).toContain('Agent working on this'));
     expect(notes(t)).toEqual([
       'Approved with the statement',
       'You approved this statement',
@@ -246,6 +277,35 @@ describe('a proof on its way', () => {
     expect(t.text()).not.toContain('Checked by Lean');
   });
 
+  it('claims work on a step only while an agent runs', async () => {
+    const t = await mount(
+      { ...proving, steps: [step('a'), step('b')] },
+      { replies: { 'GET /api/cards/p1/runs': () => [agentRun('queued')] } },
+    );
+    await vi.waitFor(() => expect(t.text()).toContain('Queued.'));
+    expect(notes(t).slice(-2)).toEqual(['Not finished', 'Waiting for the step above']);
+  });
+
+  it('says what applies to what follows, and nothing of a line that ends it', async () => {
+    const entries = [
+      { kind: 'namespace', name: '', words: '', lean: 'namespace A' },
+      { kind: 'end', name: '', words: '', lean: 'end A' },
+    ];
+    const t = await mount({
+      status: 'statement',
+      stage: 'hypotheses',
+      check: { ...check!, entries },
+    });
+    expect(t.text().split('Applies to what follows')).toHaveLength(2);
+    expect(t.text()).not.toContain('No explanation yet');
+  });
+
+  it('says that a block scrolls when it does', async () => {
+    const t = await mount({ asked_in: 'lean', asked: 'theorem x : True' });
+    expect(t.find('pre')[0]!.props['data-scrolls']).toBe(true);
+    expect(t.text()).toContain('Scroll the block to read it all.');
+  });
+
   it('keeps the last good steps when the newest version doesn’t build', async () => {
     const refused = { key: 'check:9', at: '2026-12-25T12:00:00Z', messages: 'expected token' };
     const t = await mount({ ...proving, steps: [step('a', { done: true })], refused });
@@ -253,6 +313,12 @@ describe('a proof on its way', () => {
     expect(t.text()).toContain('from the last version that did');
     expect(t.text()).toContain('Words of a.');
     expect(t.find('details').map(textOf).join()).toContain('expected token');
+    for (const status of ['stopped', 'not_settled']) {
+      const over = { ...proving, status, stage: 'done' as const, refused };
+      const held = await mount({ ...over, steps: [step('a', { done: true })] });
+      expect(held.text()).toContain('from the last version that did');
+      expect((await mount(over)).text()).not.toContain('doesn’t build');
+    }
     const none = await mount({ ...proving, refused });
     expect(none.text()).toContain('The newest version doesn’t build.');
     expect(none.text()).not.toContain('from the last version that did');
@@ -446,6 +512,67 @@ describe('steering a proof', () => {
     await vi.waitFor(() => expect(t.button(/^Euclid$/)).toBeDefined());
     const theirs = await mount({ may_approve: false }, { me: 'ben' });
     expect(theirs.button(/^Infinitely many primes$/)).toBeUndefined();
+  });
+
+  const edit = async (t: Page, value?: string) => {
+    const input = t.find('input')[0]!;
+    if (value !== undefined) (input.props['onUpdate:modelValue'] as (v: string) => void)(value);
+    await (input.props.onBlur as () => unknown)();
+    await nextTick();
+  };
+
+  it('leaves a title an agent gave while the untouched field was open', async () => {
+    const t = await mount();
+    await t.click(/^Infinitely many primes$/);
+    t.client.setQueryData(keys.proof('w', 'p1'), { ...t.state.proof, title: 'Agent title' });
+    await nextTick();
+    await edit(t);
+    expect(t.calls).toEqual([]);
+    expect(t.button(/^Agent title$/)).toBeDefined();
+  });
+
+  it('keeps a refused title to try again', async () => {
+    const t = await mount(
+      {},
+      {
+        replies: {
+          'PATCH /api/cards/p1/properties': () =>
+            Response.json({ error: 'database unavailable' }, { status: 503 }),
+        },
+      },
+    );
+    await t.click(/^Infinitely many primes$/);
+    expect(t.find('input')[0]!.props.maxlength).toBe('200');
+    await edit(t, 'Euclid');
+    await vi.waitFor(() => expect(t.text()).toContain('database unavailable'));
+    await vi.waitFor(() => expect(t.find('input')).toHaveLength(1));
+    await edit(t);
+    await vi.waitFor(() => expect(t.calls).toHaveLength(2));
+    expect(t.calls[1]!.body).toEqual({ title: 'Euclid' });
+  });
+
+  it('stops a proof while its new title is being saved', async () => {
+    let save!: () => void;
+    const t = await mount(proving, {
+      replies: {
+        'PATCH /api/cards/p1/properties': () =>
+          new Response(
+            new ReadableStream({
+              start: (c) => {
+                save = () => (c.enqueue(new TextEncoder().encode('{}')), c.close());
+              },
+            }),
+          ),
+      },
+    });
+    vi.stubGlobal('confirm', () => true);
+    await t.click(/^Infinitely many primes$/);
+    await edit(t, 'Euclid');
+    expect(t.button(/^Stop$/)!.props.disabled).toBe(false);
+    expect(t.button(/^Change the statement$/)!.props.disabled).toBe(false);
+    await t.click(/^Stop$/);
+    expect(t.calls.map((c) => c.path)).toContain('/api/cards/p1/stop');
+    save();
   });
 
   it('keeps a loaded proof when a refresh fails', async () => {

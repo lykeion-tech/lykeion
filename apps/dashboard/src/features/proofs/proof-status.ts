@@ -91,11 +91,14 @@ export function statementRows(proof: ProofDetail, me: string): Row[] {
   return entries.map((e) => {
     const context = !declares.includes(e.kind);
     const note = e.name === 'Statement' ? by : approval && 'Approved with the statement';
-    return { words: e.words, lean: e.lean, context, note: context ? undefined : note || undefined };
+    // An end closes what came before it.
+    const words = !context ? e.words : e.kind === 'end' ? '' : 'Applies to what follows';
+    return { words, lean: e.lean, context, note: context ? undefined : note || undefined };
   });
 }
 
-export function stepRows(proof: ProofDetail): Row[] {
+// working: an agent runs now, not only waits for a machine.
+export function stepRows(proof: ProofDetail, working: boolean): Row[] {
   if (['proved', 'disproved'].includes(proof.status))
     return proof.steps
       .filter((s) => s.used)
@@ -110,7 +113,9 @@ export function stepRows(proof: ProofDetail): Row[] {
       : proof.status !== 'proving'
         ? 'Not finished'
         : i === next || s.goals.length
-          ? 'Agent working on this'
+          ? working
+            ? 'Agent working on this'
+            : 'Not finished'
           : 'Waiting for the step above',
   }));
 }

@@ -1704,7 +1704,8 @@ onUnmounted(() => {
     .aristotle-header,
     .coresearch-list-header,
     .agent-create-header,
-    .team-breadcrumb
+    .team-breadcrumb,
+    .proof-page .surface-pane:is(.surface-overlay, .surface-focused) > .surface-header
   ) {
   padding-left: 44px;
 }

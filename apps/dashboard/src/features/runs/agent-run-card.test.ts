@@ -215,7 +215,7 @@ function setup(
     (header().props.onClick as () => void)();
     await nextTick();
   };
-  return { root, fetch, cancelled, opened, header, clickHeader };
+  return { root, client, fetch, cancelled, opened, header, clickHeader };
 }
 it('links the agent avatar to its profile when the run has an agent', async () => {
   const { root } = setup();
@@ -425,6 +425,35 @@ it('explains when a running Codex cannot receive live input', async () => {
   (field.props.onInput as (event: unknown) => void)({ target: { value: 'Please check this.' } });
   await nextTick();
   expect(textOf(root)).toContain('Codex cannot receive replies during this run');
+});
+
+it.each(['study', 'proof'])('names the %s that keeps a reply', async (kind) => {
+  const type = async (root: ReturnType<typeof node>) => {
+    const field = all(root).find(
+      (n) => n.tag === 'textarea' && n.props['aria-label'] === 'Reply to Ada',
+    )!;
+    (field.props.onInput as (event: unknown) => void)({ target: { value: 'Check this.' } });
+    await nextTick();
+  };
+  const done = setup();
+  done.client.setQueryData(keys.card('w', 'c'), { id: 'c', kind });
+  await type(done.root);
+  expect(textOf(done.root)).toContain(`This reply will be saved as a ${kind} comment.`);
+  const codex = setup({ status: 'running', harness: 'codex' });
+  codex.client.setQueryData(keys.card('w', 'c'), { id: 'c', kind });
+  await type(codex.root);
+  expect(textOf(codex.root)).toContain(`the reply is saved as a ${kind} comment.`);
+});
+
+it.each([
+  ['study', 'Replay finished. See Study Review for the validation outcome.'],
+  ['proof', 'Recheck finished. The proof’s page shows its outcome.'],
+])('says where a %s shows what its finished rerun found', async (kind, line) => {
+  const { root, client } = setup({ kind: 'rerun', answer: '' }, null, [], [
+    { agent_run_id: run.id, body: { steps: [] } },
+  ]);
+  client.setQueryData(keys.card('w', 'c'), { id: 'c', kind });
+  await vi.waitFor(() => expect(textOf(root)).toContain(line));
 });
 
 it('does not treat a truncated interim excerpt as the final answer', async () => {

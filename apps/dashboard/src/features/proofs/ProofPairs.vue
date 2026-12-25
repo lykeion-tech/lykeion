@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { onUnmounted } from 'vue';
 import HighlightedSource from '../runs/HighlightedSource.vue';
 
-// context marks a line such as open or variable, which has no words of its own.
+// context marks a line such as open or variable: its words say what it does here.
 defineProps<{
   rows: { words: string; lean: string; note?: string; goals?: string[]; context?: boolean }[];
 }>();
@@ -11,40 +12,38 @@ const tones: Record<string, string> = {
   'Builds in Lean': 'proof-builds',
   'Agent working on this': 'proof-running',
 };
-// About what fits before a block scrolls.
-const long = (code: string) => code.split('\n').length > 20 || code.length > 1200;
+// Marks the blocks with more code than they show, whose hint the styles then show.
+const sizes = new ResizeObserver((blocks) => {
+  for (const { target } of blocks)
+    target.toggleAttribute('data-scrolls', target.scrollHeight > target.clientHeight);
+});
+onUnmounted(() => sizes.disconnect());
+const vScrolls = {
+  mounted: (block: HTMLElement) => sizes.observe(block),
+  unmounted: (block: HTMLElement) => sizes.unobserve(block),
+};
 </script>
 <template>
   <div class="proof-pairs">
     <div class="pairs-head" aria-hidden="true"><span>In words</span><span>In Lean</span></div>
     <div v-for="(row, i) in rows" :key="i" class="pair" :class="{ context: row.context }">
       <div class="pair-words">
-        <p v-if="row.context" class="pair-missing">Applies to what follows</p>
-        <p v-else-if="row.words">{{ row.words }}</p>
-        <p v-else class="pair-missing">No explanation yet</p>
+        <p v-if="row.words" :class="{ 'pair-missing': row.context }">{{ row.words }}</p>
+        <p v-else-if="!row.context" class="pair-missing">No explanation yet</p>
         <span v-if="row.note" class="chip" :class="tones[row.note]">{{ row.note }}</span>
       </div>
       <div class="pair-lean">
         <template v-if="row.lean">
-          <HighlightedSource
-            :code="row.lean"
-            language="lean"
-            :tabindex="long(row.lean) ? 0 : undefined"
-          />
-          <small v-if="long(row.lean)"
-            >{{ row.lean.split('\n').length }} lines. Scroll the block to read them all.</small
-          >
+          <HighlightedSource v-scrolls :code="row.lean" language="lean" />
+          <small>Scroll the block to read it all.</small>
         </template>
         <p v-else class="pair-missing">Not written yet</p>
         <div v-if="row.goals?.length" class="pair-goals">
           <h3>Left to prove</h3>
-          <HighlightedSource
-            v-for="(goal, j) in row.goals"
-            :key="j"
-            :code="goal"
-            language="lean"
-            :tabindex="long(goal) ? 0 : undefined"
-          />
+          <template v-for="(goal, j) in row.goals" :key="j">
+            <HighlightedSource v-scrolls :code="goal" language="lean" />
+            <small>Scroll the block to read it all.</small>
+          </template>
         </div>
       </div>
     </div>
@@ -94,9 +93,12 @@ const long = (code: string) => code.split('\n').length > 20 || code.length > 120
   color: var(--muted);
 }
 .pair-lean small {
-  display: block;
+  display: none;
   margin-top: 6px;
   font-size: 13px;
+}
+.pair-lean :deep(pre[data-scrolls] + small) {
+  display: block;
 }
 .pair-lean :deep(pre) {
   max-height: 440px;
@@ -121,7 +123,7 @@ const long = (code: string) => code.split('\n').length > 20 || code.length > 120
   font-size: 13px;
   font-weight: 400;
 }
-.pair-goals pre + pre {
+.pair-goals :deep(pre:not(:first-of-type)) {
   margin-top: 8px;
 }
 .proof-builds {

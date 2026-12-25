@@ -44,8 +44,9 @@ const logOpen = ref(false);
 const stopping = ref(false);
 const stopError = ref('');
 const studyCard = useCard(() => props.studyId);
+const noun = computed(() => (studyCard.data.value?.kind === 'proof' ? 'proof' : 'study'));
 // A proof's recheck is a rerun too, whose verdict the proof's page shows.
-const isRecheck = computed(() => props.run.kind === 'rerun' && studyCard.data.value?.kind === 'proof');
+const isRecheck = computed(() => props.run.kind === 'rerun' && noun.value === 'proof');
 const isRerun = computed(() => props.run.kind === 'rerun' && !isRecheck.value);
 const reruns = useKindRecords(() => props.studyId, 'rerun', isRerun);
 const rerun = computed(() => reruns.data.value?.find((record) => record.agent_run_id === props.run.id)?.body);
@@ -451,10 +452,10 @@ const lastActive = computed(
       </form>
       <p v-if="replyError" class="reply-error" role="alert">{{ replyError }}</p>
       <p v-if="reply.trim() && active && run.harness === 'codex'" class="reply-note">
-        Codex cannot receive replies during this run; the reply is saved as a comment.
+        Codex cannot receive replies during this run; the reply is saved as a {{ noun }} comment.
       </p>
       <p v-else-if="reply.trim() && run.status !== 'running'" class="reply-note">
-        This reply will be saved as a comment.
+        This reply will be saved as a {{ noun }} comment.
       </p>
     </article>
   </section>
