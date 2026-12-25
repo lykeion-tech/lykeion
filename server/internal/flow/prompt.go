@@ -132,7 +132,7 @@ const sourcesTools = "If built-in web search is available, use it to discover pu
 // files its scripts wrote are kept, since the run folder is cleared when the
 // run ends, and that the packages its code needs are its own to install.
 const workOutputs = "Run Python, R or Julia through `run_code` (a live session, for exploring) and `run_script` (a saved script run start to finish, for results), never through the shell: both run in the study's environment. " +
-	"Every reported measurement and observed outcome comes from a `run_script` run, and the files your results come from go in `outputs/`. " +
+	"Every reported measurement and observed outcome comes from a `run_script` or `check_lean` run, and the files your results come from go in `outputs/`. " +
 	"For numeric hypothesis measures, write a fresh JSON file with value, measure and unit for each metric. List its path in the run_script tool's outputs argument when available. " +
 	"Code must perform the claimed work. Placeholder prints are not analytical evidence. Use the run tool's documented code input; do not rely on opening `/dev/stdin`.\n" +
 	"When `check_lean` is available, use it to check a Lean 4 file: call `set_up_environment` with a Lean version of at least v4.35.0 first, save the finished file in `outputs/`, and cite the reference it returns. " +

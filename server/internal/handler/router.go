@@ -8,7 +8,6 @@ import (
 	chimw "github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
-	"lykeion/server/internal/flow"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/plan"
 	"lykeion/server/internal/service"
@@ -21,7 +20,6 @@ func NewRouter(h *H) http.Handler {
 	}
 	if h.AgentRuns != nil {
 		h.AgentRuns.Keys = h.Connectors
-		h.AgentRuns.ReplaysLeanOnly = flow.ReplaysLeanOnly
 		attemptEnded := h.AgentRuns.OnAttemptEnded
 		h.AgentRuns.OnAttemptEnded = func(ws, run uuid.UUID, attempt int32) {
 			h.MCPBroker.CloseAttempt(ws, run, attempt)

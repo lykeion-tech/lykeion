@@ -69,16 +69,16 @@ func (l *rerunLab) script(t *testing.T, key, path string, exit int, packages str
 // enqueue moves the study to Validation and queues its rerun job.
 func (l *rerunLab) enqueue(t *testing.T) {
 	t.Helper()
-	l.enqueueNeeding(t, false, false)
+	l.enqueueNeeding(t, false, false, false)
 }
 
-func (l *rerunLab) enqueueNeeding(t *testing.T, outputAttestation, leanCheck bool) {
+func (l *rerunLab) enqueueNeeding(t *testing.T, outputAttestation, leanCheck, leanOnly bool) {
 	t.Helper()
 	if _, err := l.s.Env.Owner.Exec(t.Context(), "UPDATE card SET board_column = 'validation', round = 1 WHERE id = $1", l.card); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.H.Store.InWorkspace(t.Context(), uuid.MustParse(l.ws), l.owner, func(tx *store.Tx) error {
-		_, err := l.s.H.AgentRuns.EnqueueRerun(t.Context(), tx, l.owner, l.card, 1, outputAttestation, leanCheck)
+		_, err := l.s.H.AgentRuns.EnqueueRerun(t.Context(), tx, l.owner, l.card, 1, outputAttestation, leanCheck, leanOnly)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -511,7 +511,7 @@ func TestAnOldDaemonNeverClaimsALeanRecheck(t *testing.T) {
 			l := newRerunLab(t)
 			// A rerun runs no agent CLI, so the study's CLIs never explain its wait.
 			l.s.mustUpdate(t, "UPDATE card SET study_cli = 'claude', auditor_cli = 'codex' WHERE id = $1", l.card)
-			l.enqueueNeeding(t, attested, true)
+			l.enqueueNeeding(t, attested, true, false)
 			// Run history lists a round once an agent has worked on it.
 			l.s.mustUpdate(t, `INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, status, completed_at)
 				VALUES ($1, $2, $3, 'validation', 1, 'agent', 'claude', 'validate', 'completed', now())`, l.ws, l.card, l.owner)
@@ -576,7 +576,7 @@ func TestAStudyWithoutHypothesesReplaysOnlyItsLeanChecks(t *testing.T) {
 	l.record(t, "experimentation", "run", "x2", map[string]any{"tool": "check_lean", "language": "lean", "path": "outputs/Proof.lean", "script": proof,
 		"exit_status": 0, "output": "Lean check: accepted\n", "packages_sha256": sum}, nil)
 	l.record(t, "experimentation", "observation", "r2", map[string]any{"refs": []string{"run:x2"}}, nil)
-	l.enqueue(t)
+	l.enqueueNeeding(t, false, false, true)
 	cl := l.claim(t)
 	if len(cl.Rerun.Steps) != 1 {
 		t.Fatalf("steps %+v", cl.Rerun.Steps)

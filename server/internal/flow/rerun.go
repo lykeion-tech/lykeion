@@ -32,6 +32,7 @@ import (
 const (
 	noScriptNote             = "no recorded script run produced this value"
 	environmentNote          = "the saved package list could not be rebuilt"
+	mixedFilesNote           = "the scripts used different attached files; they cannot be replayed together"
 	rerunFailedNote          = "the rerun failed before reporting a result"
 	missingBoundReplayOutput = "the replayed script did not produce the cited JSON output"
 )
@@ -84,6 +85,7 @@ type rerunStep struct {
 	ExitStatus   int    `json:"exit_status"`
 	OutputSHA256 string `json:"output_sha256"`
 	Stderr       string `json:"stderr,omitempty"`
+	Lean         bool   `json:"lean,omitempty"` // a Lean check, not a script
 }
 
 func roundReplay(ctx context.Context, tx *store.Tx, c db.Card) (*db.Record, error) {
@@ -113,7 +115,11 @@ func replayEvidence(rec db.Record) string {
 		lines = append(lines, "No scripts were recorded as replayed.")
 	}
 	for _, step := range body.Steps {
-		line := fmt.Sprintf("Script run:%s: exit status %d", step.Of, step.ExitStatus)
+		what := "Script"
+		if step.Lean {
+			what = "Lean check"
+		}
+		line := fmt.Sprintf("%s run:%s: exit status %d", what, step.Of, step.ExitStatus)
 		if step.Stderr != "" {
 			stderr, shortened := Excerpt(oneLine(step.Stderr), 800)
 			line += "; stderr: " + stderr
@@ -135,34 +141,36 @@ func replayEvidence(rec db.Record) string {
 	return capped(lines, 7500)
 }
 
-// ReplaysLeanOnly reports whether the study is checked by its claims, whose
+// checksClaims reports whether the study is checked by its claims, whose
 // rerun replays only the Lean checks it cites.
-func ReplaysLeanOnly(ctx context.Context, tx *store.Tx, card uuid.UUID) (bool, error) {
+func checksClaims(ctx context.Context, tx *store.Tx, card uuid.UUID) (bool, error) {
 	mode, err := validationMode(ctx, tx, card)
 	return mode != modeRuns, err
 }
 
-// standingReplay is the study's Experimentation as its rerun replays it.
+// standingReplay is the study's Experimentation as its rerun checks it: a
+// study checked by its claims answers only for the values resting on a check.
 func standingReplay(ctx context.Context, tx *store.Tx, card uuid.UUID) (service.Standing, error) {
 	st, err := service.StandingExperimentation(ctx, tx, card)
 	if err != nil {
 		return st, err
 	}
-	if leanOnly, err := ReplaysLeanOnly(ctx, tx, card); err != nil || !leanOnly {
-		return st, err
+	claims, err := checksClaims(ctx, tx, card)
+	if err == nil && claims && len(st.LeanChecks()) > 0 {
+		st.Values = slices.DeleteFunc(st.Values, func(v db.Record) bool { return !st.RestsOnLean(v) })
 	}
-	return st.OnlyLean(), nil
+	return st, err
 }
 
 // awaitsRerun says whether Validation waits for the study's rerun: always
 // when it checks the study's runs, else only when the study cites a Lean check.
 func awaitsRerun(ctx context.Context, tx *store.Tx, card uuid.UUID) (bool, error) {
-	leanOnly, err := ReplaysLeanOnly(ctx, tx, card)
-	if err != nil || !leanOnly {
+	claims, err := checksClaims(ctx, tx, card)
+	if err != nil || !claims {
 		return err == nil, err
 	}
 	st, err := service.StandingExperimentation(ctx, tx, card)
-	return err == nil && slices.ContainsFunc(st.RerunSteps(), service.RerunStep.Lean), err
+	return len(st.LeanChecks()) > 0, err
 }
 
 // leanRecheck is what a rerun found wrong with the Lean checks a study cites:
@@ -172,22 +180,26 @@ type leanRecheck struct {
 	rejected, unchecked []review.Item
 }
 
-func recheckedLean(steps []service.RerunStep, rerun db.Record) leanRecheck {
+// recheckedLean reads what rerun says of checks, by run key. Only the two
+// exact verdicts count; a timeout or any other end is no verdict.
+func recheckedLean(checks []string, rerun db.Record) leanRecheck {
 	var out leanRecheck
 	ran := records.Body[rerunBody](rerun).Steps
-	for _, s := range steps {
-		if !s.Lean() {
-			continue
+	for _, key := range checks {
+		ended := func(exit int, verdict string) bool {
+			return slices.ContainsFunc(ran, func(r rerunStep) bool {
+				return r.Of == key && r.ExitStatus == exit && r.OutputSHA256 == hashText(verdict+"\n")
+			})
 		}
-		it := review.Item{Key: s.Key, Kind: review.KindObservation, Identity: "run:" + s.Key, Checks: []review.Check{}}
-		i := slices.IndexFunc(ran, func(r rerunStep) bool { return r.Of == s.Key })
+		it := review.Item{Key: key, Kind: review.KindObservation, Identity: "run:" + key, Checks: []review.Check{}}
 		switch {
-		case i < 0:
-			it.Label, it.Status = "Lean check run:"+s.Key+" could not be rechecked", review.Inconclusive
-			out.unchecked = append(out.unchecked, it)
-		case ran[i].ExitStatus != 0:
-			it.Label, it.Status = "Lean check run:"+s.Key+" was rejected when rechecked", review.Invalid
+		case ended(0, records.LeanAccepted):
+		case ended(1, records.LeanRejected):
+			it.Label, it.Status = "Lean check run:"+key+" was rejected when rechecked", review.Invalid
 			out.rejected = append(out.rejected, it)
+		default:
+			it.Label, it.Status = "Lean check run:"+key+" could not be rechecked", review.Inconclusive
+			out.unchecked = append(out.unchecked, it)
 		}
 	}
 	return out
@@ -222,11 +234,19 @@ func (e *Engine) startRerun(ctx context.Context, tx *store.Tx, c db.Card) error 
 	}
 	if steps := st.RerunSteps(); len(steps) > 0 {
 		// A single replay folder cannot faithfully reproduce scripts that saw
-		// different study files. Never silently replay them with newer inputs.
+		// different study files. Never silently replay them with newer inputs:
+		// only the Lean checks, which read none, are still replayed.
+		needsLean := slices.ContainsFunc(steps, service.RerunStep.Lean)
+		claims, err := checksClaims(ctx, tx, c.ID)
+		if err != nil {
+			return err
+		}
+		leanOnly := claims && needsLean
 		var source *uuid.UUID
 		var snapshot []uuid.UUID
+	scripts:
 		for _, step := range steps {
-			if step.Lean() { // reads no attachments
+			if step.Lean() {
 				continue
 			}
 			for _, record := range st.Records {
@@ -241,7 +261,11 @@ func (e *Engine) startRerun(ctx context.Context, tx *store.Tx, c db.Card) error 
 					source = record.AgentRunID
 					snapshot = ids
 				} else if !slices.Equal(snapshot, ids) {
-					ok, notes := noneReproduced(st.Values, "the scripts used different attached files; they cannot be replayed together")
+					if needsLean {
+						leanOnly, source = true, nil
+						break scripts
+					}
+					ok, notes := noneReproduced(st.Values, mixedFilesNote)
 					return writeRerun(ctx, tx, c.ID, c.BoardColumn, c.Round, nil, rerunBody{Steps: []rerunStep{}, Outputs: []RerunOutput{}, Reproduced: ok, Notes: notes})
 				}
 			}
@@ -250,7 +274,7 @@ func (e *Engine) startRerun(ctx context.Context, tx *store.Tx, c db.Card) error 
 		if err != nil {
 			return err
 		}
-		run, err := e.AgentRuns.EnqueueRerun(ctx, tx, c.OwnerID, c.ID, c.Round, requiresOutputAttestation, slices.ContainsFunc(steps, service.RerunStep.Lean))
+		run, err := e.AgentRuns.EnqueueRerun(ctx, tx, c.OwnerID, c.ID, c.Round, requiresOutputAttestation, needsLean, leanOnly)
 		if err != nil {
 			return err
 		}
@@ -290,6 +314,7 @@ func (e *Engine) RerunResult(ctx context.Context, user uuid.UUID, ref service.Ru
 	var exp, saved []db.Record
 	var measures map[string]review.Measure
 	var claimed []service.RerunStep
+	var unreplayed []db.Record // the values whose scripts this rerun left out
 	done := false
 	tolerance := 0.0
 	err := e.AgentRuns.OnRerun(ctx, user, ref, id, func(tx *store.Tx, t db.AgentRun) error {
@@ -309,7 +334,10 @@ func (e *Engine) RerunResult(ctx context.Context, user uuid.UUID, ref service.Ru
 		if err != nil {
 			return err
 		}
-		exp, claimed = st.Values, st.RerunSteps()
+		exp, claimed = st.Values, st.StepsOf(t)
+		if t.LeanOnly {
+			unreplayed = slices.DeleteFunc(slices.Clone(exp), st.RestsOnLean)
+		}
 		if slices.ContainsFunc(exp, func(r db.Record) bool { return hasBinding(valueOf(r)) }) {
 			hyps, err := tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: tx.WS, CardID: *t.CardID, BoardColumn: board.Hypotheses})
 			if err != nil {
@@ -337,6 +365,8 @@ func (e *Engine) RerunResult(ctx context.Context, user uuid.UUID, ref service.Ru
 		if err != nil {
 			return err
 		}
+		_, notes := noneReproduced(unreplayed, mixedFilesNote)
+		maps.Copy(body.Notes, notes)
 		err = e.AgentRuns.OnRerun(ctx, user, ref, id, func(tx *store.Tx, t db.AgentRun) error {
 			own, err := tx.Q.AgentRunRecords(ctx, db.AgentRunRecordsParams{WorkspaceID: tx.WS, AgentRunID: &t.ID})
 			if err != nil || slices.ContainsFunc(own, func(r db.Record) bool { return r.Kind == "rerun" }) {
@@ -397,7 +427,8 @@ func (e *Engine) rerunRecord(ctx context.Context, exp, saved []db.Record, plan [
 	for _, s := range in.Steps {
 		steps[s.Key] = s
 		sum := sha256.Sum256([]byte(s.Output))
-		step := rerunStep{Of: s.Key, ExitStatus: s.ExitStatus, OutputSHA256: hex.EncodeToString(sum[:])}
+		step := rerunStep{Of: s.Key, ExitStatus: s.ExitStatus, OutputSHA256: hex.EncodeToString(sum[:]),
+			Lean: slices.ContainsFunc(plan, func(p service.RerunStep) bool { return p.Key == s.Key && p.Lean() })}
 		if s.ExitStatus != 0 {
 			const stderrLimit = 4096
 			step.Stderr = strings.ToValidUTF8(s.Error[:min(len(s.Error), stderrLimit)], "")

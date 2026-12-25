@@ -288,7 +288,7 @@ func (e *Engine) reviewValidation(ctx context.Context, ws uuid.UUID, in scoring)
 			if err != nil {
 				return err
 			}
-			lean := recheckedLean(st.RerunSteps(), *rerun)
+			lean := recheckedLean(st.LeanChecks(), *rerun)
 			if !lean.failed() {
 				claims = true
 				return nil
@@ -453,7 +453,7 @@ func (v *validating) read(ctx context.Context, tx *store.Tx, c db.Card, study []
 		return nil, written, err
 	}
 	v.values = st.Values
-	v.lean = recheckedLean(st.RerunSteps(), *rerun)
+	v.lean = recheckedLean(st.LeanChecks(), *rerun)
 	for _, r := range st.Records {
 		if r.Kind == "output" {
 			v.outputs = append(v.outputs, r)

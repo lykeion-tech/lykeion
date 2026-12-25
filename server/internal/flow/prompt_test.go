@@ -68,7 +68,7 @@ func TestNoPromptNamesAReportingStage(t *testing.T) {
 func TestExperimentationRunsAreToldToSaveOutputs(t *testing.T) {
 	const put = "outputs/"
 	const install = "Install any package you need into the study's folder"
-	const python = "run_script"
+	const python = "comes from a `run_script` or `check_lean` run"
 	for _, role := range []string{"leader", "agent", "Curie"} {
 		p := Protocol(role, "experimentation", "", nil)
 		for _, want := range []string{put, install, python, "read_output"} {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -20,8 +21,8 @@ import (
 // EnqueueRerun queues the job that replays a study's Experimentation round
 // for its Validation round. It runs no agent CLI, so it names no harness and
 // no agent; it runs where the study's runs run.
-func (s *AgentRuns) EnqueueRerun(ctx context.Context, tx *store.Tx, owner, card uuid.UUID, round int32, requiresOutputAttestation, requiresLeanCheck bool) (db.AgentRun, error) {
-	return s.Enqueue(ctx, tx, owner, NewAgentRun{Card: card, Column: board.Validation, Round: round, Role: "rerun", kind: "rerun", RequiresOutputAttestation: requiresOutputAttestation, RequiresLeanCheck: requiresLeanCheck})
+func (s *AgentRuns) EnqueueRerun(ctx context.Context, tx *store.Tx, owner, card uuid.UUID, round int32, requiresOutputAttestation, requiresLeanCheck, leanOnly bool) (db.AgentRun, error) {
+	return s.Enqueue(ctx, tx, owner, NewAgentRun{Card: card, Column: board.Validation, Round: round, Role: "rerun", kind: "rerun", RequiresOutputAttestation: requiresOutputAttestation, RequiresLeanCheck: requiresLeanCheck, LeanOnly: leanOnly})
 }
 
 // OnRerun is OnAttempt for a rerun; any other run is not found.
@@ -42,6 +43,9 @@ type Standing struct {
 	// each name, unless withdrawn, so a targeted redo keeps the values it
 	// carried. Each one's cites are the script runs it rests on (ValueRuns).
 	Values []db.Record
+	// runs are Records' runs and every earlier live Lean check: a check stays
+	// citable after Validation sends the study back.
+	runs []db.Record
 }
 
 // StandingExperimentation reads the study's Standing.
@@ -68,7 +72,13 @@ func NewStanding(study []db.Record) Standing {
 	var st Standing
 	gone := map[string]bool{}
 	for _, r := range study {
-		if r.BoardColumn != board.Experimentation || r.Round <= since || r.SupersededAt != nil {
+		if r.BoardColumn != board.Experimentation || r.SupersededAt != nil {
+			continue
+		}
+		if r.Kind == "run" && (r.Round > since || isLean(r)) {
+			st.runs = append(st.runs, r)
+		}
+		if r.Round <= since {
 			continue
 		}
 		st.Records = append(st.Records, r)
@@ -196,26 +206,61 @@ func (st Standing) evidence() map[string]bool {
 	return keys
 }
 
-// OnlyLean leaves out the values that rest on no Lean check, so that only the
-// cited checks are replayed. A study that cites none is returned as it is.
-func (st Standing) OnlyLean() Standing {
-	lean := map[string]bool{}
+func isLean(r db.Record) bool {
+	var b struct{ Tool string }
+	return json.Unmarshal(r.Body, &b) == nil && b.Tool == "check_lean"
+}
+
+// LeanChecks are the Lean checks, by run key, that the standing values and
+// evidence rest on. One that RerunSteps leaves out is listed too, so that it
+// is never taken for rechecked, except an earlier attempt at a file whose
+// later check the same value also cites.
+func (st Standing) LeanChecks() []string {
+	lean, steps := map[string]bool{}, map[string]bool{}
+	for _, r := range st.runs {
+		lean[r.Key] = isLean(r)
+	}
 	for _, s := range st.RerunSteps() {
-		if s.Lean() {
-			lean["run:"+s.Key] = true
+		steps[s.Key] = true
+	}
+	var out []string
+	add := func(keys []string) {
+		keys = slices.DeleteFunc(keys, func(k string) bool { return !lean[k] })
+		if slices.ContainsFunc(keys, func(k string) bool { return steps[k] }) {
+			keys = slices.DeleteFunc(keys, func(k string) bool { return !steps[k] })
+		}
+		for _, k := range keys {
+			if !slices.Contains(out, k) {
+				out = append(out, k)
+			}
 		}
 	}
-	if len(lean) == 0 {
-		return st
-	}
-	var values []db.Record
 	for _, v := range st.Values {
-		if slices.ContainsFunc(valueOf(v).Cites, func(c string) bool { return lean[c] }) {
-			values = append(values, v)
+		var keys []string
+		for _, c := range valueOf(v).Cites {
+			keys = append(keys, strings.TrimPrefix(c, "run:"))
 		}
+		add(keys)
 	}
-	st.Values = values
-	return st
+	for _, k := range slices.Sorted(maps.Keys(st.evidence())) {
+		add([]string{k})
+	}
+	return out
+}
+
+// RestsOnLean reports whether a standing value cites a Lean check.
+func (st Standing) RestsOnLean(value db.Record) bool {
+	cites := valueOf(value).Cites
+	return slices.ContainsFunc(st.runs, func(r db.Record) bool { return slices.Contains(cites, "run:"+r.Key) && isLean(r) })
+}
+
+// StepsOf are the steps the queued rerun replays.
+func (st Standing) StepsOf(rerun db.AgentRun) []RerunStep {
+	steps := st.RerunSteps()
+	if rerun.LeanOnly {
+		steps = slices.DeleteFunc(steps, func(s RerunStep) bool { return !s.Lean() })
+	}
+	return steps
 }
 
 // RerunSteps are the script runs and Lean checks the standing values rest on,
@@ -239,7 +284,7 @@ func (st Standing) RerunSteps() []RerunStep {
 	}
 	evidence := st.evidence()
 	var runs []db.Record
-	for _, r := range st.Records {
+	for _, r := range st.runs {
 		if cited[r.Key] || evidence[r.Key] {
 			runs = append(runs, r)
 		}

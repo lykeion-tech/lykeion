@@ -17,6 +17,7 @@ import (
 	"lykeion/server/internal/statcheck"
 	"lykeion/server/internal/storage"
 	"lykeion/server/internal/store"
+	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -462,63 +463,95 @@ func leanStudy(t *testing.T, l *lab, hypotheses bool) (db.Card, string) {
 	return c, key
 }
 
+// leanStep is a replayed check's step, as RerunResult records it.
+func leanStep(key string, exit int, output string) rerunStep {
+	return rerunStep{Of: key, ExitStatus: exit, OutputSHA256: hashText(output)}
+}
+
+// validateLean runs a leanStudy's Validation round: the queued rerun's record,
+// the hand-in and its review. It returns the study.
+func (l *lab) validateLean(t *testing.T, id uuid.UUID, hypotheses, reproduced bool, steps ...rerunStep) db.Card {
+	t.Helper()
+	l.e.Kick(l.ws, id)
+	round := l.card(t, id).Round
+	if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND board_column = 'validation' AND round = $2 AND kind <> 'rerun'", id, round); n != 0 {
+		t.Fatal("the lead did not wait for the rerun")
+	}
+	if l.count(t, "SELECT count(*) FROM record WHERE card_id = $1 AND kind = 'rerun' AND round = $2", id, round) == 0 {
+		if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND kind = 'rerun' AND round = $2 AND requires_lean_check", id, round); n != 1 {
+			t.Fatalf("%d reruns with a Lean check queued", n)
+		}
+		l.put(t, id, "validation", round, "rerun", "server", map[string]any{"steps": steps, "reproduced": map[string]bool{"auc": reproduced}})
+	}
+	return l.handInValidation(t, id, hypotheses)
+}
+
+func (l *lab) handInValidation(t *testing.T, id uuid.UUID, hypotheses bool) db.Card {
+	t.Helper()
+	if hypotheses {
+		l.assess(t, id)
+		l.object(t, id)
+		return l.card(t, id)
+	}
+	l.e.Kick(l.ws, id)
+	call := l.put(t, id, "grounding", 1, "call", "server", map[string]any{"server": "attachments", "tool": "read", "args": map[string]any{"name": "notes.txt"}, "answer": "The proof holds."})
+	l.item(t, id, review.KindVerdict, review.VerdictBody{Claim: "The proof holds.", Verdict: "not_enough_info", Source: "notes.txt", Quote: "The proof holds."})
+	l.done(t, id, call)
+	l.settleAuditor(t, id)
+	return l.card(t, id)
+}
+
+// question is the text of the study's one open question with this cause.
+func (l *lab) question(t *testing.T, id uuid.UUID, cause string) string {
+	t.Helper()
+	var text string
+	if err := l.env.Owner.QueryRow(t.Context(), "SELECT text FROM inbox_item WHERE card_id = $1 AND kind = 'needs_decision' AND cause = $2 AND resolved_at IS NULL", id, cause).Scan(&text); err != nil {
+		t.Fatalf("no %s question: %v", cause, err)
+	}
+	l.wantStopDecision(t, id)
+	return text
+}
+
+// leanLab is a lab whose Validation reviews can run.
+func leanLab(t *testing.T) *lab {
+	t.Helper()
+	l := newLab(t)
+	l.e.Blobs = storage.Local{Dir: t.TempDir()}
+	l.jev(t, 200, levels(nil))
+	l.online(t, "d1", "claude", "codex")
+	return l
+}
+
 func TestARecheckedLeanCheckDecidesValidation(t *testing.T) {
+	const accepted, rejected = "Lean check: accepted\n", "Lean check: rejected\n"
 	for _, hypotheses := range []bool{true, false} {
-		for _, outcome := range []string{"accepted", "rejected", "missing", "nothing ran"} {
-			t.Run(fmt.Sprintf("hypotheses %v, %s", hypotheses, outcome), func(t *testing.T) {
-				l := newLab(t)
-				l.e.Blobs = storage.Local{Dir: t.TempDir()}
-				l.jev(t, 200, levels(nil))
-				l.online(t, "d1", "claude", "codex")
+		for _, tc := range []struct {
+			name, want string
+			reproduced bool
+			steps      func(key string) []rerunStep
+		}{
+			{"accepted", "done", true, func(k string) []rerunStep { return []rerunStep{leanStep(k, 0, accepted)} }},
+			{"rejected", "rejected", true, func(k string) []rerunStep { return []rerunStep{leanStep(k, 1, rejected)} }},
+			{"missing", "unchecked", true, func(string) []rerunStep { return []rerunStep{} }},
+			{"nothing ran", "unchecked", false, func(string) []rerunStep { return []rerunStep{} }},
+			{"timed out", "unchecked", true, func(k string) []rerunStep { return []rerunStep{leanStep(k, -1, "")} }},
+			{"failed without a verdict", "unchecked", true, func(k string) []rerunStep { return []rerunStep{leanStep(k, 1, "")} }},
+			{"another verdict's status", "unchecked", true, func(k string) []rerunStep { return []rerunStep{leanStep(k, 0, rejected)} }},
+		} {
+			t.Run(fmt.Sprintf("hypotheses %v, %s", hypotheses, tc.name), func(t *testing.T) {
+				l := leanLab(t)
 				c, key := leanStudy(t, l, hypotheses)
-				// validate runs the round: the rerun's record, then the hand-in.
-				validate := func(key string) db.Card {
-					t.Helper()
-					l.e.Kick(l.ws, c.ID)
-					round := l.card(t, c.ID).Round
-					if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND kind = 'rerun' AND round = $2", c.ID, round); n != 1 {
-						t.Fatalf("%d reruns queued", n)
-					}
-					if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND board_column = 'validation' AND round = $2 AND kind <> 'rerun'", c.ID, round); n != 0 {
-						t.Fatal("the lead did not wait for the rerun")
-					}
-					steps := []any{}
-					if outcome == "accepted" || outcome == "rejected" {
-						steps = append(steps, rerunStep{Of: key, ExitStatus: map[string]int{"rejected": 1}[outcome]})
-					}
-					l.put(t, c.ID, "validation", round, "rerun", "server", map[string]any{"steps": steps, "reproduced": map[string]bool{"auc": outcome != "nothing ran"}})
-					if hypotheses {
-						l.assess(t, c.ID)
-						l.object(t, c.ID)
-						return l.card(t, c.ID)
-					}
-					l.e.Kick(l.ws, c.ID)
-					call := l.put(t, c.ID, "grounding", 1, "call", "server", map[string]any{"server": "attachments", "tool": "read", "args": map[string]any{"name": "notes.txt"}, "answer": "The proof holds."})
-					l.item(t, c.ID, review.KindVerdict, review.VerdictBody{Claim: "The proof holds.", Verdict: "not_enough_info", Source: "notes.txt", Quote: "The proof holds."})
-					l.done(t, c.ID, call)
-					l.settleAuditor(t, c.ID)
-					return l.card(t, c.ID)
-				}
-				got := validate(key)
-				question := func(cause string) string {
-					t.Helper()
-					var text string
-					if err := l.env.Owner.QueryRow(t.Context(), "SELECT text FROM inbox_item WHERE card_id = $1 AND kind = 'needs_decision' AND cause = $2 AND resolved_at IS NULL", c.ID, cause).Scan(&text); err != nil {
-						t.Fatalf("no %s question: %v", cause, err)
-					}
-					l.wantStopDecision(t, c.ID)
-					return text
-				}
-				switch outcome {
-				case "accepted":
+				got := l.validateLean(t, c.ID, hypotheses, tc.reproduced, tc.steps(key)...)
+				switch tc.want {
+				case "done":
 					if got.State != "done" {
-						t.Fatalf("an accepted recheck left the study %s in %s: %s", got.State, got.BoardColumn, got.HandoffNote)
+						t.Fatalf("the study is %s in %s: %s", got.State, got.BoardColumn, got.HandoffNote)
 					}
-				case "missing", "nothing ran":
+				case "unchecked":
 					if got.State != "blocked" || got.BoardColumn != "validation" {
 						t.Fatalf("a check that could not be rechecked left the study %s in %s", got.State, got.BoardColumn)
 					}
-					if text := question("could_not_do"); !strings.Contains(text, "Lean check run:"+key+" could not be rechecked") || strings.Contains(text, "rejected") {
+					if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, "Lean check run:"+key+" could not be rechecked") || strings.Contains(text, "rejected") {
 						t.Fatalf("question %q", text)
 					}
 					l.redo(t, c.ID, l.owner, "The machine is back.")
@@ -530,22 +563,131 @@ func TestARecheckedLeanCheckDecidesValidation(t *testing.T) {
 						got.HandoffNote != "Validation sent this back: Lean check run:"+key+" was rejected when rechecked" {
 						t.Fatalf("after a rejected recheck: %s %s %q", got.BoardColumn, got.State, got.HandoffNote)
 					}
-					// Cited and rejected again, the owner is asked.
-					run := l.put(t, c.ID, "experimentation", got.Round, "run", "leader", script(0))
-					l.put(t, c.ID, "experimentation", got.Round, "value", "leader", map[string]any{"name": "auc", "value": "0.873", "file": "fit.py", "cites": []string{"run:" + run}})
-					l.put(t, c.ID, "experimentation", got.Round, "summary", "leader", map[string]any{"text": "Ran the fit."})
-					key = l.put(t, c.ID, "experimentation", got.Round, "run", "leader", leanCheck(0))
-					l.put(t, c.ID, "experimentation", got.Round, "observation", "server", map[string]any{"refs": []string{"run:" + key}})
-					l.move(t, c.ID, "validation", got.Round+1)
-					if got = validate(key); got.State != "blocked" || got.BoardColumn != "validation" {
-						t.Fatalf("after the second rejection: %s %s", got.BoardColumn, got.State)
-					}
-					if text := question("validation_invalid"); !strings.Contains(text, "Lean check run:"+key+" was rejected when rechecked") {
-						t.Fatalf("question %q", text)
-					}
 				}
 			})
 		}
+	}
+}
+
+// The run stays live and exit 0 after Validation sent the study back, so a
+// new hand-in can cite it again.
+func TestALeanCheckCitedAgainAfterASendBackIsRechecked(t *testing.T) {
+	for _, hypotheses := range []bool{true, false} {
+		for _, as := range []string{"evidence", "value"} {
+			t.Run(fmt.Sprintf("hypotheses %v, %s", hypotheses, as), func(t *testing.T) {
+				l := leanLab(t)
+				c, key := leanStudy(t, l, hypotheses)
+				got := l.validateLean(t, c.ID, hypotheses, true, leanStep(key, 1, "Lean check: rejected\n"))
+				if got.BoardColumn != "experimentation" {
+					t.Fatalf("the rejection left the study in %s", got.BoardColumn)
+				}
+				run := l.put(t, c.ID, "experimentation", got.Round, "run", "leader", script(0))
+				l.put(t, c.ID, "experimentation", got.Round, "value", "leader", map[string]any{"name": "auc", "value": "0.873", "file": "fit.py", "cites": []string{"run:" + run}})
+				if as == "evidence" {
+					l.put(t, c.ID, "experimentation", got.Round, "observation", "server", map[string]any{"refs": []string{"run:" + key}})
+				} else {
+					l.put(t, c.ID, "experimentation", got.Round, "value", "leader", map[string]any{"name": "proof", "value": "accepted", "file": "outputs/Proof.lean", "cites": []string{"run:" + key}, "script_run": true})
+				}
+				l.put(t, c.ID, "experimentation", got.Round, "summary", "leader", map[string]any{"text": "Ran the fit."})
+				l.move(t, c.ID, "validation", got.Round+1)
+				if got = l.validateLean(t, c.ID, hypotheses, true, leanStep(key, 1, "Lean check: rejected\n")); got.State != "blocked" || got.BoardColumn != "validation" {
+					t.Fatalf("after the second rejection: %s %s", got.BoardColumn, got.State)
+				}
+				if text := l.question(t, c.ID, "validation_invalid"); !strings.Contains(text, "Lean check run:"+key+" was rejected when rechecked") {
+					t.Fatalf("question %q", text)
+				}
+			})
+		}
+	}
+}
+
+// A cited check that gives no step must not vanish: here, one recorded as
+// rejected that a hand-in should never have been allowed to cite.
+func TestACitedLeanCheckWithNoStepIsNotRechecked(t *testing.T) {
+	for _, hypotheses := range []bool{true, false} {
+		l := leanLab(t)
+		c := modeAStudy(t, l, nil)
+		if !hypotheses {
+			if _, err := l.env.Owner.Exec(t.Context(), "DELETE FROM record WHERE card_id = $1 AND board_column = 'hypotheses'", c.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		key := l.put(t, c.ID, "experimentation", 1, "run", "leader", leanCheck(1))
+		l.put(t, c.ID, "experimentation", 1, "observation", "server", map[string]any{"refs": []string{"run:" + key}})
+		l.e.Kick(l.ws, c.ID)
+		if hypotheses { // the script is still replayed
+			l.putRerun(t, c, true)
+		}
+		got := l.handInValidation(t, c.ID, hypotheses)
+		if got.State != "blocked" || got.BoardColumn != "validation" {
+			t.Fatalf("hypotheses %v: the study is %s in %s", hypotheses, got.State, got.BoardColumn)
+		}
+		if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, "Lean check run:"+key+" could not be rechecked") {
+			t.Fatalf("question %q", text)
+		}
+	}
+}
+
+func TestScriptsWithOtherAttachmentsLeaveTheLeanRecheckAlone(t *testing.T) {
+	l := leanLab(t)
+	ctx := t.Context()
+	c, lean := leanStudy(t, l, true)
+	other := l.put(t, c.ID, "experimentation", 1, "run", "leader", script(0))
+	l.put(t, c.ID, "experimentation", 1, "value", "leader", map[string]any{"name": "auc2", "value": "0.873", "file": "fit.py", "cites": []string{"run:" + other}})
+	for _, second := range []bool{false, true} {
+		var run db.AgentRun
+		l.in(t, func(tx *store.Tx) (err error) {
+			run, err = l.e.AgentRuns.Enqueue(ctx, tx, l.owner, service.NewAgentRun{Card: c.ID, Column: "experimentation", Round: 1, Role: "leader", Harness: "claude"})
+			return err
+		})
+		if _, err := l.env.Owner.Exec(ctx, "UPDATE agent_run SET status = 'completed', attachment_snapshot = $2 WHERE id = $1", run.ID, []uuid.UUID{uuid.New()}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.env.Owner.Exec(ctx, "UPDATE record SET agent_run_id = $2 WHERE card_id = $1 AND kind = 'run' AND key <> $3 AND (key = $4) = $5", c.ID, run.ID, lean, other, second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.e.Kick(l.ws, c.ID)
+	var rt uuid.UUID
+	if err := l.env.Owner.QueryRow(ctx, "SELECT id FROM runtime WHERE harness = 'claude'").Scan(&rt); err != nil {
+		t.Fatal(err)
+	}
+	ref := service.RuntimeRef{WorkspaceID: l.ws, RuntimeID: rt}
+	got, err := l.e.AgentRuns.Claim(ctx, l.owner, []service.RuntimeRef{ref}, 1, service.ClaimOptions{OutputAttestation: agent.OutputAttestationProtocol, LeanCheck: agent.LeanCheckProtocol})
+	if err != nil || len(got) != 1 || got[0].Rerun == nil {
+		t.Fatalf("claimed %+v, %v", got, err)
+	}
+	if steps := got[0].Rerun.Steps; len(steps) != 1 || steps[0].Key != lean {
+		t.Fatalf("steps %+v, want the Lean check alone", steps)
+	}
+	ref.Attempt = got[0].AgentRun.Attempt
+	id := got[0].AgentRun.ID
+	if err := l.e.AgentRuns.Start(ctx, l.owner, ref, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.e.RerunResult(ctx, l.owner, ref, id, RerunResult{Steps: []RerunStepResult{{Key: lean, Output: "Lean check: accepted\n"}}}); err != nil {
+		t.Fatal(err)
+	}
+	card := l.handInValidation(t, c.ID, true)
+	const note = "the scripts used different attached files; they cannot be replayed together"
+	if card.BoardColumn != "experimentation" || !strings.Contains(card.HandoffNote, note) || strings.Contains(card.HandoffNote, "Lean check") {
+		t.Fatalf("the study is %s in %s: %q", card.State, card.BoardColumn, card.HandoffNote)
+	}
+}
+
+func TestReplayEvidenceNamesLeanChecks(t *testing.T) {
+	plan := []service.RerunStep{{Key: "x1", Language: "lean"}, {Key: "x2", Language: "python"}}
+	body, err := (&Engine{}).rerunRecord(t.Context(), nil, nil, plan, RerunResult{Steps: []RerunStepResult{{Key: "x1"}, {Key: "x2"}}}, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := replayEvidence(db.Record{Key: "r1", Body: raw})
+	if !strings.Contains(text, "Lean check run:x1: exit status 0") || !strings.Contains(text, "Script run:x2: exit status 0") {
+		t.Fatalf("replay text:\n%s", text)
 	}
 }
 

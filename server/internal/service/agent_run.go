@@ -179,6 +179,7 @@ type NewAgentRun struct {
 	kind                      string // empty is a role run
 	RequiresOutputAttestation bool
 	RequiresLeanCheck         bool
+	LeanOnly                  bool // a rerun of the Lean checks alone
 }
 
 type WorkspaceConnectorClaim struct {
@@ -412,12 +413,9 @@ type AgentRuns struct {
 	// OnAttemptEnded releases transient resources after a committed attempt end.
 	// Replayed receipts do not invoke it.
 	OnAttemptEnded func(workspace, run uuid.UUID, attempt int32)
-	// ReplaysLeanOnly reports whether a rerun of the study replays only the
-	// Lean checks it cites. The server sets it: the study's hypotheses decide.
-	ReplaysLeanOnly func(ctx context.Context, tx *store.Tx, card uuid.UUID) (bool, error)
-	afterClaim      func(context.Context, *store.Tx, db.AgentRun) error
-	Stale           time.Duration // a runtime silent this long is offline; default 60 s
-	Plan            *plan.Service // nil limits nothing
+	afterClaim     func(context.Context, *store.Tx, db.AgentRun) error
+	Stale          time.Duration // a runtime silent this long is offline; default 60 s
+	Plan           *plan.Service // nil limits nothing
 }
 
 func agentRunEvent(t db.AgentRun) map[string]any {
@@ -473,7 +471,7 @@ func (s *AgentRuns) Enqueue(ctx context.Context, tx *store.Tx, owner uuid.UUID, 
 		WorkspaceID: tx.WS, CardID: &n.Card, ResponsibleUserID: owner, BoardColumn: n.Column, Round: n.Round, Role: n.Role,
 		Harness: n.Harness, Prompt: n.Prompt, Skill: n.Skill, MaxAttempts: n.MaxAttempts,
 		ContinuityScope: scope, RequestedModel: n.Model,
-		AgentID: n.Agent, Assignment: n.Assignment, Kind: n.kind, RequiresOutputAttestation: n.RequiresOutputAttestation, RequiresLeanCheck: n.RequiresLeanCheck,
+		AgentID: n.Agent, Assignment: n.Assignment, Kind: n.kind, RequiresOutputAttestation: n.RequiresOutputAttestation, RequiresLeanCheck: n.RequiresLeanCheck, LeanOnly: n.LeanOnly,
 	})
 	if err != nil {
 		return t, err
@@ -1239,15 +1237,6 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						if err != nil {
 							return err
 						}
-						if s.ReplaysLeanOnly != nil {
-							leanOnly, err := s.ReplaysLeanOnly(ctx, tx, *t.CardID)
-							if err != nil {
-								return err
-							}
-							if leanOnly {
-								st = st.OnlyLean()
-							}
-						}
 						own, err := tx.Q.AgentRunRecords(ctx, db.AgentRunRecordsParams{WorkspaceID: ref.WorkspaceID, AgentRunID: &t.ID})
 						if err != nil {
 							return err
@@ -1261,7 +1250,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 								}
 							}
 						}
-						steps := st.RerunSteps()
+						steps := st.StepsOf(t)
 						rerun = &ClaimedRerun{Steps: steps, Python: python, Attachments: files, Inputs: st.ReplayInputs(steps), Saved: saved, ScopedOutputs: outputAttestation}
 						rerunPackages[t.ID] = ref.WorkspaceID.String() + "/" + t.CardID.String() + "/"
 					}

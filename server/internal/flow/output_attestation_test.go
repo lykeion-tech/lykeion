@@ -103,7 +103,7 @@ func TestFrozenComparisonRerunWaitsForUpgradeAndNoCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.in(t, func(tx *store.Tx) error {
-		_, err := l.e.AgentRuns.EnqueueRerun(ctx, tx, l.owner, c.ID, c.Round, true, false)
+		_, err := l.e.AgentRuns.EnqueueRerun(ctx, tx, l.owner, c.ID, c.Round, true, false, false)
 		if err != nil {
 			return err
 		}

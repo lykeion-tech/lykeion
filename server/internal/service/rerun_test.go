@@ -45,7 +45,7 @@ func (f *fixture) enqueueRerun(t *testing.T, owner uuid.UUID) uuid.UUID {
 	t.Helper()
 	var run db.AgentRun
 	if err := f.T.Store.InWorkspace(context.Background(), f.WS, owner, func(tx *store.Tx) (err error) {
-		run, err = f.T.EnqueueRerun(context.Background(), tx, owner, f.Card, 1, false, false)
+		run, err = f.T.EnqueueRerun(context.Background(), tx, owner, f.Card, 1, false, false, false)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -200,5 +200,36 @@ func TestLeanChecksDoNotChangeReplayInputs(t *testing.T) {
 	got := st.ReplayInputs([]RerunStep{script, {Key: "x2", Path: "outputs/Proof.lean", Language: "lean"}})
 	if len(want) != 2 || !reflect.DeepEqual(got, want) {
 		t.Fatalf("inputs %+v, want %+v", got, want)
+	}
+}
+
+func TestCitedLeanChecksAreNeverDropped(t *testing.T) {
+	record := func(round int32, column, kind, key, body string) db.Record {
+		return db.Record{BoardColumn: column, Round: round, Kind: kind, Key: key, Body: []byte(body)}
+	}
+	back := record(2, "validation", "route_back", "b1", `{}`)
+	evidence := record(3, "experimentation", "observation", "r1", `{"refs":["run:x1"]}`)
+	value := func(cites string) db.Record {
+		return record(3, "experimentation", "value", "r2", `{"name":"proof","value":"accepted","file":"outputs/Proof.lean","cites":[`+cites+`]}`)
+	}
+	for _, tc := range []struct {
+		name          string
+		study         []db.Record
+		steps, checks []string
+	}{
+		{"evidence from before the send-back", []db.Record{leanRun("x1", 0), back, evidence}, []string{"x1"}, []string{"x1"}},
+		{"a value from before it", []db.Record{leanRun("x1", 0), back, value(`"run:x1"`)}, []string{"x1"}, []string{"x1"}},
+		{"not cited again", []db.Record{leanRun("x1", 0), back}, nil, nil},
+		{"recorded as rejected", []db.Record{leanRun("x1", 1), evidence}, nil, []string{"x1"}},
+		{"a rejected attempt beside the accepted one", []db.Record{leanRun("x1", 1), leanRun("x2", 0), value(`"run:x1","run:x2"`)}, []string{"x2"}, []string{"x2"}},
+	} {
+		st := NewStanding(tc.study)
+		var steps []string
+		for _, s := range st.RerunSteps() {
+			steps = append(steps, s.Key)
+		}
+		if checks := st.LeanChecks(); !slices.Equal(steps, tc.steps) || !slices.Equal(checks, tc.checks) {
+			t.Errorf("%s: steps %v checks %v, want %v and %v", tc.name, steps, checks, tc.steps, tc.checks)
+		}
 	}
 }
