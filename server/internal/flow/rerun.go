@@ -34,6 +34,7 @@ const (
 	environmentNote          = "the saved package list could not be rebuilt"
 	mixedFilesNote           = "the scripts used different attached files; they cannot be replayed together"
 	rerunFailedNote          = "the rerun failed before reporting a result"
+	leanUncheckedNote        = "Lean could not recheck this file"
 	missingBoundReplayOutput = "the replayed script did not produce the cited JSON output"
 )
 
@@ -180,21 +181,29 @@ type leanRecheck struct {
 	rejected, unchecked []review.Item
 }
 
-// recheckedLean reads what rerun says of checks, by run key. Only the two
-// exact verdicts count; a timeout or any other end is no verdict.
+// leanVerdict is what steps say of the Lean check key: records.LeanAccepted or
+// records.LeanRejected. Only the two exact verdicts count; a timeout or any
+// other end is none, "".
+func leanVerdict(steps []rerunStep, key string) string {
+	for exit, verdict := range []string{records.LeanAccepted, records.LeanRejected} {
+		if slices.ContainsFunc(steps, func(r rerunStep) bool {
+			return r.Of == key && r.ExitStatus == exit && r.OutputSHA256 == hashText(verdict+"\n")
+		}) {
+			return verdict
+		}
+	}
+	return ""
+}
+
+// recheckedLean reads what rerun says of checks, by run key.
 func recheckedLean(checks []string, rerun db.Record) leanRecheck {
 	var out leanRecheck
 	ran := records.Body[rerunBody](rerun).Steps
 	for _, key := range checks {
-		ended := func(exit int, verdict string) bool {
-			return slices.ContainsFunc(ran, func(r rerunStep) bool {
-				return r.Of == key && r.ExitStatus == exit && r.OutputSHA256 == hashText(verdict+"\n")
-			})
-		}
 		it := review.Item{Key: key, Kind: review.KindObservation, Identity: "run:" + key, Checks: []review.Check{}}
-		switch {
-		case ended(0, records.LeanAccepted):
-		case ended(1, records.LeanRejected):
+		switch leanVerdict(ran, key) {
+		case records.LeanAccepted:
+		case records.LeanRejected:
 			it.Label, it.Status = "Lean check run:"+key+" was rejected when rechecked", review.Invalid
 			out.rejected = append(out.rejected, it)
 		default:
@@ -203,6 +212,33 @@ func recheckedLean(checks []string, rerun db.Record) leanRecheck {
 		}
 	}
 	return out
+}
+
+// settleLeanValues has the values that rest only on Lean checks follow those
+// checks: what stopped the scripts, or the whole rerun, says nothing of them.
+// One whose check was rejected keeps its note.
+func (body *rerunBody) settleLeanValues(st service.Standing) {
+	checks := st.LeanChecks()
+	for _, r := range st.Values {
+		v := valueOf(r)
+		if len(v.Cites) == 0 || hasBinding(v) || slices.ContainsFunc(v.Cites, func(c string) bool { return !slices.Contains(checks, strings.TrimPrefix(c, "run:")) }) {
+			continue
+		}
+		said := func(verdict string) bool {
+			return slices.ContainsFunc(v.Cites, func(c string) bool { return leanVerdict(body.Steps, strings.TrimPrefix(c, "run:")) == verdict })
+		}
+		switch {
+		case said(records.LeanRejected):
+		case said(""):
+			if body.Unavailable == nil {
+				body.Unavailable = map[string]bool{}
+			}
+			body.Reproduced[v.Name], body.Unavailable[v.Name], body.Notes[v.Name] = false, true, leanUncheckedNote
+		case wordsIn([]string{records.LeanAccepted}, v.Value):
+			body.Reproduced[v.Name] = true
+			delete(body.Notes, v.Name)
+		}
+	}
 }
 
 func (l leanRecheck) failed() bool { return len(l.rejected)+len(l.unchecked) > 0 }
@@ -768,6 +804,11 @@ func wordIndex(source, text string) int {
 // writeRerun stores the server's `rerun` record for a Validation round,
 // naming the rerun run that made it, if any.
 func writeRerun(ctx context.Context, tx *store.Tx, card uuid.UUID, column string, round int32, run *uuid.UUID, body rerunBody) error {
+	st, err := standingReplay(ctx, tx, card)
+	if err != nil {
+		return err
+	}
+	body.settleLeanValues(st)
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err

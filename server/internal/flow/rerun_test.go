@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/handin"
+	"lykeion/server/internal/records"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/statcheck"
@@ -783,5 +784,60 @@ func TestALeanCheckWithOtherAttachmentsLeavesScriptReplaysAlone(t *testing.T) {
 	}
 	if len(ids) != 1 || ids[0] != file {
 		t.Fatalf("replay snapshot %v, want the script's %v", ids, file)
+	}
+}
+
+// A value resting on a Lean check stands or falls with that check, whatever
+// became of the scripts, which are replayed after it.
+func TestAValueRestingOnALeanCheckFollowsItsRecheck(t *testing.T) {
+	const accepted, rejected = "Lean check: accepted\n", "Lean check: rejected\n"
+	l := leanLab(t)
+	for _, tc := range []struct {
+		name, value string
+		steps       func(key string) []rerunStep
+		reproduced  bool
+		status      string
+	}{
+		{"accepted, scripts not rebuilt", "accepted", func(k string) []rerunStep { return []rerunStep{leanStep(k, 0, accepted)} }, true, review.Supported},
+		{"accepted, reported otherwise", "rejected", func(k string) []rerunStep { return []rerunStep{leanStep(k, 0, accepted)} }, false, review.Invalid},
+		{"no step", "accepted", func(string) []rerunStep { return []rerunStep{} }, false, review.Inconclusive},
+		{"timed out", "accepted", func(k string) []rerunStep { return []rerunStep{leanStep(k, -1, "")} }, false, review.Inconclusive},
+		{"rejected", "accepted", func(k string) []rerunStep { return []rerunStep{leanStep(k, 1, rejected)} }, false, review.Invalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, key := leanStudy(t, l, true)
+			l.put(t, c.ID, "experimentation", 1, "value", "leader", map[string]any{"name": "proof", "value": tc.value, "file": "outputs/Proof.lean", "cites": []string{"run:" + key}, "script_run": true})
+			environment := "environment"
+			var saved db.Record
+			var values []db.Record
+			l.in(t, func(tx *store.Tx) error {
+				st, err := standingReplay(t.Context(), tx, c.ID)
+				if err != nil {
+					return err
+				}
+				values = st.Values
+				ok, notes := noneReproduced(values, environmentNote)
+				if err := writeRerun(t.Context(), tx, c.ID, "validation", c.Round, nil, rerunBody{Steps: tc.steps(key), Reproduced: ok, Notes: notes, Failure: &environment}); err != nil {
+					return err
+				}
+				rec, err := roundReplay(t.Context(), tx, c)
+				saved = *rec
+				return err
+			})
+			body := records.Body[rerunBody](saved)
+			if body.Reproduced["proof"] != tc.reproduced || tc.reproduced && body.Notes["proof"] != "" ||
+				body.Unavailable["proof"] != (tc.status == review.Inconclusive) || body.Unavailable["proof"] && body.Notes["proof"] != "Lean could not recheck this file" {
+				t.Errorf("proof: %+v", body)
+			}
+			if body.Reproduced["auc"] || body.Unavailable["auc"] || body.Notes["auc"] != environmentNote {
+				t.Errorf("the script's value changed: %+v", body)
+			}
+			observed := "proof"
+			h := review.HypothesisBody{Text: "It holds.", Prediction: review.Prediction{Shape: "outcomes", Outcomes: []string{"accepted", "rejected"}, Chosen: "accepted"}}
+			got := review.Statuses([]review.HypothesisBody{h}, []review.Assessment{{Hypothesis: h.Text, Measurement: "proof", Observed: &observed}}, measured(values, saved), nil)
+			if got[0].Status != tc.status {
+				t.Errorf("status %+v, want %s", got[0], tc.status)
+			}
+		})
 	}
 }
