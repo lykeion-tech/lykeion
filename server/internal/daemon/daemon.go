@@ -314,6 +314,7 @@ func Run(ctx context.Context, cfg Config) error {
 	background(func() { d.probeModels(ctx); d.every(ctx, time.Hour, d.probeModels) })
 	background(func() { d.every(ctx, cfg.Flush, func(ctx context.Context) { d.fatal(d.flush(ctx)) }) })
 	background(func() { d.every(ctx, time.Hour, func(ctx context.Context) { d.fatal(d.gc(ctx)) }) })
+	background(func() { d.sweepLean(ctx); d.every(ctx, time.Hour, d.sweepLean) })
 	background(func() { d.hints(ctx) })
 	background(func() { d.every(ctx, min(time.Second, chatIdle/2), d.reapChats) })
 	background(func() { d.every(ctx, 5*time.Second, d.sampleKernels) })

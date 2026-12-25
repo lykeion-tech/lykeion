@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -91,11 +92,23 @@ func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (stri
 		}
 	}
 	defer l.Unlock()
+	if err := b.EnsureLeanRoot(); err != nil {
+		return "", err
+	}
 	if ready, err := b.leanReady(slug, dir); ready || err != nil {
 		return dir, err
 	}
-	if err := b.EnsureLeanRoot(); err != nil {
+	// Other daemons on this machine share the folder.
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
+	}
+	release, err := projectFileLease(ctx, b.Dir, dir)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	if ready, err := b.leanReady(slug, dir); ready || err != nil {
+		return dir, err
 	}
 	_, rev, _ := strings.Cut(slug, "@")
 	err = b.provision(ctx, "lean-"+slug, dir, filepath.Join(dir, "ready"), baseSizes["lean"], func(ctx context.Context) error {
@@ -108,6 +121,58 @@ func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (stri
 		return "", err
 	}
 	return dir, nil
+}
+
+// abandonedInstall is how old an unfinished install's image must be to be
+// removed. Versions that take no lease end an install after setupLimit; the
+// rest allows for a machine that slept meanwhile.
+const abandonedInstall = 24 * time.Hour
+
+// SweepLean removes the images of Lean installs that a crash cut short, never
+// one that a daemon on this machine may still be installing.
+func (b *Bases) SweepLean(ctx context.Context) {
+	if b.vol == nil {
+		return
+	}
+	entries, _ := os.ReadDir(b.images()) // no folder yet means no installs
+	for _, e := range entries {
+		slug, building := strings.CutSuffix(e.Name(), ".building"+b.vol.ext())
+		slug, lean := strings.CutPrefix(slug, "lean-")
+		info, err := e.Info()
+		if !building || !lean || !strings.HasPrefix(strings.TrimPrefix(slug, leanReleased), "leanprover-lean4-") ||
+			err != nil || info.Mode()&os.ModeSymlink != 0 || time.Since(info.ModTime()) < abandonedInstall {
+			continue
+		}
+		if err := b.removeAbandoned(ctx, slug, filepath.Join(b.images(), e.Name())); err != nil {
+			slog.Warn("an unfinished Lean install was left", "image", e.Name(), "err", err)
+		}
+	}
+}
+
+func (b *Bases) removeAbandoned(ctx context.Context, slug, image string) error {
+	l := b.lock("lean:" + slug)
+	if !l.TryLock() {
+		return nil
+	}
+	defer l.Unlock()
+	dir := filepath.Join(b.Dir, "lean", slug)
+	try, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	release, err := projectFileLease(try, b.Dir, dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	// Where a sealed image exists it is the one mounted, and may be in use.
+	if _, err := os.Lstat(b.sealedImage("lean-" + slug)); errors.Is(err, os.ErrNotExist) && b.vol.mounted(dir) {
+		// Not forced: this fails while anything still uses the volume.
+		if err := b.vol.detach(ctx, dir); err != nil {
+			return err
+		}
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.RemoveAll(image)
 }
 
 // leanReady reports a ready pair, mounting its sealed volume when needed.

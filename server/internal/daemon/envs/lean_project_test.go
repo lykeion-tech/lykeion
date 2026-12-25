@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const checkLean = "leanprover/lean4:v4.35.0"
@@ -244,5 +245,124 @@ func TestAnOlderLeanPairThatCouldNeverCheckIsReused(t *testing.T) {
 		if dir, err := b.EnsureLean(t.Context(), testLean, revision); err != nil || dir != older || len(f.calls) != 0 {
 			t.Fatal(dir, err, f.calls)
 		}
+	}
+}
+
+func TestSweepRemovesOnlyAbandonedLeanInstalls(t *testing.T) {
+	b, _ := fakeLeanBases(t)
+	ctx := t.Context()
+	v := b.vol.(*fakeVolume)
+	image := func(name string, age time.Duration) string {
+		t.Helper()
+		path := filepath.Join(b.images(), name)
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	pair := func(tag string) string {
+		t.Helper()
+		dir := filepath.Join(b.Dir, "lean", "released-leanprover-lean4-"+tag+"@"+tag)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	const day = 25 * time.Hour
+	building := func(tag string) string { return "lean-" + filepath.Base(pair(tag)) + ".building.img" }
+
+	gone := []string{image(building("v4.35.0"), day), image(strings.Replace(building("v4.35.0"), "released-", "", 1), day)}
+	pair("v4.35.0")
+	if err := os.MkdirAll(filepath.Join(b.Dir, "lean", "leanprover-lean4-v4.35.0@v4.35.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Still mounted, as a crash without a restart leaves it.
+	mounted := image(building("v4.36.0"), day)
+	if err := v.attach(ctx, mounted, pair("v4.36.0"), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(mounted, 0o755); err != nil { // the fake moved it
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-day)
+	os.Chtimes(mounted, old, old)
+
+	kept := []string{image(building("v4.37.0"), time.Minute), image("python.building.img", day), image("lean-notes.building.img", day),
+		image("lean-released-leanprover-lean4-v4.37.0@v4.37.0.img", day)}
+	// Another daemon is installing it.
+	leased := image(building("v4.38.0"), day)
+	release, err := projectFileLease(ctx, b.Dir, pair("v4.38.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	link := filepath.Join(b.images(), building("v4.39.0"))
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	kept = append(kept, leased, link, outside)
+
+	b.SweepLean(ctx)
+	for _, path := range append(gone, mounted) {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("%s left: %v", filepath.Base(path), err)
+		}
+	}
+	if v.mounted(pair("v4.36.0")) {
+		t.Error("an abandoned install stays mounted")
+	}
+	for _, path := range kept {
+		if _, err := os.Lstat(path); err != nil {
+			t.Errorf("removed: %v", err)
+		}
+	}
+	release()
+	b.SweepLean(ctx)
+	if _, err := os.Lstat(leased); !os.IsNotExist(err) {
+		t.Error("the finished install's image is left", err)
+	}
+}
+
+func TestSweepLeavesAnInstallsBusyVolume(t *testing.T) {
+	b, _ := fakeLeanBases(t)
+	v := b.vol.(*fakeVolume)
+	v.busy = true
+	if _, err := b.buildLeanForTest(t.Context(), checkLean, ""); err == nil {
+		t.Fatal("published a volume in use")
+	}
+	image := filepath.Join(b.images(), "lean-released-leanprover-lean4-v4.35.0@v4.35.0.building.img")
+	if err := os.Mkdir(image, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	os.Chtimes(image, old, old)
+	b.SweepLean(t.Context())
+	if _, err := os.Lstat(image); err != nil {
+		t.Fatal("removed the image of a volume in use:", err)
+	}
+}
+
+func TestTwoDaemonsInstallALeanPairOnce(t *testing.T) {
+	b, f := fakeLeanBases(t)
+	dir := filepath.Join(b.Dir, "lean", "released-leanprover-lean4-v4.35.0@v4.35.0")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release, err := projectFileLease(t.Context(), b.Dir, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := b.EnsureLean(ctx, checkLean, ""); err == nil || len(f.calls) != 0 {
+		t.Fatalf("installed beside another daemon: %v %v", err, f.calls)
+	}
+	release()
+	if _, err := b.EnsureLean(t.Context(), checkLean, ""); err != nil {
+		t.Fatal(err)
 	}
 }

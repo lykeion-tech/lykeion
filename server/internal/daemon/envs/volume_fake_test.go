@@ -57,6 +57,7 @@ func (v *fakeVolume) detach(_ context.Context, dir string) error {
 	if !ok {
 		return errors.New("not mounted")
 	}
+	os.Remove(image) // an empty folder a test left in the attached image's place
 	if err := os.Rename(dir, image); err != nil {
 		return err
 	}

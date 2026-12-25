@@ -597,3 +597,67 @@ func TestTheJudgeReadsOnlyTheExport(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+func TestSweepRemovesOnlyAbandonedLeanChecks(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	folder := func(name string, age time.Duration) string {
+		t.Helper()
+		dir := filepath.Join(tmp, name)
+		must(t, os.MkdirAll(filepath.Join(dir, "judge"), 0o700))
+		must(t, os.WriteFile(filepath.Join(dir, "judge", leanExport), []byte("exported"), 0o600))
+		at := time.Now().Add(-age)
+		must(t, os.Chtimes(dir, at, at))
+		return dir
+	}
+	gone := folder("lyk-lean-123", time.Hour)
+	must(t, os.Chmod(filepath.Join(gone, "judge"), 0o500))
+	held := folder("lyk-lean-124", time.Hour)
+	lock, err := lockDir(held)
+	must(t, err)
+	outside := folder("outside", time.Hour)
+	link := filepath.Join(tmp, "lyk-lean-125")
+	must(t, os.Symlink(outside, link))
+	kept := []string{held, link, filepath.Join(outside, "judge", leanExport), folder("lyk-lean-126", 0), folder("lyk-lean-notes", time.Hour), folder("lyk-run-127", time.Hour)}
+	d := &daemon{}
+	d.sweepLean(t.Context())
+	if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+		t.Error("an abandoned check's folder is left", err)
+	}
+	for _, path := range kept {
+		if _, err := os.Lstat(path); err != nil {
+			t.Errorf("removed: %v", err)
+		}
+	}
+	lock.Close()
+	d.sweepLean(t.Context())
+	if _, err := os.Lstat(held); !os.IsNotExist(err) {
+		t.Error("the ended check's folder is left", err)
+	}
+}
+
+func TestARunningLeanCheckHoldsItsFolder(t *testing.T) {
+	seen := filepath.Join(t.TempDir(), "locked")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	d, pair := leanDoor(t, fakeLake(builds, declares(`[]`)), func(d *Door) {
+		wrap := d.wrap
+		d.wrap = func(ctx context.Context, p sandbox.Policy, name string, args ...string) (*exec.Cmd, error) {
+			folders, _ := filepath.Glob(filepath.Join(tmp, "lyk-lean-*"))
+			for _, dir := range folders {
+				if lock, err := lockDir(dir); err == nil {
+					lock.Close()
+					t.Errorf("%s is not held", dir)
+				} else {
+					os.WriteFile(seen, nil, 0o600)
+				}
+			}
+			return wrap(ctx, p, name, args...)
+		}
+	})
+	r, err := d.quickLeanCheck(t.Context(), pair, source)
+	must(t, err)
+	if _, err := os.Stat(seen); err != nil || !r.Accepted {
+		t.Fatal(err, r.Messages)
+	}
+}

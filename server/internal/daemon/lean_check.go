@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,6 +123,11 @@ func (d *Door) leanCheck(ctx context.Context, pair envs.LeanPair, source string,
 	if err != nil {
 		return leanResult{}, err
 	}
+	// Held until it is removed, so that no daemon's sweepLean takes it.
+	// Where folders can't be locked, sweepLean removes none.
+	if lock, err := lockDir(work); err == nil {
+		defer lock.Close()
+	}
 	// Even where the file's code left folders no one may write.
 	defer func() { agent.RemoveTree(work) }()
 	// Lean prints resolved paths, which are cut from its messages below.
@@ -142,6 +148,35 @@ func (d *Door) leanCheck(ctx context.Context, pair envs.LeanPair, source string,
 		return leanResult{}, err
 	}
 	return r, nil
+}
+
+// leanWork matches the folders leanCheck makes.
+var leanWork = regexp.MustCompile(`^lyk-lean-[0-9]+$`)
+
+// sweepLean removes what Lean checks and installs left behind when their
+// daemon crashed. Several daemons may share this machine's folders: one that
+// a running daemon holds stays.
+func (d *daemon) sweepLean(ctx context.Context) {
+	entries, _ := os.ReadDir(os.TempDir())
+	for _, e := range entries {
+		// A new folder is not locked yet.
+		info, err := e.Info()
+		if err != nil || !info.IsDir() || !leanWork.MatchString(e.Name()) || time.Since(info.ModTime()) < time.Minute {
+			continue
+		}
+		dir := filepath.Join(os.TempDir(), e.Name())
+		lock, err := lockDir(dir)
+		if err != nil {
+			continue
+		}
+		if err := agent.RemoveTree(dir); err != nil {
+			slog.Warn("a Lean check's folder was left", "folder", dir, "err", err)
+		}
+		lock.Close()
+	}
+	if d.bases != nil {
+		d.bases.SweepLean(ctx)
+	}
 }
 
 // buildLean builds source in work's build folder and lists what it states
