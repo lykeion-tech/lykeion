@@ -10,8 +10,8 @@ def say (fields : List (String × Json)) : IO Unit := IO.println (Json.mkObj fie
 
 def refuse (line : Nat) (why : String) : IO Unit := say [("line", line), ("refused", why)]
 
-def entry (kind name : String) (line : Nat) (stop : String.Pos.Raw) (doc := "") : IO Unit :=
-  say [("kind", kind), ("name", name), ("doc", doc), ("line", line), ("end", stop.byteIdx)]
+def entry (kind name : String) (line : Nat) (stop : String.Pos.Raw) (doc := "") (also : List Name := []) : IO Unit :=
+  say [("kind", kind), ("name", name), ("doc", doc), ("line", line), ("end", stop.byteIdx), ("also", toJson (also.map (·.toString)))]
 
 /-- The first word of a command, for messages. -/
 def firstWord (stx : Syntax) : String :=
@@ -97,6 +97,20 @@ def docText (stx : Syntax) : String :=
   | some s => ((s.toString.drop 3).dropEnd 2).toString
   | none => ""
 
+/-- The namespaces that an open outside every namespace would open too if they
+existed, as the file it is built with may make them. -/
+def unopened (env : Environment) (before : List OpenDecl) (decl : Syntax) : List Name := Id.run do
+  let mut opened := before.filterMap fun | .simple ns _ => some ns | _ => none
+  let mut missing : NameSet := {}
+  let ids := if decl.isOfKind ``Command.openSimple then decl[0].getArgs
+    else if decl.isOfKind ``Command.openScoped then decl[1].getArgs else #[decl[0]]
+  for id in ids do
+    let id := id.getId.replacePrefix rootNamespace .anonymous
+    let (found, others) := (id :: opened.map (· ++ id)).partition env.isNamespace
+    missing := others.foldl (·.insert ·) missing
+    if decl.isOfKind ``Command.openSimple then opened := (found ++ opened).eraseDups
+  return missing.toList
+
 /-- Carries out a namespace, section, end or open. -/
 def carryOut (ictx : InputContext) (state : Command.State) (stx : Syntax) : IO Command.State := do
   let run := (Command.withInitQuotContext none (Command.elabCommand stx)).run
@@ -144,13 +158,14 @@ partial def commands (ictx : InputContext) (pos : ModuleParserState) (state : Co
   -- namespace, open could mean something else once the file is built.
   if stx.isOfKind ``Command.open && (declared || !scope.currNamespace.isAnonymous) then
     return ← refuse line "open is allowed only before the first declaration and outside every namespace."
+  let also := if stx.isOfKind ``Command.open then unopened state.env scope.openDecls stx[1] else []
   let state ← carryOut ictx state stx
   let scope := state.scopes.head!
   if let some problem := state.messages.toList.find? (·.severity == .error) then
     return ← refuse line (← problem.data.toString)
   if scope.currNamespace.toString.utf8ByteSize > 1024 then
     return ← refuse line "The namespace's name is longer than 1,024 bytes."
-  entry kind ((stx.find? (·.isIdent)).elim "" (·.getId.toString)) line stop
+  entry kind ((stx.find? (·.isIdent)).elim "" (·.getId.toString)) line stop (also := also)
   commands ictx pos state declared (left - 1)
 
 unsafe def main (args : List String) : IO Unit := do

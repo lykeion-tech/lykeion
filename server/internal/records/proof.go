@@ -14,6 +14,9 @@ type ProofEntry struct {
 	Name   string `json:"name,omitempty"` // a declaration's full name, and none for an unnamed instance
 	Doc    string `json:"doc,omitempty"`
 	Source string `json:"source"`
+	// Also are the namespaces that an open would open too if the file it is
+	// built with had them.
+	Also []string `json:"-"`
 }
 
 // Declares reports whether the entry adds a definition or a theorem.
@@ -25,4 +28,44 @@ func (e ProofEntry) Declares() bool {
 func StatementSHA256(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
+}
+
+// Proved and Disproved are what a proof's final theorem can state: Statement or
+// ¬ Statement.
+const Proved, Disproved = "proved", "disproved"
+
+// MathlibMatch is a Mathlib theorem close to a statement.
+type MathlibMatch struct {
+	Name      string `json:"name"`
+	Statement string `json:"statement"` // Lean's own print of its type
+}
+
+// ProofStep is a commented theorem of a solution.
+type ProofStep struct {
+	Name   string   `json:"name"`
+	Doc    string   `json:"doc"`
+	Source string   `json:"source"`
+	Done   bool     `json:"done"`            // neither it nor anything it uses has a sorry
+	Used   bool     `json:"used"`            // the final theorem depends on it; set by a recheck
+	Goals  []string `json:"goals,omitempty"` // what trace_state or "unsolved goals" printed inside it
+}
+
+// ProofCheck is the body of a proof_check record: a statement and its
+// examples, or a solution, as the daemon checked them.
+type ProofCheck struct {
+	Tool            string `json:"tool"`
+	Statement       string `json:"statement"`
+	StatementSHA256 string `json:"statement_sha256"`
+	Examples        string `json:"examples,omitempty"`
+	Solution        string `json:"solution,omitempty"`
+	// Accepted is never final for a solution: only a recheck is.
+	Accepted       bool           `json:"accepted"`
+	Finished       string         `json:"finished,omitempty"` // Proved or Disproved: what the final theorem states with no sorry
+	Entries        []ProofEntry   `json:"entries,omitempty"`
+	ExampleEntries []ProofEntry   `json:"example_entries,omitempty"`
+	Close          []MathlibMatch `json:"close,omitempty"`
+	Steps          []ProofStep    `json:"steps,omitempty"`
+	Messages       string         `json:"messages,omitempty"`
+	LeanVersion    string         `json:"lean_version"`
+	MathlibCommit  string         `json:"mathlib_commit"`
 }

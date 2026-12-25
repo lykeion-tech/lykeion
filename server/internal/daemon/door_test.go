@@ -44,8 +44,15 @@ func TestMain(m *testing.M) {
 		stubBridge()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	for _, clean := range afterTests {
+		clean()
+	}
+	os.Exit(code)
 }
+
+// afterTests removes what several tests share.
+var afterTests []func()
 
 func TestCoresearchDoorExposesOnlyConnectorTools(t *testing.T) {
 	d := &Door{Coresearch: true}

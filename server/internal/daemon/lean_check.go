@@ -26,7 +26,6 @@ const (
 	leanQuickLimit   = 10 * time.Minute
 	leanRecheckLimit = 60 * time.Minute
 	leanLibrary      = ".lake/build/lib/lean"
-	leanCompiled     = leanLibrary + "/Check.olean"
 	maxLeanOlean     = 256 << 20
 	maxLeanName      = 1024
 	// maxLeanNames is well under the 1 MiB of arguments macOS allows.
@@ -114,6 +113,25 @@ func (d *Door) recheckLean(ctx context.Context, pair envs.LeanPair, source strin
 }
 
 func (d *Door) leanCheck(ctx context.Context, pair envs.LeanPair, source string, limit time.Duration, judge bool) (leanResult, error) {
+	var r leanResult
+	err := d.inLeanFolder(ctx, limit, func(ctx context.Context, work string, root *os.Root) (err error) {
+		if r, err = d.buildLean(ctx, pair, work, root, leanFile{module: "Check", source: source, report: leanReport}); err != nil || !r.Accepted {
+			return err
+		}
+		if err = d.listLean(ctx, pair, work, source, &r); err != nil || !r.Accepted || !judge {
+			return err
+		}
+		return d.judgeLean(ctx, pair, work, "Check", leanNames(r.Declarations), &r)
+	})
+	if err != nil {
+		return leanResult{}, err
+	}
+	return r, nil
+}
+
+// inLeanFolder runs check within limit, in a new folder that is removed
+// afterwards. root is work.
+func (d *Door) inLeanFolder(ctx context.Context, limit time.Duration, check func(ctx context.Context, work string, root *os.Root) error) error {
 	if d.LeanTimeout != 0 {
 		limit = d.LeanTimeout
 	}
@@ -121,7 +139,7 @@ func (d *Door) leanCheck(ctx context.Context, pair envs.LeanPair, source string,
 	defer stop()
 	work, err := os.MkdirTemp("", "lyk-lean-")
 	if err != nil {
-		return leanResult{}, err
+		return err
 	}
 	// Held until it is removed, so that no daemon's sweepLean takes it.
 	// Where folders can't be locked, sweepLean removes none.
@@ -132,25 +150,18 @@ func (d *Door) leanCheck(ctx context.Context, pair envs.LeanPair, source string,
 	defer func() { agent.RemoveTree(work) }()
 	// Lean prints resolved paths, which are cut from its messages below.
 	if work, err = filepath.EvalSymlinks(work); err != nil {
-		return leanResult{}, err
+		return err
 	}
 	// Opened before the file's code runs, which may put links in its folder's place.
 	root, err := os.OpenRoot(work)
 	if err != nil {
-		return leanResult{}, err
+		return err
 	}
 	defer root.Close()
-	r, err := d.buildLean(ctx, pair, work, root, source)
-	if err == nil && r.Accepted && judge {
-		err = d.judgeLean(ctx, pair, work, &r)
-	}
-	if err != nil {
-		return leanResult{}, err
-	}
-	return r, nil
+	return check(ctx, work, root)
 }
 
-// leanWork matches the folders leanCheck makes.
+// leanWork matches the folders inLeanFolder makes.
 var leanWork = regexp.MustCompile(`^lyk-lean-[0-9]+$`)
 
 // sweepLean removes what Lean checks and installs left behind when their
@@ -179,50 +190,81 @@ func (d *daemon) sweepLean(ctx context.Context) {
 	}
 }
 
-// buildLean builds source in work's build folder and lists what it states
-// from its report folder. root is work.
-func (d *Door) buildLean(ctx context.Context, pair envs.LeanPair, work string, root *os.Root, source string) (leanResult, error) {
-	build := filepath.Join(work, "build")
-	if err := leanProject(pair, build, "Check.lean", source); err != nil {
+// leanFile is a Lean file to build, and the program that reports on it.
+type leanFile struct {
+	module, source string
+	report         string
+	folders        string   // starts the names of its build and report folders
+	options        []string // Lean's, for the build
+	statement      bool     // whether it imports Statement, which buildStatement built
+}
+
+// buildLean builds f in its build folder and then readies its report folder,
+// which the file's code never wrote: only the compiled files pass into it.
+// A result that is not accepted says why Lean refused the file. root is work.
+func (d *Door) buildLean(ctx context.Context, pair envs.LeanPair, work string, root *os.Root, f leanFile) (leanResult, error) {
+	build, report := f.folders+"build", f.folders+"report"
+	if err := leanProject(pair, filepath.Join(work, build), f.module+".lean", f.source); err != nil {
 		return leanResult{}, err
 	}
-	var stdout capped
-	stderr, exit, err := d.leanStep(ctx, pair, build, &stdout, "lake", "env", "lean", "-o", leanCompiled, "Check.lean")
-	if err != nil {
-		return leanResult{}, fmt.Errorf("building the Lean file: %w", err)
+	if f.statement {
+		if err := copyLeanCompiled(root, statementReport, build, "Statement"); err != nil {
+			return leanResult{}, err
+		}
 	}
-	r := leanResult{Messages: strings.NewReplacer(build+"/", "", build, ".").Replace(stdout.String() + stderr)}
+	var r leanResult
+	var err error
+	if r.Messages, r.Accepted, err = d.compileLean(ctx, pair, filepath.Join(work, build), f.module, f.options...); err != nil || !r.Accepted {
+		return r, err
+	}
+	if err := leanProject(pair, filepath.Join(work, report), "Report.lean", f.report); err != nil {
+		return leanResult{}, err
+	}
+	if f.statement {
+		if err := copyLeanCompiled(root, statementReport, report, "Statement"); err != nil {
+			return leanResult{}, err
+		}
+	}
+	if err := copyLeanCompiled(root, build, report, f.module); err != nil {
+		return leanResult{}, err
+	}
+	return r, nil
+}
+
+// compileLean builds the file module in dir. messages are what Lean said and,
+// if it is not built, start with why.
+func (d *Door) compileLean(ctx context.Context, pair envs.LeanPair, dir, module string, options ...string) (messages string, built bool, err error) {
+	var stdout capped
+	args := append([]string{"env", "lean"}, options...)
+	stderr, exit, err := d.leanStep(ctx, pair, dir, &stdout, "lake", append(args, "-o", compiledLean(module), module+".lean")...)
+	if err != nil {
+		return "", false, fmt.Errorf("building the Lean file: %w", err)
+	}
+	messages = strings.NewReplacer(dir+"/", "", dir, ".").Replace(stdout.String() + stderr)
 	if exit != 0 {
 		// Lean reports on a file on stdout; Lake, elan and the sandbox fail on stderr.
-		if stdout.b.Len() == 0 || leanOutOfRoom(r.Messages) {
-			return leanResult{}, fmt.Errorf("building the Lean file: exit status %d: %s", exit, tail(strings.TrimSpace(r.Messages)))
+		if stdout.b.Len() == 0 || leanOutOfRoom(messages) {
+			return "", false, fmt.Errorf("building the Lean file: exit status %d: %s", exit, tail(strings.TrimSpace(messages)))
 		}
-		r.reject("Lean could not build this file.")
-		return r, nil
+		return "Lean could not build this file.\n" + messages, false, nil
 	}
 	if stdout.cut {
-		r.reject("The file prints more than 32 MiB, so its warnings can't all be read.")
-		return r, nil
+		return "The file prints more than 32 MiB, so its warnings can't all be read.\n" + messages, false, nil
 	}
+	return messages, true, nil
+}
 
-	// The report runs in a folder the file's code never wrote; only the
-	// compiled files pass into it.
-	report := filepath.Join(work, "report")
-	if err := leanProject(pair, report, "Report.lean", leanReport); err != nil {
-		return leanResult{}, err
-	}
-	// A file that starts with module compiles into two more.
-	for _, suffix := range []string{"", ".server", ".private"} {
-		err := copyLeanCompiled(root, leanCompiled+suffix)
-		if err != nil && (suffix == "" || !errors.Is(err, os.ErrNotExist)) {
-			return leanResult{}, fmt.Errorf("reading the compiled Lean file: %w", err)
-		}
-	}
+// compiledLean is where a project keeps the compiled file of module.
+func compiledLean(module string) string { return leanLibrary + "/" + module + ".olean" }
+
+// listLean lists in r what the file built from source states, from its report
+// folder, and rejects it for what no judge would accept.
+func (d *Door) listLean(ctx context.Context, pair envs.LeanPair, work, source string, r *leanResult) error {
 	var list capped
-	stderr, exit, err = d.leanStep(ctx, pair, report, &list, "lake", "env", "lean", "--run", "Report.lean")
+	stderr, exit, err := d.leanStep(ctx, pair, filepath.Join(work, "report"), &list, "lake", "env", "lean", "--run", "Report.lean")
 	if err == nil && exit == leanNoCore {
 		r.reject("The file doesn't import Lean's core library, so its statements can't be checked.")
-		return r, nil
+		return nil
 	}
 	if err == nil && exit != 0 {
 		err = fmt.Errorf("exit status %d: %s", exit, tail(strings.TrimSpace(stderr)))
@@ -231,25 +273,25 @@ func (d *Door) buildLean(ctx context.Context, pair envs.LeanPair, work string, r
 		r.Declarations, err = leanDeclarations(list.String(), source)
 	}
 	if err != nil {
-		return leanResult{}, fmt.Errorf("the report on the Lean file: %w", err)
+		return fmt.Errorf("the report on the Lean file: %w", err)
 	}
 	if list.cut || len(r.Declarations) > maxLeanDeclarations {
 		r.Declarations = nil
 		r.reject("The file states more than 1,000 things. Split it into smaller files.")
-		return r, nil
+		return nil
 	}
 	if slices.ContainsFunc(r.Declarations, func(l records.LeanDeclaration) bool {
 		return slices.ContainsFunc(append([]string{l.Name, l.FullName}, l.Axioms...), func(n string) bool { return len(n) > maxLeanName })
 	}) {
 		r.Declarations = nil
 		r.reject("The file uses a name longer than 1,024 bytes.")
-		return r, nil
+		return nil
 	}
 	if i := slices.IndexFunc(r.Declarations, func(l records.LeanDeclaration) bool { return !l.Exportable }); i >= 0 {
 		name := r.Declarations[i].Name
 		r.Declarations = nil
 		r.reject("The file uses a name that can't be checked: " + name)
-		return r, nil
+		return nil
 	}
 	// The sources are added up first: each may be the whole file.
 	size, names := 0, 0
@@ -260,12 +302,12 @@ func (d *Door) buildLean(ctx context.Context, pair envs.LeanPair, work string, r
 	if names > maxLeanNames {
 		r.Declarations = nil
 		r.reject("The file's names take more than 256 KiB. Split it into smaller files.")
-		return r, nil
+		return nil
 	}
 	if size > records.MaxLeanDeclarationsSize || records.LeanDeclarationsSize(r.Declarations) > records.MaxLeanDeclarationsSize {
 		r.Declarations = nil
 		r.reject("The file states more than 1 MiB of text. Split it into smaller files.")
-		return r, nil
+		return nil
 	}
 	var why []string
 	if len(r.Declarations) == 0 {
@@ -289,29 +331,54 @@ func (d *Door) buildLean(ctx context.Context, pair envs.LeanPair, work string, r
 	if r.Accepted = len(why) == 0; !r.Accepted {
 		r.reject(why...)
 	}
-	return r, nil
+	return nil
 }
 
-// judgeLean has Lean's own judge check r's declarations from an export, in a
-// folder that holds nothing else, and rejects r if the judge does.
-func (d *Door) judgeLean(ctx context.Context, pair envs.LeanPair, work string, r *leanResult) error {
+func leanNames(decls []records.LeanDeclaration) (names []string) {
+	for _, decl := range decls {
+		names = append(names, decl.FullName)
+	}
+	return names
+}
+
+// judgeLean has Lean's own judge check names, of the module in the report
+// folder, from an export, in a folder that holds nothing else, and rejects r
+// if the judge does.
+func (d *Door) judgeLean(ctx context.Context, pair envs.LeanPair, work, module string, names []string, r *leanResult) error {
 	judge := filepath.Join(work, "judge")
 	if err := os.Mkdir(judge, 0o700); err != nil {
 		return err
 	}
-	export, err := os.OpenFile(filepath.Join(judge, leanExport), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err := d.exportLean(ctx, pair, filepath.Join(work, "report"), module, names, filepath.Join(judge, leanExport)); err != nil {
+		return err
+	}
+	said, accepted, err := d.runJudge(ctx, pair, judge, nil, "check", "--from-export", leanExport)
+	if err != nil || accepted {
+		return err
+	}
+	r.Messages = said + r.Messages
+	r.reject("Lean's own judge rejected this file.")
+	return nil
+}
+
+// errLeanMissing is an export of a name that the module doesn't have.
+var errLeanMissing = errors.New("a name is missing")
+
+// exportLean writes names of the module compiled in dir, and all they rest
+// on, to the new file path.
+func (d *Door) exportLean(ctx context.Context, pair envs.LeanPair, dir, module string, names []string, path string) error {
+	export, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	args := []string{"env", "leanexport", "Check", "--"}
-	for _, decl := range r.Declarations {
-		args = append(args, decl.FullName)
-	}
+	args := append([]string{"env", "leanexport", module, "--"}, names...)
 	limited := &capWriter{w: export, left: maxLeanExport}
-	stderr, exit, err := d.leanStep(ctx, pair, filepath.Join(work, "report"), limited, "lake", append(args, leanTargets...)...)
+	stderr, exit, err := d.leanStep(ctx, pair, dir, limited, "lake", append(args, leanTargets...)...)
 	err = errors.Join(err, export.Close())
 	// The exporter exits 0 when it can't find a name; it only says so.
-	if err == nil && (exit != 0 || stderr != "") {
+	if err == nil && exit == 0 && strings.Contains(stderr, "not found in environment") {
+		err = fmt.Errorf("%w: %s", errLeanMissing, tail(strings.TrimSpace(stderr)))
+	} else if err == nil && (exit != 0 || stderr != "") {
 		err = fmt.Errorf("exit status %d: %s", exit, tail(strings.TrimSpace(stderr)))
 	}
 	// A refused write may stop the exporter first, whose error doesn't say why.
@@ -321,26 +388,33 @@ func (d *Door) judgeLean(ctx context.Context, pair envs.LeanPair, work string, r
 	if err != nil {
 		return fmt.Errorf("exporting the Lean file: %w", err)
 	}
+	return nil
+}
 
+// runJudge runs one of Lake's judges on the exports in dir. said is what it
+// says of a rejection. settled, if any, matches a rejection from before a
+// kernel ran, which no broken kernel can have caused.
+func (d *Door) runJudge(ctx context.Context, pair envs.LeanPair, dir string, settled *regexp.Regexp, args ...string) (said string, accepted bool, err error) {
 	var stdout capped
-	stderr, exit, err = d.leanStep(ctx, pair, judge, &stdout, "lake", "check", "--from-export", leanExport, "--paranoid", "--inadvisably-no-sandbox")
+	stderr, exit, err := d.leanStep(ctx, pair, dir, &stdout, "lake", append(args, "--paranoid", "--inadvisably-no-sandbox")...)
 	if err != nil {
-		return fmt.Errorf("Lean's judge: %w", err)
+		return "", false, fmt.Errorf("Lean's judge: %w", err)
 	}
 	if exit == 0 {
-		return nil
+		return "", true, nil
 	}
-	said := strings.NewReplacer(leanUnsandboxed, "", judge+"/", "", judge, ".").Replace(stdout.String() + stderr)
+	said = strings.NewReplacer(leanUnsandboxed, "", dir+"/", "", dir, ".").Replace(stdout.String() + stderr)
+	if exit == 1 && settled != nil && settled.MatchString(said) {
+		return said, false, nil
+	}
 	if leanLiteral.MatchString(said) {
-		return fmt.Errorf("Lean's judge: %w: %s", errLeanLiteral, tail(strings.TrimSpace(said)))
+		return "", false, fmt.Errorf("Lean's judge: %w: %s", errLeanLiteral, tail(strings.TrimSpace(said)))
 	}
 	// The judge names each kernel on stdout before it runs it.
 	if exit != 1 || stdout.b.Len() == 0 || strings.Contains(said, outputCut) || leanJudgeBroke.MatchString(said) || leanOutOfRoom(said) {
-		return fmt.Errorf("Lean's judge: exit status %d: %s", exit, tail(strings.TrimSpace(said)))
+		return "", false, fmt.Errorf("Lean's judge: exit status %d: %s", exit, tail(strings.TrimSpace(said)))
 	}
-	r.Messages = said + r.Messages
-	r.reject("Lean's own judge rejected this file.")
-	return nil
+	return said, false, nil
 }
 
 // leanStep runs one of the pair's programs in the sandbox, offline, in dir,
@@ -411,15 +485,27 @@ func leanProject(pair envs.LeanPair, dir, name, content string) error {
 	return nil
 }
 
-// copyLeanCompiled copies the compiled file name from the build folder to
-// the report's, both in root. The file's code may have left anything in its
-// place: only a regular file is copied, and no link leads out of root.
-func copyLeanCompiled(root *os.Root, name string) error {
-	from := "build/" + name
+// copyLeanCompiled copies module's compiled files between two project folders
+// in root. A file that starts with module compiles into two more.
+func copyLeanCompiled(root *os.Root, from, to, module string) error {
+	for _, suffix := range []string{"", ".server", ".private"} {
+		name := compiledLean(module) + suffix
+		err := copyLeanFile(root, from+"/"+name, to+"/"+name)
+		if err != nil && (suffix == "" || !errors.Is(err, os.ErrNotExist)) {
+			return fmt.Errorf("reading the compiled Lean file: %w", err)
+		}
+	}
+	return nil
+}
+
+// copyLeanFile copies a file within root. A file's code may have left anything
+// in its place: only a regular file is copied, and no link leads out of root.
+func copyLeanFile(root *os.Root, from, to string) error {
+	name := filepath.Base(from)
 	if fi, err := root.Lstat(from); err != nil {
 		return err
 	} else if !fi.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file", filepath.Base(name))
+		return fmt.Errorf("%s is not a regular file", name)
 	}
 	in, err := root.OpenFile(from, os.O_RDONLY|scriptOpen, 0)
 	if err != nil {
@@ -429,9 +515,9 @@ func copyLeanCompiled(root *os.Root, name string) error {
 	if fi, err := in.Stat(); err != nil {
 		return err
 	} else if !fi.Mode().IsRegular() || fi.Size() > maxLeanOlean {
-		return fmt.Errorf("%s is not a regular file of at most 256 MiB", filepath.Base(name))
+		return fmt.Errorf("%s is not a regular file of at most 256 MiB", name)
 	}
-	out, err := root.OpenFile("report/"+name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := root.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

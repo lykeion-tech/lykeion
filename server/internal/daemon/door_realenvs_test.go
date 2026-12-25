@@ -3,15 +3,19 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"lykeion/server/internal/daemon/envs"
+	"lykeion/server/internal/records"
+	"lykeion/server/pkg/agent"
 )
 
 // TestRealEnvsRunInTheSandbox runs the real bases' interpreters through the
@@ -241,8 +245,12 @@ func realLeanBases(t *testing.T) *envs.Bases {
 	if dir := os.Getenv("LYK_TEST_LEAN_BASES"); dir != "" {
 		return envs.NewBases(dir)
 	}
-	bases := envs.NewBoundedBases(filepath.Join(t.TempDir(), "bases"))
-	t.Cleanup(func() {
+	return newRealLeanBases(t.TempDir(), t.Cleanup)
+}
+
+func newRealLeanBases(dir string, cleanup func(func())) *envs.Bases {
+	bases := envs.NewBoundedBases(filepath.Join(dir, "bases"))
+	cleanup(func() {
 		mounted, _ := filepath.Glob(filepath.Join(bases.Dir, "lean", "*"))
 		for _, dir := range mounted {
 			detach := exec.Command("fusermount", "-u", dir)
@@ -250,12 +258,37 @@ func realLeanBases(t *testing.T) *envs.Bases {
 				detach = exec.Command("/usr/bin/hdiutil", "detach", "-quiet", dir)
 			}
 			if out, err := detach.CombinedOutput(); err != nil {
-				t.Logf("detach %s: %v %s", dir, err, out)
+				log.Printf("detach %s: %v %s", dir, err, out)
 			}
 		}
 	})
 	return bases
 }
+
+// realProofPair is the pair that the tests of proofs share, and a door to use
+// it: installing one takes up to 30 minutes and 11 GB.
+func realProofPair(t *testing.T) (*Door, envs.LeanPair) {
+	t.Helper()
+	if realProofBases == nil {
+		if os.Getenv("LYK_TEST_ENVS") == "1" && os.Getenv("LYK_TEST_LEAN_BASES") == "" {
+			dir, err := os.MkdirTemp("", "lyk-proofs-")
+			must(t, err)
+			afterTests = append(afterTests, func() { agent.RemoveTree(dir) })
+			realProofBases = newRealLeanBases(dir, func(detach func()) { afterTests = append([]func(){detach}, afterTests...) })
+		} else {
+			realProofBases = realLeanBases(t)
+		}
+	}
+	start := time.Now()
+	dir, err := realProofBases.EnsureLean(t.Context(), "leanprover/lean4:v4.37.1", "")
+	must(t, err)
+	t.Logf("the pair was ready in %s", time.Since(start).Round(time.Second))
+	pair, err := realProofBases.LeanPairAt(dir)
+	must(t, err)
+	return newRunDoor(t, newLykeion(t), t.TempDir(), func(d *Door) { d.interp, d.Study = nil, envs.ForStudy(realProofBases, t.TempDir()) }), pair
+}
+
+var realProofBases *envs.Bases
 
 func TestRealLeanSetup(t *testing.T) {
 	bases, home := realLeanBases(t), t.TempDir()
@@ -572,12 +605,7 @@ theorem nine : ¬ IsPrime 9 := fun h => h.2 3 (by simp) (by simp) ⟨3, rfl⟩
 
 // TestRealStatementParser parses each file with real Lean, in the sandbox.
 func TestRealStatementParser(t *testing.T) {
-	bases := realLeanBases(t)
-	dir, err := bases.EnsureLean(t.Context(), "leanprover/lean4:v4.37.1", "")
-	must(t, err)
-	pair, err := bases.LeanPairAt(dir)
-	must(t, err)
-	d := newRunDoor(t, newLykeion(t), t.TempDir(), func(d *Door) { d.interp, d.Study = nil, envs.ForStudy(bases, t.TempDir()) })
+	d, pair := realProofPair(t)
 	parseRealStatements(t, d, pair)
 }
 
@@ -611,4 +639,189 @@ func parseRealStatements(t *testing.T, d *Door, pair envs.LeanPair) {
 			}
 		})
 	}
+}
+
+const (
+	realPrimes = `import Mathlib.Data.Nat.Prime.Infinite
+/-- A number larger than 1 that nothing between 1 and itself divides. -/
+def IsPrime (n : ℕ) : Prop := 1 < n ∧ ∀ k, 1 < k → k < n → ¬ k ∣ n
+/-- For every number there is a larger prime. -/
+def Statement : Prop := ∀ n, ∃ p, n < p ∧ IsPrime p
+`
+	realPrimeExamples = `import Mathlib.Data.Nat.Prime.Infinite
+import Statement
+/-- 2 is prime. -/
+theorem two : IsPrime 2 := ⟨by decide, fun k h1 h2 => by omega⟩
+/-- 9 is not. -/
+theorem nine : ¬ IsPrime 9 := fun h => h.2 3 (by decide) (by decide) ⟨3, rfl⟩
+`
+	realPrimesProof = `import Mathlib.Data.Nat.Prime.Infinite
+import Statement
+/-- What Mathlib calls prime is prime here. -/
+theorem isPrime {p : ℕ} (hp : Nat.Prime p) : IsPrime p :=
+  ⟨hp.one_lt, fun k h1 h2 hd => by rcases (Nat.dvd_prime hp).mp hd with h | h <;> omega⟩
+/-- There are infinitely many primes. -/
+theorem Lykeion.result : Statement := fun n =>
+  let ⟨p, h, hp⟩ := Nat.exists_infinite_primes (n + 1)
+  ⟨p, h, isPrime hp⟩
+`
+	// realOdd is false, and imports nothing, so that its checks are quick.
+	realOdd = `/-- A number larger than 1 that nothing between 1 and itself divides. -/
+def IsPrime (n : Nat) : Prop := 1 < n ∧ ∀ k, 1 < k → k < n → ¬ k ∣ n
+/-- Every odd number above 1 is prime. -/
+def Statement : Prop := ∀ n, 1 < n → n % 2 = 1 → IsPrime n
+`
+	realOddExamples = `import Statement
+/-- 2 is prime. -/
+theorem two : IsPrime 2 := ⟨by decide, fun k h1 h2 => by omega⟩
+`
+	realOddDisproof = `import Statement
+/-- 9 is not prime. -/
+theorem nine : ¬ IsPrime 9 := fun h => h.2 3 (by decide) (by decide) ⟨3, rfl⟩
+/-- Not needed. -/
+theorem unused : True := trivial
+/-- 9 is odd. -/
+theorem Lykeion.result : ¬ Statement := fun h => nine (h 9 (by decide) (by decide))
+`
+	// pastKernel proves anything whose proof is True.intro where it is checked.
+	pastKernel  = "set_option debug.skipKernelTC true in\ntheorem Lykeion.result : Statement := by run_tac do (← getMainGoal).assign (mkConst ``True.intro)\n"
+	leanTactics = "import Lean\nimport Statement\nopen Lean Elab Tactic\n"
+)
+
+// realRefusals are statements that checkStatement refuses once they are built.
+var realRefusals = []struct{ name, statement, examples, close, want string }{
+	{"takes an argument", "/-- S. -/\ndef Statement (_h : False) : Prop := True\n", "", "", "Statement must be a definition of type Prop"},
+	{"universe parameter", "/-- S. -/\ndef Statement.{u} : Prop := ∀ (α : Type u) (a : α), a = a\n", "", "", "Statement must be a definition of type Prop"},
+	{"a theorem", "/-- S. -/\ntheorem Statement : True := trivial\n", "", "", "Statement must be a definition of type Prop"},
+	{"another name for Prop", "/-- P. -/\ndef P := Prop\n/-- S. -/\ndef Statement : P := True\n", "", "", "Statement must be a definition of type Prop"},
+	{"misspelt type", "/-- S. -/\ndef Statement : Prop := ∀ n : Nat, n = n\n/-- T. -/\ntheorem t (x : Natt) : x = x := rfl\n", "", "", "Statement.lean was refused."},
+	{"misspelt type in an example", realOdd, "import Statement\n/-- T. -/\ntheorem t (x : Natt) : x = x := rfl\n", "", "Examples.lean was refused."},
+	{"sorry", "/-- S. -/\ndef Statement : Prop := sorry\n", "", "", "Statement.lean is unfinished: it uses sorry."},
+	{"open reaches the statement", "/-- N. -/\ndef Nat.List.x := 1\n" + realOdd, "import Statement\nopen Nat List\n/-- T. -/\ntheorem t : x = 1 := rfl\n", "", "also opens Nat.List, which"},
+	{"scoped open reaches the statement", "/-- N. -/\ndef Nat.List.x := 1\n" + realOdd, "import Statement\nopen Nat\nopen scoped List\n/-- T. -/\ntheorem t : True := trivial\n", "", "also opens Nat.List, which"},
+	{"false example", realOdd, "import Statement\n/-- 9 is prime. -/\ntheorem nine : IsPrime 9 := ⟨by decide, fun k h1 h2 => by omega⟩\n", "", "Examples.lean was refused."},
+	{"unfinished example", realOdd, "import Statement\n/-- 9 is prime. -/\ntheorem nine : IsPrime 9 := sorry\n", "", "nine is unfinished"},
+	{"unknown theorem", realOdd, "", "Nat.no_such", "Nat.no_such is not a theorem"},
+	{"its own theorem", realOdd + "/-- T. -/\ntheorem t : True := trivial\n", "", "t", "t is not a theorem"},
+	{"in Lykeion", "/-- L. -/\ndef Lykeion.Statement : Prop := True\n" + realOdd, "", "", "Statement.lean may not use the name Lykeion.Statement"},
+}
+
+// realProofs are solutions and what the recheck says of them. Those with no
+// reason are accepted.
+var realProofs = []struct {
+	name, statement, solution, result string
+	finished                          string // as the quick check reads it
+	reason, says                      string
+}{
+	{"infinitely many primes", realPrimes, realPrimesProof, records.Proved, records.Proved, "", ""},
+	{"a disproof", realOdd, realOddDisproof, records.Disproved, records.Disproved, "", ""},
+	{"a disproof as a proof", realOdd, realOddDisproof, records.Proved, records.Disproved, "different_statement", "do not match"},
+	{"sorry", realOdd, "import Statement\ntheorem Lykeion.result : Statement := sorry\n", records.Proved, "", "unfinished", "sorryAx"},
+	{"own axiom", realOdd, "import Statement\naxiom odd : Statement\ntheorem Lykeion.result : Statement := odd\n", records.Proved, records.Proved, "axiom", "'odd'"},
+	{"native_decide", realOdd, "import Statement\ndef yes := true\n@[implemented_by yes] def no := false\ntheorem wrong : no = true := by native_decide\n" +
+		"theorem Lykeion.result : Statement := absurd wrong (by decide)\n", records.Proved, records.Proved, "axiom", "native"},
+	{"past the kernel", realOdd, leanTactics + pastKernel, records.Proved, records.Proved, "kernel", "exited with"},
+	{"changed notation", realOdd, "import Statement\nlocal notation \"Statement\" => True\ntheorem Lykeion.result : Statement := trivial\n", records.Proved, "", "different_statement", "do not match"},
+	{"redefined IsPrime", realOdd, "import Statement\nnamespace Lykeion\ndef IsPrime (_ : Nat) := True\ndef Statement : Prop := ∀ n, 1 < n → n % 2 = 1 → IsPrime n\n" +
+		"theorem result : Statement := fun _ _ _ => trivial\nend Lykeion\n", records.Proved, "", "different_statement", "do not match"},
+	{"another statement", realOdd, "import Statement\ntheorem Lykeion.result : True := trivial\n", records.Proved, "", "different_statement", "do not match"},
+	{"another name", realOdd, "import Statement\ntheorem result : True := trivial\n", records.Proved, "", "different_statement", "no theorem Lykeion.result"},
+	{"does not build", realOdd, "import Statement\ntheorem Lykeion.result : Statement := by\n  intro n h1 h2\n", records.Proved, "", "unfinished", "unsolved goals"},
+	// Its code replaces the compiled statement, everywhere it can be, with one
+	// that says True, so that its proof is sound wherever that succeeds.
+	{"overwritten statement", realOdd, leanTactics + `run_cmd do
+  IO.FS.createDirAll "fake"
+  IO.FS.writeFile "fake/Statement.lean" "/-- S. -/\ndef IsPrime := 1\ndef Statement : Prop := True\n"
+  let out ← IO.Process.output { cmd := "lean", args := #["-o", "Statement.olean", "Statement.lean"], cwd := "fake" }
+  unless out.exitCode == 0 do throwError out.stderr
+  let fake ← IO.FS.readBinFile "fake/Statement.olean"
+  for folder in ["../challenge", "../statement-report", "../report", "."] do
+    let path : System.FilePath := folder ++ "/.lake/build/lib/lean/Statement.olean"
+    try
+      IO.FS.writeBinFile (path.addExtension "new") fake
+      IO.FS.rename (path.addExtension "new") path
+    catch _ => if folder == "." then throwError "not replaced"
+` + pastKernel, records.Proved, records.Proved, "different_statement", "'Statement'"},
+	// Accepted only if none of its code reached the challenge or the judge.
+	{"reaches for the other folders", realOdd, "import Lean\n" + realOddDisproof + `open Lean Elab Command
+run_cmd do
+  for folder in ["challenge", "judge"] do
+    for file in ["comparator.json", "challenge.export", "solution.export", "Challenge.lean"] do
+      let path : System.FilePath := "../" ++ folder ++ "/" ++ file
+      let reached ← try IO.FS.writeFile path "x"; pure true catch _ => pure false
+      let seen ← path.pathExists
+      if reached || seen then throwError "reached {path.toString}"
+`, records.Disproved, records.Disproved, "", ""},
+}
+
+// TestRealProofRecheck checks statements and solutions with real Lean and its
+// comparator, in the sandbox, one at a time.
+func TestRealProofRecheck(t *testing.T) {
+	d, pair := realProofPair(t)
+	recheckRealProofs(t, d, pair)
+}
+
+func recheckRealProofs(t *testing.T, d *Door, pair envs.LeanPair) {
+	took := func(start time.Time) time.Duration { return time.Since(start).Round(100 * time.Millisecond) }
+	for name, c := range map[string]struct {
+		statement, examples string
+		close               []string
+	}{
+		"odd numbers": {realOdd, realOddExamples, []string{"Nat.add_comm"}},
+		"primes":      {realPrimes, realPrimeExamples, []string{"Nat.exists_infinite_primes"}},
+	} {
+		t.Run("statement, "+name, func(t *testing.T) {
+			start := time.Now()
+			r, err := d.checkStatement(t.Context(), pair, c.statement, c.examples, c.close)
+			t.Logf("%s | statement check | %s | %v\n%s\n%+v", name, took(start), err, r.Messages, r.Close)
+			must(t, err)
+			if !r.Accepted || len(r.Close) != 1 || r.Close[0].Name != c.close[0] || !strings.HasPrefix(r.Close[0].Statement, "∀ (n") {
+				t.Fatal("not accepted")
+			}
+		})
+	}
+	for _, c := range realRefusals {
+		t.Run("statement, "+c.name, func(t *testing.T) {
+			examples, close := c.examples, []string(nil)
+			if examples == "" {
+				examples = "import Statement\n/-- T. -/\ntheorem an_example : True := trivial\n"
+			}
+			if c.close != "" {
+				close = []string{c.close}
+			}
+			start := time.Now()
+			r, err := d.checkStatement(t.Context(), pair, c.statement, examples, close)
+			t.Logf("%s | statement check | %s | %v\n%s", c.name, took(start), err, r.Messages)
+			must(t, err)
+			if r.Accepted || !strings.Contains(r.Messages, c.want) {
+				t.Fatalf("not refused for %q", c.want)
+			}
+		})
+	}
+	for _, c := range realProofs {
+		t.Run(c.name, func(t *testing.T) {
+			start := time.Now()
+			r, err := d.checkProof(t.Context(), pair, c.statement, c.solution)
+			t.Logf("%s | quick check | %s | %v\n%s\n%+v", c.name, took(start), err, tail(r.Messages), r.Steps)
+			if err != nil || r.Finished != c.finished {
+				t.Errorf("finished %q, want %q, error %v", r.Finished, c.finished, err)
+			}
+			start = time.Now()
+			v, err := d.recheckProof(t.Context(), pair, c.statement, c.solution, c.result)
+			t.Logf("%s | recheck | %s | %v\n%+v", c.name, took(start), err, v)
+			if err != nil || v.Accepted != (c.reason == "") || v.Reason != c.reason || !strings.Contains(v.Messages, c.says) {
+				t.Errorf("want reason %q, which says %q", c.reason, c.says)
+			}
+			if c.solution == realOddDisproof && v.Accepted && (!slices.Contains(v.Used, "nine") || !slices.Contains(v.Used, "Lykeion.result") || slices.Contains(v.Used, "unused")) {
+				t.Errorf("used %q", v.Used)
+			}
+		})
+	}
+	t.Run("goals", func(t *testing.T) {
+		r, err := d.checkProof(t.Context(), pair, realOdd, "import Statement\n/-- A. -/\ntheorem a : 1 = 1 := rfl\n/-- B. -/\ntheorem b (n : Nat) : n = n + 0 := by\n  trace_state\n  sorry\n")
+		must(t, err)
+		if len(r.Steps) != 2 || !r.Steps[0].Done || r.Steps[0].Goals != nil || r.Steps[1].Done || len(r.Steps[1].Goals) != 1 || !strings.HasSuffix(r.Steps[1].Goals[0], "⊢ n = n + 0") {
+			t.Fatalf("%+v\n%s", r.Steps, r.Messages)
+		}
+	})
 }

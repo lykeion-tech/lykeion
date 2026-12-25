@@ -45,8 +45,8 @@ var proofScopes = []string{"import", "namespace", "section", "end", "open", "var
 // things to refuse. Examples that don't repeat the statement's own imports: a
 // word that only those make special is read here as a plain name. And examples
 // where any open resolves to more namespaces with the statement loaded than
-// without it: Lean opens them all without a warning, so a name may mean the
-// statement's.
+// without it, which is when it has one of the open's Also: Lean opens them all
+// without a warning, so a name may mean the statement's.
 func (d *Door) parseStatement(ctx context.Context, pair envs.LeanPair, work, source string, examples bool) (entries []records.ProofEntry, refused []string, err error) {
 	if len(source) > maxStatement {
 		return nil, []string{"The file is larger than 256 KiB."}, nil
@@ -135,6 +135,7 @@ func statementEntries(output, source string) (entries []records.ProofEntry, refu
 		var in struct {
 			Kind, Name, Doc, Refused string
 			Line, End                int
+			Also                     []string
 		}
 		if err := dec.Decode(&in); err == io.EOF && refused != nil {
 			return nil, refused, nil
@@ -142,7 +143,7 @@ func statementEntries(output, source string) (entries []records.ProofEntry, refu
 			// An accepted file's list ends with the end of the file.
 			return nil, nil, fmt.Errorf("invalid list of commands: %w", err)
 		}
-		e := records.ProofEntry{Kind: in.Kind, Name: in.Name, Doc: strings.TrimSpace(in.Doc)}
+		e := records.ProofEntry{Kind: in.Kind, Name: in.Name, Doc: strings.TrimSpace(in.Doc), Also: in.Also}
 		switch {
 		case in.Refused != "":
 			refused = append(refused, fmt.Sprintf("Line %d: %s", in.Line, strings.Join(strings.Fields(in.Refused), " ")))
