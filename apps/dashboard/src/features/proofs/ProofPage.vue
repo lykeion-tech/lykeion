@@ -11,7 +11,7 @@ import { confirmDiscard, guardResourceDrafts } from '../../state/resource-draft'
 import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
 import SurfacePane from '../../ui/SurfacePane.vue';
-import { isConflict, useDecide } from '../decisions/decide';
+import { isRefusal, useDecide } from '../decisions/decide';
 import InlineRename from '../coresearch/cowrite/InlineRename.vue';
 import ProofActivity from './ProofActivity.vue';
 import ProofApproval from './ProofApproval.vue';
@@ -19,7 +19,7 @@ import ProofPairs from './ProofPairs.vue';
 import ProofResult from './ProofResult.vue';
 import ProofStages from './ProofStages.vue';
 import ProofStatus from './ProofStatus.vue';
-import { recheckNotice, rowGroups } from './proof-status';
+import { asksThis, recheckNotice, rowGroups } from './proof-status';
 
 const props = defineProps<{ id: string }>();
 const client = useQueryClient();
@@ -76,6 +76,7 @@ function situation(p: ProofDetail): string {
     case 'statement':
       return `${who} writing the statement in Lean. ${p.may_approve ? 'You approve' : `${p.owner_name} approves`} it before proof work starts.`;
     case 'approval':
+      if (!asksThis(p)) return 'This statement was checked again after its approval was asked for.';
       return p.may_approve
         ? 'This statement waits for your approval.'
         : `This statement waits for approval by ${p.owner_name}.`;
@@ -99,10 +100,12 @@ function situation(p: ProofDetail): string {
 const now = computed(() => (proof.data.value ? situation(proof.data.value) : ''));
 const decision = computed(() => (ended.value ? null : proof.data.value?.open_decision));
 const draft = computed(() => (proof.data.value?.approval ? null : proof.data.value?.check));
-// Once it ended, only what explains the older steps still on the page.
+// Once it was stopped, only what explains the older steps still on the page. One
+// that isn't settled shows what the agents say, and nothing of Lean's.
 const refused = computed(() => {
   const p = proof.data.value;
-  return p && (!ended.value || p.steps.length) ? p.refused : null;
+  if (!p || p.status === 'not_settled') return null;
+  return !ended.value || p.steps.length ? p.refused : null;
 });
 const groups = computed(() =>
   proof.data.value ? rowGroups(proof.data.value, viewer.value, !!active.value) : [],
@@ -154,7 +157,13 @@ watch(
   [workspaceId, () => props.id],
   () => {
     visit++;
-    busy.value = saving.value = renaming.value = pane.value = paneFocused.value = false;
+    busy.value =
+      answering.value =
+      saving.value =
+      renaming.value =
+      pane.value =
+      paneFocused.value =
+        false;
     error.value = renameError.value = noteError.value = note.value = dialog.value = '';
   },
   { flush: 'sync' },
@@ -243,22 +252,45 @@ const asked = (): Asked | undefined => {
     : undefined;
 };
 // Answers what was asked about the statement this person read; as send does,
-// it answers why that was refused.
-async function answer(about: Asked, option: string, guidance?: string) {
+// it answers why that failed.
+async function answer(about: Asked, option: 'approve' | 'redo', guidance?: string) {
   const own = visit;
+  const home = workspaceId.value;
   const failure = await decide(about.item, option, guidance);
   if (own !== visit) return undefined;
-  const p = proof.data.value;
   if (!failure) return '';
-  // The question still stands, or couldn't be read again: the server says why.
-  if (!isConflict(failure) || !p || proof.error.value || asked()?.item.id === about.item.id)
-    return failure.message;
-  const what = option === 'approve' ? 'approval' : 'note';
-  if (p.check?.statement_sha256 !== about.sha)
-    return `The statement changed, so your ${what} wasn’t used.`;
-  if (p.approval) return `The statement was already approved, so your ${what} wasn’t used.`;
-  if (asked()) return `You were asked again about the same statement, so your ${what} wasn’t used.`;
-  return `The statement no longer waits for an answer, so your ${what} wasn’t used.`;
+  const open = () => asked()?.item.id === about.item.id;
+  // The question still stands, or couldn't be read again.
+  if (isRefusal(failure) || proof.error.value || open()) return failure.message;
+  // An earlier try may have been taken though its response was lost.
+  const approved = () => {
+    const a = proof.data.value?.approval;
+    return a?.statement_sha256 === about.sha ? a : undefined;
+  };
+  const already = 'You already approved this statement.';
+  if (option === 'approve' && approved()?.approved_by === viewer.value) return already;
+  const past = await api<DecisionItem[]>(
+    'GET',
+    '/api/decisions?view=history',
+    undefined,
+    undefined,
+    { workspace: home },
+  ).catch(() => []);
+  if (own !== visit) return undefined;
+  const item = past.find((d) => d.id === about.item.id);
+  if (!item) return 'This question is no longer open.';
+  if (item.status === 'decided') {
+    const mine = item.decided_by === viewer.value && item.chosen_option === option;
+    if (mine && option === 'approve') return already;
+    if (mine && item.guidance === guidance) return '';
+    if (option === 'redo') return 'This question was already answered.';
+  }
+  const unused = `so your ${option === 'approve' ? 'approval' : 'note'} wasn’t used.`;
+  if (proof.data.value?.check?.statement_sha256 !== about.sha)
+    return `The statement changed, ${unused}`;
+  if (approved()) return `The statement was already approved, ${unused}`;
+  if (asked()) return `You were asked again about the same statement, ${unused}`;
+  return `The statement no longer waits for an answer, ${unused}`;
 }
 async function approve() {
   const about = asked();
@@ -375,7 +407,11 @@ async function togglePane(open: boolean) {
             :proof="proof.data.value"
             :runs="runs.data.value"
           />
-          <p v-else role="status">{{ now }}</p>
+          <p v-else-if="now" role="status">{{ now }}</p>
+          <p v-if="runs.error.value" class="inline-error" role="alert">
+            {{ runs.error.value.message }}
+            <button class="text-button" @click="runs.refetch()">Retry</button>
+          </p>
           <p v-if="decision && proof.data.value.status !== 'approval' && now !== decision.text">
             {{ decision.text }}
           </p>

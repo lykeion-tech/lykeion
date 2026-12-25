@@ -427,7 +427,7 @@ func TestRejectionReturnsToProof(t *testing.T) {
 	l := newProofLab(t)
 	c := l.proving(t)
 	for i, r := range []struct{ reason, words string }{
-		{"different_statement", "does not state exactly what was approved"},
+		{"different_statement", "it has no final theorem that states exactly what was approved"},
 		{"axiom", "an axiom that is not allowed"},
 		{"kernel", "checkers did not accept it"},
 	} {

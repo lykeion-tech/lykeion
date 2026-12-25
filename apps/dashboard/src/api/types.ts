@@ -728,6 +728,7 @@ export interface ProofDetail extends Omit<ProofRow, 'steps'> {
   } | null;
   approval: ProofApproval | null;
   steps: ProofStep[]; // of the newest version that builds
+  solution_sha256: string; // of that version, or ''
   // A newer version, which doesn't build.
   refused: { key: string; at: string; messages: string } | null;
   goals: string[];

@@ -8,6 +8,7 @@ import type { DecisionItem } from '../../api/types';
 export function useDecide() {
   const client = useQueryClient();
   const busy = ref(false);
+  let latest = 0;
   // Answers why it was refused, once what it changed is read again. Callers
   // send nothing while busy.
   async function decide(
@@ -15,6 +16,7 @@ export function useDecide() {
     option: string,
     guidance?: string,
   ): Promise<Error | undefined> {
+    const own = ++latest;
     busy.value = true;
     let failure: Error | undefined;
     try {
@@ -26,9 +28,12 @@ export function useDecide() {
       failure = e as Error;
     }
     try {
-      if (!failure || isConflict(failure)) await refresh(item);
+      // An answer about a proof may have been taken though its response was lost.
+      if (!failure || isConflict(failure) || (item.proof_title && !isRefusal(failure)))
+        await refresh(item);
     } finally {
-      busy.value = false;
+      // Another answer may have started since a page freed busy for its next proof.
+      if (own === latest) busy.value = false;
     }
     return failure;
   }
@@ -44,4 +49,8 @@ export function useDecide() {
   return { busy, decide };
 }
 
+// The server said no and changed nothing. A conflict isn't one: this very answer
+// may have been taken before.
+export const isRefusal = (e: Error) =>
+  e instanceof ApiError && e.status >= 400 && e.status < 500 && ![408, 409].includes(e.status);
 export const isConflict = (e: Error) => e instanceof ApiError && e.status === 409;

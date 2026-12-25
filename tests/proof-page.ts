@@ -72,6 +72,7 @@ const base: ProofDetail = {
   approval: null,
   goals: [],
   recheck: null,
+  solution_sha256: 's',
   open_decision: null,
   history: [],
 };
@@ -179,6 +180,7 @@ export async function mount(
   return {
     root,
     client,
+    id,
     state,
     calls,
     text,

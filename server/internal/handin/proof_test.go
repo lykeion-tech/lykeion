@@ -24,7 +24,7 @@ func TestStatementDecisionReadsAlone(t *testing.T) {
 	}
 	at := 0
 	for _, want := range []string{"Proof #7", long, "variable (n : ℕ)", "Every n has a prime above it.", "Zero included.", "def Statement : Prop :=", "∀ n : ℕ, ∃ p, n < p ∧ p.Prime",
-		"2 is prime.", "theorem two_is_prime", "Nat.exists_infinite_primes : ∀ (n : ℕ), ∃ p", "can all hold at once", "An agent wrote the words."} {
+		"2 is prime.", "theorem two_is_prime", "Nat.exists_infinite_primes : ∀ (n : ℕ), ∃ p", "can all hold at once. Lean checked the example, not that claim", "An agent wrote the words."} {
 		i := strings.Index(text[at:], want)
 		if i < 0 {
 			t.Fatalf("no %q in its place:\n%s", want, text)

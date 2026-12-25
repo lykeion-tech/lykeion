@@ -152,15 +152,34 @@ describe('a proof on its way', () => {
     expect(t.text()).toContain('from the last version that did');
     expect(t.text()).toContain('Words of a.');
     expect(t.find('details').map(textOf).join()).toContain('expected token');
-    for (const status of ['stopped', 'not_settled']) {
-      const over = { ...proving, status, stage: 'done' as const, refused };
-      const held = await mount({ ...over, steps: [step('a', { done: true })] });
-      expect(held.text()).toContain('from the last version that did');
-      expect((await mount(over)).text()).not.toContain('doesn’t build');
-    }
+    const over = { ...proving, stage: 'done' as const, refused };
+    const steps = [step('a', { done: true })];
+    const stopped = await mount({ ...over, status: 'stopped', steps });
+    expect(stopped.text()).toContain('from the last version that did');
+    expect((await mount({ ...over, status: 'stopped' })).text()).not.toContain('doesn’t build');
+    const open = await mount({ ...over, status: 'not_settled', steps });
+    expect(open.text()).not.toMatch(/doesn’t build|expected token/);
     const none = await mount({ ...proving, refused });
     expect(none.text()).toContain('The newest version doesn’t build.');
     expect(none.text()).not.toContain('from the last version that did');
+  });
+
+  it('says so when it can’t read the runs, and tries again', async () => {
+    let down = true;
+    const t = await mount(proving, {
+      replies: {
+        'GET /api/cards/p1/runs': () =>
+          down
+            ? Response.json({ error: 'database unavailable' }, { status: 503 })
+            : [agentRun('running')],
+      },
+    });
+    await vi.waitFor(() => expect(t.text()).toContain('database unavailable'));
+    expect(t.text()).not.toMatch(/No agent is working|is working on the proof/);
+    down = false;
+    await t.click(/^Retry$/);
+    await vi.waitFor(() => expect(t.text()).toContain('Proof Team is working on the proof.'));
+    expect(t.text()).not.toContain('database unavailable');
   });
 
   it('says that Lean is being set up', async () => {

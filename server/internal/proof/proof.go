@@ -159,6 +159,7 @@ type View struct {
 	Recheck         *Recheck        `json:"recheck"`
 	OpenDecision    json.RawMessage `json:"open_decision"` // as GET /api/decisions lists it
 	History         []Approval      `json:"history"`       // every approved statement, oldest first
+	SolutionSHA256  string          `json:"solution_sha256"` // of the version whose steps are shown, or ""
 	Solution        string          `json:"-"`             // the text the recheck accepted, once proved or disproved
 }
 
@@ -173,7 +174,7 @@ type Check struct {
 	Examples        []Entry                `json:"examples"`
 	Close           []records.MathlibMatch `json:"close"`
 	Messages        string                 `json:"messages"`
-	// What the hand-in that rests on the check says of the statement's
+	// What the done hand-in that rests on the check says of the statement's
 	// assumptions: none, shown (by AssumptionsExample) or not_shown; "" before one.
 	Assumptions        string `json:"assumptions"`
 	AssumptionsExample string `json:"assumptions_example"`
@@ -330,12 +331,13 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 		for _, rec := range handIns {
 			h := records.Body[struct {
 				HandIn struct {
+					Status             string `json:"status"`
 					Check              string `json:"check"`
 					Assumptions        string `json:"assumptions"`
 					AssumptionsExample string `json:"assumptions_example"`
 				} `json:"hand_in"`
 			}](rec).HandIn
-			if handin.Leads(rec.Role) && h.Check == v.Check.Key {
+			if handin.Leads(rec.Role) && h.Status == "done" && h.Check == v.Check.Key {
 				v.Check.Assumptions, v.Check.AssumptionsExample = h.Assumptions, h.AssumptionsExample
 			}
 		}
@@ -347,6 +349,7 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 	if solution == nil {
 		return v, nil
 	}
+	v.SolutionSHA256 = records.StatementSHA256(solution.Solution)
 	if settled {
 		v.Solution = solution.Solution
 	}

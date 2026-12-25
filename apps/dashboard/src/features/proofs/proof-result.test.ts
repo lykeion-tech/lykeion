@@ -47,6 +47,8 @@ describe('a result', () => {
       'The final theorem was compared with the statement you approved. The steps are shown as the agent wrote them.',
     );
     expect(t.text()).toContain('Checked by Lean');
+    const classes = all(t.root).map((n) => String(n.props.class ?? '').split(' '));
+    expect(classes.filter((c) => c.includes('proved')).length).toBeGreaterThan(1);
     expect(t.text()).not.toContain('Words of c.');
   });
 
@@ -67,6 +69,9 @@ describe('a result', () => {
       expect(t.text()).not.toContain('Rechecked from scratch');
       expect(t.text()).not.toContain('Lean checked');
       expect(t.button(/^Download Lean files$/)).toBeUndefined();
+      expect(t.text()).not.toContain('Rechecked');
+      const classes = all(t.root).map((n) => String(n.props.class ?? '').split(' '));
+      expect(classes.some((c) => c.includes('chip-done') || c.includes('proved'))).toBe(false);
     },
   );
 
@@ -146,7 +151,7 @@ describe('a recheck that said no', () => {
     messages: 'error: Const does not match',
   });
   it.each([
-    ['different_statement', 'Its final theorem doesn’t state exactly what was approved.'],
+    ['different_statement', 'It has no final theorem that states exactly what was approved.'],
     ['unfinished', 'A part of it isn’t proved, or doesn’t compile.'],
     ['axiom', 'It rests on an axiom that isn’t allowed.'],
     ['kernel', 'Lean’s checkers didn’t accept it.'],
@@ -158,6 +163,32 @@ describe('a recheck that said no', () => {
       const details = t.find('details').map(textOf).join();
       expect(details).toContain(reason);
       expect(details).toContain('error: Const does not match');
+    }
+  });
+
+  it('keeps an old verdict off the newer proof that waits for its recheck', async () => {
+    const at = { ...proving, stage: 'validation' as const, solution_sha256: 'newer' };
+    for (const status of ['waiting', 'parked', 'rechecking'])
+      for (const verdict of ['rejected', 'unreplayable', 'timeout']) {
+        const t = await mount({ ...at, status, recheck: no('axiom', verdict) });
+        expect(t.text()).not.toMatch(/last recheck|earlier version|could not be rechecked/);
+        expect(t.text()).not.toContain('Details of the recheck');
+        const same = { ...at, status, solution_sha256: 's', recheck: no('axiom', verdict) };
+        const said = (await mount(same)).text();
+        expect(/last recheck|could not be rechecked/.test(said)).toBe(
+          status !== 'rechecking' || verdict === 'timeout',
+        );
+      }
+  });
+
+  it('says that a rejection was of an earlier version once there is a newer one', async () => {
+    const t = await mount({ ...proving, solution_sha256: 'newer', recheck: no('axiom') });
+    expect(t.text()).toContain(
+      'The last recheck rejected an earlier version. It rests on an axiom that isn’t allowed.',
+    );
+    for (const verdict of ['unreplayable', 'timeout']) {
+      const u = await mount({ ...proving, solution_sha256: 'newer', recheck: no('', verdict) });
+      expect(u.text()).not.toMatch(/last recheck|could not be rechecked/);
     }
   });
 

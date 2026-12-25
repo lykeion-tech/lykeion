@@ -32,11 +32,12 @@ export function proofStatusLabel(proof: Proof, me: string): string {
 }
 
 // Green belongs to Proved alone; Disproved is a result too, so it is no error.
-export function proofTone(proof: Proof, me: string) {
+export function proofTone(proof: Proof | ProofDetail, me: string) {
   switch (proof.status) {
     case 'proved':
     case 'disproved':
-      return proof.status;
+      // A row of the list brings no recheck to look at.
+      return 'recheck' in proof && !settled(proof) ? '' : proof.status;
     case 'approval':
       return asksMe(proof, me) ? 'needed' : '';
     case 'background':
@@ -71,26 +72,36 @@ export const proofStageName = (stage: string) =>
 export const settled = (proof: ProofDetail) =>
   ['proved', 'disproved'].includes(proof.status) && proof.recheck?.verdict === 'accepted';
 
+// The open question is about one check: no other statement can be approved with it.
+export const asksThis = ({ check, open_decision: asked }: ProofDetail) =>
+  !!check?.accepted &&
+  asked?.statement_check === check.key &&
+  asked.statement_sha256 === check.statement_sha256;
+
 export const approver = (proof: ProofDetail, me: string) =>
-  proof.approval?.approved_by === me ? 'you' : (proof.approval?.approved_by_name ?? 'its owner');
+  proof.approval?.approved_by === me ? 'you' : proof.approval?.approved_by_name || 'its owner';
 
 // Why the daemon's recheck rejected a proof (server/internal/daemon/proof_check.go).
 // Its reason "kernel" is every other rejection, and so reads like an unknown one.
 const rejections: Record<string, string> = {
-  different_statement: 'Its final theorem doesn’t state exactly what was approved.',
+  different_statement: 'It has no final theorem that states exactly what was approved.',
   unfinished: 'A part of it isn’t proved, or doesn’t compile.',
   axiom: 'It rests on an axiom that isn’t allowed.',
 };
-// What the last recheck said, while the proof goes on without a result.
-export function recheckNotice({ status, recheck }: ProofDetail): string {
+// What the last recheck said, while the proof goes on without a result. It is of
+// the solution it checked, and says nothing of a newer one.
+export function recheckNotice(proof: ProofDetail): string {
+  const { status, stage, recheck } = proof;
   if (!recheck || !['proving', 'rechecking', 'parked', 'waiting'].includes(status)) return '';
+  const older = recheck.solution_sha256 !== proof.solution_sha256;
+  if (older && (stage === 'validation' || recheck.verdict !== 'rejected')) return '';
   if (recheck.verdict === 'timeout')
     return 'The last recheck ran out of time. That says nothing against the proof.';
-  if (status === 'rechecking') return ''; // another version is being checked
+  if (status === 'rechecking') return '';
   if (recheck.verdict === 'unreplayable')
     return 'The last proof could not be rechecked: Lean’s extra checker can’t read it.';
   if (recheck.verdict !== 'rejected') return '';
-  return `The last recheck rejected the proof. ${rejections[recheck.reason] ?? 'Lean’s checkers didn’t accept it.'}`;
+  return `The last recheck rejected ${older ? 'an earlier version' : 'the proof'}. ${rejections[recheck.reason] ?? 'Lean’s checkers didn’t accept it.'}`;
 }
 
 // context marks a line such as open or variable: its words say what it does here.
@@ -164,7 +175,7 @@ function evidence({ check }: ProofDetail): RowGroup[] {
   groups.push({
     title: 'Assumptions',
     about: shows
-      ? 'This example shows that the assumptions can all hold at once. An agent chose it.'
+      ? 'The agents say this example shows that the assumptions can all hold at once. Lean checked the example, not that claim.'
       : assumptions === 'none'
         ? 'The agents say this statement has no assumptions.'
         : 'Nobody showed that the assumptions can all hold at once.',

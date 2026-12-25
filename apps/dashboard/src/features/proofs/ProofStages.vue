@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { ProofDetail } from '../../api/types';
-import { proofStageName, proofStages } from './proof-status';
+import { proofStageName, proofStages, settled as isSettled } from './proof-status';
 
 const props = defineProps<{ proof: ProofDetail }>();
-const settled = computed(() => ['proved', 'disproved'].includes(props.proof.status));
+const settled = computed(() => isSettled(props.proof));
 const stages = computed(() => {
   const { steps, approval, check, recheck, stage } = props.proof;
   // A proof that ended without a result no longer says its stage, but what it holds does.
@@ -30,7 +30,7 @@ const stages = computed(() => {
     <li
       v-for="stage in stages"
       :key="stage.id"
-      :class="[stage.id, stage.state, { proved: proof.status === 'proved' }]"
+      :class="[stage.id, stage.state, { proved: settled && proof.status === 'proved' }]"
       :aria-current="stage.state === 'now' ? 'step' : undefined"
     >
       <i aria-hidden="true" />{{ stage.name

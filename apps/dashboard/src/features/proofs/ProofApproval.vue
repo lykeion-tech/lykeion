@@ -1,37 +1,25 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import type { ProofDetail } from '../../api/types';
+import { asksThis } from './proof-status';
 
-const props = defineProps<{ proof: ProofDetail; busy: boolean }>();
+defineProps<{ proof: ProofDetail; busy: boolean }>();
 defineEmits<{ approve: []; changes: [] }>();
-// The question is about one check. No other statement can be approved with it.
-const asksThis = computed(() => {
-  const { check, open_decision: asked } = props.proof;
-  return (
-    !!check?.accepted &&
-    asked?.statement_check === check.key &&
-    asked.statement_sha256 === check.statement_sha256
-  );
-});
 </script>
 <template>
   <footer class="proof-approval">
     <p v-if="!proof.may_approve">Waiting for {{ proof.owner_name }}</p>
     <template v-else>
-      <p v-if="asksThis">
+      <p v-if="asksThis(proof)">
         <strong>Does the Lean say what you meant?</strong> Proof work starts once you approve. If
         the statement changes later, you’ll be asked again.
       </p>
-      <p v-else>
-        The statement was checked again after you were asked, so you can’t approve it here. Ask for
-        changes to be asked again.
-      </p>
+      <p v-else>You can’t approve it as it is. Ask for changes to be asked again.</p>
       <div>
         <button type="button" class="button" :disabled="busy" @click="$emit('changes')">
           Ask for changes
         </button>
         <button
-          v-if="asksThis"
+          v-if="asksThis(proof)"
           type="button"
           class="button primary"
           :disabled="busy"

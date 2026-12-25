@@ -219,7 +219,7 @@ func StatementText(number int32, c records.ProofCheck, assumptions, example stri
 	}
 	switch assumptions {
 	case "shown":
-		b.WriteString("The agent names this example to show that the assumptions can all hold at once:\n")
+		b.WriteString("The agent says that this example shows that the assumptions can all hold at once. Lean checked the example, not that claim.\n")
 		quote(example)
 	case "not_shown":
 		b.WriteString("It was not shown that the assumptions can all hold at once. If they can't, the statement says nothing.\n\n")

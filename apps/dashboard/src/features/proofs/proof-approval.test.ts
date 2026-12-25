@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { h, nextTick } from 'vue';
 import { all, textOf } from '../../../../../tests/daemon-tree';
-import { asks, check, decision, mount, type Page } from '../../../../../tests/proof-page';
+import { approval, asks, check, decision, mount, type Page } from '../../../../../tests/proof-page';
 import { keys } from '../../api/keys';
+import type { ProofDetail } from '../../api/types';
 
 vi.mock('../runs/HighlightedSource.vue', () => ({
   default: { props: ['code'], render: (c: { code: string }) => h('pre', c.code) },
@@ -10,10 +11,14 @@ vi.mock('../runs/HighlightedSource.vue', () => ({
 
 const decide = '/api/decisions/d1/decide';
 const refuse = (status: number, error: string) => () => Response.json({ error }, { status });
+const dismissed = {
+  'GET /api/decisions?view=history': () => [{ ...asks().open_decision, status: 'dismissed' }],
+};
 const example = { kind: 'theorem', name: 'two', words: '2 is prime.', lean: 'theorem two' };
 const line = {
   none: 'The agents say this statement has no assumptions.',
-  shown: 'This example shows that the assumptions can all hold at once.',
+  shown:
+    'The agents say this example shows that the assumptions can all hold at once. Lean checked the example, not that claim.',
   not_shown: 'Nobody showed that the assumptions can all hold at once.',
 };
 const type = async (t: Page, value: string) => {
@@ -98,7 +103,7 @@ describe('answering', () => {
 
   it('shows the new statement when it changed, and approves nothing', async () => {
     const t = await mount(asks(), {
-      replies: { [`POST ${decide}`]: refuse(409, 'this decision is no longer open') },
+      replies: { [`POST ${decide}`]: refuse(409, 'this decision is no longer open'), ...dismissed },
     });
     t.state.proof = {
       ...t.state.proof,
@@ -122,14 +127,14 @@ describe('answering', () => {
 
   it('doesn’t call it a change when the statement is the same', async () => {
     const t = await mount(asks(), {
-      replies: { [`POST ${decide}`]: refuse(409, 'this decision is no longer open') },
+      replies: { [`POST ${decide}`]: refuse(409, 'this decision is no longer open'), ...dismissed },
     });
     t.state.proof = { ...t.state.proof, status: 'statement', open_decision: null };
     await t.click(/^Approve statement$/);
     await vi.waitFor(() => expect(t.text()).toContain('no longer waits for an answer'));
     expect(t.text()).not.toContain('statement changed');
     const again = await mount(asks(), {
-      replies: { [`POST ${decide}`]: refuse(409, 'this decision is no longer open') },
+      replies: { [`POST ${decide}`]: refuse(409, 'this decision is no longer open'), ...dismissed },
     });
     again.state.proof = { ...again.state.proof, ...asks({ id: 'd2' }) };
     await again.click(/^Approve statement$/);
@@ -142,6 +147,7 @@ describe('answering', () => {
       expect(t.button(/^Approve statement$/)).toBeUndefined();
       expect(t.button(/^Ask for changes$/)).toBeDefined();
       expect(t.text()).toContain('checked again');
+      expect(t.text()).not.toContain('waits for your approval');
     }
   });
 
@@ -181,7 +187,7 @@ describe('answering', () => {
 
   it('sends no note to a statement that came while it was written', async () => {
     const t = await mount(asks(), {
-      replies: { [`POST ${decide}`]: refuse(409, 'this decision is no longer open') },
+      replies: { [`POST ${decide}`]: refuse(409, 'this decision is no longer open'), ...dismissed },
     });
     await t.click(/^Ask for changes$/);
     await type(t, 'Use ℕ');
@@ -201,6 +207,84 @@ describe('answering', () => {
       path: '/api/decisions/d2/decide',
       body: { guidance: 'Use ℕ' },
     });
+  });
+
+  const history = 'GET /api/decisions?view=history';
+  const decided = (extra: object) => [
+    { ...asks().open_decision, status: 'decided', decided_by: 'ana', ...extra },
+  ];
+  const lost = () => refuse(504, 'gateway timeout')();
+  // The server took the answer, though its response never came.
+  const taken = (t: Page, extra: Partial<ProofDetail>) =>
+    (t.state.proof = { ...t.state.proof, open_decision: null, ...extra });
+
+  it('knows an approval whose response was lost', async () => {
+    const t = await mount(asks(), { replies: { [`POST ${decide}`]: lost } });
+    taken(t, { status: 'proving', stage: 'experimentation', approval });
+    await t.click(/^Approve statement$/);
+    await vi.waitFor(() => expect(t.text()).toContain('You already approved this statement.'));
+    expect(t.text()).not.toMatch(/wasn’t used|gateway timeout/);
+  });
+
+  it('knows it on a retry too', async () => {
+    let first = true;
+    const t = await mount(asks(), {
+      replies: {
+        [`POST ${decide}`]: () => {
+          if (!first) return refuse(409, 'this decision is no longer open')();
+          first = false;
+          return lost();
+        },
+      },
+    });
+    await t.click(/^Approve statement$/);
+    await vi.waitFor(() => expect(t.text()).toContain('gateway timeout'));
+    taken(t, { status: 'proving', stage: 'experimentation', approval });
+    await t.click(/^Approve statement$/);
+    await vi.waitFor(() => expect(t.text()).toContain('You already approved this statement.'));
+  });
+
+  it.each([
+    ['this person’s own note, which was used', { chosen_option: 'redo', guidance: 'Use ℕ' }, ''],
+    ['a note of another tab', { chosen_option: 'redo', guidance: 'Use ℤ' }, 'already answered'],
+    ['another person’s answer', { chosen_option: 'park', decided_by: 'z' }, 'already answered'],
+  ])('knows what a lost note met: %s', async (_, answer, says) => {
+    const t = await mount(asks(), {
+      replies: { [`POST ${decide}`]: lost, [history]: () => decided(answer) },
+    });
+    await t.click(/^Ask for changes$/);
+    await type(t, 'Use ℕ');
+    taken(t, { status: 'statement' });
+    await submit(t);
+    if (says) expect(t.text()).toContain(`This question was ${says}.`);
+    else expect(t.find('dialog')).toEqual([]);
+    expect(t.text()).not.toMatch(/wasn’t used|gateway timeout/);
+  });
+
+  it('claims nothing about an answer it can’t look up', async () => {
+    const t = await mount(asks(), {
+      replies: { [`POST ${decide}`]: lost, [history]: () => refuse(503, 'down')() },
+    });
+    await t.click(/^Ask for changes$/);
+    await type(t, 'Use ℕ');
+    taken(t, { status: 'statement' });
+    await submit(t);
+    expect(t.text()).toContain('This question is no longer open.');
+    expect(t.text()).not.toContain('wasn’t used');
+  });
+
+  it('leaves the next proof free while an answer is on its way', async () => {
+    const t = await mount(asks(), {
+      replies: {
+        [`POST ${decide}`]: () => new Response(new ReadableStream({})),
+        'GET /api/proofs/p2': () => ({ ...t.state.proof, id: 'p2', title: 'Another' }),
+      },
+    });
+    void t.click(/^Approve statement$/);
+    await vi.waitFor(() => expect(t.button(/^Stop$/)!.props.disabled).toBe(true));
+    t.id.value = 'p2';
+    await vi.waitFor(() => expect(t.text()).toContain('Another'));
+    expect(t.button(/^Approve statement$/)!.props.disabled).toBe(false);
   });
 
   it('has one way to change a statement that waits for approval', async () => {

@@ -403,6 +403,11 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 	if v = s.proofView(t, a, w.ID, p.ID); v.Check.Assumptions != "shown" || v.Check.AssumptionsExample != "two_is_prime" {
 		t.Fatalf("assumptions: %+v", v.Check)
 	}
+	s.proofRecord(t, w.ID, p.ID, "hypotheses", "hand_in", map[string]any{"hand_in": map[string]any{"status": "could_not_do", "check": check, "assumptions": "none"}})
+	s.mustUpdate(t, `UPDATE record SET role = 'leader' WHERE card_id = $1 AND body->'hand_in'->>'status' = 'could_not_do'`, p.ID)
+	if v = s.proofView(t, a, w.ID, p.ID); v.Check.Assumptions != "shown" {
+		t.Fatalf("a hand-in that isn't done counts: %+v", v.Check)
+	}
 
 	// A check of a solution counts only against the approved statement.
 	solution := func(hash string, steps ...records.ProofStep) {
@@ -420,7 +425,7 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 	v = s.proofView(t, a, w.ID, p.ID)
 	if v.Status != "proving" || v.Approval == nil || v.Approval.Statement != statement || v.Approval.Check != check || v.Approval.ApprovedByName == "" || len(v.History) != 1 || v.History[0].StatementSHA256 != hash ||
 		len(v.Steps) != 2 || v.Steps[0].Words != "First." || v.Steps[0].Lean != "theorem a" || v.Steps[0].Used || !v.Steps[0].Done || v.Steps[0].Goals == nil || v.Steps[1].Done ||
-		!slices.Equal(v.Goals, []string{"⊢ 1 < 2"}) || v.Recheck != nil {
+		!slices.Equal(v.Goals, []string{"⊢ 1 < 2"}) || v.Recheck != nil || v.SolutionSHA256 != records.StatementSHA256("theorem result") {
 		t.Fatalf("%+v", v)
 	}
 	var rows []proof.Row
@@ -439,7 +444,7 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 		t.Fatalf("the list after a failed check: %+v", rows)
 	}
 	s.proofRecord(t, w.ID, p.ID, "experimentation", "proof_check", records.ProofCheck{Tool: "check_proof", Statement: statement, StatementSHA256: hash, Solution: "import Statement", Steps: []records.ProofStep{}})
-	if v = s.proofView(t, a, w.ID, p.ID); len(v.Steps) != 0 || v.Refused != nil {
+	if v = s.proofView(t, a, w.ID, p.ID); len(v.Steps) != 0 || v.Refused != nil || v.SolutionSHA256 != records.StatementSHA256("import Statement") {
 		t.Fatalf("after a version with no steps: %+v %+v", v.Steps, v.Refused)
 	}
 	solution(hash, records.ProofStep{Key: "Lykeion.a", Name: "a", Doc: "First.", Source: "theorem a", Done: true, Used: true}, records.ProofStep{Key: "b", Name: "b", Goals: []string{"⊢ 1 < 2"}})

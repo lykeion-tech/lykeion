@@ -426,7 +426,7 @@ func (e *Engine) RerunResult(ctx context.Context, user uuid.UUID, ref service.Ru
 
 // recheckReasons say in plain words why Lean's checkers rejected a proof.
 var recheckReasons = map[string]string{
-	"different_statement": "its final theorem does not state exactly what was approved",
+	"different_statement": "it has no final theorem that states exactly what was approved",
 	"unfinished":          "it is not finished: a part of it is not proved, or does not compile",
 	"axiom":               "it rests on an axiom that is not allowed",
 }
