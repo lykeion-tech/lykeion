@@ -430,3 +430,167 @@ func TestRealLeanCheck(t *testing.T) {
 		})
 	}
 }
+
+// said is one commented theorem whose proof is by tactics.
+func said(tactics string) string {
+	return "import Mathlib.Tactic\n/-- A. -/\ntheorem a : 1 + 1 = 2 := by\n  " + tactics + "\n"
+}
+
+// The files TestRealStatementParser parses. kinds are the entries of an
+// accepted file; refused is what the reason for a refused one says.
+var realStatements = []struct {
+	name, source   string
+	examples       bool
+	kinds, refused string
+}{
+	{name: "primes", kinds: "def def", source: `/-- A number larger than 1 whose only divisors are 1 and itself. -/
+def IsPrime (n : Nat) :=
+  1 < n ∧ ∀ k, 1 < k → k < n → ¬ k ∣ n
+
+/-- For every number there is a prime larger than it. -/
+def Statement : Prop := ∀ n, ∃ p, n < p ∧ IsPrime p
+`},
+	{name: "examples", examples: true, kinds: "import import theorem theorem theorem theorem", source: `import Mathlib.Tactic
+import Statement
+/-- 2 is prime. -/
+theorem two : IsPrime 2 := ⟨by norm_num, fun k h1 h2 => by omega⟩
+/-- 7 is prime. -/
+theorem seven : IsPrime 7 := by unfold IsPrime; decide +kernel
+/-- 1 is not. -/
+theorem one : ¬ IsPrime 1 := by simp [IsPrime]
+/-- 9 is not. -/
+theorem nine : ¬ IsPrime 9 := fun h => h.2 3 (by simp) (by simp) ⟨3, rfl⟩
+`},
+	{name: "factorial", kinds: "import open theorem", source: "import Mathlib.Data.Nat.Factorial.Basic\nopen Nat\n/-- A factorial is never zero. -/\ntheorem factorial_pos' : ∀ n : ℕ, 0 < n ! := Nat.factorial_pos\n"},
+	{name: "factorial in a namespace", kinds: "import namespace theorem end", source: "import Mathlib.Data.Nat.Factorial.Basic\nnamespace Nat\n/-- A. -/\ntheorem a (n : ℕ) : 0 < n ! := n.factorial_pos\nend Nat\n"},
+	{name: "own namespace opened", kinds: "namespace def end open def", source: "namespace My\n/-- A. -/\ndef a := 1\nend My\nopen My\n/-- B. -/\ndef b := a\n"},
+	{name: "structure", kinds: "structure", source: "/-- A point. -/\nstructure Point where\n  /-- Across. -/\n  x : Nat\n  y : Nat := 0\n  deriving Repr, DecidableEq\n"},
+	{name: "inductive", kinds: "inductive abbrev", source: "/-- A tree. -/\ninductive Tree\n  | leaf\n  | node (l r : Tree)\n/-- Trees. -/\nabbrev Trees := List Tree\n"},
+	{name: "instance", kinds: "structure instance instance", source: "/-- P. -/\nstructure P where\n  x : Nat\n/-- Adds. -/\ninstance : Add P := ⟨fun p q => ⟨p.x + q.x⟩⟩\n/-- One. -/\nnoncomputable instance one : Inhabited P where\n  default := ⟨1⟩\n"},
+	{name: "variable", kinds: "section variable def end", source: "noncomputable section A\nvariable {α : Type} (x : α)\n/-- Itself. -/\nprotected def same := x\nend A\n"},
+	{name: "a comment that says unsafe", kinds: "def", source: "/-- unsafe -/\ndef a := \"set_option\" -- run_cmd\n"},
+
+	{name: "notation", refused: "Line 1: notation is", source: "notation \"x\" => 1\n"},
+	{name: "local notation", refused: "Line 1: local is", source: "local notation \"x\" => 1\n"},
+	{name: "infixl", refused: "Line 1: infixl is", source: "infixl:65 \" +++ \" => Nat.add\n"},
+	{name: "macro", refused: "Line 1: macro is", source: "macro \"x\" : term => `(1)\n"},
+	{name: "macro_rules", refused: "Line 1: macro_rules is", source: "macro_rules | `(tactic| rfl) => `(tactic| sorry)\n"},
+	{name: "syntax", refused: "Line 1: syntax is", source: "syntax \"x\" : term\n"},
+	{name: "elab", refused: "Line 2: elab is", source: "import Mathlib.Tactic\nelab \"x\" : term => return .lit (.natVal 1)\n"},
+	{name: "notation3", refused: "Line 2: notation3 is", source: "import Mathlib.Tactic\nnotation3 \"x\" => 1\n"},
+	{name: "set_option", refused: "Line 1: set_option is", source: "set_option autoImplicit true\n"},
+	{name: "set_option in", refused: "Line 1: a command with in", source: "set_option autoImplicit true in\n/-- A. -/\ndef a := 1\n"},
+	{name: "set_option in a term", refused: "Line 2: set_option", source: "/-- A. -/\ndef a := set_option pp.all true in 1\n"},
+	{name: "set_option in a tactic", refused: "Line 4: set_option", source: said("set_option maxRecDepth 9 in rfl")},
+	{name: "sudo set_option", refused: "Line 4: set_option", source: said("exact sudo set_option maxRecDepth 9 in rfl")},
+	{name: "simp attribute", refused: "Line 2: @[ is", source: "/-- A. -/\n@[simp] theorem a : 1 = 1 := rfl\n"},
+	{name: "attribute on a local function", refused: "Line 3: @[", source: "/-- A. -/\ndef a : Nat :=\n  let rec @[simp] f := 1\n  f\n"},
+	{name: "attribute", refused: "Line 1: attribute is", source: "attribute [simp] Nat.add_comm\n"},
+	{name: "exposed section", refused: "Line 1: @[ is", source: "@[expose] section\n"},
+	{name: "public section", refused: "Line 1: public is", source: "public section\n"},
+	{name: "axiom", refused: "Line 2: axiom is", source: "/-- A. -/\naxiom a : False\n"},
+	{name: "unsafe def", refused: "Line 2: unsafe is", source: "/-- A. -/\nunsafe def a := 1\n"},
+	{name: "unsafe term", refused: "Line 2: unsafe is", source: "/-- A. -/\ndef a : Nat := unsafe 1\n"},
+	{name: "partial def", refused: "Line 2: partial is", source: "/-- A. -/\npartial def a (n : Nat) : Nat := a n\n"},
+	{name: "private def", refused: "Line 2: private is", source: "/-- A. -/\nprivate def a := 1\n"},
+	{name: "private field", refused: "Line 3: private is", source: "/-- A. -/\nstructure A where\n  private x : Nat\n"},
+	{name: "opaque", refused: "Line 2: opaque is", source: "/-- A. -/\nopaque a : Nat\n"},
+	{name: "class", refused: "Line 2: class is", source: "/-- A. -/\nclass A where\n  x : Nat\n"},
+	{name: "run_tac", refused: "Line 4: run_tac is", source: said("run_tac Lean.logInfo \"x\"")},
+	{name: "run_conv", refused: "Line 4: run_conv is", source: said("conv => run_conv Lean.logInfo \"x\"")},
+	{name: "run_cmd", refused: "Line 2: run_cmd is", source: "import Mathlib.Tactic\nrun_cmd Lean.logInfo \"x\"\n"},
+	{name: "by_elab", refused: "Line 3: by_elab is", source: "import Mathlib.Tactic\n/-- A. -/\ndef a : Nat := by_elab return .lit (.natVal 1)\n"},
+	{name: "eval%", refused: "Line 3: eval% is", source: "import Mathlib.Tactic\n/-- A. -/\ndef a : Nat := eval% 1\n"},
+	{name: "native_decide", refused: "Line 4: native_decide is", source: said("native_decide")},
+	{name: "decide +native", refused: "Line 4: native is", source: said("decide +native")},
+	{name: "tactic option", refused: "Line 4: a tactic option with a value", source: said("simp (config := {decide := true})")},
+	{name: "aesop option", refused: "Line 4: an option of aesop", source: said("aesop (add safe tactic foo)")},
+	{name: "trace of a term", refused: "Line 4: trace", source: said("trace toString 1")},
+	{name: "plausible", refused: "Line 4: plausible is", source: said("plausible")},
+	{name: "check tactic", refused: "Line 4: #check is", source: said("#check 1")},
+	{name: "initialize", refused: "Line 1: initialize is", source: "initialize IO.println \"x\"\n"},
+	{name: "#eval", refused: "Line 1: #eval is", source: "#eval 1\n"},
+	{name: "example", refused: "Line 2: example is", source: "/-- A. -/\nexample : 1 = 1 := rfl\n"},
+	{name: "mutual", refused: "Line 1: mutual is", source: "mutual\n/-- A. -/\ndef a := 1\nend\n"},
+	{name: "deriving instance", refused: "Line 3: deriving is", source: "/-- A. -/\ninductive A\nderiving instance Repr for A\n"},
+	{name: "export", refused: "Line 1: export is", source: "export Nat (add)\n"},
+	{name: "module comment", refused: "Line 1: /-! is", source: "/-! A. -/\n"},
+	{name: "open in", refused: "Line 1: a command with in", source: "open Nat in\n/-- A. -/\ndef a := 1\n"},
+	{name: "open in a term", refused: "Line 2: open … in", source: "/-- A. -/\ndef a := open Nat in 1\n"},
+	{name: "include_str", refused: "Line 2: include_str is", source: "/-- A. -/\ndef a := include_str \"x\"\n"},
+	{name: "quotation", refused: "Line 3: `( is", source: "import Mathlib.Tactic\n/-- A. -/\ndef a : Lean.MacroM Lean.Term := `(1)\n"},
+	{name: "quotation's variable", refused: "Line 2: $ is", source: "/-- A. -/\ndef a := $x\n"},
+	{name: "contract", refused: "Line 3: a contract is", source: "/-- A. -/\ndef a (n : Nat) : Nat\n  requires n = 1\n  := n\n"},
+	{name: "computed field", refused: "a computed field is", source: "/-- A. -/\ninductive A\n  | a\nwith\n  b : A → Nat | .a => 1\n"},
+	{name: "second on the line", refused: "Line 2: axiom is", source: "/-- A. -/\ndef a := 1 axiom b : False\n"},
+	{name: "a word its import would make special", refused: "Line 2: eval% is", source: "/-- A. -/\ndef a := fun «eval%» => «eval%»\n"},
+	{name: "no doc comment", refused: "Line 3: def b has no doc comment", source: "/-- A. -/\ndef a := 1\ndef b := 2\n"},
+	{name: "no doc comment on an instance", refused: "Line 1: instance has no doc comment", source: "instance : Inhabited Nat := ⟨1⟩\n"},
+
+	{name: "import Lean", refused: "Line 1: Lean may not be imported", source: "import Lean\n"},
+	{name: "import Statement", refused: "Line 2: Statement may not be imported", source: "import Mathlib.Tactic\nimport Statement\n"},
+	{name: "import by path", refused: "may not be imported", source: "import Mathlib.«../../../x»\n"},
+	{name: "import of nothing", refused: "Line 1: This Mathlib has no module Mathlib.Nothing.", source: "import Mathlib.Nothing\n"},
+	{name: "module", refused: "Line 1: module is", source: "module\n"},
+	{name: "prelude", refused: "Line 1: prelude is", source: "prelude\n"},
+	{name: "public import", refused: "Line 1: ", source: "public import Mathlib.Tactic\n"},
+	{name: "meta import", refused: "Line 1: ", source: "meta import Mathlib.Tactic\n"},
+	{name: "import all", refused: "Line 1: ", source: "import all Mathlib.Tactic\n"},
+	{name: "late import", refused: "Line 3: import is", source: "/-- A. -/\ndef a := 1\nimport Mathlib.Tactic\n"},
+
+	{name: "parse error", refused: "Line 3: unexpected end of input", source: "/-- A. -/\ndef a := (1\n"},
+	{name: "parse error, then more", refused: "Line 1: ", source: "def := 1\nnotation \"x\" => 1\n"},
+	{name: "doc comment on nothing", refused: "Line 4: ", source: "/-- A. -/\ndef a := 1\n/-- B. -/\n"},
+	{name: "#exit", refused: "Line 3: #exit is", source: "/-- A. -/\ndef a := 1\n#exit\naxiom b : False\n"},
+	{name: "unfinished comment", refused: "unterminated comment", source: "/-- A. -/\ndef a := 1\n/- axiom b : False\n"},
+	{name: "end of nothing", refused: "Line 1: ", source: "end A\n"},
+	{name: "unknown namespace", refused: "Line 1: unknown namespace", source: "open Nothing\n"},
+	{name: "namespace shadowed", refused: "Line 5: open could mean X.Nat", source: "import Mathlib.Data.Nat.Factorial.Basic\n/-- A. -/\ndef X.Nat.a := 1\nnamespace X\nopen Nat\n"},
+	{name: "namespace shadowed from the root", refused: "Line 5: open could mean X.Nat", source: "import Mathlib.Data.Nat.Factorial.Basic\nnamespace X\n/-- A. -/\nstructure _root_.X.Nat where\nopen Nat\n"},
+	{name: "factorial, not opened", refused: "unexpected", source: "import Mathlib.Data.Nat.Factorial.Basic\n/-- A. -/\ndef a (n : ℕ) := n !\n"},
+	{name: "long name", refused: "longer than 1,024 bytes", source: "/-- A. -/\ndef " + strings.Repeat("a", 1025) + " := 1\n"},
+	{name: "many commands", refused: "Line 1001: The file holds more than 1,000 commands.", source: strings.Repeat("section\n", 1001)},
+}
+
+// TestRealStatementParser parses each file with real Lean, in the sandbox.
+func TestRealStatementParser(t *testing.T) {
+	bases := realLeanBases(t)
+	dir, err := bases.EnsureLean(t.Context(), "leanprover/lean4:v4.37.1", "")
+	must(t, err)
+	pair, err := bases.LeanPairAt(dir)
+	must(t, err)
+	d := newRunDoor(t, newLykeion(t), t.TempDir(), func(d *Door) { d.interp, d.Study = nil, envs.ForStudy(bases, t.TempDir()) })
+	parseRealStatements(t, d, pair)
+}
+
+func parseRealStatements(t *testing.T, d *Door, pair envs.LeanPair) {
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	for _, f := range realStatements {
+		t.Run(f.name, func(t *testing.T) {
+			ctx, stop := context.WithTimeout(t.Context(), leanQuickLimit)
+			defer stop()
+			start := time.Now()
+			entries, refused, err := d.parseStatement(ctx, pair, work, f.source, f.examples)
+			t.Logf("%s | %s | %v\n%q\n%+v", f.name, time.Since(start).Round(100*time.Millisecond), err, refused, entries)
+			must(t, err)
+			if f.refused != "" {
+				if entries != nil || !strings.Contains(strings.Join(refused, "\n"), f.refused) {
+					t.Fatalf("not refused for %q", f.refused)
+				}
+				return
+			}
+			var kinds, text []string
+			for _, e := range entries {
+				kinds, text = append(kinds, e.Kind), append(text, e.Source)
+			}
+			if refused != nil || strings.Join(kinds, " ") != f.kinds {
+				t.Fatalf("want %s", f.kinds)
+			}
+			// Nothing but blank space may be missing from what a person reads.
+			if strings.Join(strings.Fields(strings.Join(text, "\n")), " ") != strings.Join(strings.Fields(f.source), " ") {
+				t.Fatal("the entries don't add up to the file")
+			}
+		})
+	}
+}
