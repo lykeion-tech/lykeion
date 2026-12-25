@@ -215,7 +215,7 @@ func (h *H) listProofs(w http.ResponseWriter, r *http.Request) {
 		project = &id
 	}
 	out := []proof.Row{}
-	err := h.inWS(r, func(tx *store.Tx, ws, _ uuid.UUID) error {
+	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
 		rows, err := tx.Q.ProofRows(r.Context(), db.ProofRowsParams{WorkspaceID: ws, ResearchID: project})
 		if err != nil {
 			return err
@@ -228,8 +228,14 @@ func (h *H) listProofs(w http.ResponseWriter, r *http.Request) {
 		for i := range items {
 			open[*items[i].CardID] = &items[i]
 		}
+		may, err := proof.Approver(r.Context(), tx, user)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
-			out = append(out, proof.NewRow(row, open[row.Card.ID]))
+			v := proof.NewRow(row, open[row.Card.ID])
+			v.MayApprove = may(row.Card)
+			out = append(out, v)
 		}
 		return nil
 	})

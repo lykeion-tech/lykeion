@@ -8,6 +8,11 @@ import { workspaceId } from '../../api/session';
 import NewProof from './NewProof.vue';
 
 vi.mock('../coresearch/Aristotle.vue', () => ({ default: { render: () => null } }));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('../../api/queries', async (original) => ({
+  ...(await original<object>()),
+  uploadAttachment: upload,
+}));
 
 const commit = (c: string) => c.repeat(40);
 const version = (n: string, extra = {}) => ({
@@ -40,6 +45,7 @@ const agent = (id: string, name: string, stage: string, extra = {}) => ({
 let saved: Map<string, string>;
 let offered: unknown[];
 let refuse: (() => Response) | undefined;
+let served: Record<string, unknown>;
 let posts: { body: Record<string, unknown>; workspace: string }[];
 const cleanup: (() => void)[] = [];
 
@@ -47,7 +53,9 @@ beforeEach(() => {
   saved = new Map();
   offered = versions;
   refuse = undefined;
+  served = {};
   posts = [];
+  upload.mockReset();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => saved.get(key) ?? null,
     setItem: (key: string, value: string) => void saved.set(key, value),
@@ -64,7 +72,9 @@ beforeEach(() => {
       });
       return refuse?.() ?? Response.json({ id: 'p1' }, { status: 201 });
     }
-    return Response.json(path === '/api/proofs/versions' ? offered : []);
+    return Response.json(
+      path === '/api/proofs/versions' ? offered : (served[path.split('?')[0]!] ?? []),
+    );
   });
 });
 afterEach(() => {
@@ -124,10 +134,10 @@ async function open(
         (n.props['aria-label'] === label ||
           (label instanceof RegExp && n.tag === 'button' && label.test(textOf(n).trim()))),
     );
-  const click = async (label: string | RegExp) => {
+  const click = async (label: string | RegExp, on: unknown = { focus() {}, closest() {} }) => {
     const target = find(label);
     expect(target, textOf(root)).toBeTruthy();
-    (target!.props.onClick as (event: unknown) => void)({ currentTarget: { focus() {} } });
+    (target!.props.onClick as (event: unknown) => void)({ currentTarget: on });
     await nextTick();
   };
   const write = async (text: string) => {
@@ -140,6 +150,13 @@ async function open(
     await (form().props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault() {} });
     await nextTick();
   };
+  const attach = async (name: string) => {
+    const input = all(root).find((n) => n.props.id === 'composer-files-input')!;
+    void (input.props.onChange as (event: unknown) => void)({
+      target: { files: [{ name, size: 3 }], value: name },
+    });
+    await nextTick();
+  };
   await vi.waitFor(() => expect(textOf(root)).toContain('Lean 4.'));
   return {
     client,
@@ -149,6 +166,7 @@ async function open(
     click,
     write,
     submit,
+    attach,
     form,
     area: () => all(root).find((n) => n.tag === 'textarea')!,
     create: () => find(/^Create proof/)!,
@@ -231,6 +249,7 @@ describe('what New proof offers', () => {
     const t = await open({}, { teams: [team('g', 'Grounding Team', 'grounding')], agents: [] });
     await t.write('A theorem');
     expect(t.text()).toContain('No Team or agent works on proofs yet.');
+    expect(t.find('Assignee')).toBeTruthy();
     expect(t.create().props.disabled).toBe(true);
   });
 
@@ -282,6 +301,110 @@ describe('a version that changed', () => {
       Response.json({ error: 'An attached file is no longer available' }, { status: 409 });
     await t.submit();
     expect(t.text()).toContain('An attached file is no longer available');
+  });
+});
+
+describe('a choice that is gone', () => {
+  it('says so when the drafted agent no longer exists', async () => {
+    const t = await open();
+    await t.write('A theorem');
+    await t.click('Assignee: Proof Team');
+    await t.click(/Algebra agent$/);
+    t.close();
+    const back = await open({}, { agents: [] });
+    expect(back.text()).toContain(
+      'The Team or agent you chose is no longer available. Choose another.',
+    );
+    expect(back.create().props.disabled).toBe(true);
+  });
+
+  it('reloads what was chosen after a 404', async () => {
+    const t = await open();
+    await t.write('A theorem');
+    await t.click('Project: No project');
+    await t.click(/^Number theory$/);
+    await t.click('Assignee: Proof Team');
+    await t.click(/Algebra agent$/);
+    served = { '/api/teams': [team('t', 'Proof Team', 'proof')] };
+    refuse = () => Response.json({ error: 'not found' }, { status: 404 });
+    await t.submit();
+    expect(t.text()).toContain('The Team or agent you chose is no longer available.');
+    expect(t.text()).toContain('The project you chose is no longer available.');
+    expect(t.find('Project: No project')).toBeTruthy();
+    expect(t.create().props.disabled).toBe(true);
+  });
+});
+
+describe('a version that changes while the window is open', () => {
+  const news =
+    'Lean 4.37.1 now comes with Mathlib 4.37.2 instead of Mathlib 4.37.1. Create the proof again to use it.';
+  it('is announced before anything is sent, until a version is chosen', async () => {
+    const t = await open();
+    await t.write('A theorem');
+    offered = [
+      { ...versions[0]!, mathlib_revision: 'v4.37.2', mathlib_commit: commit('b') },
+      versions[1],
+    ];
+    await t.client.invalidateQueries({ queryKey: keys.proofs('w') });
+    await vi.waitFor(() => expect(t.text()).toContain(news));
+    await t.click('Lean version: Lean 4.37.1');
+    await t.click(/^Lean 4\.36\.0/);
+    expect(t.text()).not.toContain(news);
+    expect(t.text()).not.toContain('The default version is now');
+  });
+
+  it('says nothing when only its readiness changes', async () => {
+    const t = await open();
+    offered = [{ ...versions[0]!, ready: true }, versions[1]];
+    await t.client.invalidateQueries({ queryKey: keys.proofs('w') });
+    await t.click('Lean version: Lean 4.37.1');
+    await vi.waitFor(() => expect(t.text()).toContain('Default. Ready'));
+    expect(t.text()).not.toContain('Create the proof again');
+  });
+});
+
+describe('the files of a draft', () => {
+  const day = 24 * 3600 * 1000;
+  afterEach(() => void vi.useRealTimers());
+
+  it('come back when they were uploaded', async () => {
+    upload.mockResolvedValue({ id: 'f1', name: 'notes.pdf', size_bytes: 3 });
+    const t = await open();
+    await t.write('A theorem');
+    await t.attach('notes.pdf');
+    await vi.waitFor(() => expect(t.create().props.disabled).toBe(false));
+    t.close();
+    const back = await open();
+    await back.submit();
+    expect(posts[0]!.body).toMatchObject({ attachment_ids: ['f1'] });
+  });
+
+  it('are not lost when the window closes during the upload', async () => {
+    upload.mockReturnValue(new Promise(() => {}));
+    const t = await open();
+    await t.write('A theorem');
+    await t.attach('notes.pdf');
+    t.close();
+    const back = await open();
+    expect(back.text()).toContain("notes.pdf: The upload didn't finish. Attach it again.");
+    expect(back.create().props.disabled).toBe(true);
+    await back.submit();
+    expect(posts).toEqual([]);
+    await back.click('Remove notes.pdf');
+    expect(back.create().props.disabled).toBe(false);
+  });
+
+  it('must be attached again once the server has deleted them', async () => {
+    upload.mockResolvedValue({ id: 'f1', name: 'notes.pdf', size_bytes: 3 });
+    const t = await open();
+    await t.write('A theorem');
+    await t.attach('notes.pdf');
+    await vi.waitFor(() => expect(t.create().props.disabled).toBe(false));
+    t.close();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + day });
+    const back = await open();
+    expect(back.text()).toContain('notes.pdf: The upload has expired. Attach it again.');
+    expect(back.create().props.disabled).toBe(true);
   });
 });
 
@@ -359,6 +482,37 @@ describe('the keyboard', () => {
     expect(items[0]!.focus).toHaveBeenCalledTimes(2);
     press('ArrowUp', null);
     expect(items[2]!.focus).toHaveBeenCalledOnce();
+  });
+
+  it('opens a menu on the choice in force, not on its first option', async () => {
+    const t = await open();
+    const focused: string[] = [];
+    const option = (name: string) => ({ focus: () => focused.push(name) });
+    const pill = (checked: unknown) => ({
+      focus() {},
+      closest: (selector: string) =>
+        selector === '.property-anchor' && {
+          querySelector: (what: string) =>
+            what === '[aria-checked="true"]' ? checked : option('first'),
+        },
+    });
+    await t.click('Project: No project', pill(option('checked')));
+    await nextTick();
+    expect(focused).toEqual(['checked']);
+    await t.click('Lean version: Lean 4.37.1', pill(null));
+    await nextTick();
+    expect(focused).toEqual(['checked', 'first']);
+  });
+
+  it('keeps one menu open at a time', async () => {
+    const t = await open();
+    await t.click('Assignee: Proof Team');
+    await t.click('Project: No project');
+    expect(t.find('Search assignees')).toBeUndefined();
+    expect(t.find('Choose project')).toBeTruthy();
+    await t.click('Assignee: Proof Team');
+    expect(t.find('Search assignees')).toBeTruthy();
+    expect(t.find('Choose project')).toBeUndefined();
   });
 
   it('closes a menu before the window with Escape', async () => {

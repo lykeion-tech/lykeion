@@ -25,6 +25,7 @@ const row = (extra: Partial<ProofRow> = {}): ProofRow => ({
   research_id: null,
   steps: { done: 0, total: 0 },
   updated_at: '2026-12-25T10:00:00Z',
+  may_approve: true,
   ...extra,
 });
 
@@ -53,10 +54,11 @@ describe('proof status', () => {
     const proof = row({ status: 'approval' });
     expect(proofStatusLabel(proof, 'ana')).toBe('Needs your approval');
     expect(proofTone(proof, 'ana')).toBe('needed');
-    expect(proofStatusLabel(proof, 'ben')).toBe('Waiting for Ana');
-    expect(proofTone(proof, 'ben')).toBe('');
-    // The page knows who may approve once the owner has left.
-    expect(proofStatusLabel({ ...proof, may_approve: true }, 'ben')).toBe('Needs your approval');
+    const theirs = row({ status: 'approval', may_approve: false });
+    expect(proofStatusLabel(theirs, 'ben')).toBe('Waiting for Ana');
+    expect(proofTone(theirs, 'ben')).toBe('');
+    // An admin decides once the owner has left.
+    expect(proofStatusLabel(proof, 'ben')).toBe('Needs your approval');
   });
 
   it("leaves out the steps until there are any, and counts a page's own", () => {
@@ -127,7 +129,7 @@ describe('the proof list', () => {
   it('shows each theorem, its status, why it waits and who works it', async () => {
     const t = await mount(async () =>
       Response.json([
-        row({ status: 'approval' }),
+        row({ status: 'approval', owner_id: 'gone', owner_name: 'Ben' }),
         row({
           id: 'p2',
           title: 'Every odd number above 1 is prime',

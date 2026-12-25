@@ -438,8 +438,20 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 	if err := json.Unmarshal(theirs.OpenDecision, &open); err != nil || open.CanAnswer {
 		t.Fatalf("an admin may answer for the owner: %s %v", theirs.OpenDecision, err)
 	}
+	// The list says who may approve as the page does, for every proof in it.
+	listed := func(tok string, want bool) {
+		t.Helper()
+		var rows []proof.Row
+		s.call(t, "GET", "/api/proofs", tok, w.ID, nil, &rows)
+		if len(rows) != 1 || rows[0].Status != "approval" || rows[0].MayApprove != want {
+			t.Fatalf("may_approve in the list, want %v: %+v", want, rows)
+		}
+	}
 	// Only once the owner has left may an admin step in; a member never.
 	c := s.member(t, a, w.ID, "c@lab.org", "member")
+	listed(a, true)
+	listed(b, false)
+	listed(c, false)
 	s.mustUpdate(t, `DELETE FROM member WHERE workspace_id = $1 AND user_id = $2`, w.ID, s.userID(t, a))
 	if v := s.proofView(t, b, w.ID, p.ID); !v.MayApprove || v.OwnerName == "" {
 		t.Fatalf("an admin after the owner left: %+v", v)
@@ -447,6 +459,8 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 	if v := s.proofView(t, c, w.ID, p.ID); v.MayApprove {
 		t.Fatal("a member may approve")
 	}
+	listed(b, true)
+	listed(c, false)
 }
 
 func TestProofRunHistory(t *testing.T) {

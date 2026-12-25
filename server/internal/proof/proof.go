@@ -81,21 +81,33 @@ func Status(c db.Card, p db.Proof, open *db.InboxItem, waiting, step string) str
 	return "stopped" // over with no result: never says it was proved
 }
 
-// MayApprove says whether user may approve or change the proof's statement: its
-// owner, or a workspace owner or admin once that person is no longer a member.
-func MayApprove(ctx context.Context, tx *store.Tx, c db.Card, user uuid.UUID) (bool, error) {
-	_, err := tx.Q.GetMember(ctx, db.GetMemberParams{WorkspaceID: tx.WS, UserID: c.OwnerID})
-	if err == nil {
-		return c.OwnerID == user, nil
+// Approver answers, for user, whose proof's statement they may approve or
+// change: their own, or, for a workspace owner or admin, one whose owner is no
+// longer a member. One read serves any number of proofs.
+func Approver(ctx context.Context, tx *store.Tx, user uuid.UUID) (func(db.Card) bool, error) {
+	members, err := tx.Q.ListMembers(ctx, tx.WS)
+	if err != nil {
+		return nil, err
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	roles := map[uuid.UUID]string{}
+	for _, m := range members {
+		roles[m.UserID] = m.Role
+	}
+	return func(c db.Card) bool {
+		if roles[c.OwnerID] != "" {
+			return c.OwnerID == user
+		}
+		return roles[user] == "owner" || roles[user] == "admin"
+	}, nil
+}
+
+// MayApprove is Approver for one proof.
+func MayApprove(ctx context.Context, tx *store.Tx, c db.Card, user uuid.UUID) (bool, error) {
+	may, err := Approver(ctx, tx, user)
+	if err != nil {
 		return false, err
 	}
-	m, err := tx.Q.GetMember(ctx, db.GetMemberParams{WorkspaceID: tx.WS, UserID: user})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil && (m.Role == "owner" || m.Role == "admin"), err
+	return may(c), nil
 }
 
 // Row is a proof in GET /api/proofs. Every key is always present.
@@ -111,6 +123,7 @@ type Row struct {
 	ResearchID *uuid.UUID `json:"research_id"`
 	Steps      StepCount  `json:"steps"` // of the approved statement's latest check
 	UpdatedAt  time.Time  `json:"updated_at"`
+	MayApprove bool       `json:"may_approve"` // whether this person decides on the statement
 }
 
 // Assignee is who works the proof: a "team" or an "agent".
@@ -143,7 +156,6 @@ type View struct {
 	Goals           []string        `json:"goals"` // what is left to prove, over all steps
 	Recheck         *Recheck        `json:"recheck"`
 	OpenDecision    json.RawMessage `json:"open_decision"` // as GET /api/decisions lists it
-	MayApprove      bool            `json:"may_approve"`   // whether this person decides on the statement
 	History         []Approval      `json:"history"`       // every approved statement, oldest first
 	Solution        string          `json:"-"`             // the text the recheck accepted, once proved or disproved
 }

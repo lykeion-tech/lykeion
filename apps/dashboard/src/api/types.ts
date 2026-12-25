@@ -662,6 +662,7 @@ export interface ProofRow {
   research_id: string | null;
   steps: { done: number; total: number };
   updated_at: string;
+  may_approve: boolean; // whether this person decides on the statement
 }
 
 export interface ProofVersion {
@@ -732,7 +733,6 @@ export interface ProofDetail extends Omit<ProofRow, 'steps'> {
     at: string;
   } | null;
   open_decision: DecisionItem | null;
-  may_approve: boolean;
   history: ProofApproval[];
 }
 

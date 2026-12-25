@@ -344,6 +344,34 @@ async function mountPicker(agents = false, lastSet: Picked | null = null, oneAge
 }
 
 describe('AssignPicker', () => {
+  it('returns to the Stages pill once one stage is chosen', async () => {
+    const focused: string[] = [];
+    const range = ref<Range>({ from: 'grounding', to: 'grounding' });
+    const p = await mount(AssignPicker, () => ({
+      modelValue: null,
+      range: range.value,
+      'onUpdate:range': (value: Range) => (range.value = value),
+      oneAgent: true,
+      singleStage: true,
+    }));
+    try {
+      const root = p.nodes().find((n) => n.props.class?.toString().includes('assign'))!;
+      expect(root).toBeTruthy();
+      root.querySelector = ((selector: string) => ({
+        focus: () => focused.push(selector),
+      })) as never;
+      const pill = p.nodes().find((n) => n.props.class?.toString().includes('stages-pill'))!;
+      (pill.props.onClick as () => void)();
+      await nextTick();
+      focused.length = 0;
+      await p.click(/^Hypotheses/);
+      expect(range.value).toEqual({ from: 'hypotheses', to: 'hypotheses' });
+      expect(focused).toEqual(['.stages-pill']);
+    } finally {
+      p.unmount();
+    }
+  });
+
   it('shows saved Agent and Team icons in the picker', async () => {
     const assignee = ref<Picked | null>(null);
     const range = ref<Range>({ from: 'grounding', to: 'validation' });

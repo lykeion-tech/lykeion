@@ -14,7 +14,7 @@ import {
 } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import type { ProofDetail, ProofVersion } from '../../api/types';
-import { formatSize, useAttachments, type Uploaded } from '../../lib/attachments';
+import { formatSize, useAttachments } from '../../lib/attachments';
 import { fitPropertyMenu } from '../../lib/fit-popup';
 import type { Picked, Range } from '../../lib/studies';
 import { notify } from '../../state/notice';
@@ -58,17 +58,29 @@ const draft = reactive({
   version: text(saved.version), // '' follows the default
 });
 const files = useAttachments(uploadAttachment, 'proof');
-files.items.value = (Array.isArray(saved.files) ? (saved.files as Uploaded[]) : [])
-  .filter((f) => text(f?.id) && text(f.name) && Number.isFinite(f.size_bytes))
-  .map((f, i) => ({ key: -1 - i, id: f.id, name: f.name, size: f.size_bytes, progress: 1 }));
+// The server deletes an upload no proof has taken after a day.
+const uploadLife = 24 * 60 * 60 * 1000;
+type SavedFile = { id?: unknown; name: string; size: number; at?: number };
+files.items.value = (Array.isArray(saved.files) ? (saved.files as SavedFile[]) : [])
+  .filter((f) => text(f?.name) && Number.isFinite(f.size))
+  .map(({ id, name, size, at = 0 }, i) => {
+    const lost = !text(id)
+      ? "The upload didn't finish."
+      : Date.now() - at < uploadLife
+        ? ''
+        : 'The upload has expired.';
+    return {
+      ...{ key: -1 - i, name, size, at, progress: 1 },
+      ...(lost ? { error: `${name}: ${lost} Attach it again.` } : { id: text(id) }),
+    };
+  });
 const stopSaving = watch(
   [draft, files.items],
   () => {
     if (!draftKey) return;
-    const uploaded = files.items.value.filter((f) => f.id);
     writeJSON(draftKey, {
       ...draft,
-      files: uploaded.map((f) => ({ id: f.id, name: f.name, size_bytes: f.size })),
+      files: files.items.value.map(({ id, name, size, at }) => ({ id, name, size, at })),
     });
   },
   { deep: true },
@@ -136,17 +148,41 @@ const assignee = computed<Picked | null>({
     draft.assignee = value;
   },
 });
+const assigneeGone = computed(
+  () => !!draft.assignee && !!teams.data.value && !!agents.data.value && !assignee.value,
+);
 const range = ref<Range>({ from: 'proof', to: 'proof' });
 
 const project = computed(() => projects.data.value?.find((p) => p.id === draft.projectId));
 const projectName = computed(
   () => project.value?.name ?? (draft.projectId && !projects.data.value ? 'Project' : 'No project'),
 );
+const projectGone = computed(() => !!draft.projectId && !!projects.data.value && !project.value);
 
 const version = computed(() =>
   versions.data.value?.find((v) => (draft.version ? v.lean_version === draft.version : v.default)),
 );
 const versionGone = computed(() => !!draft.version && !!versions.data.value && !version.value);
+// A pair that is replaced while the window is open is never sent unannounced.
+const versionNews = ref('');
+let shown: ProofVersion | undefined;
+watch(
+  version,
+  (now) => {
+    if (!now) return;
+    if (shown && now.lean_version !== shown.lean_version)
+      versionNews.value = `The default version is now ${leanName(now.lean_version)} instead of ${leanName(shown.lean_version)}. Create the proof again to use it.`;
+    else if (shown && now.mathlib_commit !== shown.mathlib_commit)
+      versionNews.value = `${leanName(now.lean_version)} now comes with ${mathlibName(now)} instead of ${mathlibName(shown)}. Create the proof again to use it.`;
+    shown = now;
+  },
+  { immediate: true, flush: 'sync' },
+);
+function pickVersion(v: ProofVersion) {
+  shown = v;
+  versionNews.value = '';
+  draft.version = v.default ? '' : v.lean_version;
+}
 const versionName = computed(() =>
   draft.version || version.value
     ? leanName(draft.version || version.value!.lean_version)
@@ -158,15 +194,18 @@ const versionHint = (v: ProofVersion) =>
     .join('. ');
 
 const menu = ref('');
-const form = ref<HTMLFormElement>();
+const picker = ref<InstanceType<typeof AssignPicker>>();
 let trigger: HTMLElement | null = null;
 async function openMenu(name: string, event: Event) {
   trigger = event.currentTarget as HTMLElement;
   menu.value = menu.value === name ? '' : name;
+  picker.value?.closeMenu();
   await nextTick();
-  form.value
-    ?.querySelector<HTMLElement>('.composer-menu [aria-checked="true"], .composer-menu button')
-    ?.focus();
+  const anchor = trigger.closest('.property-anchor');
+  (
+    anchor?.querySelector<HTMLElement>('[aria-checked="true"]') ??
+    anchor?.querySelector<HTMLElement>('.composer-menu button')
+  )?.focus();
 }
 function pickOption(set: () => void) {
   set();
@@ -217,24 +256,12 @@ const blocked = computed(
     files.uploading.value ||
     files.failed.value,
 );
-// What changed since `shown` was offered, or '' when the versions are as they were.
-async function versionChange(shown: ProofVersion): Promise<string> {
-  await versions.refetch();
-  const now = version.value;
-  if (
-    !now ||
-    (now.lean_version === shown.lean_version && now.mathlib_commit === shown.mathlib_commit)
-  )
-    return '';
-  return now.lean_version === shown.lean_version
-    ? `${leanName(now.lean_version)} now comes with ${mathlibName(now)} instead of ${mathlibName(shown)}. Create the proof again to use it.`
-    : `The default version is now ${leanName(now.lean_version)} instead of ${leanName(shown.lean_version)}. Create the proof again to use it.`;
-}
 async function submit() {
   if (blocked.value) return;
-  const shown = version.value!;
+  const chosen = version.value!;
   busy.value = true;
   error.value = '';
+  versionNews.value = '';
   try {
     await api<ProofDetail>(
       'POST',
@@ -245,8 +272,8 @@ async function submit() {
         assignee: assignee.value,
         // A project deleted since it was chosen is dropped, as the pill shows.
         research_id: (projects.data.value ? project.value?.id : draft.projectId) || null,
-        lean_version: shown.lean_version,
-        mathlib_commit: shown.mathlib_commit,
+        lean_version: chosen.lean_version,
+        mathlib_commit: chosen.mathlib_commit,
         attachment_ids: files.ids.value,
         source_card_id: props.sourceStudyId ?? null,
       },
@@ -262,13 +289,18 @@ async function submit() {
   } catch (e) {
     if (workspaceId.value !== home) return;
     const status = e instanceof ApiError ? e.status : 0;
-    const changed = status === 409 || status === 400 ? await versionChange(shown) : '';
-    if (versionGone.value) return;
+    // Whatever was refused, the choices reload, and each one that is gone says so.
+    if (status === 409 || status === 400) {
+      await versions.refetch();
+      if (versionNews.value || versionGone.value) return;
+    } else if (status === 404) {
+      await Promise.all([teams.refetch(), agents.refetch(), projects.refetch()]);
+      if (assigneeGone.value || projectGone.value) return;
+    }
     error.value =
-      changed ||
-      (status === 404
+      status === 404
         ? 'The assignee, project, study or a file is no longer available. Choose them again.'
-        : (e as Error).message);
+        : (e as Error).message;
   } finally {
     busy.value = false;
   }
@@ -282,7 +314,7 @@ async function submit() {
     :before-close="() => !busy"
     @close="emit('close')"
   >
-    <form ref="form" @submit.prevent="submit" @keydown="keysDown">
+    <form @submit.prevent="submit" @keydown="keysDown">
       <header class="composer-breadcrumb">
         <span>{{ workspace.data.value?.name }}</span>
         <Icon name="right" :size="12" />
@@ -323,12 +355,13 @@ async function submit() {
           @click.capture="fitPropertyMenu"
         >
           <AssignPicker
+            ref="picker"
             v-model="assignee"
             v-model:range="range"
             proof
             one-agent
             single-stage
-            default-label="Assignees"
+            default-label="Assignee"
             menu-below
             @open="menu = ''"
           />
@@ -384,7 +417,7 @@ async function submit() {
                 type="button"
                 role="menuitemradio"
                 :aria-checked="v === version"
-                @click="pickOption(() => (draft.version = v.default ? '' : v.lean_version))"
+                @click="pickOption(() => pickVersion(v))"
               >
                 <span class="hint-option"
                   ><span>{{ leanName(v.lean_version) }}, {{ mathlibName(v) }}</span
@@ -399,6 +432,12 @@ async function submit() {
         No Team or agent works on proofs yet. Create a
         <RouterLink to="/teams/new">Team</RouterLink> or an
         <RouterLink to="/agents/new">agent</RouterLink> for the Proof stage.
+      </p>
+      <p v-if="assigneeGone && !nobody" class="composer-warning" role="alert">
+        The Team or agent you chose is no longer available. Choose another.
+      </p>
+      <p v-if="projectGone" class="composer-warning" role="alert">
+        The project you chose is no longer available. Choose another, or none.
       </p>
       <p v-if="versionGone" class="composer-warning" role="alert">
         {{ versionName }} is no longer on a machine you can use. Choose another version.
@@ -450,6 +489,7 @@ async function submit() {
         </ul>
         <p v-if="files.error.value" class="composer-error" role="alert">{{ files.error.value }}</p>
       </div>
+      <p v-if="versionNews" class="composer-error" role="alert">{{ versionNews }}</p>
       <p v-if="error" class="composer-error" role="alert">{{ error }}</p>
       <footer class="composer-footer">
         <label

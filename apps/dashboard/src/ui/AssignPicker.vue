@@ -187,7 +187,7 @@ const stageLabel = computed(() => {
   return stageName(from) + (from === to ? '' : ' → ' + stageName(to));
 });
 const showTodo = computed(() => props.allowTodo && matchesQuery('To-do', query.value));
-defineExpose({ name, unstaged, teamColumns, set });
+defineExpose({ name, unstaged, teamColumns, set, closeMenu });
 
 const matchingTeams = computed(() =>
   addedTeams.value.filter((t) => matchesQuery(t.name, query.value)),
@@ -264,6 +264,7 @@ function toggleStage(stage: Column) {
       assignee.value = team ? { type: 'team', teams: { [stage]: team.id } } : null;
       range.value = { from: stage, to: stage };
     }
+    focusPill();
     closeMenu();
     return;
   }

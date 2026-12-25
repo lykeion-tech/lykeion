@@ -16,6 +16,7 @@ export interface Picked {
   size: number;
   progress: number;
   id?: string;
+  at?: number; // when its upload began
   error?: string;
 }
 
@@ -54,7 +55,13 @@ export function useAttachments(upload: Upload, holder = 'study') {
         error.value ||= refused;
         continue;
       }
-      items.value.push({ key: next++, name: file.name, size: file.size, progress: 0 });
+      items.value.push({
+        key: next++,
+        name: file.name,
+        size: file.size,
+        progress: 0,
+        at: Date.now(),
+      });
       const item = items.value[items.value.length - 1]!;
       sending.push(
         upload(file, (f) => (item.progress = f)).then(
