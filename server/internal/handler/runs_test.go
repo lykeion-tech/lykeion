@@ -494,38 +494,50 @@ func TestALeanCheckIsValidated(t *testing.T) {
 	}
 	many := make([]map[string]any, 1001)
 	for i := range many {
-		many[i] = decl(false, "")
+		many[i] = decl(false, "", "propext")
 	}
-	for name, change := range map[string]map[string]any{
-		"another language":       {"language": "python"},
-		"lean as a script":       {"tool": "run_script"},
-		"short commit":           {"mathlib_commit": leanCommit[1:]},
-		"uppercase commit":       {"mathlib_commit": strings.ToUpper(leanCommit)},
-		"no commit":              {"mathlib_commit": ""},
-		"bare version":           {"lean_version": "v4.35.0"},
-		"another toolchain":      {"lean_version": "evil/lean4:v4.35.0"},
-		"version with a newline": {"lean_version": "leanprover/lean4:v4.35.0\n"},
-		"accepted, other output": {"output": "Lean check: accepted"},
-		"accepted says rejected": {"output": "Lean check: rejected\n"},
-		"rejected says accepted": {"exit_status": 1},
-		"timed out":              {"exit_status": -1, "output": "Lean check: rejected\n"},
-		"other exit status":      {"exit_status": 2, "output": "Lean check: rejected\n"},
-		"too many declarations":  {"declarations": many},
-		"declarations too large": {"declarations": []any{decl(false, strings.Repeat("a", 1<<20))}},
-		"accepts nothing":        {"declarations": []any{}},
-		"accepts a sorry":        {"declarations": []any{decl(true, "")}},
-		"accepts an axiom":       {"declarations": []any{decl(false, "", "propext", "cheat")}},
-		"not a Lean file":        {"path": "a.py"},
-		"no path":                {"path": ""},
-		"path outside":           {"path": "../a.lean"},
-		"absolute path":          {"path": "/a.lean"},
-		"long script":            {"script": strings.Repeat("a", 256<<10+1)},
-		"output hashes":          {"output_hashes": map[string]string{"outputs/m.json": hexSHA("1")}},
+	for name, tc := range map[string]struct {
+		change map[string]any
+		want   string
+	}{
+		"another language":       {map[string]any{"language": "python"}, "check_lean, and no other tool"},
+		"lean as a script":       {map[string]any{"tool": "run_script"}, "check_lean, and no other tool"},
+		"short commit":           {map[string]any{"mathlib_commit": leanCommit[1:]}, "mathlib_commit"},
+		"uppercase commit":       {map[string]any{"mathlib_commit": strings.ToUpper(leanCommit)}, "mathlib_commit"},
+		"no commit":              {map[string]any{"mathlib_commit": ""}, "mathlib_commit"},
+		"bare version":           {map[string]any{"lean_version": "v4.35.0"}, "lean_version"},
+		"another toolchain":      {map[string]any{"lean_version": "evil/lean4:v4.35.0"}, "lean_version"},
+		"version with a newline": {map[string]any{"lean_version": "leanprover/lean4:v4.35.0\n"}, "lean_version"},
+		"accepted, other output": {map[string]any{"output": "Lean check: accepted"}, "output does not match"},
+		"accepted says rejected": {map[string]any{"output": "Lean check: rejected\n"}, "output does not match"},
+		"rejected says accepted": {map[string]any{"exit_status": 1}, "output does not match"},
+		"timed out":              {map[string]any{"exit_status": -1, "output": "Lean check: rejected\n"}, "exit_status must be 0 or 1"},
+		"other exit status":      {map[string]any{"exit_status": 2, "output": "Lean check: rejected\n"}, "exit_status must be 0 or 1"},
+		"too many declarations":  {map[string]any{"declarations": many}, "over 1,000"},
+		"declarations too large": {map[string]any{"declarations": []any{decl(false, strings.Repeat("a", 1<<20), "propext")}}, "over 1 MiB"},
+		"accepts nothing":        {map[string]any{"declarations": []any{}}, "lists its declarations"},
+		"accepts a sorry":        {map[string]any{"declarations": []any{decl(true, "", "propext")}}, "cannot rest on"},
+		"accepts an axiom":       {map[string]any{"declarations": []any{decl(false, "", "propext", "cheat")}}, "cannot rest on"},
+		"unknown language":       {map[string]any{"language": "cobol"}, "python, r, julia or lean"},
+		"old version":            {map[string]any{"lean_version": "leanprover/lean4:v4.34.9"}, "v4.35.0"},
+		"release candidate":      {map[string]any{"lean_version": "leanprover/lean4:v4.35.0-rc1"}, "v4.35.0"},
+		"no version number":      {map[string]any{"lean_version": "leanprover/lean4:v---"}, "v4.35.0"},
+		"nameless declaration":   {map[string]any{"declarations": []any{map[string]any{"name": "", "source": "", "sorry": false, "axioms": []string{}}}}, "needs a name and a list of axioms"},
+		"null axioms":            {map[string]any{"declarations": []any{decl(false, "")}}, "needs a name and a list of axioms"},
+		"missing axioms":         {map[string]any{"declarations": []any{map[string]any{"name": "a", "source": "", "sorry": false}}}, "needs a name and a list of axioms"},
+		"rejected, null axioms":  {map[string]any{"exit_status": 1, "output": "Lean check: rejected\n", "declarations": []any{decl(false, "")}}, "needs a name and a list of axioms"},
+		"not a Lean file":        {map[string]any{"path": "a.py"}, "path must be"},
+		"no path":                {map[string]any{"path": ""}, "path must be"},
+		"path outside":           {map[string]any{"path": "../a.lean"}, "path must be"},
+		"absolute path":          {map[string]any{"path": "/a.lean"}, "path must be"},
+		"long script":            {map[string]any{"script": strings.Repeat("a", 256<<10+1)}, "over 256 KiB"},
+		"output hashes":          {map[string]any{"output_hashes": map[string]string{"outputs/m.json": hexSHA("1")}}, "output hashes"},
 	} {
 		in := leanCheck()
-		maps.Copy(in, change)
-		if c := l.s.call(t, "POST", "/api/role/runs", leader.callToken, "", in, nil); c != 400 {
-			t.Errorf("%s: %d, want 400", name, c)
+		maps.Copy(in, tc.change)
+		var e struct{ Error string }
+		if c := l.s.call(t, "POST", "/api/role/runs", leader.callToken, "", in, &e); c != 400 || !strings.Contains(e.Error, tc.want) {
+			t.Errorf("%s: %d %q, want 400 with %q", name, c, e.Error, tc.want)
 		}
 	}
 	if n := l.kinds(t, "run"); n != 0 {
@@ -533,7 +545,8 @@ func TestALeanCheckIsValidated(t *testing.T) {
 	}
 
 	g := newTeamLabWith(t, testutil.PackOpts{Name: "gr", Stage: "grounding", Members: 1})
-	if c := g.s.call(t, "POST", "/api/role/runs", g.claim(t).callToken, "", leanCheck(), nil); c != 400 {
-		t.Errorf("a check from Grounding: %d, want 400", c)
+	var e struct{ Error string }
+	if c := g.s.call(t, "POST", "/api/role/runs", g.claim(t).callToken, "", leanCheck(), &e); c != 400 || !strings.Contains(e.Error, "only in Experimentation") {
+		t.Errorf("a check from Grounding: %d %q", c, e.Error)
 	}
 }

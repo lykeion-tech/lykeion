@@ -28,16 +28,11 @@ const (
 	// maxStudyPackages bounds the study's own part of the package list a
 	// record keeps inline.
 	maxStudyPackages = 64 << 10
-	// maxLeanDeclarations and maxLeanDeclarationBytes bound what one Lean
-	// check says its file states, which its record keeps inline.
-	maxLeanDeclarations     = 1000
-	maxLeanDeclarationBytes = 1 << 20
+	// maxLeanDeclarations is the most one Lean check may list.
+	maxLeanDeclarations = 1000
 )
 
-var (
-	leanVersion   = regexp.MustCompile(`^leanprover/lean4:v[0-9A-Za-z.\-]+$`)
-	mathlibCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
-)
+var mathlibCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // checkLeanRun is what's wrong with a posted Lean check, empty when nothing
 // is. The daemon reports the verdict, so an accepted check must agree with
@@ -49,8 +44,8 @@ func checkLeanRun(column, path, output string, exit int, version, commit string,
 	if !filepath.IsLocal(path) || strings.ContainsRune(path, 0) || filepath.Ext(path) != ".lean" {
 		return "path must be a .lean file inside the working folder"
 	}
-	if !leanVersion.MatchString(version) {
-		return "lean_version must be a leanprover/lean4:v… toolchain"
+	if !records.LeanChecks(version) {
+		return "lean_version must be leanprover/lean4:v4.35.0 or later"
 	}
 	if !mathlibCommit.MatchString(commit) {
 		return "mathlib_commit must be a full commit"
@@ -58,8 +53,13 @@ func checkLeanRun(column, path, output string, exit int, version, commit string,
 	if len(decls) > maxLeanDeclarations {
 		return "over 1,000 declarations"
 	}
-	if b, err := json.Marshal(decls); err != nil || len(b) > maxLeanDeclarationBytes {
+	if records.LeanDeclarationsSize(decls) > records.MaxLeanDeclarationsSize {
 		return "the declarations are over 1 MiB"
+	}
+	for _, d := range decls {
+		if d.Name == "" || d.Axioms == nil {
+			return "each declaration needs a name and a list of axioms"
+		}
 	}
 	switch exit {
 	case 0:
@@ -101,9 +101,9 @@ func studyPackages(packages, language string) string {
 }
 
 // postRun records code the daemon's door ran on the run's behalf, a cell, a
-// script or a Lean check, as the study's next run record. The whole output, when the body
-// keeps only part of it, and the package list go to blobs first; only the
-// blob.created events committed with the record make them readable.
+// script or a Lean check, as the study's next run record. The whole output,
+// when the body keeps only part of it, and the package list go to blobs first;
+// only the blob.created events committed with the record make them readable.
 func (h *H) postRun(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Tool         string            `json:"tool"`
@@ -139,7 +139,7 @@ func (h *H) postRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
-		writeErr(w, 400, "language must be python, r or julia")
+		writeErr(w, 400, "language must be python, r, julia or lean")
 		return
 	}
 	if len(in.Script) > maxScript {

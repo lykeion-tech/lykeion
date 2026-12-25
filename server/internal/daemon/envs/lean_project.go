@@ -7,11 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
+
+	"lykeion/server/internal/records"
 )
 
 // LeanPair is an installed toolchain and Mathlib revision. Revision is what
@@ -54,22 +53,8 @@ func (b *Bases) LeanPairAt(dir string) (LeanPair, error) {
 	return LeanPair{Dir: dir, Toolchain: toolchain, Revision: revision, Commit: commit}, nil
 }
 
-var leanVersionPattern = regexp.MustCompile(`^leanprover/lean4:v(\d+)\.(\d+)\.(\d+)(-.*)?$`)
-
-// Checks reports whether the pair's Lean can check proofs: 4.35.0 or later.
-func (p LeanPair) Checks() bool {
-	m := leanVersionPattern.FindStringSubmatch(p.Toolchain)
-	if m == nil {
-		return false
-	}
-	var v [3]int
-	for i := range v {
-		v[i], _ = strconv.Atoi(m[i+1])
-	}
-	// A release candidate comes before its release.
-	c := slices.Compare(v[:], []int{4, 35, 0})
-	return c > 0 || c == 0 && m[4] == ""
-}
+// Checks reports whether the pair's Lean can check proofs.
+func (p LeanPair) Checks() bool { return records.LeanChecks(p.Toolchain) }
 
 // Packages is the run's package list; records compare it byte for byte.
 func (p LeanPair) Packages() string {

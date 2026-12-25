@@ -512,13 +512,22 @@ func TestAnOldDaemonNeverClaimsALeanRecheck(t *testing.T) {
 			// A rerun runs no agent CLI, so the study's CLIs never explain its wait.
 			l.s.mustUpdate(t, "UPDATE card SET study_cli = 'claude', auditor_cli = 'codex' WHERE id = $1", l.card)
 			l.enqueueNeeding(t, attested, true)
+			// Run history lists a round once an agent has worked on it.
+			l.s.mustUpdate(t, `INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, status, completed_at)
+				VALUES ($1, $2, $3, 'validation', 1, 'agent', 'claude', 'validate', 'completed', now())`, l.ws, l.card, l.owner)
 			waits := func(want string) {
 				t.Helper()
 				for _, path := range []string{"/api/cards", "/api/cards/" + l.card.String() + "/runs"} {
-					var got []struct{ Waiting string }
-					if c := l.s.call(t, "GET", path, l.jwt, l.ws, nil, &got); c != 200 || len(got) != 1 || got[0].Waiting != want {
+					var got []struct{ Status, Waiting string }
+					c := l.s.call(t, "GET", path, l.jwt, l.ws, nil, &got)
+					got = slices.DeleteFunc(got, func(r struct{ Status, Waiting string }) bool { return r.Status == "completed" })
+					if c != 200 || len(got) != 1 || got[0].Waiting != want {
 						t.Fatalf("%s: %d %+v, want waiting %q", path, c, got, want)
 					}
+				}
+				var round struct{ Status, Progress string }
+				if c := l.s.call(t, "GET", "/api/study-runs/"+l.card.String()+"/validation/1", l.jwt, l.ws, nil, &round); c != 200 || round.Status != "queued" || round.Progress != want {
+					t.Fatalf("run history: %d %+v, want progress %q", c, round, want)
 				}
 			}
 			type claimed struct {
