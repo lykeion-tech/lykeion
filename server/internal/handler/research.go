@@ -282,7 +282,8 @@ func (v *nullableString) UnmarshalJSON(b []byte) error {
 }
 
 // updateCardProperties changes a study's research, which is descriptive and
-// anyone may change. Who works a study is fixed when it is created.
+// anyone may change, or a proof's title, which its owner may. Who works a study
+// is fixed when it is created.
 func (h *H) updateCardProperties(w http.ResponseWriter, r *http.Request) {
 	id, ok := cardID(w, r)
 	if !ok {
@@ -291,8 +292,14 @@ func (h *H) updateCardProperties(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ResearchID     nullableUUID `json:"research_id"`
 		NewProjectName *string      `json:"new_project_name"`
+		Title          *string      `json:"title"`
 	}
-	if err := readJSON(r, &in); err != nil || in.ResearchID.Set == (in.NewProjectName != nil) {
+	err := readJSON(r, &in)
+	if err == nil && in.Title != nil && !in.ResearchID.Set && in.NewProjectName == nil {
+		h.renameProof(w, r, id, strings.TrimSpace(*in.Title))
+		return
+	}
+	if err != nil || in.Title != nil || in.ResearchID.Set == (in.NewProjectName != nil) {
 		writeErr(w, 400, "send either research_id or new_project_name; clear research_id with null")
 		return
 	}
@@ -304,7 +311,7 @@ func (h *H) updateCardProperties(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var out db.Card
-	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
+	err = h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
 		prev, err := tx.Q.LockCard(r.Context(), db.LockCardParams{WorkspaceID: ws, ID: id})
 		if err != nil {
 			return err

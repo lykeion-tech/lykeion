@@ -70,6 +70,7 @@ var cardQueries = map[string]sorted{
 	"ProofRows":                     {everyKind, 1},
 	"PushStudy":                     {everyKind, 1},
 	"RuntimeDependentRuns":          {everyKind, 1},
+	"RenameProof":                   {everyKind, 1},
 	"SaveCardBoard":                 {everyKind, 1},
 	"SaveCardFlow":                  {everyKind, 1},
 	"SetCardMachine":                {everyKind, 1},

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -348,6 +349,38 @@ func (h *H) changeStatement(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 	default:
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// renameProof gives a proof the title its owner wrote.
+func (h *H) renameProof(w http.ResponseWriter, r *http.Request, id uuid.UUID, title string) {
+	if title == "" || utf8.RuneCountInString(title) > 200 || strings.ContainsRune(title, 0) {
+		writeErr(w, 400, "Write a title of 1 to 200 characters.")
+		return
+	}
+	var out db.Card
+	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
+		c, err := tx.Q.LockCard(r.Context(), db.LockCardParams{WorkspaceID: ws, ID: id})
+		if err != nil {
+			return err
+		}
+		if c.Kind != "proof" {
+			return cardInputError("a study keeps its title")
+		}
+		if may, err := proof.MayApprove(r.Context(), tx, c, user); err != nil {
+			return err
+		} else if !may {
+			return forbidden("Only the proof's owner can rename it.")
+		}
+		row, err := tx.Q.RenameProof(r.Context(), db.RenameProofParams{WorkspaceID: ws, CardID: id, Title: title})
+		if err != nil {
+			return err
+		}
+		out = row.Card
+		return tx.Emit(r.Context(), "card.properties_updated", &id, store.User(user), map[string]any{"fields": []string{"title"}})
+	})
+	if answer(w, r, err) {
+		writeJSON(w, 200, out)
 	}
 }
 

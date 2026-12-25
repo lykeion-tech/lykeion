@@ -152,8 +152,9 @@ type View struct {
 	SourceCardID    *uuid.UUID      `json:"source_card_id"` // the study it came from
 	Check           *Check          `json:"check"`          // the latest check of a statement
 	Approval        *Approval       `json:"approval"`       // the statement in force
-	Steps           []Step          `json:"steps"`
-	Goals           []string        `json:"goals"` // what is left to prove, over all steps
+	Steps           []Step          `json:"steps"`          // of the newest version that builds
+	Refused         *Refused        `json:"refused"`        // a newer version, which doesn't build
+	Goals           []string        `json:"goals"`          // what is left to prove, over all steps
 	Recheck         *Recheck        `json:"recheck"`
 	OpenDecision    json.RawMessage `json:"open_decision"` // as GET /api/decisions lists it
 	History         []Approval      `json:"history"`       // every approved statement, oldest first
@@ -197,6 +198,13 @@ type Step struct {
 	Done  bool     `json:"done"`
 	Used  bool     `json:"used"`
 	Goals []string `json:"goals"`
+}
+
+// Refused is a check of a solution that Lean refused to build.
+type Refused struct {
+	Key      string    `json:"key"`
+	At       time.Time `json:"at"`
+	Messages string    `json:"messages"`
 }
 
 type Recheck struct {
@@ -294,7 +302,11 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 				v.Check = &Check{Key: rec.Key, At: rec.CreatedAt, Accepted: b.Accepted, Statement: b.Statement, StatementSHA256: b.StatementSHA256,
 					Entries: entries(b.Entries), Examples: entries(b.ExampleEntries), Close: append([]records.MathlibMatch{}, b.Close...), Messages: b.Messages}
 			} else if approved != "" && b.StatementSHA256 == approved {
-				solution = &b
+				if b.Steps == nil && !b.Accepted {
+					v.Refused = &Refused{Key: rec.Key, At: rec.CreatedAt, Messages: b.Messages}
+				} else {
+					solution, v.Refused = &b, nil
+				}
 				checks[records.StatementSHA256(b.Solution)] = &b
 			}
 		case "proof_recheck":
@@ -307,7 +319,7 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 	}
 	settled := (p.Result == records.Proved || p.Result == records.Disproved) && v.Recheck != nil && v.Recheck.Verdict == "accepted"
 	if settled {
-		solution = checks[v.Recheck.SolutionSHA256] // whatever was checked later
+		solution, v.Refused = checks[v.Recheck.SolutionSHA256], nil // whatever was checked later
 	}
 	if solution == nil {
 		return v, nil

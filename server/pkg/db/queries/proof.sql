@@ -13,6 +13,14 @@ WITH given AS (
 )
 UPDATE card SET title = @title, version = version + 1 FROM given WHERE card.workspace_id = @workspace_id AND card.id = given.card_id;
 
+-- A person's title: with no given_title to match, no agent's replaces it.
+-- name: RenameProof :one
+WITH named AS (
+  UPDATE proof SET given_title = '' WHERE workspace_id = @workspace_id AND card_id = @card_id RETURNING card_id
+)
+UPDATE card SET title = @title, version = version + 1 FROM named WHERE card.workspace_id = @workspace_id AND card.id = named.card_id
+RETURNING sqlc.embed(card);
+
 -- name: ApproveProofStatement :exec
 UPDATE proof SET statement = @statement::text, statement_sha256 = @statement_sha256::text, statement_check = @statement_check::text,
   approved_by = @approved_by::uuid, approved_at = @approved_at::timestamptz
@@ -98,8 +106,8 @@ LEFT JOIN LATERAL (
 WHERE p.workspace_id = @workspace_id AND p.card_id = @card_id;
 
 -- Every proof, or one, or a project's. step is the role of the run at work, ""
--- for none; the steps are those of the latest check of a solution to the
--- approved statement.
+-- for none; the steps are those of the latest solution to the approved
+-- statement that builds.
 -- name: ProofRows :many
 SELECT sqlc.embed(c), sqlc.embed(p),
   COALESCE(NULLIF(u.name, ''), u.email)::text AS owner_name,
@@ -122,6 +130,7 @@ LEFT JOIN LATERAL (
   FROM jsonb_array_elements((SELECT r.body->'steps' FROM record r
     WHERE r.workspace_id = p.workspace_id AND r.card_id = p.card_id AND r.kind = 'proof_check' AND r.superseded_at IS NULL
       AND r.body->>'solution' <> '' AND r.body->>'statement_sha256' = p.statement_sha256
+      AND jsonb_typeof(r.body->'steps') = 'array' -- absent when the solution doesn't build
     ORDER BY r.created_at DESC, r.id DESC LIMIT 1)) s
 ) k ON true
 WHERE p.workspace_id = @workspace_id

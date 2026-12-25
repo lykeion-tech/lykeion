@@ -340,6 +340,7 @@ LEFT JOIN LATERAL (
   FROM jsonb_array_elements((SELECT r.body->'steps' FROM record r
     WHERE r.workspace_id = p.workspace_id AND r.card_id = p.card_id AND r.kind = 'proof_check' AND r.superseded_at IS NULL
       AND r.body->>'solution' <> '' AND r.body->>'statement_sha256' = p.statement_sha256
+      AND jsonb_typeof(r.body->'steps') = 'array' -- absent when the solution doesn't build
     ORDER BY r.created_at DESC, r.id DESC LIMIT 1)) s
 ) k ON true
 WHERE p.workspace_id = $1
@@ -368,8 +369,8 @@ type ProofRowsRow struct {
 }
 
 // Every proof, or one, or a project's. step is the role of the run at work, ""
-// for none; the steps are those of the latest check of a solution to the
-// approved statement.
+// for none; the steps are those of the latest solution to the approved
+// statement that builds.
 func (q *Queries) ProofRows(ctx context.Context, arg ProofRowsParams) ([]ProofRowsRow, error) {
 	rows, err := q.db.Query(ctx, proofRows, arg.WorkspaceID, arg.CardID, arg.ResearchID)
 	if err != nil {
@@ -565,6 +566,71 @@ func (q *Queries) ProofWork(ctx context.Context, arg ProofWorkParams) (ProofWork
 		&i.StatementMessages,
 		&i.Solution,
 		&i.SolutionMessages,
+	)
+	return i, err
+}
+
+const renameProof = `-- name: RenameProof :one
+WITH named AS (
+  UPDATE proof SET given_title = '' WHERE workspace_id = $2 AND card_id = $3 RETURNING card_id
+)
+UPDATE card SET title = $1, version = version + 1 FROM named WHERE card.workspace_id = $2 AND card.id = named.card_id
+RETURNING card.id, card.workspace_id, card.number, card.title, card.question, card.owner_id, card.deadline, card.spent_usd, card.board_column, card.state, card.flag, card.ending, card.end_reason, card.rounds, card.version, card.created_at, card.round, card.handoff_note, card.gating_until, card.position, card.research_id, card.assignee_type, card.assignee_id, card.origin, card.pack_id, card.block_kind, card.scope_from, card.scope_to, card.redos, card.machine, card.grounding_criteria, card.legacy_column, card.study_cli, card.auditor_cli, card.start_date, card.priority, card.report, card.kind
+`
+
+type RenameProofParams struct {
+	Title       string    `json:"title"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+type RenameProofRow struct {
+	Card Card `json:"card"`
+}
+
+// A person's title: with no given_title to match, no agent's replaces it.
+func (q *Queries) RenameProof(ctx context.Context, arg RenameProofParams) (RenameProofRow, error) {
+	row := q.db.QueryRow(ctx, renameProof, arg.Title, arg.WorkspaceID, arg.CardID)
+	var i RenameProofRow
+	err := row.Scan(
+		&i.Card.ID,
+		&i.Card.WorkspaceID,
+		&i.Card.Number,
+		&i.Card.Title,
+		&i.Card.Question,
+		&i.Card.OwnerID,
+		&i.Card.Deadline,
+		&i.Card.SpentUsd,
+		&i.Card.BoardColumn,
+		&i.Card.State,
+		&i.Card.Flag,
+		&i.Card.Ending,
+		&i.Card.EndReason,
+		&i.Card.Rounds,
+		&i.Card.Version,
+		&i.Card.CreatedAt,
+		&i.Card.Round,
+		&i.Card.HandoffNote,
+		&i.Card.GatingUntil,
+		&i.Card.Position,
+		&i.Card.ResearchID,
+		&i.Card.AssigneeType,
+		&i.Card.AssigneeID,
+		&i.Card.Origin,
+		&i.Card.PackID,
+		&i.Card.BlockKind,
+		&i.Card.ScopeFrom,
+		&i.Card.ScopeTo,
+		&i.Card.Redos,
+		&i.Card.Machine,
+		&i.Card.GroundingCriteria,
+		&i.Card.LegacyColumn,
+		&i.Card.StudyCli,
+		&i.Card.AuditorCli,
+		&i.Card.StartDate,
+		&i.Card.Priority,
+		&i.Card.Report,
+		&i.Card.Kind,
 	)
 	return i, err
 }

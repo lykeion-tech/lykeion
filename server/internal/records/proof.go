@@ -87,7 +87,7 @@ type ProofCheck struct {
 	Entries        []ProofEntry   `json:"entries,omitempty"`
 	ExampleEntries []ProofEntry   `json:"example_entries,omitempty"`
 	Close          []MathlibMatch `json:"close,omitempty"`
-	Steps          []ProofStep    `json:"steps,omitempty"`
+	Steps          []ProofStep    `json:"steps,omitzero"` // of a solution that builds, empty when it has none; absent when it doesn't
 	Messages       string         `json:"messages,omitempty"`
 	LeanVersion    string         `json:"lean_version"`
 	MathlibCommit  string         `json:"mathlib_commit"`

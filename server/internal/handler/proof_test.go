@@ -18,6 +18,7 @@ import (
 	"lykeion/server/internal/records"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
+	db "lykeion/server/pkg/db/generated"
 )
 
 const proofCommit = "56a005855ea17e0b0958f73ec801ae140b0a1679"
@@ -365,7 +366,7 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 	var raw map[string]json.RawMessage
 	s.call(t, "GET", "/api/proofs/"+p.ID, a, w.ID, nil, &raw)
 	for key, want := range map[string]string{"check": "null", "approval": "null", "recheck": "null", "open_decision": "null", "assignee": "null", "research_id": "null", "source_card_id": "null",
-		"steps": "[]", "goals": "[]", "history": "[]", "status": `"background"`, "waiting": `""`, "may_approve": "true", "stage": `"grounding"`} {
+		"refused": "null", "steps": "[]", "goals": "[]", "history": "[]", "status": `"background"`, "waiting": `""`, "may_approve": "true", "stage": `"grounding"`} {
 		if string(raw[key]) != want {
 			t.Errorf("%s: %s, want %s", key, raw[key], want)
 		}
@@ -406,6 +407,24 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 	s.call(t, "GET", "/api/proofs", a, w.ID, nil, &rows)
 	if len(rows) != 1 || rows[0].Steps != (proof.StepCount{Done: 1, Total: 2}) || rows[0].Status != "proving" {
 		t.Fatalf("%+v", rows)
+	}
+
+	// A version that doesn't build hides no step, and one with no steps yet is no failure.
+	broken := s.proofRecord(t, w.ID, p.ID, "experimentation", "proof_check", records.ProofCheck{Tool: "check_proof", Statement: statement, StatementSHA256: hash, Solution: "theorem", Messages: "expected token"})
+	if v = s.proofView(t, a, w.ID, p.ID); len(v.Steps) != 2 || v.Refused == nil || v.Refused.Key != broken || v.Refused.Messages != "expected token" || v.Refused.At.IsZero() {
+		t.Fatalf("after a failed check: %+v %+v", v.Steps, v.Refused)
+	}
+	s.call(t, "GET", "/api/proofs", a, w.ID, nil, &rows)
+	if rows[0].Steps != (proof.StepCount{Done: 1, Total: 2}) {
+		t.Fatalf("the list after a failed check: %+v", rows)
+	}
+	s.proofRecord(t, w.ID, p.ID, "experimentation", "proof_check", records.ProofCheck{Tool: "check_proof", Statement: statement, StatementSHA256: hash, Solution: "import Statement", Steps: []records.ProofStep{}})
+	if v = s.proofView(t, a, w.ID, p.ID); len(v.Steps) != 0 || v.Refused != nil {
+		t.Fatalf("after a version with no steps: %+v %+v", v.Steps, v.Refused)
+	}
+	solution(hash, records.ProofStep{Key: "Lykeion.a", Name: "a", Doc: "First.", Source: "theorem a", Done: true, Used: true}, records.ProofStep{Key: "b", Name: "b", Goals: []string{"⊢ 1 < 2"}})
+	if v = s.proofView(t, a, w.ID, p.ID); len(v.Steps) != 2 || v.Refused != nil {
+		t.Fatalf("after a version that builds: %+v %+v", v.Steps, v.Refused)
 	}
 
 	// Used means something only once an accepted recheck settled the proof.
@@ -461,6 +480,47 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 	}
 	listed(b, true)
 	listed(c, false)
+}
+
+// The proof's owner names it, and no agent's title replaces that one.
+func TestRenameProof(t *testing.T) {
+	s := newServer(t)
+	s.H.Shipped = pack.Shipped()
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab")
+	b := s.member(t, a, w.ID, "b@lab.org", "admin")
+	p, study := s.seedProof(t, a, w.ID, "Primes"), s.idleCard(t, a, w.ID, "A study")
+	path := func(id string) string { return "/api/cards/" + id + "/properties" }
+	for name, tc := range map[string]struct {
+		id, tok string
+		in      map[string]any
+		want    int
+	}{
+		"empty":          {p.ID, a, map[string]any{"title": "  "}, 400},
+		"NUL":            {p.ID, a, map[string]any{"title": "a\x00"}, 400},
+		"too long":       {p.ID, a, map[string]any{"title": strings.Repeat("é", 201)}, 400},
+		"with a project": {p.ID, a, map[string]any{"title": "x", "research_id": nil}, 400},
+		"a colleague":    {p.ID, b, map[string]any{"title": "x"}, 403},
+		"a study":        {study.ID, a, map[string]any{"title": "x"}, 400},
+	} {
+		if code := s.call(t, "PATCH", path(tc.id), tc.tok, w.ID, tc.in, nil); code != tc.want {
+			t.Errorf("%s: %d, want %d", name, code, tc.want)
+		}
+	}
+	// Even a name that repeats the one it had is the person's now.
+	for _, title := range []string{"Primes", " Euclid "} {
+		if code := s.call(t, "PATCH", path(p.ID), a, w.ID, map[string]any{"title": title}, nil); code != 200 {
+			t.Fatalf("rename: %d", code)
+		}
+		if err := s.H.Store.InWorkspace(t.Context(), uuid.MustParse(w.ID), uuid.MustParse(s.userID(t, a)), func(tx *store.Tx) error {
+			return tx.Q.GiveProofTitle(t.Context(), db.GiveProofTitleParams{WorkspaceID: tx.WS, CardID: uuid.MustParse(p.ID), Title: "An agent's"})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if v := s.proofView(t, a, w.ID, p.ID); v.Title != strings.TrimSpace(title) {
+			t.Fatalf("%q became %q", title, v.Title)
+		}
+	}
 }
 
 func TestProofRunHistory(t *testing.T) {
