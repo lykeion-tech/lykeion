@@ -347,6 +347,26 @@ Read Activity and expand agent cards to inspect execution and hand-ins. Comments
 
 A study moves to Done only after all of its configured stages and required review finish. If review is waiting or a runtime is unavailable, resolve that state rather than reporting the scientific process as complete. See [scientific stages](/docs/scientific-stages/) and [runs](/docs/runs/).
 
+## Check a proof with Lean
+
+A Lean file (\`.lean\`) states results and proves them in a form that Lean 4, a proof checker, can verify. In Experimentation, an agent can check one with \`check_lean\`. The first check on a machine needs some [setup](/docs/connect-machine/#set-up-lean).
+
+A check takes one file of up to 256 KiB and stops after 10 minutes. The file can import Mathlib, Lean's mathematics library, but not the study's other files. It passes only if it builds, uses no \`sorry\` (Lean's mark for an unfinished proof) and rests on no axioms beyond Lean's three standard ones: \`propext\`, \`Quot.sound\` and \`Classical.choice\`.
+
+Validation then repeats the checks that the study's results cite, this time with Lean's own judge. The study's Files tab shows where each Lean file stands:
+
+- **Builds in Lean, not rechecked yet**: the file passed the quick check on the machine that ran it.
+- **Lean checked this file**: the recheck accepted it. The label adds **Nobody has approved what it states.**
+- **Lean's recheck rejected this file**: the recheck did not accept it. Open **Full log** on the rerun card in Activity to read why.
+
+No label means that this exact version of the file has not passed a check.
+
+A rejection sends the study back to Experimentation once; after that, it goes to the owner. A check that could not be rechecked goes to the owner directly.
+
+**Read the statement.** Lean confirms the proof, not that the statement is what you meant. A checked file can still state the wrong thing.
+
+Ask for results as named theorems: Lean keeps nothing of an \`example\`, so it is not rechecked. Some sound files can't be rechecked yet, mostly ones that define their own macros or derive many classes, and those also go to the owner.
+
 ## Inspect the deliverable
 
 Use Files for generated artifacts, Notebook for recorded code and outputs, and Review for available checks and evidence. Compare the result with the original description and follow source references.
@@ -444,7 +464,7 @@ Start from a study you can access in the selected workspace. The useful result i
 
 Validation restores helper files and inputs saved under \`outputs/\` by the run that produced a cited script. Save those dependencies with the run, and cite the script that recomputes the measurement. Validation checks whether the replay regenerates recorded measurements. To see how this differs from a local assistant that keeps its own provenance log, read [K-Dense BYOK vs. Lykeion](/compare/k-dense-byok/).
 
-For a failed Validation replay, open **Full log** on the rerun card in Activity to see the script's exit status and any recorded standard error.
+For a failed Validation replay, open **Full log** on the rerun card in Activity to see the exit status of each script or Lean check and any recorded standard error.
 
 [![Searcher Grounding Team hand-in identity and Assignment heading](/docs/study-progress-detail.jpg)](/docs/study-progress.jpg)
 
@@ -669,6 +689,15 @@ The dashboard's Add a machine dialog also offers a source-build path. This alter
 The detail shows the demonstration Mac marked Online. Open the image for the full Machines view.
 
 Open the detected computer and inspect its runtimes. Confirm the intended CLI is online and healthy. The daemon discovers supported CLIs; a computer being online does not guarantee that every provider is authenticated.
+
+## Set up Lean
+
+Studies that [check proofs with Lean](/docs/studies/#check-a-proof-with-lean) need Lean v4.35.0 or later. The agent sets it up for you. The first time, this downloads Lean and Mathlib, its mathematics library, and can take up to 30 minutes. Later studies on the same machine reuse it, but each other version of Lean or Mathlib needs its own setup and space.
+
+- **Disk space:** setup needs 18 GB free. Once installed, Lean and Mathlib take about 12 GB on a Mac and 16 GB on Linux.
+- **Memory:** importing all of Mathlib is slow on a computer with 8 GB of memory. Ask the agent to import only the Mathlib modules the proof needs.
+
+If a study is waiting for a machine that can check Lean files, update Lykeion on its machine.
 
 ## Diagnose connection problems
 
