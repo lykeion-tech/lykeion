@@ -451,6 +451,8 @@ export interface DecisionItem {
   id: string;
   workspace_id: string;
   card_id: string | null;
+  // The title of the proof the item is about; absent on a study's item.
+  proof_title?: string;
   autoresearch_run_id: string | null;
   user_id: string;
   kind:

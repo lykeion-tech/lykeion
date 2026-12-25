@@ -4,7 +4,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
 import { api } from '../../api/client';
-import { labRecordTitle, labKey } from './api';
+import { labRecordTitle, labKey, sourcePath } from './api';
 import type { Card, StudyRecord } from '../../api/types';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
@@ -196,6 +196,23 @@ it('keeps a changed answer with a note and links a saved proposal to the board',
   expect(textOf(t.root)).toContain(note);
   expect(textOf(t.root)).toContain('Measured.');
   expect(all(t.root).some((n) => n.props.href === '/studies')).toBe(true);
+});
+
+it('opens what an answer says of a proof on its page', async () => {
+  // The same cases as TestRefPathMatchesDashboard.
+  for (const kind of ['proof', 'record', 'comment'])
+    expect(sourcePath({ ref: kind + ':x', title: '', proof_id: 'p' })).toBe('/proofs/p');
+  const t = await mount(true, false, undefined, { answer: {
+    ...answer,
+    statements: [{ kind: 'fact', text: 'Not proved yet.', cites: [{ ref: 'proof:p', title: 'Primes', proof_id: 'p' }] }],
+    evidence: [
+      { ref: 'record:r', title: 'Lean check', proof_id: 'p' },
+      { ref: 'proof:p', title: 'Primes', proof_id: 'p' },
+    ],
+  } });
+  const evidence = all(t.root).find((n) => n.tag === 'section' && n.props.class === 'evidence')!;
+  expect(textOf(evidence)).toBe('EvidencePrimes');
+  expect(all(evidence).filter((n) => n.props.href === '/proofs/p')).toHaveLength(1);
 });
 
 it('omits internal record and comment citations while preserving study evidence', async () => {

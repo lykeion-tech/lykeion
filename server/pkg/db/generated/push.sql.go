@@ -157,9 +157,10 @@ func (q *Queries) DropDeviceToken(ctx context.Context, arg DropDeviceTokenParams
 }
 
 const pushStudy = `-- name: PushStudy :one
-SELECT c.number, c.title, c.board_column,
+SELECT c.number, c.title, c.board_column, c.kind, COALESCE(p.result, '')::text AS result,
   (SELECT count(*) FROM record r WHERE r.workspace_id = c.workspace_id AND r.card_id = c.id AND r.kind = 'paper' AND r.superseded_at IS NULL)::int AS sources
-FROM card c WHERE c.workspace_id = $1 AND c.id = $2
+FROM card c LEFT JOIN proof p ON p.workspace_id = c.workspace_id AND p.card_id = c.id
+WHERE c.workspace_id = $1 AND c.id = $2
 `
 
 type PushStudyParams struct {
@@ -171,6 +172,8 @@ type PushStudyRow struct {
 	Number      int32  `json:"number"`
 	Title       string `json:"title"`
 	BoardColumn string `json:"board_column"`
+	Kind        string `json:"kind"`
+	Result      string `json:"result"`
 	Sources     int32  `json:"sources"`
 }
 
@@ -181,6 +184,8 @@ func (q *Queries) PushStudy(ctx context.Context, arg PushStudyParams) (PushStudy
 		&i.Number,
 		&i.Title,
 		&i.BoardColumn,
+		&i.Kind,
+		&i.Result,
 		&i.Sources,
 	)
 	return i, err

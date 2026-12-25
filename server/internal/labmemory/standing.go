@@ -48,7 +48,7 @@ func exposure(f Fact) []string {
 		}
 	}
 	switch f.Ref.Kind {
-	case "study", "workspace":
+	case "study", "proof", "workspace":
 		var parts struct {
 			Teams []struct {
 				ID       uuid.UUID       `json:"id"`
@@ -58,11 +58,15 @@ func exposure(f Fact) []string {
 				ID uuid.UUID `json:"id"`
 			} `json:"attachments"`
 			Study map[string]json.RawMessage `json:"study"`
+			Proof map[string]json.RawMessage `json:"proof"`
 		}
 		if json.Unmarshal([]byte(f.Text), &parts) != nil {
 			return nil
 		}
 		text(parts.Study, "title", "question", "handoff_note", "end_reason")
+		// Only the Statement stage gives a proof another title, and an approved
+		// statement stays in its records, so neither is taken back.
+		text(parts.Proof, "question", "handoff_note", "end_reason")
 		// Every answer rests on the lab's context, so writing it first counts too.
 		if v, ok := body["research_context"]; ok {
 			out = append(out, fmt.Sprintf("context:%x", sha256.Sum256(v)))

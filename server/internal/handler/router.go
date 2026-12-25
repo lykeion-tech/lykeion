@@ -237,6 +237,7 @@ func NewRouter(h *H) http.Handler {
 		r.Get("/api/cards/{id}/outputs/{key}", h.downloadOutput)
 		r.Get("/api/study-runs/{card}/{stage}/{round}/outputs/{output}", h.previewStudyRunOutput)
 		r.Get("/api/proofs/{card}/runs/{stage}/{round}/outputs/{output}", h.previewProofRunOutput)
+		r.Get("/api/proofs/{id}/{file:lean\\.zip|summary\\.md}", h.downloadProof)
 		r.Post("/api/teams", h.createTeam)
 		r.Patch("/api/teams/{id}", h.updateTeamSettings)
 		r.Post("/api/teams/{id}/skills", h.saveTeamSkills)

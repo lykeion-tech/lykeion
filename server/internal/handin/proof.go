@@ -171,29 +171,38 @@ func leanAlone(e records.ProofEntry) string {
 	return strings.TrimPrefix(strings.TrimLeft(rest, " \t"), "\n")
 }
 
+// Quote is outside text as a block of Markdown that nothing in it can end.
+func Quote(s string) string {
+	s = strings.Trim(newlines.Replace(s), "\n")
+	return "\n    " + strings.ReplaceAll(s, "\n", "\n    ") + "\n\n"
+}
+
+// QuoteWords is Quote for prose, in lines that a phone shows whole.
+func QuoteWords(s string) string { return Quote(wrap(s, wordsWidth)) }
+
+// StatementParts are a file's entries in its order, each in words and in Lean.
+func StatementParts(what string, list []records.ProofEntry) string {
+	var b strings.Builder
+	for i, e := range list {
+		fmt.Fprintf(&b, "%s %d of %d", what, i+1, len(list))
+		if e.Doc != "" {
+			b.WriteString(", in words:\n" + QuoteWords(e.Doc) + "The same in Lean:\n")
+		} else {
+			b.WriteString(", in Lean, without words:\n")
+		}
+		b.WriteString(Quote(leanAlone(e)))
+	}
+	return b.String()
+}
+
 // StatementText is the Decision that asks for a statement's approval, whole and
 // readable on its own. Older apps show it as Markdown or as plain text, so what
 // agents wrote is indented: Markdown takes that for code, nothing inside can
 // end it as it could a fence, and only Lykeion's lines start at the margin.
 func StatementText(number int32, c records.ProofCheck, assumptions, example string) string {
 	var b strings.Builder
-	quote := func(s string) {
-		s = strings.Trim(newlines.Replace(s), "\n")
-		b.WriteString("\n    " + strings.ReplaceAll(s, "\n", "\n    ") + "\n\n")
-	}
-	entries := func(what string, list []records.ProofEntry) {
-		for i, e := range list {
-			fmt.Fprintf(&b, "%s %d of %d", what, i+1, len(list))
-			if e.Doc != "" {
-				b.WriteString(", in words:\n")
-				quote(wrap(e.Doc, wordsWidth))
-				b.WriteString("The same in Lean:\n")
-			} else {
-				b.WriteString(", in Lean, without words:\n")
-			}
-			quote(leanAlone(e))
-		}
-	}
+	quote := func(s string) { b.WriteString(Quote(s)) }
+	entries := func(what string, list []records.ProofEntry) { b.WriteString(StatementParts(what, list)) }
 	fmt.Fprintf(&b, "Proof #%d needs your approval of its statement. Check that each part's words and Lean say what you mean.\n\n", number)
 	entries("Statement, part", c.Entries)
 	b.WriteString("The examples test the statement's definitions. Lean checked them.\n\n")

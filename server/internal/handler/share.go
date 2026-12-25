@@ -83,11 +83,11 @@ func shareFail(w http.ResponseWriter, r *http.Request, err error) {
 // ownStudy is the caller's study, or ErrForbidden when it is someone else's.
 func ownStudy(ctx context.Context, tx *store.Tx, ws, user, id uuid.UUID) (db.Card, error) {
 	c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: ws, ID: id})
-	if err == nil && c.OwnerID != user {
-		err = middleware.ErrForbidden
-	}
 	if err == nil {
 		err = refuseProof(c, "A proof can't be shared by link.")
+	}
+	if err == nil && c.OwnerID != user {
+		err = middleware.ErrForbidden
 	}
 	return c, err
 }

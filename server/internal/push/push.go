@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/plan"
+	"lykeion/server/internal/records"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -235,9 +236,9 @@ func plural(n int32, one, many string) string {
 // inboxNote words an Inbox item for a lock screen. Gate sign-offs name the
 // study's recorded sources, so the push says what the decision rests on.
 func inboxNote(ws uuid.UUID, it db.InboxItem, study *db.PushStudyRow) Note {
+	item := "/w/" + ws.String() + "?item=" + it.ID.String()
 	n := Note{Users: []uuid.UUID{it.UserID}, Category: "inbox", Data: map[string]any{
-		"workspace_id": ws.String(), "inbox_item_id": it.ID.String(), "kind": it.Kind,
-		"path": "/w/" + ws.String() + "?item=" + it.ID.String(),
+		"workspace_id": ws.String(), "inbox_item_id": it.ID.String(), "kind": it.Kind, "path": item,
 	}}
 	title, column, stage, sources := "A study", "", "", ""
 	if study != nil {
@@ -285,8 +286,32 @@ func inboxNote(ws uuid.UUID, it db.InboxItem, study *db.PushStudyRow) Note {
 		n.Title = "Lykeion"
 		n.Body = firstLine(it.Text)
 	}
+	if study != nil && study.Kind == "proof" {
+		proofNote(&n, it, title, cause, study.Result)
+		n.Data["path"] = item
+	}
 	n.Body = clip(n.Body, 220)
 	return n
+}
+
+// proofNote words an item about a proof. It opens the item itself, since
+// installed apps have no page for a proof, and is never a gate, which some
+// phones can approve unread.
+func proofNote(n *Note, it db.InboxItem, title, cause, result string) {
+	switch {
+	case it.Kind == "needs_decision" && cause == "statement_approval":
+		n.Title, n.Body, n.Category = "Statement needs your approval", title+": read the statement before you approve it.", "decision"
+	case n.Category == "gate":
+		n.Title, n.Body, n.Category = "Decision needed", title+": "+firstLine(it.Text), "decision"
+	case it.Kind == "blocked":
+		n.Title, n.Body = "Proof blocked", title+" is waiting for your guidance."
+	case it.Kind == "done" && result == records.Proved:
+		n.Title, n.Body = "Proved", title+": Lean checked the proof."
+	case it.Kind == "done" && result == records.Disproved:
+		n.Title, n.Body = "Disproved", title+": Lean checked that the statement is false."
+	case it.Kind == "done":
+		n.Title, n.Body = "Proof ended", title+" ended without a result."
+	}
 }
 
 // firstLine is the first non-empty line of text.

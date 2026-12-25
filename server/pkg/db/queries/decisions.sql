@@ -4,7 +4,8 @@
 
 -- name: ListDecisions :many
 SELECT sqlc.embed(i),
-  may_answer(i.id, @viewer::uuid, @is_admin::bool)::bool AS may_answer
+  may_answer(i.id, @viewer::uuid, @is_admin::bool)::bool AS may_answer,
+  COALESCE(CASE WHEN c.kind = 'proof' THEN c.title END, '')::text AS proof_title
 FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
 WHERE i.workspace_id = @workspace_id
   AND i.kind NOT IN ('autoresearch_card','autoresearch_report','middle_score','open_doubts','scoring_unavailable')
@@ -21,7 +22,8 @@ LIMIT 200;
 
 -- name: GetDecision :one
 SELECT sqlc.embed(i),
-  may_answer(i.id, @viewer::uuid, @is_admin::bool)::bool AS may_answer
+  may_answer(i.id, @viewer::uuid, @is_admin::bool)::bool AS may_answer,
+  COALESCE(CASE WHEN c.kind = 'proof' THEN c.title END, '')::text AS proof_title
 FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
 WHERE i.id = @id AND i.workspace_id = @workspace_id
   AND i.kind NOT IN ('autoresearch_card','autoresearch_report','middle_score','open_doubts','scoring_unavailable')

@@ -471,7 +471,7 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			return tx.Q.InsertInboxItem(r.Context(), db.InsertInboxItemParams{WorkspaceID: tx.WS, CardID: card.ID, UserID: card.OwnerID, Kind: "no_tool",
-				Text: noToolText(card.Number, role.Column, in.Need)})
+				Text: noToolText(card, role.Column, in.Need)})
 		})
 		if err != nil {
 			roleError(w, r, err)
@@ -483,6 +483,10 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 
 // noToolText is read back by the dashboard (inboxText in lib/studies.ts), which
 // lifts the need out after "what it needed: ". Change them together.
-func noToolText(number int32, column, need string) string {
-	return fmt.Sprintf("An agent on study #%d's %s column found no skill or connector that fits what it needed: %s", number, column, need)
+func noToolText(c db.Card, column, need string) string {
+	where := fmt.Sprintf("study #%d's %s column", c.Number, column)
+	if c.Kind == "proof" {
+		where = fmt.Sprintf("proof #%d", c.Number)
+	}
+	return fmt.Sprintf("An agent on %s found no skill or connector that fits what it needed: %s", where, need)
 }

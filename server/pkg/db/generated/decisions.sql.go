@@ -585,7 +585,8 @@ func (q *Queries) ExpireDecision(ctx context.Context, arg ExpireDecisionParams) 
 
 const getDecision = `-- name: GetDecision :one
 SELECT i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline, i.pushed_at, i.statement_check, i.statement_sha256,
-  may_answer(i.id, $1::uuid, $2::bool)::bool AS may_answer
+  may_answer(i.id, $1::uuid, $2::bool)::bool AS may_answer,
+  COALESCE(CASE WHEN c.kind = 'proof' THEN c.title END, '')::text AS proof_title
 FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
 WHERE i.id = $3 AND i.workspace_id = $4
   AND i.kind NOT IN ('autoresearch_card','autoresearch_report','middle_score','open_doubts','scoring_unavailable')
@@ -601,8 +602,9 @@ type GetDecisionParams struct {
 }
 
 type GetDecisionRow struct {
-	InboxItem InboxItem `json:"inbox_item"`
-	MayAnswer bool      `json:"may_answer"`
+	InboxItem  InboxItem `json:"inbox_item"`
+	MayAnswer  bool      `json:"may_answer"`
+	ProofTitle string    `json:"proof_title"`
 }
 
 func (q *Queries) GetDecision(ctx context.Context, arg GetDecisionParams) (GetDecisionRow, error) {
@@ -654,6 +656,7 @@ func (q *Queries) GetDecision(ctx context.Context, arg GetDecisionParams) (GetDe
 		&i.InboxItem.StatementCheck,
 		&i.InboxItem.StatementSha256,
 		&i.MayAnswer,
+		&i.ProofTitle,
 	)
 	return i, err
 }
@@ -785,7 +788,8 @@ func (q *Queries) InsertManualDecision(ctx context.Context, arg InsertManualDeci
 const listDecisions = `-- name: ListDecisions :many
 
 SELECT i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline, i.pushed_at, i.statement_check, i.statement_sha256,
-  may_answer(i.id, $1::uuid, $2::bool)::bool AS may_answer
+  may_answer(i.id, $1::uuid, $2::bool)::bool AS may_answer,
+  COALESCE(CASE WHEN c.kind = 'proof' THEN c.title END, '')::text AS proof_title
 FROM inbox_item i LEFT JOIN card c ON c.id = i.card_id
 WHERE i.workspace_id = $3
   AND i.kind NOT IN ('autoresearch_card','autoresearch_report','middle_score','open_doubts','scoring_unavailable')
@@ -809,8 +813,9 @@ type ListDecisionsParams struct {
 }
 
 type ListDecisionsRow struct {
-	InboxItem InboxItem `json:"inbox_item"`
-	MayAnswer bool      `json:"may_answer"`
+	InboxItem  InboxItem `json:"inbox_item"`
+	MayAnswer  bool      `json:"may_answer"`
+	ProofTitle string    `json:"proof_title"`
 }
 
 // Manual notes are visible only to their creator while their linked study
@@ -871,6 +876,7 @@ func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([
 			&i.InboxItem.StatementCheck,
 			&i.InboxItem.StatementSha256,
 			&i.MayAnswer,
+			&i.ProofTitle,
 		); err != nil {
 			return nil, err
 		}

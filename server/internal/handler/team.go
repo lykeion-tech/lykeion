@@ -320,6 +320,9 @@ func (h *H) deleteTeam(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if used != nil && *used {
+			if p.Stage == "proof" {
+				return conflict("This Team is used by an active proof.")
+			}
 			return conflict("This Team is used by an active study or Autoresearch.")
 		}
 		agents, err := tx.Q.TeamAgentIDs(r.Context(), db.TeamAgentIDsParams{WorkspaceID: ws, PackID: id})

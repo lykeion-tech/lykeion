@@ -18,13 +18,15 @@ export function useDecisionRows() {
       ? (item.title ?? '')
       : item.kind === 'agent_decision'
         ? agentDecisionParts(item.text).title
-        : inboxTitle(item, cards.data.value?.find((card) => card.id === item.card_id)?.title);
+        : inboxTitle(item, item.proof_title || cards.data.value?.find((card) => card.id === item.card_id)?.title);
   const line = (item: DecisionItem) =>
     item.kind === 'manual_decision'
       ? item.context || 'Private note'
       : item.kind === 'agent_decision'
         ? agentDecisionParts(item.text).body || kindOf(item).label
-        : (inboxText(item, titleOf(item)) ?? `${kindOf(item).label}: ${item.text}`);
+        : item.kind === 'done' && item.proof_title
+          ? item.text
+          : (inboxText(item, titleOf(item)) ?? `${kindOf(item).label}: ${item.text}`);
   const shown = computed(() => {
     const items = new Map(
       [...(open.data.value ?? []), ...(past.data.value ?? [])].map((item) => [item.id, item]),

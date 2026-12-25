@@ -200,7 +200,7 @@ func (a Answers) answer(ctx context.Context, tx *store.Tx, run db.AgentRun, raw 
 		}
 		// The old session can repeat content from any of its reads, including
 		// an uncited source in a gap. Rereading cannot erase that exposure.
-		navigationOnly := row.Via == "links" && ref.Kind == "study" && row.ReadVersion == studyDirectoryPin
+		navigationOnly := row.Via == "links" && (ref.Kind == "study" || ref.Kind == "proof") && row.ReadVersion == studyDirectoryPin
 		if !visible {
 			return denyStale()
 		}

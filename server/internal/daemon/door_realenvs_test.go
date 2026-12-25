@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -14,8 +15,10 @@ import (
 	"time"
 
 	"lykeion/server/internal/daemon/envs"
+	"lykeion/server/internal/proof"
 	"lykeion/server/internal/records"
 	"lykeion/server/pkg/agent"
+	db "lykeion/server/pkg/db/generated"
 )
 
 // TestRealEnvsRunInTheSandbox runs the real bases' interpreters through the
@@ -844,4 +847,64 @@ func recheckRealProofs(t *testing.T, d *Door, pair envs.LeanPair) {
 			t.Fatalf("%+v\n%s", r.Steps, r.Messages)
 		}
 	})
+}
+
+// TestRealProofDownload follows the README of a downloaded proof, with the
+// pair's Lean but none of its Mathlib: it downloads that as anyone would, which
+// takes about 8 GB more.
+func TestRealProofDownload(t *testing.T) {
+	_, pair := realProofPair(t)
+	dir := t.TempDir()
+	env := append(pair.Env(), "HOME="+filepath.Join(dir, "home"))
+	repeatProofDownload(t, env, dir, db.Proof{LeanVersion: pair.Toolchain, MathlibCommit: pair.Commit})
+}
+
+func repeatProofDownload(t *testing.T, env []string, dir string, p db.Proof) {
+	work := filepath.Join(dir, "download")
+	must(t, errors.Join(os.MkdirAll(work, 0o700), os.MkdirAll(filepath.Join(dir, "home"), 0o700)))
+	unpack := func(statement, solution, result string) (commands [][]string) {
+		p.Statement, p.Result = &statement, result
+		files, err := proof.Project(p, solution)
+		must(t, err)
+		for name, text := range files {
+			must(t, os.WriteFile(filepath.Join(work, name), []byte(text), 0o600))
+		}
+		for line := range strings.Lines(files["README.md"]) {
+			if command, ok := strings.CutPrefix(line, "    "); ok {
+				commands = append(commands, strings.Fields(command))
+			}
+		}
+		return commands
+	}
+	run := func(command []string) (string, error) {
+		if command[1] == "comparator" && runtime.GOOS == "darwin" {
+			// It has no sandbox here, and the solutions are this file's own.
+			command = append(command, "--inadvisably-no-sandbox")
+		}
+		start := time.Now()
+		cmd := exec.CommandContext(t.Context(), "/usr/bin/env", append(append([]string{"-i"}, env...), command...)...)
+		cmd.Dir = work
+		out, err := cmd.CombinedOutput()
+		t.Logf("%s | %s | %v\n%s", strings.Join(command, " "), time.Since(start).Round(time.Second), err, tail(string(out)))
+		return string(out), err
+	}
+
+	commands := unpack(realPrimes, realPrimesProof, records.Proved)
+	if len(commands) != 3 {
+		t.Fatalf("the README's commands: %q", commands)
+	}
+	for _, command := range commands {
+		if out, err := run(command); err != nil || command[1] == "comparator" && !strings.Contains(out, "Your solution is okay!") {
+			t.Fatalf("%q failed: %v", command, err)
+		}
+	}
+	for _, c := range []struct {
+		solution, result string
+		accepted         bool
+	}{{realOddDisproof, records.Disproved, true}, {realOddDisproof, records.Proved, false}} {
+		must(t, os.RemoveAll(filepath.Join(work, ".lake", "build")))
+		if out, err := run(unpack(realOdd, c.solution, c.result)[2]); (err == nil) != c.accepted || !c.accepted && !strings.Contains(out, "do not match") {
+			t.Errorf("%s: %v, want accepted %v", c.result, err, c.accepted)
+		}
+	}
 }

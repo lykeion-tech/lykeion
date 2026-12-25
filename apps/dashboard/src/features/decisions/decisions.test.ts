@@ -287,6 +287,22 @@ it('a Done card opens its study page after its read receipt', async () => {
   expect(replace).not.toHaveBeenCalled();
 });
 
+it('names a proof and opens its page', async () => {
+  api.mockResolvedValue(undefined);
+  rows.value = [item({ kind: 'needs_decision', text: 'Proof #4 needs your approval.', proof_title: 'Primes' })];
+  const root = mount(DecisionsView, { itemId: 'd1' });
+  expect(textOf(root)).toContain('Primes');
+  expect(textOf(root)).toContain('Open proof');
+  expect(textOf(root)).not.toContain('Open study');
+  expect(all(root).some((n) => n.props.to === '/proofs/c1')).toBe(true);
+  rows.value = [item({ can_answer: false, proof_title: 'Primes' })];
+  expect(textOf(mount(DecisionsView, { itemId: 'd1' }))).toContain('Only the proof owner or');
+  rows.value = [item({ kind: 'done', text: 'Proved: Primes', proof_title: 'Primes' })];
+  mount(DecisionsView, { itemId: 'd1' });
+  await new Promise((r) => setTimeout(r));
+  expect(replace).toHaveBeenCalledWith('/proofs/c1');
+});
+
 it('shows the study context and a link to its activity without embedding its sidebar', () => {
   rows.value = [item({ kind: 'agent_decision', text: 'Choose a population\n\nTwo readings.' })];
   cards.value = [{ id: 'c1', number: 4, title: 'Memory study', question: 'Does sleep help?' }];

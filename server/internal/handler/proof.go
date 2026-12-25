@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -27,6 +29,15 @@ func refuseProof(c db.Card, why string) error {
 		return conflict(why)
 	}
 	return nil
+}
+
+// forKind words the refusal of a study's files for a card of kind.
+func forKind(err error, kind string) error {
+	var refused cardInputError
+	if kind == "proof" && errors.As(err, &refused) {
+		return cardInputError(strings.Replace(string(refused), "A study", "A proof", 1))
+	}
+	return err
 }
 
 // createProof files a proof on the path a study takes, with its own row.
@@ -62,7 +73,7 @@ func (h *H) createProof(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, errUnknownFile) {
 		err = pgx.ErrNoRows
 	}
-	if !answer(w, r, err) {
+	if !answer(w, r, forKind(err, "proof")) {
 		return
 	}
 	var out proof.View
@@ -245,22 +256,11 @@ func (h *H) getProof(w http.ResponseWriter, r *http.Request) {
 // readProof is a proof's page as user sees it; a study's id finds nothing.
 func readProof(r *http.Request, tx *store.Tx, user, id uuid.UUID) (proof.View, error) {
 	ctx := r.Context()
-	rows, err := tx.Q.ProofRows(ctx, db.ProofRowsParams{WorkspaceID: tx.WS, CardID: &id})
+	row, open, err := proof.Current(ctx, tx, id)
 	if err != nil {
 		return proof.View{}, err
 	}
-	if len(rows) == 0 {
-		return proof.View{}, pgx.ErrNoRows
-	}
-	items, err := tx.Q.OpenProofDecisions(ctx, db.OpenProofDecisionsParams{WorkspaceID: tx.WS, CardID: &id})
-	if err != nil {
-		return proof.View{}, err
-	}
-	var open *db.InboxItem
-	if len(items) > 0 {
-		open = &items[0]
-	}
-	v, err := proof.Load(ctx, tx, rows[0], open, user)
+	v, err := proof.Load(ctx, tx, row, open, user)
 	if err != nil || open == nil {
 		return v, err
 	}
@@ -268,8 +268,53 @@ func readProof(r *http.Request, tx *store.Tx, user, id uuid.UUID) (proof.View, e
 	if err != nil {
 		return v, err
 	}
-	v.OpenDecision, err = json.Marshal(viewDecision(d.InboxItem, d.MayAnswer))
+	v.OpenDecision, err = json.Marshal(viewDecision(d.InboxItem, d.MayAnswer, d.ProofTitle))
 	return v, err
+}
+
+// downloadProof serves a proof's Lean project or its summary. Only a proved or
+// disproved proof has a project: any other file would be no proof.
+func (h *H) downloadProof(w http.ResponseWriter, r *http.Request) {
+	ws, wsErr := downloadWorkspace(r)
+	id, idErr := uuid.Parse(chi.URLParam(r, "id"))
+	if errors.Join(wsErr, idErr) != nil {
+		writeErr(w, 404, "not found")
+		return
+	}
+	var v proof.View
+	var p db.Proof
+	err := h.memberTx(r, ws, false, func(tx *store.Tx) (err error) {
+		if p, err = tx.Q.GetProof(r.Context(), db.GetProofParams{WorkspaceID: ws, CardID: id}); err != nil {
+			return err
+		}
+		v, err = readProof(r, tx, user(r), id)
+		return err
+	})
+	if err != nil {
+		logoFail(w, r, err)
+		return
+	}
+	project := chi.URLParam(r, "file") == "lean.zip"
+	switch {
+	case p.Result == "":
+		writeErr(w, 409, "This proof has no result yet.")
+	case project && p.Result == records.NotSettled:
+		writeErr(w, 409, "This proof ended without a result that Lean checked, so it has no Lean files to download.")
+	case project:
+		files, err := proof.Project(p, v.Solution)
+		var b []byte
+		if err == nil {
+			b, err = proof.Zip(files)
+		}
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		serveFile(w, r, proof.FileName(v.Number, v.Title)+".zip", "application/zip", int64(len(b)), bytes.NewReader(b))
+	default:
+		b := proof.Summary(v)
+		serveFile(w, r, proof.FileName(v.Number, v.Title)+".md", "text/markdown; charset=utf-8", int64(len(b)), strings.NewReader(b))
+	}
 }
 
 // changeStatement sends a proof back to its Statement stage with its owner's

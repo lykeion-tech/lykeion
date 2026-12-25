@@ -183,7 +183,7 @@ func (h *H) saveManualDecision(w http.ResponseWriter, r *http.Request, create bo
 	if create {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, viewDecision(out, false))
+	writeJSON(w, status, viewDecision(out, false, ""))
 }
 func (h *H) dismissManualDecision(w http.ResponseWriter, r *http.Request) {
 	h.closeManualDecision(w, r, "dismissed")
@@ -225,5 +225,5 @@ func (h *H) closeManualDecision(w http.ResponseWriter, r *http.Request, status s
 		fail(w, r, err)
 		return
 	}
-	writeJSON(w, 200, viewDecision(out, false))
+	writeJSON(w, 200, viewDecision(out, false, ""))
 }

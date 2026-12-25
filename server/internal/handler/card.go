@@ -1042,7 +1042,7 @@ func (h *H) listComments(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if !slices.Contains(fact.Links, labmemory.Ref{Kind: "study", ID: id}) {
+			if !slices.ContainsFunc(fact.Links, func(l labmemory.Ref) bool { return l.ID == id }) {
 				return nil
 			}
 			var comment db.Comment
@@ -1323,7 +1323,7 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 		v.MachineLabel = *v.Machine
 	}
 	if !allowedAny {
-		v.MachineNotice = "This study's machine is no longer shared with you; choose another."
+		v.MachineNotice = "This " + v.Kind + "'s machine is no longer shared with you; choose another."
 		return nil
 	}
 	needed := map[string]bool{}
@@ -1354,7 +1354,7 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 	}
 	for _, p := range agent.Providers {
 		if needed[p.Key] && !available[p.Key] {
-			v.MachineNotice = "This study's machine has no " + p.Name + " shared with you; choose another."
+			v.MachineNotice = "This " + v.Kind + "'s machine has no " + p.Name + " shared with you; choose another."
 			break
 		}
 	}
@@ -1379,7 +1379,7 @@ func (h *H) setCardMachine(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if c.OwnerID != user {
-			return forbidden("only the study's owner changes its machine")
+			return forbidden("only the " + c.Kind + "'s owner changes its machine")
 		}
 		var in struct {
 			Machine *string `json:"machine"`

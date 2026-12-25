@@ -55,13 +55,6 @@ const statementReport = "statement-report"
 // relaxed form matters only where this is on.
 var proofOptions = []string{"-DautoImplicit=false"}
 
-// finalStatement is what the final theorem states for each result. A name with
-// _root_ is never one that the statement declares in Lykeion.
-var finalStatement = map[string]string{records.Proved: "_root_.Statement", records.Disproved: "¬ _root_.Statement"}
-
-const comparatorConfig = `{"challenge_module":"Challenge","solution_module":"Solution","theorem_names":["Lykeion.result"],"permitted_axioms":["propext","Quot.sound","Classical.choice"]}
-`
-
 // leanProofReport reports on a compiled statement or solution, which it loads
 // as data.
 //
@@ -423,7 +416,7 @@ var proofRejected = regexp.MustCompile(proofRejections[0].says.String() + "|" + 
 // is exported before any of the solution's code runs. That code reaches neither
 // the challenge nor the judge, which reads only the two exports.
 func (d *Door) recheckProof(ctx context.Context, pair envs.LeanPair, statement, solution, result string) (proofVerdict, error) {
-	final, ok := finalStatement[result]
+	challengeFile, ok := records.Challenge(result)
 	if !ok {
 		return proofVerdict{}, fmt.Errorf("%q is not a result", result)
 	}
@@ -434,8 +427,8 @@ func (d *Door) recheckProof(ctx context.Context, pair envs.LeanPair, statement, 
 	err := d.inLeanFolder(ctx, leanRecheckLimit, func(ctx context.Context, work string, root *os.Root) error {
 		challenge, solved, judge := filepath.Join(work, "challenge"), filepath.Join(work, "solution"), filepath.Join(work, "judge")
 		if err := errors.Join(leanProject(pair, challenge, "Statement.lean", statement), os.Mkdir(judge, 0o700),
-			os.WriteFile(filepath.Join(challenge, "Challenge.lean"), []byte("import Statement\ntheorem Lykeion.result : "+final+" := sorry\n"), 0o600),
-			os.WriteFile(filepath.Join(judge, "comparator.json"), []byte(comparatorConfig), 0o600)); err != nil {
+			os.WriteFile(filepath.Join(challenge, "Challenge.lean"), []byte(challengeFile), 0o600),
+			os.WriteFile(filepath.Join(judge, "comparator.json"), []byte(records.ComparatorConfig), 0o600)); err != nil {
 			return err
 		}
 		for _, module := range []string{"Statement", "Challenge"} {

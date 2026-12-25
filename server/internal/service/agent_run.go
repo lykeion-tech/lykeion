@@ -727,8 +727,12 @@ func unboundCause(agent uuid.UUID) string { return "unbound:" + agent.String() }
 // waitForLaboratoryMachine tells the laboratory agent's owner, once while it
 // stays unbound, that the studies it works wait for a machine.
 func waitForLaboratoryMachine(ctx context.Context, tx *store.Tx, a db.Agent) error {
+	work := "studies"
+	if a.Stage == "proof" {
+		work = "proofs"
+	}
 	return tx.Q.UpsertLaboratoryWait(ctx, db.UpsertLaboratoryWaitParams{WorkspaceID: tx.WS, UserID: a.OwnerID, Cause: unboundCause(a.ID),
-		Text: fmt.Sprintf("%s isn't bound to a machine, so the studies it works are waiting. Choose its machine in Agents.", a.Name)})
+		Text: fmt.Sprintf("%s isn't bound to a machine, so the %s it works are waiting. Choose its machine in Agents.", a.Name, work)})
 }
 
 // Runtime batches commit atomically: a later invalid reference cannot hide an
@@ -1058,6 +1062,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						denied = t.RequesterID == nil || *t.RequesterID != current.OwnerID || t.ResponsibleUserID != current.OwnerID
 					}
 					var accessErr error
+					kind := "study"
 					var core *ClaimedCoresearch
 					if t.Kind == "coresearch" {
 						denied = true
@@ -1100,6 +1105,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						if err != nil {
 							return err
 						}
+						kind = card.Kind
 						changed := (card.Machine == nil) != (claim.ClaimedMachine == nil) || (card.Machine != nil && claim.ClaimedMachine != nil && *card.Machine != *claim.ClaimedMachine)
 						if changed {
 							if err := tx.Q.RequeueAgentRun(ctx, db.RequeueAgentRunParams{WorkspaceID: ref.WorkspaceID, ID: t.ID}); err != nil {
@@ -1125,7 +1131,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						}
 					}
 					if denied {
-						accessErr = errors.New("This machine is no longer shared with you; choose another for this study.")
+						accessErr = errors.New("This machine is no longer shared with you; choose another for this " + kind + ".")
 						if t.Kind == "coresearch" {
 							accessErr = errors.New("coresearch_access_revoked")
 						}

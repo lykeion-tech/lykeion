@@ -145,6 +145,7 @@ type View struct {
 	OpenDecision    json.RawMessage `json:"open_decision"` // as GET /api/decisions lists it
 	MayApprove      bool            `json:"may_approve"`   // whether this person decides on the statement
 	History         []Approval      `json:"history"`       // every approved statement, oldest first
+	Solution        string          `json:"-"`             // the text the recheck accepted, once proved or disproved
 }
 
 // Check is a statement and its examples as a machine checked them.
@@ -203,6 +204,22 @@ func NewRow(r db.ProofRowsRow, open *db.InboxItem) Row {
 		out.Assignee = &Assignee{Type: "team", ID: *r.TeamID, Name: r.AssigneeName}
 	}
 	return out
+}
+
+// Current reads a proof and the Decision it waits on, if any.
+func Current(ctx context.Context, tx *store.Tx, id uuid.UUID) (db.ProofRowsRow, *db.InboxItem, error) {
+	rows, err := tx.Q.ProofRows(ctx, db.ProofRowsParams{WorkspaceID: tx.WS, CardID: &id})
+	if err != nil {
+		return db.ProofRowsRow{}, nil, err
+	}
+	if len(rows) == 0 {
+		return db.ProofRowsRow{}, nil, pgx.ErrNoRows
+	}
+	items, err := tx.Q.OpenProofDecisions(ctx, db.OpenProofDecisionsParams{WorkspaceID: tx.WS, CardID: &id})
+	if err != nil || len(items) == 0 {
+		return rows[0], nil, err
+	}
+	return rows[0], &items[0], nil
 }
 
 // Load reads a proof's page as user sees it; open is the Decision to show.
@@ -282,6 +299,9 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 	}
 	if solution == nil {
 		return v, nil
+	}
+	if settled {
+		v.Solution = solution.Solution
 	}
 	for _, s := range solution.Steps {
 		v.Steps = append(v.Steps, Step{Key: s.Key, Name: s.Name, Words: s.Doc, Lean: s.Source, Done: s.Done,

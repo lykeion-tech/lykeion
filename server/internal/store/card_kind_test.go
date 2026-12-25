@@ -84,7 +84,7 @@ var cardQueries = map[string]sorted{
 
 	"AddCardSpend":              {everyKind, 1},
 	"LabFact":                   {everyKind, 5},
-	"LabManualFact":             {everyKind, 1},
+	"LabManualFact":             {everyKind, 2},
 	"LabStudyDirectory":         {everyKind, 1},
 	"LabStudyOpen":              {everyKind, 1},
 	"SearchPrivateLabDecisions": {everyKind, 1},
@@ -95,7 +95,7 @@ var cardQueries = map[string]sorted{
 	// The caller names the kind; TestProofRunHistory holds the study routes to theirs.
 	"internal/store/study_runs.go studyRunRows": {everyKind, 2},
 
-	"internal/store/labindex.go LabFactRefs":            {everyKind, 1},
+	"internal/store/labindex.go LabFactRefs":            {everyKind, 2},
 	"internal/store/lessons.go LessonQuestion":          {everyKind, 1},
 	"internal/store/study_dates.go SetStudyPriority":    {everyKind, 1},
 	"internal/store/study_dates.go SetStudyReport":      {everyKind, 1},

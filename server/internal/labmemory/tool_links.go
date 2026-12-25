@@ -26,7 +26,7 @@ func linkPage(ctx context.Context, tx *store.Tx, asker uuid.UUID, ref Ref, in re
 	if limit < 1 || limit > maxLinks || ref.Kind != "workspace" && in.Directory != "" {
 		return nil, "", errPage
 	}
-	if ref.Kind == "study" {
+	if ref.Kind == "study" || ref.Kind == "proof" {
 		*version = studyDirectoryPin
 		return studyLinks(ctx, tx, ref, in.After, limit)
 	}
@@ -51,7 +51,7 @@ func linkPage(ctx context.Context, tx *store.Tx, asker uuid.UUID, ref Ref, in re
 func studyLinks(ctx context.Context, tx *store.Tx, ref Ref, after string, limit int) ([]Ref, string, error) {
 	// Membership was locked under the asker. The study visibility rule is the
 	// same card membership rule used by Read, without loading its entire tree.
-	visible, err := tx.Q.LabStudyOpen(ctx, db.LabStudyOpenParams{WorkspaceID: tx.WS, CardID: ref.ID})
+	visible, err := tx.Q.LabStudyOpen(ctx, db.LabStudyOpenParams{WorkspaceID: tx.WS, CardID: ref.ID, Kind: ref.Kind})
 	if err != nil {
 		return nil, "", err
 	}
@@ -81,7 +81,7 @@ func studyLinks(ctx context.Context, tx *store.Tx, ref Ref, after string, limit 
 
 func directoryLinks(ctx context.Context, tx *store.Tx, in refInput, limit int) ([]Ref, string, error) {
 	switch in.Directory {
-	case "", "studies", "proposals":
+	case "", "studies", "proofs", "proposals":
 		after := uuid.Nil
 		var err error
 		if in.After != "" {
@@ -90,14 +90,16 @@ func directoryLinks(ctx context.Context, tx *store.Tx, in refInput, limit int) (
 				return nil, "", errPage
 			}
 		}
-		kind, list := "study", tx.Q.LabStudyDirectory
-		if in.Directory == "proposals" {
-			kind = "proposal"
-			list = func(ctx context.Context, p db.LabStudyDirectoryParams) ([]uuid.UUID, error) {
-				return tx.Q.LabProposalDirectory(ctx, db.LabProposalDirectoryParams(p))
-			}
+		kind := map[string]string{"proofs": "proof", "proposals": "proposal"}[in.Directory]
+		if kind == "" {
+			kind = "study"
 		}
-		ids, err := list(ctx, db.LabStudyDirectoryParams{WorkspaceID: tx.WS, AfterID: after, PageSize: int32(limit + 1)})
+		var ids []uuid.UUID
+		if kind == "proposal" {
+			ids, err = tx.Q.LabProposalDirectory(ctx, db.LabProposalDirectoryParams{WorkspaceID: tx.WS, AfterID: after, PageSize: int32(limit + 1)})
+		} else {
+			ids, err = tx.Q.LabStudyDirectory(ctx, db.LabStudyDirectoryParams{WorkspaceID: tx.WS, Kind: kind, AfterID: after, PageSize: int32(limit + 1)})
+		}
 		if err != nil {
 			return nil, "", err
 		}

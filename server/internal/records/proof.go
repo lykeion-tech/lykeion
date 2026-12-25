@@ -37,6 +37,18 @@ func StatementSHA256(text string) string {
 // ¬ Statement.
 const Proved, Disproved = "proved", "disproved"
 
+// Challenge is the file that states what a solution with result must prove, for
+// Lean's comparator to compare it with. A name with _root_ is never one that the
+// statement declares in Lykeion. The recheck and the download share it.
+func Challenge(result string) (string, bool) {
+	final, ok := map[string]string{Proved: "_root_.Statement", Disproved: "¬ _root_.Statement"}[result]
+	return "import Statement\ntheorem Lykeion.result : " + final + " := sorry\n", ok
+}
+
+// ComparatorConfig is comparator.json, for the recheck and the download alike.
+const ComparatorConfig = `{"challenge_module":"Challenge","solution_module":"Solution","theorem_names":["Lykeion.result"],"permitted_axioms":["propext","Quot.sound","Classical.choice"]}
+`
+
 // NotSettled is the result of a proof its owner ended without one.
 const NotSettled = "not_settled"
 

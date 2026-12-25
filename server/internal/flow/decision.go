@@ -31,6 +31,7 @@ func holdForDecision(ctx context.Context, tx *store.Tx, c db.Card, kind, cause, 
 
 var (
 	ErrNotAnswerer    = errors.New("only the study's owner or a workspace owner or admin may answer this decision")
+	ErrNotProofOwner  = errors.New("Only the proof's owner or a workspace owner or admin may answer this decision.")
 	ErrNotApprover    = errors.New("Only the proof's owner can decide on its statement.")
 	ErrDecisionClosed = errors.New("this decision is no longer open")
 	ErrNotWaiting     = errors.New("the study is no longer waiting on this decision")
@@ -93,6 +94,9 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 		if !row.MayAnswer {
 			if ptrOr(row.InboxItem.Cause) == proof.ApprovalCause {
 				return ErrNotApprover
+			}
+			if row.ProofTitle != "" {
+				return ErrNotProofOwner
 			}
 			return ErrNotAnswerer
 		}

@@ -17,6 +17,9 @@ func RefPath(r DisplayRef) string {
 	case "decision":
 		return "/decisions/" + url.PathEscape(ref.ID.String())
 	}
+	if r.ProofID != nil {
+		return "/proofs/" + url.PathEscape(r.ProofID.String())
+	}
 	if r.StudyID == nil {
 		return ""
 	}

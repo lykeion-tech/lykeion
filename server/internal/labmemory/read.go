@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"lykeion/server/internal/fence"
+	"lykeion/server/internal/proof"
 	"lykeion/server/internal/report"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -94,7 +95,31 @@ func read(ctx context.Context, tx *store.Tx, r Ref) (Fact, error) {
 	if err != nil {
 		return Fact{}, err
 	}
+	if r.Kind == "proof" {
+		if row.Text, err = withStatus(ctx, tx, r.ID, row.Text); err != nil {
+			return Fact{}, err
+		}
+	}
 	return project(ctx, tx, r, row)
+}
+
+// withStatus adds the status that a proof's own page shows: a proof isn't
+// proved because its stage is over.
+func withStatus(ctx context.Context, tx *store.Tx, id uuid.UUID, text string) (string, error) {
+	row, open, err := proof.Current(ctx, tx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(text), &body); err != nil {
+		return "", err
+	}
+	body["status"], _ = json.Marshal(proof.NewRow(row, open).Status)
+	b, err := json.Marshal(body)
+	return string(b), err
 }
 
 func project(ctx context.Context, tx *store.Tx, r Ref, row db.LabFactRow) (Fact, error) {
@@ -113,7 +138,7 @@ func project(ctx context.Context, tx *store.Tx, r Ref, row db.LabFactRow) (Fact,
 	// Projection versions cover every exposed field and link. The shared
 	// baseline is identical for every eligible member and maintenance caller;
 	// private Team definitions are excluded rather than mixed into shared citations.
-	if r.Kind == "study" || r.Kind == "workspace" || r.Kind == "decision" {
+	if r.Kind == "study" || r.Kind == "proof" || r.Kind == "workspace" || r.Kind == "decision" {
 		evidence, _ := json.Marshal(struct {
 			Title, Text, Version string
 			Links                []Ref

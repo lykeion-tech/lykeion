@@ -68,6 +68,9 @@ func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, e
 			return err
 		}
 		if c.Ending != "" && !ended {
+			if c.Kind == "proof" {
+				return conflict("This proof has ended. Start a new proof to continue.")
+			}
 			return errEnded
 		}
 		wsRow, err := tx.Q.GetWorkspace(r.Context(), ws)
