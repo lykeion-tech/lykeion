@@ -1,0 +1,252 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"lykeion/server/internal/proof"
+	"lykeion/server/internal/service"
+	"lykeion/server/internal/store"
+	db "lykeion/server/pkg/db/generated"
+)
+
+// refuseProof answers a study's action on a proof with why it isn't one of a
+// proof's.
+func refuseProof(c db.Card, why string) error {
+	if c.Kind == "proof" {
+		return conflict(why)
+	}
+	return nil
+}
+
+// createProof files a proof on the path a study takes, with its own row.
+func (h *H) createProof(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Asked         string      `json:"asked"`
+		AskedIn       string      `json:"asked_in"`
+		Assignee      *assigneeIn `json:"assignee"`
+		ResearchID    *uuid.UUID  `json:"research_id"`
+		LeanVersion   *string     `json:"lean_version"`
+		AttachmentIDs []uuid.UUID `json:"attachment_ids"`
+		SourceCardID  *uuid.UUID  `json:"source_card_id"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, 400, "invalid proof: "+err.Error())
+		return
+	}
+	if strings.TrimSpace(in.Asked) == "" || (in.AskedIn != "words" && in.AskedIn != "lean") {
+		writeErr(w, 400, "send what to prove in asked, and words or lean in asked_in")
+		return
+	}
+	noReport := false
+	card, err := prepareCard(newCard{Question: in.Asked, ResearchID: in.ResearchID, Report: &noReport})
+	if err == nil {
+		card.kind = "proof"
+		card.chosen, card.agent, err = proofWorker(in.Assignee)
+	}
+	if !answer(w, r, err) {
+		return
+	}
+	files, err := h.studyFiles(r, in.AttachmentIDs)
+	if errors.Is(err, errUnknownFile) {
+		err = pgx.ErrNoRows
+	}
+	if !answer(w, r, err) {
+		return
+	}
+	var out proof.View
+	err = h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
+		if err := lockCardCreation(r, tx); err != nil {
+			return err
+		}
+		if in.SourceCardID != nil {
+			source, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: *in.SourceCardID})
+			if err != nil {
+				return err
+			}
+			if source.Kind != "study" {
+				return pgx.ErrNoRows
+			}
+		}
+		version := proof.Default
+		if in.LeanVersion != nil {
+			offered, err := proofVersionsFor(r, tx, user)
+			if err != nil {
+				return err
+			}
+			i := slices.IndexFunc(offered, func(v proof.Version) bool { return v.LeanVersion == *in.LeanVersion })
+			if i < 0 {
+				return cardInputError("none of your machines has this Lean version")
+			}
+			version = offered[i]
+		}
+		var c studyView
+		if err := h.createCardTx(r, tx, user, card, files, &c); err != nil {
+			return err
+		}
+		if _, err := tx.Q.CreateProof(r.Context(), db.CreateProofParams{WorkspaceID: ws, CardID: c.ID, AskedIn: in.AskedIn, SourceCardID: in.SourceCardID,
+			LeanVersion: version.LeanVersion, MathlibRevision: version.MathlibRevision, MathlibCommit: version.MathlibCommit}); err != nil {
+			return err
+		}
+		var err error
+		out, err = readProof(r, tx, user, c.ID)
+		return err
+	})
+	if answerCardCreate(w, r, err) {
+		writeJSON(w, 201, out)
+	}
+}
+
+// proofWorker reads who works a proof: one proof Team, one agent, or, with no
+// assignee, the built-in Team. The Team or agent itself is checked as the card
+// is created.
+func proofWorker(a *assigneeIn) (map[string]uuid.UUID, *uuid.UUID, error) {
+	switch {
+	case a == nil:
+		return nil, nil, nil
+	case a.Type == "agent" && a.ID != nil && a.Teams == nil && a.AgentID == nil:
+		return nil, a.ID, nil
+	case a.Type == "team" && a.ID == nil && a.AgentID == nil && len(a.Teams) == 1 && a.Teams["proof"] != uuid.Nil:
+		return a.Teams, nil, nil
+	}
+	return nil, nil, cardInputError("a proof is worked by one agent or by one proof Team")
+}
+
+// proofVersionsFor lists the versions a person may pick: the default first,
+// then, newest first, each other one ready on a machine they may use. Of two
+// Mathlibs with one Lean, the released one is offered.
+func proofVersionsFor(r *http.Request, tx *store.Tx, user uuid.UUID) ([]proof.Version, error) {
+	rows, err := tx.Q.ListRuntimes(r.Context(), tx.WS)
+	if err != nil {
+		return nil, err
+	}
+	def := proof.Default
+	other := map[string]proof.Version{}
+	released := func(v proof.Version) bool { return strings.HasSuffix(v.LeanVersion, ":"+v.MathlibRevision) }
+	for _, row := range rows {
+		pairs := proof.ReadyVersions(row.LeanPairs)
+		if len(pairs) == 0 {
+			continue
+		}
+		allowed, err := service.RuntimeAllowsUser(r.Context(), tx, db.Runtime{ID: row.ID, WorkspaceID: row.WorkspaceID, OwnerID: row.OwnerID, Os: row.Os, Visibility: row.Visibility}, user)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
+		for _, v := range pairs {
+			if v.LeanVersion == def.LeanVersion {
+				def.Ready = def.Ready || v.MathlibCommit == def.MathlibCommit
+				continue
+			}
+			// The choice doesn't hang on which machine reported first.
+			have, ok := other[v.LeanVersion]
+			if !ok || released(v) && !released(have) || released(v) == released(have) && v.MathlibCommit > have.MathlibCommit {
+				other[v.LeanVersion] = v
+			}
+		}
+	}
+	out := []proof.Version{def}
+	for _, v := range other {
+		out = append(out, v)
+	}
+	slices.SortFunc(out[1:], func(a, b proof.Version) int { return strings.Compare(b.LeanVersion, a.LeanVersion) })
+	return out, nil
+}
+
+func (h *H) proofVersions(w http.ResponseWriter, r *http.Request) {
+	var out []proof.Version
+	err := h.inWS(r, func(tx *store.Tx, _, user uuid.UUID) (err error) {
+		out, err = proofVersionsFor(r, tx, user)
+		return err
+	})
+	if answer(w, r, err) {
+		writeJSON(w, 200, out)
+	}
+}
+
+func (h *H) listProofs(w http.ResponseWriter, r *http.Request) {
+	var project *uuid.UUID
+	if q := r.URL.Query(); q.Has("research_id") {
+		id, err := uuid.Parse(q.Get("research_id"))
+		if err != nil {
+			writeErr(w, 400, "invalid research_id")
+			return
+		}
+		project = &id
+	}
+	out := []proof.Row{}
+	err := h.inWS(r, func(tx *store.Tx, ws, _ uuid.UUID) error {
+		rows, err := tx.Q.ProofRows(r.Context(), db.ProofRowsParams{WorkspaceID: ws, ResearchID: project})
+		if err != nil {
+			return err
+		}
+		items, err := tx.Q.OpenProofDecisions(r.Context(), db.OpenProofDecisionsParams{WorkspaceID: ws})
+		if err != nil {
+			return err
+		}
+		open := map[uuid.UUID]*db.InboxItem{}
+		for i := range items {
+			open[*items[i].CardID] = &items[i]
+		}
+		for _, row := range rows {
+			out = append(out, proof.NewRow(row, open[row.Card.ID]))
+		}
+		return nil
+	})
+	if answer(w, r, err) {
+		writeJSON(w, 200, out)
+	}
+}
+
+func (h *H) getProof(w http.ResponseWriter, r *http.Request) {
+	id, ok := cardID(w, r)
+	if !ok {
+		return
+	}
+	var out proof.View
+	err := h.inWS(r, func(tx *store.Tx, _, user uuid.UUID) (err error) {
+		out, err = readProof(r, tx, user, id)
+		return err
+	})
+	if answer(w, r, err) {
+		writeJSON(w, 200, out)
+	}
+}
+
+// readProof is a proof's page as user sees it; a study's id finds nothing.
+func readProof(r *http.Request, tx *store.Tx, user, id uuid.UUID) (proof.View, error) {
+	ctx := r.Context()
+	rows, err := tx.Q.ProofRows(ctx, db.ProofRowsParams{WorkspaceID: tx.WS, CardID: &id})
+	if err != nil {
+		return proof.View{}, err
+	}
+	if len(rows) == 0 {
+		return proof.View{}, pgx.ErrNoRows
+	}
+	items, err := tx.Q.OpenProofDecisions(ctx, db.OpenProofDecisionsParams{WorkspaceID: tx.WS, CardID: &id})
+	if err != nil {
+		return proof.View{}, err
+	}
+	var open *db.InboxItem
+	if len(items) > 0 {
+		open = &items[0]
+	}
+	v, err := proof.Load(ctx, tx, rows[0], open, user)
+	if err != nil || open == nil {
+		return v, err
+	}
+	d, err := tx.Q.GetDecision(ctx, db.GetDecisionParams{ID: open.ID, WorkspaceID: tx.WS, Viewer: user, IsAdmin: agentAdmin(r)})
+	if err != nil {
+		return v, err
+	}
+	v.OpenDecision, err = json.Marshal(viewDecision(d.InboxItem, d.MayAnswer))
+	return v, err
+}

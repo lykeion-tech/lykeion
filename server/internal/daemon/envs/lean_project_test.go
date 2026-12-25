@@ -375,3 +375,24 @@ func TestTwoDaemonsInstallALeanPairOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReadyLeanPairs(t *testing.T) {
+	b, _ := fakeLeanBases(t)
+	if got := b.ReadyLeanPairs(); len(got) != 0 {
+		t.Fatalf("no folder yet: %+v", got)
+	}
+	ctx := context.Background()
+	for _, v := range []string{"v4.34.0", "v4.35.0"} {
+		if _, err := b.buildLeanForTest(ctx, "leanprover/lean4:"+v, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An unfinished folder and a pair from before Mathlib's commit was checked.
+	if err := os.MkdirAll(filepath.Join(b.Dir, "lean", "released-leanprover-lean4-v4.36.0@v4.36.0"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	got := b.ReadyLeanPairs()
+	if len(got) != 1 || got[0].Toolchain != checkLean || got[0].Revision != "v4.35.0" || got[0].Commit != strings.Repeat("a", 40) {
+		t.Fatalf("%+v", got)
+	}
+}

@@ -29,16 +29,17 @@ UPDATE field_pack SET sha256 = @sha256, manifest = @manifest, blob_key = @blob_k
 WHERE workspace_id = @workspace_id AND id = @id
 RETURNING *;
 
--- What still needs the Team as it is: unfinished studies with the Team on a
+-- What still needs the Team as it is: unfinished studies and proofs with the Team on a
 -- column they have not finished (the current one included), and the
 -- Autoresearches that name it.
 -- name: TeamUses :one
-SELECT
-  (SELECT count(DISTINCT c.id) FROM card c JOIN card_team t ON t.workspace_id = c.workspace_id AND t.card_id = c.id
-   WHERE c.workspace_id = @workspace_id AND t.pack_id = @pack_id AND c.ending = '' AND c.state <> 'done'
-     AND array_position(@stages::text[], t.board_column) >= array_position(@stages::text[], c.board_column))::int AS studies,
+SELECT count(DISTINCT c.id) FILTER (WHERE c.kind = 'study')::int AS studies,
+  count(DISTINCT c.id) FILTER (WHERE c.kind = 'proof')::int AS proofs,
   (SELECT count(DISTINCT a.autoresearch_id) FROM autoresearch_team a
-   WHERE a.workspace_id = @workspace_id AND a.pack_id = @pack_id)::int AS autoresearches;
+   WHERE a.workspace_id = @workspace_id AND a.pack_id = @pack_id)::int AS autoresearches
+FROM card c JOIN card_team t ON t.workspace_id = c.workspace_id AND t.card_id = c.id
+WHERE c.workspace_id = @workspace_id AND t.pack_id = @pack_id AND c.ending = '' AND c.state <> 'done'
+  AND array_position(@stages::text[], t.board_column) >= array_position(@stages::text[], c.board_column);
 
 -- name: AllWorkspaceIDs :many
 SELECT id::uuid AS id FROM all_workspace_ids();

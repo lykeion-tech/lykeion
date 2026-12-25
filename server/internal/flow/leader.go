@@ -41,9 +41,10 @@ func Excerpt(s string, n int) (string, bool) {
 }
 
 // working says whether the engine acts on the study: it works a stage column
-// and nothing ended, flagged or blocked it.
+// and nothing ended, flagged or blocked it. A proof never does: the engine's
+// prompts, checks, Jev and reports are a study's.
 func working(c db.Card) bool {
-	return c.Ending == "" && c.Flag == "" && c.State == board.Working && board.StageIndex(c.BoardColumn) >= 0
+	return c.Kind != "proof" && c.Ending == "" && c.Flag == "" && c.State == board.Working && board.StageIndex(c.BoardColumn) >= 0
 }
 
 func current(c db.Card, column string, round int32) bool {
@@ -185,6 +186,9 @@ func (e *Engine) afterRun(ctx context.Context, t db.AgentRun) error {
 			c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: *t.CardID})
 			owner = c.OwnerID
 			brief = c.Question
+			if c.Kind == "proof" {
+				h = nil // proofs don't use Jev
+			}
 			return err
 		})
 		if err != nil {

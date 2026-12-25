@@ -116,6 +116,9 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 				return ErrNotWaiting
 			}
 		}
+		if option == "approve" && c.Kind == "proof" {
+			return ErrNotWaiting // approving moves a study on; a proof has no such step
+		}
 		if option == "approve" && ptrOr(it.Cause) == "no_jev" {
 			if checked == nil {
 				evidence, err = approvalEvidence(ctx, tx, c.ID)

@@ -438,7 +438,7 @@ func (e *Engine) afterRerun(ctx context.Context, t db.AgentRun) error {
 		return nil
 	}
 	return e.Store.InWorkspace(ctx, t.WorkspaceID, uuid.Nil, func(tx *store.Tx) error {
-		if _, err := lockCard(ctx, tx, *t.CardID); err != nil {
+		if c, err := lockCard(ctx, tx, *t.CardID); err != nil || c.Kind == "proof" {
 			return err
 		}
 		recs, err := tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: tx.WS, CardID: *t.CardID, BoardColumn: t.BoardColumn})

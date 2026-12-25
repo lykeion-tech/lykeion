@@ -270,7 +270,9 @@ WHERE id = (
   WHERE t.workspace_id = $2 AND t.status = 'queued'
     AND (NOT t.requires_output_attestation OR $3::boolean)
     AND (NOT t.requires_lean_check OR $4::boolean)
- AND (($5::boolean AND t.kind='coresearch') OR (NOT $5::boolean AND t.kind IN ('role','autoresearch','rerun','aristotle','report','reply')))
+    -- a daemon that doesn't work proofs takes no run of one, whatever its kind
+    AND (c.kind IS DISTINCT FROM 'proof' OR $5::boolean)
+ AND (($6::boolean AND t.kind='coresearch') OR (NOT $6::boolean AND t.kind IN ('role','autoresearch','rerun','aristotle','report','reply')))
     -- a rerun runs no agent CLI, so any of the machine's runtimes may take it
     AND (t.harness = r.harness OR t.kind = 'rerun') AND (t.kind NOT IN ('role', 'autoresearch', 'coresearch') OR t.harness <> 'cursor') AND r.status = 'online' AND r.unhealthy_reason IS NULL
     -- a turn frozen to a model runs on a runtime whose CLI lists it; when none
@@ -280,7 +282,7 @@ WHERE id = (
                              AND o.status='online' AND (t.kind <> 'aristotle' OR (o.unhealthy_reason IS NULL AND o.last_seen_at>now()-interval '60 seconds'))
                              AND o.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
-    AND (t.responsible_user_id = r.owner_id OR ($6::boolean AND r.os = 'linux'))
+    AND (t.responsible_user_id = r.owner_id OR ($7::boolean AND r.os = 'linux'))
     AND (
       -- role runs and reruns use the study's chosen machine with consent, or
       -- the card owner's runtimes; a laboratory agent's go to its bound
@@ -294,20 +296,20 @@ WHERE id = (
            OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = la.owner_id)))))
        OR (la.id IS NULL AND (
        (c.machine IS NULL AND c.owner_id = r.owner_id)
-       OR (c.machine = r.daemon_id AND (r.owner_id = c.owner_id OR ($6::boolean AND r.os = 'linux' AND (r.visibility = 'workspace'
+       OR (c.machine = r.daemon_id AND (r.owner_id = c.owner_id OR ($7::boolean AND r.os = 'linux' AND (r.visibility = 'workspace'
            OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = c.owner_id)))))))))
       -- an autoresearch agent run has no card and runs on its requester's runtimes
       OR (t.kind = 'autoresearch' AND t.requester_id = r.owner_id AND t.responsible_user_id = r.owner_id)
       -- a report run goes to the one runtime that ran the study's final run, even after the study is done
       OR (t.kind = 'report' AND r.id = t.pinned_runtime_id AND t.responsible_user_id = c.owner_id AND c.flag = '' AND c.ending = ''
           AND EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = c.owner_id)
-          AND (r.owner_id = c.owner_id OR ($6::boolean AND r.os = 'linux' AND (r.visibility = 'workspace'
+          AND (r.owner_id = c.owner_id OR ($7::boolean AND r.os = 'linux' AND (r.visibility = 'workspace'
             OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = c.owner_id)))))
       -- a reply run goes to the runtime the study's newest leading run used, whatever the study's state;
       -- a study's replies run one at a time
       OR (t.kind = 'reply' AND r.id = t.pinned_runtime_id AND t.responsible_user_id = c.owner_id
           AND EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = c.owner_id)
-          AND (r.owner_id = c.owner_id OR ($6::boolean AND r.os = 'linux' AND (r.visibility = 'workspace'
+          AND (r.owner_id = c.owner_id OR ($7::boolean AND r.os = 'linux' AND (r.visibility = 'workspace'
             OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = c.owner_id))))
           AND NOT EXISTS (SELECT 1 FROM agent_run o WHERE o.workspace_id = t.workspace_id AND o.card_id = t.card_id AND o.kind = 'reply'
                           AND o.id <> t.id AND o.status IN ('dispatched', 'running')))
@@ -338,6 +340,7 @@ type ClaimAgentRunParams struct {
 	WorkspaceID       uuid.UUID  `json:"workspace_id"`
 	OutputAttestation bool       `json:"output_attestation"`
 	LeanCheck         bool       `json:"lean_check"`
+	Proofs            bool       `json:"proofs"`
 	CoresearchOnly    bool       `json:"coresearch_only"`
 	GuestIsolation    bool       `json:"guest_isolation"`
 }
@@ -410,6 +413,7 @@ func (q *Queries) ClaimAgentRun(ctx context.Context, arg ClaimAgentRunParams) (C
 		arg.WorkspaceID,
 		arg.OutputAttestation,
 		arg.LeanCheck,
+		arg.Proofs,
 		arg.CoresearchOnly,
 		arg.GuestIsolation,
 	)
@@ -2093,6 +2097,33 @@ type SetRuntimeNameParams struct {
 func (q *Queries) SetRuntimeName(ctx context.Context, arg SetRuntimeNameParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setRuntimeName,
 		arg.CustomName,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.OwnerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRuntimeProofs = `-- name: SetRuntimeProofs :execrows
+UPDATE runtime SET proofs = $1, lean_pairs = $2
+WHERE id = $3 AND workspace_id = $4 AND owner_id = $5 AND (proofs, lean_pairs) IS DISTINCT FROM ($1, $2::jsonb)
+`
+
+type SetRuntimeProofsParams struct {
+	Proofs      bool            `json:"proofs"`
+	LeanPairs   json.RawMessage `json:"lean_pairs"`
+	ID          uuid.UUID       `json:"id"`
+	WorkspaceID uuid.UUID       `json:"workspace_id"`
+	OwnerID     uuid.UUID       `json:"owner_id"`
+}
+
+func (q *Queries) SetRuntimeProofs(ctx context.Context, arg SetRuntimeProofsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRuntimeProofs,
+		arg.Proofs,
+		arg.LeanPairs,
 		arg.ID,
 		arg.WorkspaceID,
 		arg.OwnerID,

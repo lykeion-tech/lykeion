@@ -11,6 +11,7 @@ ALTER TABLE field_pack DROP CONSTRAINT field_pack_stage_check,
 ALTER TABLE agent DROP CONSTRAINT agent_stage_check,
   ADD CONSTRAINT agent_stage_check CHECK (stage IN ('', 'grounding', 'hypotheses', 'experimentation', 'validation'));
 
+DROP FUNCTION proof_run_waiting(uuid, uuid);
 ALTER TABLE runtime DROP COLUMN proofs, DROP COLUMN lean_pairs;
 DROP TABLE proof;
 DROP TRIGGER card_kind_fixed ON card;

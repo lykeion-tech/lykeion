@@ -81,7 +81,7 @@ func (q *Queries) AgentIsTeamCopy(ctx context.Context, arg AgentIsTeamCopyParams
 
 const agentUses = `-- name: AgentUses :many
 SELECT kind::text AS kind, label::text AS label, owner::text AS owner FROM (
-  SELECT 0 AS ord, c.number AS n, 'study' AS kind, '#' || c.number AS label, COALESCE(NULLIF(u.name, ''), u.email) AS owner
+  SELECT 0 AS ord, c.number AS n, c.kind AS kind, '#' || c.number AS label, COALESCE(NULLIF(u.name, ''), u.email) AS owner
   FROM card c JOIN "user" u ON u.id = c.owner_id
   WHERE c.workspace_id = $1 AND c.assignee_id = $2 AND c.ending = '' AND c.state <> 'done'
   UNION ALL
@@ -102,8 +102,8 @@ type AgentUsesRow struct {
 	Owner string `json:"owner"`
 }
 
-// The studies still working with an agent (Blocked ones and mixed Autoresearch
-// studies included) and the Autoresearches that name it, studies first.
+// The studies and proofs still working with an agent (Blocked ones and mixed
+// Autoresearch studies included), then the Autoresearches that name it.
 func (q *Queries) AgentUses(ctx context.Context, arg AgentUsesParams) ([]AgentUsesRow, error) {
 	rows, err := q.db.Query(ctx, agentUses, arg.WorkspaceID, arg.AgentID)
 	if err != nil {

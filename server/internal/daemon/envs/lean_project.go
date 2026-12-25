@@ -101,6 +101,19 @@ func (b *Bases) leanAt(toolchain, commit string) (LeanPair, bool) {
 	return LeanPair{}, false
 }
 
+// ReadyLeanPairs lists the installed pairs that can check proofs.
+func (b *Bases) ReadyLeanPairs() []LeanPair {
+	root := filepath.Join(b.Dir, "lean")
+	entries, _ := os.ReadDir(root)
+	var out []LeanPair
+	for _, e := range entries {
+		if p, err := b.LeanPairAt(filepath.Join(root, e.Name())); err == nil && p.Checks() {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // EnsureLeanPair gives a ready pair at exactly want's commit: any installed
 // one, else one installed under want's revision or, when that has moved, by
 // the commit itself. The pair keeps want's revision, so that its package list

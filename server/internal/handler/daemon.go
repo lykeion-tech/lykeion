@@ -19,6 +19,7 @@ import (
 	"lykeion/server/internal/handin"
 	"lykeion/server/internal/labmemory"
 	"lykeion/server/internal/middleware"
+	"lykeion/server/internal/proof"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	"lykeion/server/pkg/agent"
@@ -94,6 +95,8 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 		Bases    json.RawMessage      `json:"bases"`
 		Metrics  json.RawMessage      `json:"metrics"`
 		Models   json.RawMessage      `json:"models"`
+		// LeanPairs comes, even empty, from a daemon that works proofs.
+		LeanPairs json.RawMessage `json:"lean_pairs"`
 	}
 	if err := readJSON(r, &in); err != nil || len(in.Runtimes) == 0 || len(in.Runtimes) > 64 {
 		writeErr(w, 400, "runtimes required (1-64)")
@@ -119,7 +122,8 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}}
+	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.LeanPairs != nil}
+	telemetry.LeanPairs, _ = json.Marshal(proof.ReadyVersions(in.LeanPairs))
 	var metrics compute.MachineSample
 	if json.Unmarshal(in.Metrics, &metrics) == nil && metrics.Valid() {
 		telemetry.Metrics, _ = json.Marshal(struct {
@@ -191,6 +195,7 @@ func (h *H) daemonClaim(w http.ResponseWriter, r *http.Request) {
 		GuestIsolation: in.GuestIsolation, CoresearchOnly: in.CoresearchOnly,
 		OutputAttestation: r.URL.Query().Get("output_attestation"),
 		LeanCheck:         r.URL.Query().Get("lean_check"),
+		Proofs:            r.URL.Query().Get("proofs"),
 	})
 	if err != nil {
 		agentRunFail(w, r, err)

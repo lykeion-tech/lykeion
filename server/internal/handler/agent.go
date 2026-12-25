@@ -94,8 +94,8 @@ func agentFail(w http.ResponseWriter, r *http.Request, err error, out any, statu
 	}
 }
 
-// agentInUse refuses changes to an agent that studies or Autoresearches still
-// work with, naming the first five.
+// agentInUse refuses changes to an agent that studies, proofs or Autoresearches
+// still work with, naming the first five.
 func agentInUse(r *http.Request, tx *store.Tx, id uuid.UUID) error {
 	uses, err := tx.Q.AgentUses(r.Context(), db.AgentUsesParams{WorkspaceID: tx.WS, AgentID: &id})
 	if err != nil || len(uses) == 0 {
@@ -103,8 +103,8 @@ func agentInUse(r *http.Request, tx *store.Tx, id uuid.UUID) error {
 	}
 	var items []string
 	for _, u := range uses[:min(len(uses), 5)] {
-		if u.Kind == "study" {
-			items = append(items, fmt.Sprintf("study %s (%s)", u.Label, u.Owner))
+		if u.Kind != "autoresearch" {
+			items = append(items, fmt.Sprintf("%s %s (%s)", u.Kind, u.Label, u.Owner))
 		} else {
 			items = append(items, fmt.Sprintf("Autoresearch %q (%s)", u.Label, u.Owner))
 		}

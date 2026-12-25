@@ -76,7 +76,7 @@ func shareFail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errCowriteShare):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	default:
-		fail(w, r, err)
+		answer(w, r, err)
 	}
 }
 
@@ -85,6 +85,9 @@ func ownStudy(ctx context.Context, tx *store.Tx, ws, user, id uuid.UUID) (db.Car
 	c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: ws, ID: id})
 	if err == nil && c.OwnerID != user {
 		err = middleware.ErrForbidden
+	}
+	if err == nil {
+		err = refuseProof(c, "A proof can't be shared by link.")
 	}
 	return c, err
 }

@@ -25,6 +25,9 @@ func (h *H) cardReport(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if err := refuseProof(card, "A proof has no report."); err != nil {
+			return err
+		}
 		has, err := report.Has(r.Context(), tx, card)
 		if err != nil || !has {
 			noReport = true
@@ -38,8 +41,7 @@ func (h *H) cardReport(w http.ResponseWriter, r *http.Request) {
 		rep = report.Build(in)
 		return nil
 	})
-	if err != nil {
-		fail(w, r, err)
+	if !answer(w, r, err) {
 		return
 	}
 	if noReport {

@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 // ProofEntry is one command of a proof's statement or examples file. A file's
@@ -73,4 +76,25 @@ type ProofCheck struct {
 	Messages       string         `json:"messages,omitempty"`
 	LeanVersion    string         `json:"lean_version"`
 	MathlibCommit  string         `json:"mathlib_commit"`
+}
+
+// ProofApproval is the body of a proof_approval record: a statement as a person
+// approved it. The proof row holds the one in force.
+type ProofApproval struct {
+	Statement       string    `json:"statement"`
+	StatementSHA256 string    `json:"statement_sha256"`
+	Check           string    `json:"check"` // the key of its proof_check record
+	ApprovedBy      uuid.UUID `json:"approved_by"`
+	ApprovedAt      time.Time `json:"approved_at"`
+}
+
+// ProofRecheck is the body of a proof_recheck record: what a machine reported
+// for the final check of a solution against the approved statement.
+type ProofRecheck struct {
+	Verdict         string   `json:"verdict"` // accepted, rejected, timeout or unreplayable
+	Reason          string   `json:"reason"`
+	Messages        string   `json:"messages"`
+	Used            []string `json:"used"` // the Key of each step the final theorem uses
+	StatementSHA256 string   `json:"statement_sha256"`
+	SolutionSHA256  string   `json:"solution_sha256"`
 }

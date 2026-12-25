@@ -37,8 +37,11 @@ type StudyRunRow struct {
 	ElapsedSeconds *int64     `json:"elapsed_seconds"`
 }
 
-// Restrict eligible cards before grouping and paginate on the first enqueued run.
-func (t *Tx) StudyRunGroups(ctx context.Context, project *uuid.UUID, group *RunGroup, before *time.Time, cursor RunGroup, limit int) ([]StudyRunRow, error) {
+// StudyRunGroups lists the rounds of the workspace's cards of kind ("study" or
+// "proof"): all of them, a project's, or in group one card's or, with a stage,
+// one round. It restricts eligible cards before grouping and paginates on the
+// first enqueued run.
+func (t *Tx) StudyRunGroups(ctx context.Context, kind string, project *uuid.UUID, group *RunGroup, before *time.Time, cursor RunGroup, limit int) ([]StudyRunRow, error) {
 	var card *uuid.UUID
 	var stage string
 	var round int32
@@ -47,15 +50,15 @@ func (t *Tx) StudyRunGroups(ctx context.Context, project *uuid.UUID, group *RunG
 		stage = group.Stage
 		round = group.Round
 	}
-	return t.studyRunRows(ctx, `SELECT * FROM groups g WHERE $6::timestamptz IS NULL OR
- (g.created,g.card_id,g.board_column,g.round)<($6,$7::uuid,$8::text,$9::int)
- ORDER BY created DESC,card_id DESC,board_column DESC,round DESC LIMIT $10`, t.WS, project, card, stage, round, before, cursor.CardID, cursor.Stage, cursor.Round, limit)
+	return t.studyRunRows(ctx, `SELECT * FROM groups g WHERE $7::timestamptz IS NULL OR
+ (g.created,g.card_id,g.board_column,g.round)<($7,$8::uuid,$9::text,$10::int)
+ ORDER BY created DESC,card_id DESC,board_column DESC,round DESC LIMIT $11`, t.WS, project, card, stage, round, kind, before, cursor.CardID, cursor.Stage, cursor.Round, limit)
 }
 
 // Use the history feed's enqueue ordering, including its tie breakers, per study.
 func (t *Tx) LatestStudyRuns(ctx context.Context) ([]StudyRunRow, error) {
 	return t.studyRunRows(ctx, `SELECT DISTINCT ON (card_id) * FROM groups
- ORDER BY card_id, created DESC, board_column DESC, round DESC`, t.WS, nil, nil, "", 0)
+ ORDER BY card_id, created DESC, board_column DESC, round DESC`, t.WS, nil, nil, "", 0, "study")
 }
 
 func (t *Tx) studyRunRows(ctx context.Context, pageSQL string, args ...any) ([]StudyRunRow, error) {
@@ -70,11 +73,11 @@ func (t *Tx) studyRunRows(ctx context.Context, pageSQL string, args ...any) ([]S
  (array_agg(r.status ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS last_status,
  (array_agg(w.agent_name ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS worker,
  (array_agg(w.team_name ORDER BY r.created_at DESC,r.id DESC) FILTER(WHERE r.kind='role' AND r.role IN ('leader','agent')))[1] AS team_name
- FROM agent_run r JOIN card c ON c.workspace_id=r.workspace_id AND c.id=r.card_id AND c.kind='study'
+ FROM agent_run r JOIN card c ON c.workspace_id=r.workspace_id AND c.id=r.card_id AND c.kind=$6
  LEFT JOIN study_run_worker w ON w.workspace_id=r.workspace_id AND w.run_id=r.id
  WHERE r.workspace_id=$1 AND r.kind IN ('role','rerun','report','reply') AND r.card_id IS NOT NULL AND ($2::uuid IS NULL OR c.research_id=$2)
  AND r.board_column IN ('grounding','hypotheses','experimentation','validation') AND r.round>0
- AND ($3::uuid IS NULL OR (r.card_id,r.board_column,r.round)=($3,$4::text,$5::int))
+ AND ($3::uuid IS NULL OR r.card_id=$3 AND ($4::text='' OR (r.board_column,r.round)=($4,$5::int)))
  GROUP BY r.card_id,r.board_column,r.round HAVING bool_or(r.kind='role' AND r.role IN ('leader','agent'))
  ), page AS (`+pageSQL+`)
  SELECT g.card_id,g.board_column,g.round,c.number,c.title,c.research_id,coalesce(p.name,''),
@@ -86,7 +89,7 @@ func (t *Tx) studyRunRows(ctx context.Context, pageSQL string, args ...any) ([]S
  ELSE coalesce(g.last_status,'completed') END,
  coalesce(g.worker,''),g.team_name,g.created,g.started,g.ended,
  CASE WHEN c.state='stopped' AND c.round=g.round THEN c.end_reason ELSE '' END
- FROM page g JOIN card c ON c.workspace_id=$1 AND c.id=g.card_id AND c.kind='study'
+ FROM page g JOIN card c ON c.workspace_id=$1 AND c.id=g.card_id AND c.kind=$6
  LEFT JOIN research p ON p.workspace_id=c.workspace_id AND p.id=c.research_id
  ORDER BY g.created DESC,g.card_id DESC,g.board_column DESC,g.round DESC`, args...)
 	if err != nil {
@@ -135,7 +138,7 @@ type StudyParticipant struct {
 func (t *Tx) StudyParticipantsForGroup(ctx context.Context, g RunGroup) ([]StudyParticipant, error) {
 	rows, err := t.raw.Query(ctx, `SELECT r.id,r.role,r.kind,coalesce(w.agent_name,''),coalesce(w.agent_id,r.agent_id),w.team_id,w.team_name,r.status,r.first_started_at,r.completed_at,h.body->'hand_in',
  coalesce(nullif(r.cancel_reason,''),nullif(r.failure_reason,''),''),attempts.items,
- CASE WHEN r.status='queued' THEN coalesce(
+ CASE WHEN r.status='queued' THEN coalesce(proof_run_waiting(r.workspace_id,r.id),
  -- As CardAgentRuns: a rerun that needs a daemon protocol runs no CLI to wait for.
  CASE WHEN r.kind<>'rerun' OR NOT (r.requires_output_attestation OR r.requires_lean_check) THEN agent_run_waiting(r.workspace_id,r.id) END,
  CASE WHEN r.requires_output_attestation OR r.requires_lean_check THEN

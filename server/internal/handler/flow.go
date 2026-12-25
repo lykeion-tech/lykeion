@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/flow"
+	"lykeion/server/internal/jev"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/pack"
 	"lykeion/server/internal/records"
@@ -286,6 +287,7 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 	var team *service.TeamClaim
 	var solo *db.FieldPack
 	var scope skill.Scope
+	usesJev := true
 	var payer uuid.UUID // whose TypeSafe key routes: the study's owner, else who asked for the run
 	err := h.roleTx(r, func(tx *store.Tx, role middleware.Role) error {
 		run, err := tx.Q.GetAgentRun(r.Context(), db.GetAgentRunParams{ID: role.AgentRunID, WorkspaceID: role.WorkspaceID})
@@ -297,7 +299,7 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			payer = card.OwnerID
+			payer, usesJev = card.OwnerID, card.Kind != "proof"
 		} else if run.RequesterID != nil {
 			payer = *run.RequesterID
 		}
@@ -398,7 +400,11 @@ func (h *H) postTools(w http.ResponseWriter, r *http.Request) {
 			c.Skills = append(c.Skills, soloSkills...)
 		}
 	}
-	res, err := toolroute.Route(r.Context(), h.Engine.JevFor(r.Context(), middleware.RoleFrom(r.Context()).WorkspaceID, payer), in.Need, c)
+	var judge *jev.Client
+	if usesJev {
+		judge = h.Engine.JevFor(r.Context(), middleware.RoleFrom(r.Context()).WorkspaceID, payer)
+	}
+	res, err := toolroute.Route(r.Context(), judge, in.Need, c)
 	if err != nil {
 		slog.Warn("route tools", "agent_run", middleware.RoleFrom(r.Context()).AgentRunID, "err", err)
 		writeErr(w, 503, err.Error())

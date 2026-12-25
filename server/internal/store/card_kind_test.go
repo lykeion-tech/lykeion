@@ -65,6 +65,7 @@ var cardQueries = map[string]sorted{
 	"LockRemovedHarnessQueue":       {everyKind, 1},
 	"MachineGuestRuns":              {everyKind, 1},
 	"OfflineRuntimesWithQueuedRuns": {everyKind, 1},
+	"ProofRows":                     {everyKind, 1},
 	"PushStudy":                     {everyKind, 1},
 	"RuntimeDependentRuns":          {everyKind, 1},
 	"SaveCardBoard":                 {everyKind, 1},
@@ -87,7 +88,9 @@ var cardQueries = map[string]sorted{
 
 	// Raw SQL in Go, by file and function.
 	"internal/store/study_dates.go StudyStartDates": {studies, 1},
-	"internal/store/study_runs.go studyRunRows":     {studies, 2},
+
+	// The caller names the kind; TestProofRunHistory holds the study routes to theirs.
+	"internal/store/study_runs.go studyRunRows": {everyKind, 2},
 
 	"internal/store/labindex.go LabFactRefs":            {everyKind, 1},
 	"internal/store/lessons.go LessonQuestion":          {everyKind, 1},
@@ -103,6 +106,7 @@ var cardQueries = map[string]sorted{
 	"function autoresearch_drift":        {everyKind, 1},
 	"function board_candidates":          {everyKind, 1},
 	"function due_manual_reminders":      {everyKind, 1},
+	"function proof_run_waiting":         {everyKind, 1},
 	"function mark_queue_offline":        {everyKind, 1},
 	"function remind_manual_decision":    {everyKind, 2},
 	"function unanswered_owner_comments": {everyKind, 1},

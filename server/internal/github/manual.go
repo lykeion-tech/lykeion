@@ -121,7 +121,10 @@ func checkStudyMember(ctx context.Context, tx *store.Tx, user, card uuid.UUID) e
 	if _, err := tx.Q.LockMember(ctx, db.LockMemberParams{WorkspaceID: tx.WS, UserID: user}); err != nil {
 		return err
 	}
-	_, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: card})
+	c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: card})
+	if err == nil && c.Kind == "proof" {
+		err = &UserError{"Pull requests link to studies, not to proofs."}
+	}
 	return err
 }
 

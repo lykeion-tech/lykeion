@@ -5,3 +5,51 @@ RETURNING *;
 
 -- name: GetProof :one
 SELECT * FROM proof WHERE workspace_id = @workspace_id AND card_id = @card_id;
+
+-- Every proof, or one, or a project's. step is the role of the run at work, ""
+-- for none; the steps are those of the latest check of a solution to the
+-- approved statement.
+-- name: ProofRows :many
+SELECT sqlc.embed(c), sqlc.embed(p),
+  COALESCE(NULLIF(u.name, ''), u.email)::text AS owner_name,
+  f.id AS team_id, COALESCE(a.name, f.name, '')::text AS assignee_name,
+  COALESCE((SELECT w FROM agent_run t, COALESCE(proof_run_waiting(t.workspace_id, t.id), agent_run_waiting(t.workspace_id, t.id)) w
+    WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id AND t.status = 'queued' AND w IS NOT NULL
+    ORDER BY t.created_at, t.id LIMIT 1), '')::text AS waiting,
+  COALESCE((SELECT t.role FROM agent_run t WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id
+    AND t.status IN ('dispatched', 'running') ORDER BY t.created_at DESC, t.id DESC LIMIT 1), '')::text AS step,
+  COALESCE(k.done, 0)::int AS steps_done, COALESCE(k.total, 0)::int AS steps_total,
+  GREATEST(c.created_at, (SELECT max(e.created_at) FROM event e WHERE e.workspace_id = c.workspace_id AND e.card_id = c.id))::timestamptz AS updated_at
+FROM proof p
+JOIN card c ON c.workspace_id = p.workspace_id AND c.id = p.card_id
+JOIN "user" u ON u.id = c.owner_id
+LEFT JOIN agent a ON a.workspace_id = c.workspace_id AND a.id = c.assignee_id
+LEFT JOIN card_team ct ON ct.workspace_id = c.workspace_id AND ct.card_id = c.id AND ct.board_column = 'grounding'
+LEFT JOIN field_pack f ON f.workspace_id = ct.workspace_id AND f.id = ct.pack_id
+LEFT JOIN LATERAL (
+  SELECT count(*) AS total, count(*) FILTER (WHERE (s->>'done')::boolean) AS done
+  FROM jsonb_array_elements((SELECT r.body->'steps' FROM record r
+    WHERE r.workspace_id = p.workspace_id AND r.card_id = p.card_id AND r.kind = 'proof_check' AND r.superseded_at IS NULL
+      AND r.body->>'solution' <> '' AND r.body->>'statement_sha256' = p.statement_sha256
+    ORDER BY r.created_at DESC, r.id DESC LIMIT 1)) s
+) k ON true
+WHERE p.workspace_id = @workspace_id
+  AND (sqlc.narg(card_id)::uuid IS NULL OR p.card_id = sqlc.narg(card_id))
+  AND (sqlc.narg(research_id)::uuid IS NULL OR c.research_id = sqlc.narg(research_id))
+ORDER BY updated_at DESC, c.number DESC;
+
+-- The open question each proof waits on, or one proof's: its statement's
+-- approval before any other, then the newest.
+-- name: OpenProofDecisions :many
+SELECT DISTINCT ON (i.card_id) i.* FROM inbox_item i JOIN proof p ON p.workspace_id = i.workspace_id AND p.card_id = i.card_id
+WHERE i.workspace_id = @workspace_id AND (sqlc.narg(card_id)::uuid IS NULL OR i.card_id = sqlc.narg(card_id))
+  AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
+  AND i.kind NOT IN ('manual_decision', 'study_report') AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
+ORDER BY i.card_id, i.cause IS NOT DISTINCT FROM 'statement_approval' DESC, i.created_at DESC, i.id DESC;
+
+-- The records a proof's page shows, oldest first. An approval stays in the
+-- history once another replaces it.
+-- name: ProofRecords :many
+SELECT * FROM record WHERE workspace_id = @workspace_id AND card_id = @card_id
+  AND (kind = 'proof_approval' OR kind IN ('proof_check', 'proof_recheck') AND superseded_at IS NULL)
+ORDER BY created_at, id;

@@ -736,6 +736,10 @@ func (s *AgentRuns) runtimeBatch(ctx context.Context, user uuid.UUID, refs []Run
 type RuntimeTelemetry struct {
 	Metrics json.RawMessage
 	Models  map[string]json.RawMessage
+	// Proofs says the daemon works proofs; LeanPairs are the []proof.Version
+	// ready on its machine.
+	Proofs    bool
+	LeanPairs json.RawMessage
 }
 
 func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []RuntimeRef, bases map[string]string, telemetry ...RuntimeTelemetry) (int, error) {
@@ -744,6 +748,14 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 		var err error
 		if states, err = json.Marshal(bases); err != nil {
 			return 0, err
+		}
+	}
+	// A heartbeat that says nothing of proofs comes from a daemon that works none.
+	proofs, pairs := false, json.RawMessage("[]")
+	if len(telemetry) > 0 {
+		proofs = telemetry[0].Proofs
+		if telemetry[0].LeanPairs != nil {
+			pairs = telemetry[0].LeanPairs
 		}
 	}
 	n := 0
@@ -769,6 +781,16 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 				}
 				if e = tx.Q.SetRuntimeCompute(ctx, db.SetRuntimeComputeParams{WorkspaceID: ref.WorkspaceID, ID: ref.RuntimeID, OwnerID: user, Metrics: telemetry[0].Metrics, Models: telemetry[0].Models[rt.Harness]}); e != nil {
 					return e
+				}
+			}
+			moved, err := tx.Q.SetRuntimeProofs(ctx, db.SetRuntimeProofsParams{Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
+			if err != nil {
+				return err
+			}
+			if moved > 0 && !changed[ref.WorkspaceID] {
+				changed[ref.WorkspaceID] = true
+				if err := tx.Emit(ctx, "runtime.updated", nil, store.User(user), map[string]any{"action": "proofs"}); err != nil {
+					return err
 				}
 			}
 			n += int(k)
@@ -876,6 +898,7 @@ type ClaimOptions struct {
 	GuestIsolation    string
 	OutputAttestation string
 	LeanCheck         string
+	Proofs            string
 }
 
 // Claim fills up to slots agent runs across the caller's runtimes, one run per
@@ -888,6 +911,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 	guestIsolation := len(options) > 0 && options[0].GuestIsolation == agent.GuestIsolationProtocol
 	outputAttestation := len(options) > 0 && options[0].OutputAttestation == agent.OutputAttestationProtocol
 	leanCheck := len(options) > 0 && options[0].LeanCheck == agent.LeanCheckProtocol
+	proofs := len(options) > 0 && options[0].Proofs == agent.ProofProtocol
 	var out []Claimed
 	var refused []db.AgentRun
 	teams := map[uuid.UUID]TeamClaim{}
@@ -966,7 +990,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					if !coresearchOnly && runtime.MaxConcurrent != nil && active >= int(*runtime.MaxConcurrent) {
 						return nil
 					}
-					claim, err := tx.Q.ClaimAgentRun(ctx, db.ClaimAgentRunParams{RuntimeID: &ref.RuntimeID, WorkspaceID: ref.WorkspaceID, GuestIsolation: guestIsolation, CoresearchOnly: coresearchOnly, OutputAttestation: outputAttestation, LeanCheck: leanCheck})
+					claim, err := tx.Q.ClaimAgentRun(ctx, db.ClaimAgentRunParams{RuntimeID: &ref.RuntimeID, WorkspaceID: ref.WorkspaceID, GuestIsolation: guestIsolation, CoresearchOnly: coresearchOnly, OutputAttestation: outputAttestation, LeanCheck: leanCheck, Proofs: proofs})
 					if errors.Is(err, pgx.ErrNoRows) {
 						return nil
 					}

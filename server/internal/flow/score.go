@@ -883,7 +883,7 @@ func bookkeeping(kind string) bool {
 // instead, as Validation itself would send it: Validation can't change the
 // file. It says false for a study that is not blocked.
 func (e *Engine) Redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.UUID, comment string) (bool, error) {
-	if !board.Redoable(c) {
+	if !board.Redoable(c) || c.Kind == "proof" {
 		return false, nil
 	}
 	note := "The researcher asked for this column to be redone:\n" + comment

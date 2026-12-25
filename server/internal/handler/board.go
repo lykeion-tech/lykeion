@@ -146,6 +146,9 @@ func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 	h.steer(w, r, true, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
 		reason := in.Reason
 		if in.DuplicateOf != 0 {
+			if err := refuseProof(c, "A proof can't be a study's duplicate. Stop it with a reason."); err != nil {
+				return nil, err
+			}
 			o, err := tx.Q.GetCardByNumber(r.Context(), db.GetCardByNumberParams{WorkspaceID: tx.WS, Number: in.DuplicateOf})
 			if errors.Is(err, pgx.ErrNoRows) || (err == nil && o.ID == c.ID) {
 				return nil, cardInputError(fmt.Sprintf("duplicate_of: no other card #%d", in.DuplicateOf))
@@ -180,6 +183,9 @@ func (h *H) reopenCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.steer(w, r, false, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+		if err := refuseProof(c, "A proof can't be reopened."); err != nil {
+			return nil, err
+		}
 		if c.OwnerID != user(r) {
 			return nil, forbidden("only the study's owner reopens it")
 		}
@@ -200,6 +206,9 @@ func (h *H) redoCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.steer(w, r, false, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+		if err := refuseProof(c, "A proof's stage can't be redone yet."); err != nil {
+			return nil, err
+		}
 		if c.OwnerID != user(r) {
 			return nil, forbidden("only the study's owner redoes it")
 		}

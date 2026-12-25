@@ -27,7 +27,7 @@ import (
 // reports false when no run answers the message: another member wrote it,
 // an agent is mid-turn, or no agent has worked on the study yet.
 func (e *Engine) queueReply(ctx context.Context, tx *store.Tx, c db.Card, comment db.Comment) (bool, error) {
-	if comment.AuthorID != c.OwnerID {
+	if comment.AuthorID != c.OwnerID || c.Kind == "proof" { // a reply's prompt is a study's
 		return false, nil
 	}
 	// A message is answered once, whether by its wake or by the tick's sweep.

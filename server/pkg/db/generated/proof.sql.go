@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -88,4 +89,259 @@ func (q *Queries) GetProof(ctx context.Context, arg GetProofParams) (Proof, erro
 		&i.SourceCardID,
 	)
 	return i, err
+}
+
+const openProofDecisions = `-- name: OpenProofDecisions :many
+SELECT DISTINCT ON (i.card_id) i.id, i.workspace_id, i.card_id, i.user_id, i.kind, i.text, i.read_at, i.created_at, i.resolved_at, i.autoresearch_run_id, i.runtime_id, i.cause, i.options, i.default_option, i.status, i.expires_at, i.reminded_at, i.chosen_option, i.guidance, i.decided_by, i.decided_at, i.raised_by, i.raised_run_id, i.from_member, i.decision_kind, i.decide_by, i.decide_by_date, i.snoozed_until, i.kept, i.archived_at, i.touched_at, i.question_set, i.answers, i.title, i.context, i.deadline, i.pushed_at FROM inbox_item i JOIN proof p ON p.workspace_id = i.workspace_id AND p.card_id = i.card_id
+WHERE i.workspace_id = $1 AND ($2::uuid IS NULL OR i.card_id = $2)
+  AND i.status = 'open' AND i.resolved_at IS NULL AND i.archived_at IS NULL
+  AND i.kind NOT IN ('manual_decision', 'study_report') AND (jsonb_array_length(i.options) > 0 OR i.question_set IS NOT NULL)
+ORDER BY i.card_id, i.cause IS NOT DISTINCT FROM 'statement_approval' DESC, i.created_at DESC, i.id DESC
+`
+
+type OpenProofDecisionsParams struct {
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	CardID      *uuid.UUID `json:"card_id"`
+}
+
+// The open question each proof waits on, or one proof's: its statement's
+// approval before any other, then the newest.
+func (q *Queries) OpenProofDecisions(ctx context.Context, arg OpenProofDecisionsParams) ([]InboxItem, error) {
+	rows, err := q.db.Query(ctx, openProofDecisions, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InboxItem
+	for rows.Next() {
+		var i InboxItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.CardID,
+			&i.UserID,
+			&i.Kind,
+			&i.Text,
+			&i.ReadAt,
+			&i.CreatedAt,
+			&i.ResolvedAt,
+			&i.AutoresearchRunID,
+			&i.RuntimeID,
+			&i.Cause,
+			&i.Options,
+			&i.DefaultOption,
+			&i.Status,
+			&i.ExpiresAt,
+			&i.RemindedAt,
+			&i.ChosenOption,
+			&i.Guidance,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.RaisedBy,
+			&i.RaisedRunID,
+			&i.FromMember,
+			&i.DecisionKind,
+			&i.DecideBy,
+			&i.DecideByDate,
+			&i.SnoozedUntil,
+			&i.Kept,
+			&i.ArchivedAt,
+			&i.TouchedAt,
+			&i.QuestionSet,
+			&i.Answers,
+			&i.Title,
+			&i.Context,
+			&i.Deadline,
+			&i.PushedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const proofRecords = `-- name: ProofRecords :many
+SELECT id, workspace_id, card_id, board_column, round, kind, role, key, body, blob_key, agent_run_id, superseded_at, created_at, legacy_review_timeline FROM record WHERE workspace_id = $1 AND card_id = $2
+  AND (kind = 'proof_approval' OR kind IN ('proof_check', 'proof_recheck') AND superseded_at IS NULL)
+ORDER BY created_at, id
+`
+
+type ProofRecordsParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// The records a proof's page shows, oldest first. An approval stays in the
+// history once another replaces it.
+func (q *Queries) ProofRecords(ctx context.Context, arg ProofRecordsParams) ([]Record, error) {
+	rows, err := q.db.Query(ctx, proofRecords, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Record
+	for rows.Next() {
+		var i Record
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.CardID,
+			&i.BoardColumn,
+			&i.Round,
+			&i.Kind,
+			&i.Role,
+			&i.Key,
+			&i.Body,
+			&i.BlobKey,
+			&i.AgentRunID,
+			&i.SupersededAt,
+			&i.CreatedAt,
+			&i.LegacyReviewTimeline,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const proofRows = `-- name: ProofRows :many
+SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report, c.kind, p.card_id, p.workspace_id, p.asked_in, p.lean_version, p.mathlib_revision, p.mathlib_commit, p.statement, p.statement_sha256, p.statement_check, p.approved_by, p.approved_at, p.rounds_left, p.recheck_timeouts, p.result, p.source_card_id,
+  COALESCE(NULLIF(u.name, ''), u.email)::text AS owner_name,
+  f.id AS team_id, COALESCE(a.name, f.name, '')::text AS assignee_name,
+  COALESCE((SELECT w FROM agent_run t, COALESCE(proof_run_waiting(t.workspace_id, t.id), agent_run_waiting(t.workspace_id, t.id)) w
+    WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id AND t.status = 'queued' AND w IS NOT NULL
+    ORDER BY t.created_at, t.id LIMIT 1), '')::text AS waiting,
+  COALESCE((SELECT t.role FROM agent_run t WHERE t.workspace_id = c.workspace_id AND t.card_id = c.id
+    AND t.status IN ('dispatched', 'running') ORDER BY t.created_at DESC, t.id DESC LIMIT 1), '')::text AS step,
+  COALESCE(k.done, 0)::int AS steps_done, COALESCE(k.total, 0)::int AS steps_total,
+  GREATEST(c.created_at, (SELECT max(e.created_at) FROM event e WHERE e.workspace_id = c.workspace_id AND e.card_id = c.id))::timestamptz AS updated_at
+FROM proof p
+JOIN card c ON c.workspace_id = p.workspace_id AND c.id = p.card_id
+JOIN "user" u ON u.id = c.owner_id
+LEFT JOIN agent a ON a.workspace_id = c.workspace_id AND a.id = c.assignee_id
+LEFT JOIN card_team ct ON ct.workspace_id = c.workspace_id AND ct.card_id = c.id AND ct.board_column = 'grounding'
+LEFT JOIN field_pack f ON f.workspace_id = ct.workspace_id AND f.id = ct.pack_id
+LEFT JOIN LATERAL (
+  SELECT count(*) AS total, count(*) FILTER (WHERE (s->>'done')::boolean) AS done
+  FROM jsonb_array_elements((SELECT r.body->'steps' FROM record r
+    WHERE r.workspace_id = p.workspace_id AND r.card_id = p.card_id AND r.kind = 'proof_check' AND r.superseded_at IS NULL
+      AND r.body->>'solution' <> '' AND r.body->>'statement_sha256' = p.statement_sha256
+    ORDER BY r.created_at DESC, r.id DESC LIMIT 1)) s
+) k ON true
+WHERE p.workspace_id = $1
+  AND ($2::uuid IS NULL OR p.card_id = $2)
+  AND ($3::uuid IS NULL OR c.research_id = $3)
+ORDER BY updated_at DESC, c.number DESC
+`
+
+type ProofRowsParams struct {
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	CardID      *uuid.UUID `json:"card_id"`
+	ResearchID  *uuid.UUID `json:"research_id"`
+}
+
+type ProofRowsRow struct {
+	Card         Card       `json:"card"`
+	Proof        Proof      `json:"proof"`
+	OwnerName    string     `json:"owner_name"`
+	TeamID       *uuid.UUID `json:"team_id"`
+	AssigneeName string     `json:"assignee_name"`
+	Waiting      string     `json:"waiting"`
+	Step         string     `json:"step"`
+	StepsDone    int32      `json:"steps_done"`
+	StepsTotal   int32      `json:"steps_total"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+// Every proof, or one, or a project's. step is the role of the run at work, ""
+// for none; the steps are those of the latest check of a solution to the
+// approved statement.
+func (q *Queries) ProofRows(ctx context.Context, arg ProofRowsParams) ([]ProofRowsRow, error) {
+	rows, err := q.db.Query(ctx, proofRows, arg.WorkspaceID, arg.CardID, arg.ResearchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProofRowsRow
+	for rows.Next() {
+		var i ProofRowsRow
+		if err := rows.Scan(
+			&i.Card.ID,
+			&i.Card.WorkspaceID,
+			&i.Card.Number,
+			&i.Card.Title,
+			&i.Card.Question,
+			&i.Card.OwnerID,
+			&i.Card.Deadline,
+			&i.Card.SpentUsd,
+			&i.Card.BoardColumn,
+			&i.Card.State,
+			&i.Card.Flag,
+			&i.Card.Ending,
+			&i.Card.EndReason,
+			&i.Card.Rounds,
+			&i.Card.Version,
+			&i.Card.CreatedAt,
+			&i.Card.Round,
+			&i.Card.HandoffNote,
+			&i.Card.GatingUntil,
+			&i.Card.Position,
+			&i.Card.ResearchID,
+			&i.Card.AssigneeType,
+			&i.Card.AssigneeID,
+			&i.Card.Origin,
+			&i.Card.PackID,
+			&i.Card.BlockKind,
+			&i.Card.ScopeFrom,
+			&i.Card.ScopeTo,
+			&i.Card.Redos,
+			&i.Card.Machine,
+			&i.Card.GroundingCriteria,
+			&i.Card.LegacyColumn,
+			&i.Card.StudyCli,
+			&i.Card.AuditorCli,
+			&i.Card.StartDate,
+			&i.Card.Priority,
+			&i.Card.Report,
+			&i.Card.Kind,
+			&i.Proof.CardID,
+			&i.Proof.WorkspaceID,
+			&i.Proof.AskedIn,
+			&i.Proof.LeanVersion,
+			&i.Proof.MathlibRevision,
+			&i.Proof.MathlibCommit,
+			&i.Proof.Statement,
+			&i.Proof.StatementSha256,
+			&i.Proof.StatementCheck,
+			&i.Proof.ApprovedBy,
+			&i.Proof.ApprovedAt,
+			&i.Proof.RoundsLeft,
+			&i.Proof.RecheckTimeouts,
+			&i.Proof.Result,
+			&i.Proof.SourceCardID,
+			&i.OwnerName,
+			&i.TeamID,
+			&i.AssigneeName,
+			&i.Waiting,
+			&i.Step,
+			&i.StepsDone,
+			&i.StepsTotal,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

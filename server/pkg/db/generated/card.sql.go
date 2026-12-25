@@ -60,7 +60,8 @@ SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t
     FROM agent_run_receipt rc LEFT JOIN runtime rt ON rt.workspace_id = rc.workspace_id AND rt.id = rc.runtime_id
     WHERE rc.workspace_id = t.workspace_id AND rc.agent_run_id = t.id AND rc.attempt < t.attempt), '[]')::jsonb AS attempt_ends,
   -- Reruns that need a daemon protocol use queue_reason for machine availability because they have no CLI.
-  COALESCE(CASE WHEN t.kind <> 'rerun' OR NOT (t.requires_output_attestation OR t.requires_lean_check) THEN agent_run_waiting(t.workspace_id, t.id) END,
+  COALESCE(proof_run_waiting(t.workspace_id, t.id),
+    CASE WHEN t.kind <> 'rerun' OR NOT (t.requires_output_attestation OR t.requires_lean_check) THEN agent_run_waiting(t.workspace_id, t.id) END,
     CASE WHEN t.status = 'queued' AND (t.requires_output_attestation OR t.requires_lean_check) THEN
       CASE WHEN t.queue_reason = 'runtime_offline' THEN 'Waiting for a machine: reconnect the daemon.'
         WHEN t.requires_lean_check THEN 'Waiting for a machine that can check Lean files. Update Lykeion on this machine.'

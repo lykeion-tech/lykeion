@@ -25,6 +25,7 @@ import (
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/proof"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/toolroute"
 	"lykeion/server/pkg/agent"
@@ -456,16 +457,19 @@ func (d *daemon) heartbeat(ctx context.Context) {
 	d.mu.Lock()
 	models := d.models
 	d.mu.Unlock()
-	bases := map[string]string{}
+	bases, pairs := map[string]string{}, []proof.Version{}
 	if d.bases != nil {
 		bases = d.bases.States()
+		for _, p := range d.bases.ReadyLeanPairs() {
+			pairs = append(pairs, proof.Version{LeanVersion: p.Toolchain, MathlibRevision: p.Revision, MathlibCommit: p.Commit, Ready: true})
+		}
 	}
 	bases["sandbox"] = "ready"
 	if err := d.sandboxStatus(); err != nil {
 		bases["sandbox"] = envs.Failed(err)
 	}
 	for i := 0; i < len(refs); i += 64 {
-		body := map[string]any{"runtimes": refs[i:min(i+64, len(refs))], "models": models}
+		body := map[string]any{"runtimes": refs[i:min(i+64, len(refs))], "models": models, "lean_pairs": pairs}
 		if metricsErr == nil {
 			body["metrics"] = metrics
 		}
@@ -519,7 +523,7 @@ func (d *daemon) claimTurns(ctx context.Context, currentRefs []runtimeRef, free 
 		if runtime.GOOS == "linux" {
 			body["guest_isolation"] = agent.GuestIsolationProtocol
 		}
-		if err := d.api.Do(ctx, "POST", "/api/daemon/agent-runs/claim?output_attestation="+agent.OutputAttestationProtocol+"&lean_check="+agent.LeanCheckProtocol, body, &got); err != nil {
+		if err := d.api.Do(ctx, "POST", "/api/daemon/agent-runs/claim?output_attestation="+agent.OutputAttestationProtocol+"&lean_check="+agent.LeanCheckProtocol+"&proofs="+agent.ProofProtocol, body, &got); err != nil {
 			slog.Warn("claim failed", "err", err)
 			var he *apiclient.HTTPError
 			if errors.As(err, &he) && he.Status == 404 {

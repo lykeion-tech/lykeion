@@ -40,6 +40,28 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON proof TO lykeion_app;
 -- The Lean and Mathlib pairs ready on a machine, and whether its daemon works proofs.
 ALTER TABLE runtime ADD COLUMN lean_pairs jsonb NOT NULL DEFAULT '[]', ADD COLUMN proofs boolean NOT NULL DEFAULT false;
 
+-- What a queued run of a proof waits for when every machine online that could
+-- take it has a daemon that doesn't work proofs; NULL otherwise.
+CREATE FUNCTION proof_run_waiting(ws uuid, run uuid)
+RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT 'Update Lykeion on this machine' FROM agent_run t
+  JOIN card c ON c.workspace_id = t.workspace_id AND c.id = t.card_id AND c.kind = 'proof'
+  LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) la ON true
+  JOIN runtime r ON r.workspace_id = t.workspace_id AND r.status = 'online' AND r.unhealthy_reason IS NULL
+    AND CASE
+      WHEN t.kind = 'reply' THEN r.id = t.pinned_runtime_id
+      -- a rerun runs no agent CLI, so any of the machine's runtimes may take it
+      WHEN la.id IS NOT NULL THEN r.id = la.runtime_id OR t.kind = 'rerun'
+        AND r.daemon_id = (SELECT b.daemon_id FROM runtime b WHERE b.workspace_id = t.workspace_id AND b.id = la.runtime_id)
+      ELSE (t.kind = 'rerun' OR r.harness = t.harness)
+        AND CASE WHEN c.machine IS NULL THEN r.owner_id = c.owner_id ELSE r.daemon_id = c.machine END
+    END
+  WHERE t.workspace_id = ws AND t.id = run AND t.status = 'queued'
+  HAVING count(*) > 0 AND NOT bool_or(r.proofs)
+$$;
+REVOKE ALL ON FUNCTION proof_run_waiting(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION proof_run_waiting(uuid, uuid) TO lykeion_app;
+
 ALTER TABLE agent DROP CONSTRAINT agent_stage_check,
   ADD CONSTRAINT agent_stage_check CHECK (stage IN ('', 'grounding', 'hypotheses', 'experimentation', 'validation', 'proof'));
 ALTER TABLE field_pack DROP CONSTRAINT field_pack_stage_check,
