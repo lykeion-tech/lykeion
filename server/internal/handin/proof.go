@@ -123,6 +123,54 @@ func unreadable(r rune) bool {
 // one is refused at the hand-in: an approval never shows a cut text.
 const MaxStatementText = 64 << 10
 
+var newlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+// wordsWidth keeps every line of the words on a phone's screen, and in view in
+// an app that scrolls code sideways.
+const wordsWidth = 40
+
+// wrap breaks each line of s at spaces, and a longer word anywhere, so that
+// none is over width characters.
+func wrap(s string, width int) string {
+	var out []string
+	for line := range strings.SplitSeq(newlines.Replace(s), "\n") {
+		var row []rune
+		for _, word := range strings.Fields(line) {
+			w := []rune(word)
+			if len(row) > 0 && len(row)+1+len(w) <= width {
+				row = append(append(row, ' '), w...)
+				continue
+			}
+			if len(row) > 0 {
+				out = append(out, string(row))
+			}
+			for ; len(w) > width; w = w[width:] {
+				out = append(out, string(w[:width]))
+			}
+			row = w
+		}
+		out = append(out, string(row))
+	}
+	return strings.Join(out, "\n")
+}
+
+// leanAlone is an entry's Lean without the doc comment it starts with, when
+// that comment is exactly the words shown above it.
+func leanAlone(e records.ProofEntry) string {
+	source := newlines.Replace(e.Source)
+	rest, ok := strings.CutPrefix(strings.TrimSpace(source), "/--")
+	if !ok || e.Doc == "" {
+		return source
+	}
+	if rest, ok = strings.CutPrefix(strings.TrimSpace(rest), newlines.Replace(e.Doc)); !ok {
+		return source
+	}
+	if rest, ok = strings.CutPrefix(strings.TrimSpace(rest), "-/"); !ok {
+		return source
+	}
+	return strings.TrimPrefix(strings.TrimLeft(rest, " \t"), "\n")
+}
+
 // StatementText is the Decision that asks for a statement's approval, whole and
 // readable on its own. Older apps show it as Markdown or as plain text, so what
 // agents wrote is indented: Markdown takes that for code, nothing inside can
@@ -130,7 +178,7 @@ const MaxStatementText = 64 << 10
 func StatementText(number int32, c records.ProofCheck, assumptions, example string) string {
 	var b strings.Builder
 	quote := func(s string) {
-		s = strings.Trim(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s), "\n")
+		s = strings.Trim(newlines.Replace(s), "\n")
 		b.WriteString("\n    " + strings.ReplaceAll(s, "\n", "\n    ") + "\n\n")
 	}
 	entries := func(what string, list []records.ProofEntry) {
@@ -138,12 +186,12 @@ func StatementText(number int32, c records.ProofCheck, assumptions, example stri
 			fmt.Fprintf(&b, "%s %d of %d", what, i+1, len(list))
 			if e.Doc != "" {
 				b.WriteString(", in words:\n")
-				quote(e.Doc)
+				quote(wrap(e.Doc, wordsWidth))
 				b.WriteString("The same in Lean:\n")
 			} else {
 				b.WriteString(", in Lean, without words:\n")
 			}
-			quote(e.Source)
+			quote(leanAlone(e))
 		}
 	}
 	fmt.Fprintf(&b, "Proof #%d needs your approval of its statement. Check that each part's words and Lean say what you mean.\n\n", number)

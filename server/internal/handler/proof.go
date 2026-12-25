@@ -304,6 +304,17 @@ func (h *H) changeStatement(w http.ResponseWriter, r *http.Request) {
 // Lean's messages.
 const maxProofCheck = 8 << 20
 
+// makesUp says whether entries, when there are any, are the whole of file but
+// for blank space: a person approves the file by reading them.
+func makesUp(entries []records.ProofEntry, file string) bool {
+	blank := strings.NewReplacer(" ", "", "\t", "", "\n", "", "\r", "")
+	var b strings.Builder
+	for _, e := range entries {
+		b.WriteString(e.Source)
+	}
+	return len(entries) == 0 || blank.Replace(b.String()) == blank.Replace(file)
+}
+
 // wrongProofCheck says why a check can't be one made in column, or "".
 func wrongProofCheck(c records.ProofCheck, column string) string {
 	for name, text := range map[string]string{"statement": c.Statement, "examples": c.Examples, "solution": c.Solution} {
@@ -333,6 +344,8 @@ func wrongProofCheck(c records.ProofCheck, column string) string {
 			return "the examples are required"
 		case c.Accepted && (len(c.Entries) == 0 || len(c.ExampleEntries) == 0):
 			return "an accepted statement needs the entries of both files"
+		case !makesUp(c.Entries, c.Statement) || !makesUp(c.ExampleEntries, c.Examples):
+			return "the entries are not what the files say"
 		}
 	case "check_proof":
 		switch {

@@ -58,10 +58,10 @@ func (e *Engine) advanceProof(ctx context.Context, tx *store.Tx, c db.Card, runs
 		return e.startProof(ctx, tx, c)
 	}
 	if resuming, err := e.continueDelegation(ctx, tx, c, runs); err != nil || resuming {
-		return err
+		return e.orAskOwner(ctx, tx, c, err)
 	}
 	if pending, err := e.followUp(ctx, tx, c, runs); err != nil || pending {
-		return err
+		return e.orAskOwner(ctx, tx, c, err)
 	}
 	_, done, err := roundSummary(ctx, tx, c)
 	if err != nil || !done || slices.ContainsFunc(runs, func(r db.AgentRun) bool { return inFlight(r.Status) }) {
@@ -91,7 +91,11 @@ func moveProof(ctx context.Context, tx *store.Tx, c db.Card, column, note string
 }
 
 func (e *Engine) startProof(ctx context.Context, tx *store.Tx, c db.Card) error {
-	err := e.Start(ctx, tx, c)
+	return e.orAskOwner(ctx, tx, c, e.Start(ctx, tx, c))
+}
+
+// orAskOwner tells the proof's owner when err is that no lead can work it.
+func (e *Engine) orAskOwner(ctx context.Context, tx *store.Tx, c db.Card, err error) error {
 	if errors.Is(err, ErrPackUnavailable) || errors.Is(err, errNoAgent) {
 		return e.askOwner(ctx, tx, c, cantStart(c, err))
 	}
@@ -170,10 +174,11 @@ func (e *Engine) approveStatement(ctx context.Context, tx *store.Tx, c db.Card, 
 	return err
 }
 
-// adopt gives a proof whose owner has left to the person now deciding on it:
-// its runs are its owner's, so they need someone who is still here. The caller
-// holds the workspace lock, which every change of a membership takes.
-func adopt(ctx context.Context, tx *store.Tx, c db.Card, user uuid.UUID) (db.Card, error) {
+// adopt gives a proof whose owner has left to the person now deciding on it.
+// The runs left in flight are cancelled: they are of the person who left, so no
+// machine may take them, and the caller starts others. The caller holds the
+// workspace lock, which every change of a membership takes.
+func (e *Engine) adopt(ctx context.Context, tx *store.Tx, c db.Card, user uuid.UUID) (db.Card, error) {
 	if c.Kind != "proof" || user == uuid.Nil || c.OwnerID == user {
 		return c, nil
 	}
@@ -181,8 +186,20 @@ func adopt(ctx context.Context, tx *store.Tx, c db.Card, user uuid.UUID) (db.Car
 	if err != nil || !may {
 		return c, err
 	}
+	if err := e.cancelRuns(ctx, tx, c.ID); err != nil {
+		return c, err
+	}
 	c.OwnerID, c.Machine = user, nil
 	return c, tx.Q.SetProofOwner(ctx, db.SetProofOwnerParams{WorkspaceID: tx.WS, CardID: c.ID, OwnerID: user})
+}
+
+// cancelRuns cancels the card's runs in flight, in the caller's transaction.
+func (e *Engine) cancelRuns(ctx context.Context, tx *store.Tx, card uuid.UUID) error {
+	runs, err := tx.Q.CardInflightAgentRuns(ctx, db.CardInflightAgentRunsParams{WorkspaceID: tx.WS, CardID: &card})
+	if err != nil {
+		return err
+	}
+	return e.cancelInTx(ctx, tx, runs)
 }
 
 // ChangeStatement sends a proof back to its Statement stage with its owner's
@@ -222,17 +239,13 @@ func (e *Engine) ChangeStatement(ctx context.Context, ws, card, user uuid.UUID, 
 		case c.BoardColumn == board.Grounding:
 			return notWaiting("This proof has no statement yet. Send a message instead.")
 		}
-		if c, err = adopt(ctx, tx, c, user); err != nil {
+		if c, err = e.adopt(ctx, tx, c, user); err != nil {
 			return err
 		}
 		if err := service.EndStudyItems(ctx, tx, card, store.User(user)); err != nil {
 			return err
 		}
-		runs, err := tx.Q.CardInflightAgentRuns(ctx, db.CardInflightAgentRunsParams{WorkspaceID: ws, CardID: &card})
-		if err != nil {
-			return err
-		}
-		if err := e.cancelInTx(ctx, tx, runs); err != nil {
+		if err := e.cancelRuns(ctx, tx, card); err != nil {
 			return err
 		}
 		if err := tx.Q.ClearProofApproval(ctx, db.ClearProofApprovalParams{WorkspaceID: ws, CardID: card}); err != nil {

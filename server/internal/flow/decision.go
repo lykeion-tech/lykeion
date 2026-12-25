@@ -138,7 +138,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 			}
 		}
 		if agent || option != "park" && option != "close" {
-			if c, err = adopt(ctx, tx, c, user); err != nil {
+			if c, err = e.adopt(ctx, tx, c, user); err != nil {
 				return err
 			}
 		}
@@ -535,6 +535,16 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 		}
 		return false, cancel, nil
 	case "try_again":
+		if c.Kind == "proof" {
+			held, err := service.ParkedRuns(ctx, tx, c.ID)
+			if err != nil {
+				return false, nil, err
+			}
+			if len(held) == 0 { // adopt cancelled them, so the stage starts again
+				_, err = moveProof(ctx, tx, c, c.BoardColumn, c.HandoffNote)
+				return true, nil, err
+			}
+		}
 		return false, nil, service.ReleaseParkedRuns(ctx, tx, c.ID)
 	case "approve":
 		if c.Kind == "proof" {

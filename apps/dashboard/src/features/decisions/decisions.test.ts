@@ -1,4 +1,5 @@
 import { ref, type Component } from 'vue';
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
 import DecisionRail from './DecisionRail.vue';
@@ -518,4 +519,11 @@ it('never renders cached manual rows for a foreign creator or after access failu
   expect(textOf(rail)).not.toContain('Private title'); expect(textOf(detail)).not.toContain('Private title');
   me.value = { id: 'me' }; decisionsError.value = new Error('Forbidden'); await new Promise(r => setTimeout(r));
   expect(textOf(rail)).not.toContain('Private title'); expect(textOf(detail)).not.toContain('Private title');
+});
+
+it('wraps code inside a question, so nothing a person approves is off screen', () => {
+  const view = readFileSync('apps/dashboard/src/features/decisions/DecisionsView.vue', 'utf8');
+  const rule = /\.question-body :deep\(pre\) \{([^}]*)\}/.exec(view)?.[1];
+  expect(rule).toContain('white-space:pre-wrap');
+  expect(rule).toContain('overflow-wrap:anywhere');
 });

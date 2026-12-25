@@ -896,7 +896,7 @@ func (e *Engine) Redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.
 		if err != nil || p.Result != "" {
 			return false, err
 		}
-		if c, err = adopt(ctx, tx, c, author); err != nil {
+		if c, err = e.adopt(ctx, tx, c, author); err != nil {
 			return false, err
 		}
 		note = "The researcher asked for changes to this stage's work:\n" + comment

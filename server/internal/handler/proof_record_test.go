@@ -86,7 +86,7 @@ const checkedStatement = "/-- Primes go on. -/\ndef Statement : Prop := True\n"
 
 func statementCheck() records.ProofCheck {
 	return records.ProofCheck{Tool: "check_statement", Statement: checkedStatement, StatementSHA256: records.StatementSHA256(checkedStatement), Examples: "import Statement\n", Accepted: true,
-		Entries: []records.ProofEntry{{Kind: "def", Name: "Statement", Doc: "Primes go on.", Source: "def Statement : Prop := True"}}, ExampleEntries: []records.ProofEntry{{Kind: "import", Source: "import Statement"}},
+		Entries: []records.ProofEntry{{Kind: "def", Name: "Statement", Doc: "Primes go on.", Source: "/-- Primes go on. -/\ndef Statement : Prop := True"}}, ExampleEntries: []records.ProofEntry{{Kind: "import", Source: "import Statement"}},
 		LeanVersion: proof.Default.LeanVersion, MathlibCommit: proof.Default.MathlibCommit}
 }
 
@@ -164,6 +164,8 @@ func TestProofCheckRecord(t *testing.T) {
 		"a solution":       {map[string]any{"solution": "x"}, "solution"},
 		"a result":         {map[string]any{"finished": "proved"}, "solution"},
 		"accepts nothing":  {map[string]any{"entries": []any{}}, "entries"},
+		"hides a line":     {map[string]any{"statement": "variable (n : ℕ)\n" + checkedStatement}, "entries"},
+		"other examples":   {map[string]any{"examples": "import Statement\nexample : 1 = 2 := rfl\n"}, "entries"},
 		"an unknown field": {map[string]any{"verdict": "x"}, "verdict"},
 		"NUL":              {map[string]any{"statement": "a\x00"}, "NUL"},
 	})
@@ -234,6 +236,7 @@ func TestProofClaimCarriesTheLatestChecks(t *testing.T) {
 	draft := statementCheck()
 	draft.Statement, draft.Examples, draft.Accepted, draft.Messages = "draft", "draft examples", false, "no"
 	draft.StatementSHA256 = records.StatementSHA256("draft")
+	draft.Entries, draft.ExampleEntries = nil, nil
 	check(draft)
 	want("a refused draft", board.Hypotheses, "draft", "draft examples", "", "no")
 
@@ -244,7 +247,7 @@ func TestProofClaimCarriesTheLatestChecks(t *testing.T) {
 	// Once approved, only what was checked with the approved text counts, and
 	// the examples are those approved with it.
 	later := statementCheck()
-	later.Examples, later.Accepted = "refused examples", false
+	later.Examples, later.ExampleEntries, later.Accepted = "refused examples", nil, false
 	check(later)
 	l.approve(t, checkedStatement, "check:1")
 	run = want("approved", board.Experimentation, checkedStatement, "import Statement\n", "", "")

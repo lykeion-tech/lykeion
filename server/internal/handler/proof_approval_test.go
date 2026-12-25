@@ -51,17 +51,15 @@ func TestOnlyTheOwnerApproves(t *testing.T) {
 		t.Helper()
 		var list []seen
 		var n struct{ Open int }
-		var chart struct {
-			People []struct {
-				UserID        string `json:"user_id"`
-				OpenDecisions int    `json:"open_decisions"`
-			}
-		}
 		s.call(t, "GET", "/api/decisions", tok, w.ID, nil, &list)
 		s.call(t, "GET", "/api/decisions/count", tok, w.ID, nil, &n)
-		s.call(t, "GET", "/api/lab-chart", tok, w.ID, nil, &chart)
 		if len(list) != 1 || list[0].ID != item || list[0].CanAnswer != may || (n.Open == 1) != may {
 			t.Fatalf("%+v, count %d; may answer %v", list, n.Open, may)
+		}
+		for _, p := range s.chart(t, tok, w.ID).People {
+			if p.OpenDecisions != 0 { // it leaves proofs out, whoever may answer
+				t.Fatalf("the Lab Chart counts %d of a proof's Decisions", p.OpenDecisions)
+			}
 		}
 		if p := s.proofView(t, tok, w.ID, card); p.MayApprove != may {
 			t.Fatalf("may_approve %v", p.MayApprove)

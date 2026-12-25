@@ -128,7 +128,7 @@ func (e *Engine) AnswerQuestionSet(ctx context.Context, ws, item, user uuid.UUID
 		if card.ID == uuid.Nil || card.Ending != "" || !waitsOnQuestion(card) {
 			return movedOn(card)
 		}
-		if card, err = adopt(ctx, tx, card, user); err != nil {
+		if card, err = e.adopt(ctx, tx, card, user); err != nil {
 			return err
 		}
 		var set handin.QuestionSetIn

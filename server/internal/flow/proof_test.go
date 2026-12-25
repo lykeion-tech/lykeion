@@ -171,9 +171,12 @@ func (l *proofLab) check(t *testing.T, run db.AgentRun, c records.ProofCheck) st
 }
 
 func primes(extra string) records.ProofCheck {
-	return records.ProofCheck{Tool: "check_statement", Statement: "/-- Primes go on. " + extra + "-/\ndef Statement : Prop := True\n", Examples: "import Statement\n", Accepted: true,
-		Entries:        []records.ProofEntry{{Kind: "variable", Source: "variable (n : ℕ)"}, {Kind: "def", Name: "Statement", Doc: "Primes go on. " + extra, Source: "def Statement : Prop := True"}},
-		ExampleEntries: []records.ProofEntry{{Kind: "import", Source: "import Statement"}, {Kind: "theorem", Name: "two_is_prime", Doc: "2 is prime.", Source: "theorem two_is_prime : Nat.Prime 2 := Nat.prime_two"}},
+	words := strings.TrimSpace("Primes go on. " + extra)
+	statement := "/-- " + words + " -/\ndef Statement : Prop := True"
+	const example = "/-- 2 is prime. -/\ntheorem two_is_prime : Nat.Prime 2 := Nat.prime_two"
+	return records.ProofCheck{Tool: "check_statement", Statement: "variable (n : ℕ)\n\n" + statement + "\n", Examples: "import Statement\n\n" + example + "\n", Accepted: true,
+		Entries:        []records.ProofEntry{{Kind: "variable", Source: "variable (n : ℕ)"}, {Kind: "def", Name: "Statement", Doc: words, Source: statement}},
+		ExampleEntries: []records.ProofEntry{{Kind: "import", Source: "import Statement"}, {Kind: "theorem", Name: "two_is_prime", Doc: "2 is prime.", Source: example}},
 		Close:          []records.MathlibMatch{{Name: "Nat.exists_infinite_primes", Statement: "∀ (n : ℕ), ∃ p, n ≤ p ∧ Nat.Prime p"}}}
 }
 
@@ -339,8 +342,7 @@ func TestStatementHandInNamesItsRoundsLatestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuse("a superseded check", with(last, nil))
-	long := primes("")
-	long.Entries[1].Doc = strings.Repeat("x", handin.MaxStatementText)
+	long := primes(strings.Repeat("x", handin.MaxStatementText))
 	if probs := l.handIn(t, ref, run, with(l.check(t, run, long), nil)); len(probs) != 1 || !strings.Contains(probs[0], "Shorten") {
 		t.Errorf("a text too long to show whole: %v", probs)
 	}
@@ -684,5 +686,101 @@ func TestASoloProofAgentWorksAlone(t *testing.T) {
 	l.at(t, c.ID, board.Experimentation, board.Working, 3)
 	if n := l.count(t, "SELECT count(*) FROM record WHERE card_id = $1 AND kind IN ('outcome','review','audit','server_checks')", c.ID); n != 0 {
 		t.Fatalf("%d study reviews", n)
+	}
+}
+
+// Once a proof's owner has left, whoever decides on it owns it, and their own
+// machine can take the work that follows, whichever way they decided.
+func TestWhoeverTakesOverAProofCanWorkIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		column string
+		act    func(l *proofLab, c db.Card, admin uuid.UUID) error
+	}{
+		"approve": {board.Experimentation, func(l *proofLab, c db.Card, admin uuid.UUID) error {
+			return l.e.Decide(t.Context(), l.ws, l.approval(t, c.ID), admin, "approve", "")
+		}},
+		"ask for changes": {board.Hypotheses, func(l *proofLab, c db.Card, admin uuid.UUID) error {
+			return l.e.Decide(t.Context(), l.ws, l.approval(t, c.ID), admin, "redo", "Again.")
+		}},
+		"redo": {board.Hypotheses, func(l *proofLab, c db.Card, admin uuid.UUID) error {
+			l.redo(t, c.ID, admin, "Again.")
+			return nil
+		}},
+		"change the statement": {board.Hypotheses, func(l *proofLab, c db.Card, admin uuid.UUID) error {
+			return l.e.ChangeStatement(t.Context(), l.ws, c.ID, admin, "Again.")
+		}},
+		"answer a question": {board.Hypotheses, func(l *proofLab, c db.Card, admin uuid.UUID) error {
+			l.redo(t, c.ID, l.owner, "Again.")
+			_, run := l.start(t, c.ID)
+			l.askBy(t, run, "")
+			l.ownerLeaves(t)
+			var item uuid.UUID
+			if err := l.env.Owner.QueryRow(t.Context(), "SELECT id FROM inbox_item WHERE card_id = $1 AND status = 'open' AND kind = 'agent_decision'", c.ID).Scan(&item); err != nil {
+				return err
+			}
+			return l.e.Decide(t.Context(), l.ws, item, admin, "adults", "")
+		}},
+		"try again": {board.Hypotheses, func(l *proofLab, c db.Card, admin uuid.UUID) error {
+			l.redo(t, c.ID, l.owner, "Again.")
+			l.manualExec(t, "UPDATE agent_run SET infra_failures = $2, retry_after = $3 WHERE card_id = $1 AND status = 'queued'", c.ID, service.ParkLimit, service.HeldUntil)
+			l.in(t, func(tx *store.Tx) error {
+				return service.HoldForDecision(t.Context(), tx, l.card(t, c.ID), "needs_decision", "machine_failures", "t", time.Now())
+			})
+			l.ownerLeaves(t)
+			var item uuid.UUID
+			if err := l.env.Owner.QueryRow(t.Context(), "SELECT id FROM inbox_item WHERE card_id = $1 AND status = 'open' AND cause = 'machine_failures'", c.ID).Scan(&item); err != nil {
+				return err
+			}
+			return l.e.Decide(t.Context(), l.ws, item, admin, "try_again", "")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newProofLab(t)
+			// As the built-in Team's, the agents are the workspace's.
+			l.manualExec(t, "UPDATE team_agent SET user_id = NULL WHERE pack_id = $1", l.pack.ID)
+			admin := l.colleague(t, "admin@lab.org")
+			l.manualExec(t, "UPDATE member SET role = 'admin' WHERE user_id = $1", admin)
+			rts, err := l.e.AgentRuns.Register(t.Context(), admin, l.ws, "d2", "d2", []string{"claude"}, nil, agent.Platform{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, _, _ := l.asked(t)
+			if name != "answer a question" && name != "try again" {
+				l.ownerLeaves(t)
+			}
+			if err := tc.act(l, c, admin); err != nil {
+				t.Fatal(err)
+			}
+			if got := l.card(t, c.ID); got.OwnerID != admin || got.BoardColumn != tc.column || got.State != board.Working {
+				t.Fatalf("%s %s, taken over: %v", got.BoardColumn, got.State, got.OwnerID == admin)
+			}
+			claims, err := l.e.AgentRuns.Claim(t.Context(), admin, []service.RuntimeRef{{WorkspaceID: l.ws, RuntimeID: rts[0].ID}}, 4, service.ClaimOptions{Proofs: agent.ProofProtocol})
+			if err != nil || len(claims) != 1 || claims[0].AgentRun.BoardColumn != tc.column {
+				t.Fatalf("%d claimed, %v", len(claims), err)
+			}
+			if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND responsible_user_id = $2 AND status IN ('queued','dispatched','running')", c.ID, l.owner); n != 0 {
+				t.Fatalf("%d runs of the person who left", n)
+			}
+		})
+	}
+}
+
+func (l *proofLab) ownerLeaves(t *testing.T) {
+	t.Helper()
+	l.manualExec(t, "DELETE FROM member WHERE workspace_id = $1 AND user_id = $2", l.ws, l.owner)
+}
+
+// A message no lead can read any more asks the owner instead of failing on
+// every pass.
+func TestAProofWithNoLeadForAMessageAsksItsOwner(t *testing.T) {
+	l := newProofLab(t)
+	c := l.proof(t, nil)
+	ref, run := l.start(t, c.ID)
+	l.say(t, c, l.owner, "Use induction.")
+	l.manualExec(t, "DELETE FROM team_agent WHERE pack_id = $1", l.pack.ID)
+	l.accepted(t, ref, run, foundNothing)
+	l.at(t, c.ID, board.Grounding, "blocked", 1)
+	if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND status = 'open' AND cause = 'could_not_do'", c.ID); n != 1 {
+		t.Fatalf("%d Decisions", n)
 	}
 }
