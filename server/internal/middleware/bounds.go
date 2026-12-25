@@ -58,7 +58,7 @@ func RequestBounds(next http.Handler) http.Handler {
 		output := r.Method == http.MethodPost && r.URL.Path == "/api/role/outputs"
 		coresearchUpload := coresearchFileTransfer(r, true) || coresearchWorkTransfer(r, true) || r.Method == http.MethodPost && r.URL.Path == "/api/coresearch/uploads"
 		rawBlob := r.Method == http.MethodPost && r.URL.Path == "/api/role/blobs" || RuntimeSkillZIPUpload(r) || attachment || output || coresearchUpload
-		callPost := r.Method == http.MethodPost && (r.URL.Path == "/api/role/calls" || r.URL.Path == "/api/role/runs")
+		callPost := r.Method == http.MethodPost && (r.URL.Path == "/api/role/calls" || r.URL.Path == "/api/role/runs" || r.URL.Path == "/api/role/proof-checks")
 		requestTimeout, bodyTimeout := RequestTimeout, BodyReadTimeout
 		if rawBlob || callPost || r.Method == http.MethodPost && coresearchDaemonRoute(r, "cells", "finish") {
 			requestTimeout, bodyTimeout = BlobRequestTimeout, BlobBodyReadTimeout
@@ -214,7 +214,7 @@ func JSONBodyLimit(r *http.Request) int64 {
 	}
 	// A rerun's result carries each replayed script's whole output, as a run
 	// record's post does.
-	if r.Method == http.MethodPost && (r.URL.Path == "/api/role/calls" || r.URL.Path == "/api/role/runs" ||
+	if r.Method == http.MethodPost && (r.URL.Path == "/api/role/calls" || r.URL.Path == "/api/role/runs" || r.URL.Path == "/api/role/proof-checks" ||
 		strings.HasPrefix(r.URL.Path, "/api/daemon/reruns/") && strings.HasSuffix(r.URL.Path, "/result")) {
 		return MaxCallBodyBytes
 	}

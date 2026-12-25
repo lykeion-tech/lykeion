@@ -450,6 +450,7 @@ export function liveStatus(messages: readonly RunMessage[]): string {
   const content = object(last.content);
   if (last.type === 'status' && content.type === 'blocked_action')
     return `${last.tool || 'A tool call'} was blocked`;
+  if (last.type === 'status' && content.type === 'lean_setup') return string(content.message);
   if (last.type === 'log') {
     const item = object(content.item);
     if (content.type === 'item.started' || content.type === 'item.updated') {

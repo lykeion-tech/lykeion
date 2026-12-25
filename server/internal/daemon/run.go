@@ -237,7 +237,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		fail(err)
 		return nil
 	}
-	prompt += skillsNote(c.AgentRun.Harness, c.Skills)
+	notes := skillsNote(c.AgentRun.Harness, c.Skills)
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watched := make(chan struct{})
@@ -331,6 +331,19 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		study = envs.ForStudy(d.bases, studyDir)
 		study.PythonVersion = c.PythonVersion
 	}
+	var proof *proofWork
+	if c.Proof != nil {
+		pair, err := d.setUpProof(runCtx, *c.Proof, dir, sink)
+		if err != nil {
+			// The machine's fault, so the run is not held against the agent.
+			r.FailureReason = agent.ReasonRuntimeOffline
+			fail(err)
+			return nil
+		}
+		proof = &proofWork{tool: proofTool(c.AgentRun.BoardColumn), pair: pair, statement: c.Proof.Statement}
+		notes += proofNote(*c.Proof, pair)
+	}
+	prompt += notes
 	services, err := d.startServices(runCtx, c, study, guest != "")
 	if err != nil {
 		fail(err)
@@ -393,6 +406,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	door := &Door{RunID: c.AgentRun.ID, Attempt: c.AgentRun.Attempt, Lab: lab, NoTools: report, labURL: d.labURL(), Guest: guest != "", Leader: c.Leader, HandIn: c.OutputSchema != "", Server: d.cfg.Server, Sources: d.sourcesURL(), RunToken: c.Token, CallToken: c.CallToken, Connectors: c.Connectors, WorkspaceConnectors: c.WorkspaceConnectors, Addons: c.MCP, Harness: c.AgentRun.Harness, Study: study, ServiceEnv: services.Env(), PrivatePaths: private, PrivateRoots: []string{d.cfg.Home},
 		OutputAttestation: c.OutputAttestation == agent.OutputAttestationProtocol,
 		LeanCheck:         c.checksLean(),
+		Proof:             proof,
 		Planning:          c.OutputSchema != "" && (c.AgentRun.BoardColumn == board.Grounding || c.AgentRun.BoardColumn == board.Hypotheses),
 		SandboxErr:        d.sandboxStatus(), Child: func() agent.ExecOptions {
 			if guest != "" {
@@ -478,7 +492,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			fail(fmt.Errorf("comment attachments: %w", err))
 			return err
 		}
-		prompt = launchComments.Prompt + skillsNote(c.AgentRun.Harness, c.Skills)
+		prompt = launchComments.Prompt + notes
 	}
 	// Give Codex its study protocol at launch even if project document
 	// discovery is disabled, and an ACP provider its role, which not every

@@ -102,6 +102,8 @@ export function toolStepTitle(tool: string, input: Record<string, unknown>): str
       : 'Run a notebook cell';
   }
   if (name === 'check_lean') return 'Check a Lean file';
+  if (name === 'check_statement') return 'Check a Lean statement';
+  if (name === 'check_proof') return 'Check a Lean proof';
   const command = text(input.command) || text(input.CommandLine) || text(input.cmd);
   if (command || /^(bash|shell|run_command|exec_command|command_execution)$/i.test(name))
     return shellTitle(command);

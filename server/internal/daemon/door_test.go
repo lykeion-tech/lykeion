@@ -191,8 +191,9 @@ type lykeion struct {
 	runSizes      []int // the length of every body /api/role/runs received
 	pythonVersion string
 	pythonCalls   int
-	failRuns      bool // answer /api/role/runs with 500
-	noCard        bool // answer /api/role/runs as for a run without a card
+	checks        []map[string]any // on /api/role/proof-checks
+	failRuns      bool             // answer /api/role/runs with 500
+	noCard        bool             // answer /api/role/runs as for a run without a card
 }
 
 func newLykeion(t *testing.T) *lykeion {
@@ -247,6 +248,18 @@ func newLykeion(t *testing.T) *lykeion {
 			}
 			l.pythonVersion = in.Version
 			w.Write([]byte("{}"))
+		case "/api/role/proof-checks":
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if l.failRuns || r.Header.Get("Authorization") != "Bearer ltk_call" {
+				w.WriteHeader(500)
+				return
+			}
+			l.checks = append(l.checks, body)
+			w.WriteHeader(201)
+			json.NewEncoder(w).Encode(map[string]string{"key": "check:" + strconv.Itoa(len(l.checks))})
 		case "/api/role/runs":
 			b, _ := io.ReadAll(r.Body)
 			var body map[string]any

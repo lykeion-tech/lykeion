@@ -54,6 +54,10 @@ WHERE id = @id AND workspace_id = @workspace_id;
 SELECT COALESCE(max(substr(key, 2)::int), 0)::int AS n FROM record
 WHERE workspace_id = @workspace_id AND card_id = @card_id AND kind = 'run' AND key ~ '^x[0-9]+$';
 
+-- name: LastCheckNumber :one
+SELECT COALESCE(max(substr(key, 7)::int), 0)::int AS n FROM record
+WHERE workspace_id = @workspace_id AND card_id = @card_id AND kind = 'proof_check' AND key ~ '^check:[0-9]+$';
+
 -- name: LastOutputNumber :one
 SELECT COALESCE(max(substr(key, 2)::int), 0)::int AS n FROM record
 WHERE workspace_id = @workspace_id AND card_id = @card_id AND kind IN ('output', 'rerun_output') AND key ~ '^o[0-9]+$';

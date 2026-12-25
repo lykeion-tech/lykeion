@@ -196,6 +196,23 @@ func (q *Queries) HasOpenScoringNotice(ctx context.Context, arg HasOpenScoringNo
 	return exists, err
 }
 
+const lastCheckNumber = `-- name: LastCheckNumber :one
+SELECT COALESCE(max(substr(key, 7)::int), 0)::int AS n FROM record
+WHERE workspace_id = $1 AND card_id = $2 AND kind = 'proof_check' AND key ~ '^check:[0-9]+$'
+`
+
+type LastCheckNumberParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+func (q *Queries) LastCheckNumber(ctx context.Context, arg LastCheckNumberParams) (int32, error) {
+	row := q.db.QueryRow(ctx, lastCheckNumber, arg.WorkspaceID, arg.CardID)
+	var n int32
+	err := row.Scan(&n)
+	return n, err
+}
+
 const lastOutputNumber = `-- name: LastOutputNumber :one
 SELECT COALESCE(max(substr(key, 2)::int), 0)::int AS n FROM record
 WHERE workspace_id = $1 AND card_id = $2 AND kind IN ('output', 'rerun_output') AND key ~ '^o[0-9]+$'

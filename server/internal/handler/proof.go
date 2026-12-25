@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"lykeion/server/internal/board"
+	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/proof"
 	"lykeion/server/internal/records"
 	"lykeion/server/internal/service"
@@ -270,4 +272,114 @@ func readProof(r *http.Request, tx *store.Tx, user, id uuid.UUID) (proof.View, e
 	}
 	v.OpenDecision, err = json.Marshal(viewDecision(d.InboxItem, d.MayAnswer))
 	return v, err
+}
+
+// maxProofCheck is the longest proof_check record: its files, their parts and
+// Lean's messages.
+const maxProofCheck = 8 << 20
+
+// wrongProofCheck says why a check can't be one made in column, or "".
+func wrongProofCheck(c records.ProofCheck, column string) string {
+	for name, text := range map[string]string{"statement": c.Statement, "examples": c.Examples, "solution": c.Solution} {
+		if len(text) > maxScript {
+			return "the " + name + " is over 256 KiB"
+		}
+		if strings.Contains(text, "\x00") {
+			return "the " + name + " contains a NUL character"
+		}
+	}
+	switch {
+	case c.Statement == "":
+		return "the statement is required"
+	case c.StatementSHA256 != records.StatementSHA256(c.Statement):
+		return "statement_sha256 is not the statement's"
+	case len(c.Steps) > maxLeanDeclarations:
+		return "a check lists at most 1,000 steps"
+	}
+	switch c.Tool {
+	case "check_statement":
+		switch {
+		case column != board.Grounding && column != board.Hypotheses:
+			return "a statement is checked in Background and Statement only"
+		case c.Solution != "" || c.Finished != "" || len(c.Steps) > 0:
+			return "check_statement takes no solution, and has no result or steps"
+		case c.Examples == "":
+			return "the examples are required"
+		case c.Accepted && (len(c.Entries) == 0 || len(c.ExampleEntries) == 0):
+			return "an accepted statement needs the entries of both files"
+		}
+	case "check_proof":
+		switch {
+		case column != board.Experimentation:
+			return "a solution is checked in the Proof stage only"
+		case c.Solution == "" || c.Examples != "" || len(c.Entries)+len(c.ExampleEntries)+len(c.Close) > 0:
+			return "check_proof takes a solution, and no examples or entries"
+		case c.Finished != "" && c.Finished != records.Proved && c.Finished != records.Disproved, c.Accepted && c.Finished == "":
+			return "finished must be proved or disproved, and an accepted solution needs one"
+		}
+	default:
+		return "tool must be check_statement or check_proof"
+	}
+	return ""
+}
+
+// postProofCheck records what a daemon's quick check said of a proof's files.
+func (h *H) postProofCheck(w http.ResponseWriter, r *http.Request) {
+	var c records.ProofCheck
+	if err := readJSON(r, &c); err != nil {
+		writeErr(w, 400, "invalid proof check: "+err.Error())
+		return
+	}
+	if wrong := wrongProofCheck(c, middleware.RoleFrom(r.Context()).Column); wrong != "" {
+		writeErr(w, 400, wrong)
+		return
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	if len(b) > maxProofCheck {
+		writeErr(w, 400, "the check is over 8 MiB")
+		return
+	}
+	// What a solution's code prints may hold what PostgreSQL can't.
+	b = service.StorableJSON(b)
+	var key string
+	err = h.roleTx(r, func(tx *store.Tx, role middleware.Role) error {
+		p, err := tx.Q.GetProof(r.Context(), db.GetProofParams{WorkspaceID: role.WorkspaceID, CardID: role.CardID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return conflict("only a proof's run records these checks")
+		}
+		if err != nil {
+			return err
+		}
+		if c.LeanVersion != p.LeanVersion || c.MathlibCommit != p.MathlibCommit {
+			return conflict("the check used another Lean or Mathlib than the proof's")
+		}
+		if c.Tool == "check_proof" && (p.StatementSha256 == nil || c.StatementSHA256 != *p.StatementSha256) {
+			return conflict("the solution was not checked against the approved statement")
+		}
+		// The card lock roleTx took keeps two checks from taking one number.
+		if key, err = records.NextCheckKey(r.Context(), tx, role.CardID); err != nil {
+			return err
+		}
+		rec, err := tx.Q.InsertRecord(r.Context(), db.InsertRecordParams{WorkspaceID: role.WorkspaceID, CardID: role.CardID,
+			BoardColumn: role.Column, Round: role.Round, Kind: "proof_check", Role: role.Role, Key: key, Body: b, AgentRunID: &role.AgentRunID})
+		if err != nil {
+			return err
+		}
+		return tx.Emit(r.Context(), "record.created", &role.CardID, store.Actor{Type: "role", ID: role.AgentRunID},
+			map[string]any{"record_id": rec.ID, "kind": "proof_check", "key": key, "role": role.Role})
+	})
+	var refused conflict
+	if errors.As(err, &refused) {
+		writeErr(w, 409, string(refused))
+		return
+	}
+	if err != nil {
+		roleError(w, r, err)
+		return
+	}
+	writeJSON(w, 201, map[string]string{"key": key})
 }

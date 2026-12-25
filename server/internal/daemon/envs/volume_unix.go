@@ -3,7 +3,6 @@
 package envs
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -27,7 +26,7 @@ func reserve(dir string, need int64) error {
 	}
 	free := uint64(fs.Bavail) * uint64(fs.Bsize)
 	if free < uint64(need) {
-		return fmt.Errorf("this install needs %d GB of free disk space and %d GB is free", need>>30, free>>30)
+		return NoSpaceError{Need: need, Free: int64(free)}
 	}
 	return nil
 }

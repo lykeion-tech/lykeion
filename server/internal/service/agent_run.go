@@ -241,6 +241,65 @@ type ClaimedRerun struct {
 	ScopedOutputs bool                `json:"scoped_outputs,omitempty"`
 }
 
+// ClaimedProof is what a proof's run works on: its exact Lean and Mathlib, the
+// approved statement, or the latest checked one before that, and what the
+// latest checks of that statement left.
+type ClaimedProof struct {
+	LeanVersion     string `json:"lean_version"`
+	MathlibRevision string `json:"mathlib_revision"`
+	MathlibCommit   string `json:"mathlib_commit"`
+	Statement       string `json:"statement"`
+	Examples        string `json:"examples"`
+	Solution        string `json:"solution"`
+	// Messages are Lean's, from the latest check of what the stage works on.
+	Messages string `json:"messages"`
+}
+
+// claimedProof is nil for a study's run.
+func claimedProof(ctx context.Context, tx *store.Tx, t db.AgentRun) (*ClaimedProof, error) {
+	if t.CardID == nil || t.Kind != "role" {
+		return nil, nil
+	}
+	p, err := tx.Q.GetProof(ctx, db.GetProofParams{WorkspaceID: tx.WS, CardID: *t.CardID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := &ClaimedProof{LeanVersion: p.LeanVersion, MathlibRevision: p.MathlibRevision, MathlibCommit: p.MathlibCommit}
+	if p.Statement != nil {
+		out.Statement = *p.Statement
+	}
+	recs, err := tx.Q.ProofRecords(ctx, db.ProofRecordsParams{WorkspaceID: tx.WS, CardID: *t.CardID})
+	if err != nil {
+		return nil, err
+	}
+	proving := t.BoardColumn == "experimentation"
+	for _, r := range recs {
+		if r.Kind != "proof_check" {
+			continue
+		}
+		// records.ProofCheck, whose package imports this one.
+		var c struct{ Statement, Examples, Solution, Messages string }
+		if err := json.Unmarshal(r.Body, &c); err != nil {
+			return nil, err
+		}
+		if p.Statement != nil && c.Statement != *p.Statement {
+			continue
+		}
+		if c.Solution == "" {
+			out.Statement, out.Examples = c.Statement, c.Examples
+		} else {
+			out.Solution = c.Solution
+		}
+		if proving == (c.Solution != "") {
+			out.Messages = c.Messages
+		}
+	}
+	return out, nil
+}
+
 type Claimed struct {
 	OutputAttestation  string             `json:"output_attestation,omitempty"`
 	LeanCheck          string             `json:"lean_check,omitempty"`
@@ -249,6 +308,7 @@ type Claimed struct {
 	Coresearch         *ClaimedCoresearch `json:"coresearch,omitempty"`
 	Rerun              *ClaimedRerun      `json:"rerun,omitempty"`
 	PythonVersion      string             `json:"python_version,omitempty"`
+	Proof              *ClaimedProof      `json:"proof,omitempty"`
 	AgentRun           db.AgentRun        `json:"agent_run"`
 	Token              string             `json:"token"`
 	// CallToken records the run's connector calls. The daemon keeps it from
@@ -1303,7 +1363,11 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						return err
 					}
 					t.Prompt = launch.Prompt
-					c = &Claimed{HasCommentSnapshot: launch.HasSnapshot, ReservedCommentIDs: launch.CommentIDs, Coresearch: core, Rerun: rerun, PythonVersion: python, AgentRun: t, Token: plain, CallToken: callPlain, MCPURL: mcpURL, MCP: mcp, Connectors: conns, WorkspaceConnectors: workspace, Attachments: files, Services: services}
+					proof, err := claimedProof(ctx, tx, t)
+					if err != nil {
+						return err
+					}
+					c = &Claimed{Proof: proof, HasCommentSnapshot: launch.HasSnapshot, ReservedCommentIDs: launch.CommentIDs, Coresearch: core, Rerun: rerun, PythonVersion: python, AgentRun: t, Token: plain, CallToken: callPlain, MCPURL: mcpURL, MCP: mcp, Connectors: conns, WorkspaceConnectors: workspace, Attachments: files, Services: services}
 					if outputAttestation {
 						c.OutputAttestation = agent.OutputAttestationProtocol
 					}
@@ -1667,6 +1731,12 @@ func messageStorage(content json.RawMessage) (projection, original json.RawMessa
 		}
 	}
 	return projection, original
+}
+
+// StorableJSON is content with a replacement character for each NUL.
+func StorableJSON(content json.RawMessage) json.RawMessage {
+	projection, _ := messageStorage(content)
+	return projection
 }
 
 func (s *AgentRuns) Messages(ctx context.Context, user uuid.UUID, ref RuntimeRef, run uuid.UUID, ms []Message) error {

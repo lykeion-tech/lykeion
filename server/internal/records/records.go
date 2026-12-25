@@ -172,6 +172,13 @@ func NextRunKey(ctx context.Context, tx *store.Tx, card uuid.UUID) (string, erro
 	return fmt.Sprintf("x%d", n+1), err
 }
 
+// NextCheckKey is the key of a proof's next `proof_check` record: check:1,
+// check:2, … across all its columns. The caller holds the card's lock.
+func NextCheckKey(ctx context.Context, tx *store.Tx, card uuid.UUID) (string, error) {
+	n, err := tx.Q.LastCheckNumber(ctx, db.LastCheckNumberParams{WorkspaceID: tx.WS, CardID: card})
+	return fmt.Sprintf("check:%d", n+1), err
+}
+
 // NextOutputKey is the key of a study's next `output` record: o1, o2, …
 // across all its columns. The caller holds the card's lock.
 func NextOutputKey(ctx context.Context, tx *store.Tx, card uuid.UUID) (string, error) {

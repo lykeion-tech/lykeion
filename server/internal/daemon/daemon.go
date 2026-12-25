@@ -95,7 +95,7 @@ type runtimeRef struct {
 
 // checksLean says whether the run may record Lean checks.
 func (c claimed) checksLean() bool {
-	return c.LeanCheck == agent.LeanCheckProtocol && c.AgentRun.BoardColumn == board.Experimentation
+	return c.Proof == nil && c.LeanCheck == agent.LeanCheckProtocol && c.AgentRun.BoardColumn == board.Experimentation
 }
 
 type claimed struct {
@@ -107,7 +107,9 @@ type claimed struct {
 	// Rerun is what a rerun replays; set on a run of kind "rerun" only.
 	Rerun         *service.ClaimedRerun `json:"rerun,omitempty"`
 	PythonVersion string                `json:"python_version"`
-	AgentRun      struct {
+	// Proof is what a proof's run works on; nil for a study's.
+	Proof    *service.ClaimedProof `json:"proof,omitempty"`
+	AgentRun struct {
 		ID                uuid.UUID  `json:"id"`
 		WorkspaceID       uuid.UUID  `json:"workspace_id"`
 		ResponsibleUserID uuid.UUID  `json:"responsible_user_id"`
@@ -205,6 +207,8 @@ type daemon struct {
 	// setUpConda rebuilds a rerun's conda environment; nil means
 	// (*envs.Study).SetUpConda.
 	setUpConda func(*envs.Study, context.Context, string, []string, string) (string, error)
+	// ensureLean readies a proof's Lean; nil means (*envs.Bases).EnsureLeanPair.
+	ensureLean func(context.Context, envs.LeanPair) (envs.LeanPair, error)
 	// rerunDoor, when set, adjusts a rerun's door before it starts.
 	rerunDoor func(*Door)
 	// rebuildLimit is how long a rerun may take to rebuild one language's

@@ -101,6 +101,12 @@ func (b *Bases) leanAt(toolchain, commit string) (LeanPair, bool) {
 	return LeanPair{}, false
 }
 
+// HasLean reports whether a pair of toolchain at commit is installed.
+func (b *Bases) HasLean(toolchain, commit string) bool {
+	_, ok := b.leanAt(toolchain, commit)
+	return ok
+}
+
 // ReadyLeanPairs lists the installed pairs that can check proofs, as last
 // read. Reading them may mount each one, so a call only starts the next read.
 func (b *Bases) ReadyLeanPairs() []LeanPair {

@@ -116,6 +116,7 @@ func NewRouter(h *H) http.Handler {
 		// Only the daemon's tool door holds a call token; the agent's cannot record.
 		r.With(middleware.RequireScope(service.ScopeCall, service.ScopeCoresearchConnector)).Post("/calls", h.postCall)
 		r.With(middleware.RequireScope(service.ScopeCall)).Post("/runs", h.postRun)
+		r.With(middleware.RequireScope(service.ScopeCall)).Post("/proof-checks", h.postProofCheck)
 		r.With(middleware.RequireScope(service.ScopeCall)).Put("/python", h.putPython)
 		r.With(middleware.RequireScope(service.ScopeCall, service.ScopeCoresearchConnector)).Post("/mcp-servers/{id}/tools", h.workspaceMCPTools)
 		r.With(middleware.RequireScope(service.ScopeCall, service.ScopeCoresearchConnector)).Post("/mcp-servers/{id}/call", h.workspaceMCPCall)

@@ -789,6 +789,9 @@ describe('live status line', () => {
       ]),
     ).toBe('WebFetch was blocked');
     expect(liveStatus([msg(1, 'status', { type: 'accounting', message: 'estimate' })])).toBe('');
+    expect(
+      liveStatus([msg(1, 'status', { type: 'lean_setup', message: 'Setting up Lean.' })]),
+    ).toBe('Setting up Lean.');
   });
 });
 describe('run assignment and agent name', () => {
