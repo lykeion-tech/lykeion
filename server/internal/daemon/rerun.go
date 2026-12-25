@@ -269,9 +269,9 @@ func (d *daemon) runRerun(ctx context.Context, c claimed) (localErr error) {
 		switch {
 		case err == nil:
 			result.Steps = append(result.Steps, step)
-		case runCtx.Err() == nil && c.AgentRun.InfraFailures+1 >= service.ParkLimit:
-			// This was the last retry. Without its step the server knows the
-			// file was not rechecked, and the scripts still count.
+		case errors.Is(err, errLeanLiteral), runCtx.Err() == nil && c.AgentRun.InfraFailures+1 >= service.ParkLimit:
+			// This was the last retry, or none would help. Without its step the
+			// server knows the file was not rechecked, and the scripts still count.
 			slog.Warn("Lean recheck", "run", r.AgentRunID, "step", s.Key, "err", err)
 		default:
 			ended(fmt.Errorf("rechecking %s: %w", s.Path, err))

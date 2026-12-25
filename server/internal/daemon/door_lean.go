@@ -12,7 +12,7 @@ import (
 
 const checkLeanDescription = "Check a saved Lean 4 file (.lean, a path inside your working folder) with this study's Lean, which set_up_environment installs at v4.35.0 or later. " +
 	"The file may import Mathlib, but no other file of yours. It is accepted when it builds, leaves nothing to sorry and rests only on Lean's own axioms. " +
-	"The answer lists what the file states. A check has a 10 minute limit, and Validation checks the file again."
+	"The answer lists what the file states. Lean keeps nothing of an example, so it is neither listed nor checked again: state a result as a named theorem. A check has a 10 minute limit, and Validation checks the file again."
 
 type checkLeanIn struct {
 	Path string `json:"path" jsonschema:"the .lean file's path, relative to your working folder"`

@@ -50,10 +50,15 @@ var maxLeanExport int64 = 1_250_000_000
 var leanTargets = strings.Fields("propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam")
 
 // leanJudgeBroke matches a judge that exits 1, as it does for a rejection,
-// because a kernel was killed or never ran, or the export was cut off. Both
-// constants are in every export: a kernel that lacks one replayed a string
-// literal too early, which says nothing about the file.
-var leanJudgeBroke = regexp.MustCompile(`exited with (12[89]|1[3-9][0-9]|[2-9][0-9]{2}|[0-9]{4,})|Error while interacting with|Invalid JSON|unknown constant '(Char\.ofNat|String\.ofList)'`)
+// because a kernel was killed or never ran, or the export was cut off.
+var leanJudgeBroke = regexp.MustCompile(`exited with (12[89]|1[3-9][0-9]|[2-9][0-9]{2}|[0-9]{4,})|Error while interacting with|Invalid JSON`)
+
+// leanLiteral matches a kernel that replayed a string literal before the
+// constants it needs, which are in every export. That says nothing about the
+// file, and happens again on every try: errLeanLiteral.
+var leanLiteral = regexp.MustCompile(`unknown constant '(Char\.ofNat|String\.ofList)'`)
+
+var errLeanLiteral = errors.New("a kernel can't replay the file's string literals")
 
 // leanReport lists a compiled file's declarations. It imports the file as
 // data, never under the file's own syntax, whose macros could change the list.
@@ -291,6 +296,9 @@ func (d *Door) judgeLean(ctx context.Context, pair envs.LeanPair, work string, r
 		return nil
 	}
 	said := strings.NewReplacer(leanUnsandboxed, "", judge+"/", "", judge, ".").Replace(stdout.String() + stderr)
+	if leanLiteral.MatchString(said) {
+		return fmt.Errorf("Lean's judge: %w: %s", errLeanLiteral, tail(strings.TrimSpace(said)))
+	}
 	// The judge names each kernel on stdout before it runs it.
 	if exit != 1 || stdout.b.Len() == 0 || strings.Contains(said, outputCut) || leanJudgeBroke.MatchString(said) || leanOutOfRoom(said) {
 		return fmt.Errorf("Lean's judge: exit status %d: %s", exit, tail(strings.TrimSpace(said)))

@@ -127,6 +127,19 @@ func TestRerunLeanMachineProblemsAreRetried(t *testing.T) {
 	}
 }
 
+// lean4lean fails the same way on every try, so none is spent on it. A killed
+// kernel is retried, above.
+func TestRerunLeavesOutWhatRetriesCannotHelp(t *testing.T) {
+	for _, constant := range []string{"Char.ofNat", "String.ofList"} {
+		rc := leanRerun(t, fakeJudge(builds, declares(`[]`), exports, ranJudge+`echo "uncaught exception: at a: (kernel) unknown constant '`+constant+`'" >&2; echo 'error: lean4lean exited with 1' >&2; exit 1`),
+			service.RerunStep{Key: "x1", Path: "a.py", Language: envs.Python, Script: "echo 42\n"})
+		rc.run(t)
+		if got := rc.steps(t); len(got) != 1 || got["x1"]["output"] != "42\n" || got["x1"]["exit_status"] != 0.0 || rc.srv.result["failure"] != nil {
+			t.Fatalf("%s: %v", constant, rc.srv.result)
+		}
+	}
+}
+
 // A script's environment that can't be rebuilt says nothing about a Lean file.
 func TestRerunKeepsLeanResultsWithoutTheScriptsEnvironment(t *testing.T) {
 	rc := leanRerun(t, fakeJudge(builds, declares(`[]`), exports, ranJudge+"exit 0"),

@@ -23,8 +23,9 @@ def main : IO Unit := do
     let range := declRangeExt.find? env name
     -- What Lean generates has no source position, and is left out unless it rests
     -- on more than Lean's own axioms. A name never decides: a file picks its own.
-    -- A file's code can add a constant without a position; unless something
-    -- listed uses it, it is neither listed nor judged.
+    -- Two things are neither listed nor judged: an example, of which Lean keeps no
+    -- constant, and a constant that a file's code adds without a position, unless
+    -- something listed uses it.
     if range.isNone && axs.all [``propext, ``Quot.sound, ``Classical.choice].contains then continue
     let doc ← findDocString? env name
     let printed := if name.hasMacroScopes then spell name else name.toString
