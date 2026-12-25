@@ -14,6 +14,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/bidi"
+
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/records"
 )
@@ -34,9 +36,11 @@ var proofScopes = []string{"import", "namespace", "section", "end", "open", "var
 // then entries is nil; an error is this machine's problem. work is an existing
 // folder with its links resolved.
 //
-// The examples' import of Statement is not followed. The caller must refuse
-// examples that don't repeat the statement's own imports: a word that only
-// those make special is read here as a plain name.
+// The examples' import of Statement is not followed, which leaves the caller two
+// things to refuse. Examples that don't repeat the statement's own imports: a
+// word that only those make special is read here as a plain name. And examples
+// that open A and then B where the statement declares something in A.B: Lean
+// then opens A.B too, without a warning, so a name may mean the statement's.
 func (d *Door) parseStatement(ctx context.Context, pair envs.LeanPair, work, source string, examples bool) (entries []records.ProofEntry, refused []string, err error) {
 	if len(source) > maxStatement {
 		return nil, []string{"The file is larger than 256 KiB."}, nil
@@ -80,7 +84,8 @@ func (d *Door) parseStatement(ctx context.Context, pair envs.LeanPair, work, sou
 	return entries, refused, nil
 }
 
-// unreadable names what in source a person could not see on the page.
+// unreadable names what in source a person could not see on the page, or would
+// see in another order than Lean reads it.
 func unreadable(source string) (refused []string) {
 	line := 1
 	for i, r := range source {
@@ -91,12 +96,21 @@ func unreadable(source string) (refused []string) {
 			return append(refused, fmt.Sprintf("Line %d is not valid UTF-8 text.", line))
 		case r != '\t' && (unicode.In(r, unicode.C, unicode.Zl, unicode.Zp, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) || r == '\u2800'):
 			refused = append(refused, fmt.Sprintf("Line %d has an invisible character: %U.", line, r))
+		case r != ' ' && unicode.Is(unicode.Zs, r):
+			refused = append(refused, fmt.Sprintf("Line %d has a space that isn't a plain one: %U.", line, r))
+		case rightToLeft(r):
+			refused = append(refused, fmt.Sprintf("Line %d has a right-to-left character: %U.", line, r))
 		}
 		if len(refused) == maxLeanReasons {
 			break
 		}
 	}
 	return refused
+}
+
+func rightToLeft(r rune) bool {
+	p, _ := bidi.LookupRune(r)
+	return slices.Contains([]bidi.Class{bidi.R, bidi.AL, bidi.AN}, p.Class())
 }
 
 // statementEntries reads the parser's JSON lines. Each entry's Source is cut
@@ -122,9 +136,10 @@ func statementEntries(output, source string) (entries []records.ProofEntry, refu
 			if refused != nil {
 				return nil, refused, nil
 			}
-			if n := len(entries); n > 0 {
-				entries[n-1].Source += strings.TrimRight(source[from:], " \t\n")
+			if !slices.ContainsFunc(entries, func(e records.ProofEntry) bool { return e.Kind != "import" }) {
+				return nil, []string{"The file states nothing."}, nil
 			}
+			entries[len(entries)-1].Source += strings.TrimRight(source[from:], " \t\n")
 			return entries, nil, nil
 		case !e.Declares() && !slices.Contains(proofScopes, in.Kind), in.End <= from, in.End > len(source):
 			return nil, nil, errors.New("invalid list of commands: a command's kind or end makes no sense")

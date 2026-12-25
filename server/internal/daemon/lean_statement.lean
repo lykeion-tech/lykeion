@@ -59,6 +59,9 @@ def kinds : List (Name × String) := [
   (`Inclusion.dyadicInterval, "dyadic_interval"), (`Inclusion.dyadicInterval?, "dyadic_interval?"),
   (``Command.computedFields, "a computed field"), (`Lean.Parser.Command.contractDeclVal, "a contract")]
 
+/-- In « » a name can hold spaces and look like another, or like other code. -/
+def quoted := "A name in « »"
+
 /-- The first thing in `stx` that may not be there. -/
 partial def forbidden? (stx : Syntax) : Option (Syntax × String) :=
   match stx with
@@ -68,8 +71,13 @@ partial def forbidden? (stx : Syntax) : Option (Syntax × String) :=
     -- "@[" starts an attribute, "`(" a quotation; "#check" and "#search" are tools, "#[" is an array.
     if words.contains s || s.startsWith "@[" || s.startsWith "`(" || s.startsWith "``("
         || (s.startsWith "#" && ((s.drop 1).toString.front).isAlpha && !s.endsWith "[") then some (stx, s)
+    else if s.startsWith "`" && s.contains '«' then some (stx, quoted)
     else none
-  | .ident _ _ n _ => (n.components.map (·.toString (escape := false))).find? words.contains |>.map (stx, ·)
+  | .ident _ raw n _ =>
+    if raw.toString.contains '«' then some (stx, quoted) else
+    -- Where "eval%" is no word, it reads as eval and a remainder.
+    let last := if raw.stopPos.get raw.str == '%' then n.getString! ++ "%" else ""
+    (last :: n.components.map (·.toString (escape := false))).find? words.contains |>.map (stx, ·)
   | .node _ k args =>
     if k == ``Command.docComment then none
     else if stx.isAnyAntiquot then some (stx, "$")
@@ -89,20 +97,6 @@ def docText (stx : Syntax) : String :=
   | some s => ((s.toString.drop 3).dropEnd 2).toString
   | none => ""
 
-def prefixes : Name → List Name
-  | .anonymous => []
-  | .str p _ | .num p _ => p :: prefixes p
-
-/-- A namespace that `open` could mean once the file is built, but that is only
-known here as part of a declared name. The two would then parse differently. -/
-def unclear? (scope : Command.Scope) (env : Environment) (declared : NameSet) (decl : Syntax) : Option Name :=
-  let ids := decl.getArgs.flatMap (fun a => if a.isIdent then #[a] else a.getArgs.filter (·.isIdent))
-  let ids := if decl.isOfKind ``Command.openSimple || decl.isOfKind ``Command.openScoped then ids else ids.extract 0 1
-  let opened := scope.openDecls.filterMap fun | .simple ns _ => some ns | _ => none
-  ids.findSome? fun id =>
-    (scope.currNamespace :: prefixes scope.currNamespace ++ opened).map (· ++ id.getId)
-      |>.find? fun n => declared.contains n && !env.isNamespace n
-
 /-- Carries out a namespace, section, end or open. -/
 def carryOut (ictx : InputContext) (state : Command.State) (stx : Syntax) : IO Command.State := do
   let run := (Command.withInitQuotContext none (Command.elabCommand stx)).run
@@ -111,7 +105,7 @@ def carryOut (ictx : InputContext) (state : Command.State) (stx : Syntax) : IO C
   | .ok (_, state) => return state
   | .error e => throw <| IO.userError (← e.toMessageData.toString)
 
-partial def commands (ictx : InputContext) (pos : ModuleParserState) (state : Command.State) (declared : NameSet) (left := 1000) : IO Unit := do
+partial def commands (ictx : InputContext) (pos : ModuleParserState) (state : Command.State) (declared := false) (left := 1000) : IO Unit := do
   let scope := state.scopes.head!
   let ctx := { env := state.env, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls }
   let (stx, pos, problems) := parseCommand ictx ctx pos {}
@@ -145,12 +139,13 @@ partial def commands (ictx : InputContext) (pos : ModuleParserState) (state : Co
     if text.utf8ByteSize > 1024 then
       return ← refuse line "The name is longer than 1,024 bytes."
     entry kind text line stop (docText stx[0][0])
-    return ← commands ictx pos state ((prefixes name).foldl .insert (declared.insert name)) (left - 1)
+    return ← commands ictx pos state true (left - 1)
+  -- Names that the file declares are not known here, so after one, or inside a
+  -- namespace, open could mean something else once the file is built.
+  if stx.isOfKind ``Command.open && (declared || !scope.currNamespace.isAnonymous) then
+    return ← refuse line "open is allowed only before the first declaration and outside every namespace."
   let state ← carryOut ictx state stx
   let scope := state.scopes.head!
-  if stx.isOfKind ``Command.open then
-    if let some n := unclear? scope state.env declared stx[1] then
-      return ← refuse line s!"open could mean {n}, which this file declares. Rename that declaration, or put what it holds in a namespace block of its own."
   if let some problem := state.messages.toList.find? (·.severity == .error) then
     return ← refuse line (← problem.data.toString)
   if scope.currNamespace.toString.utf8ByteSize > 1024 then
@@ -175,10 +170,15 @@ unsafe def main (args : List String) : IO Unit := do
       return ← refuse (lineOf stx) "Only a plain import is allowed, without public, meta or all."
     let name := mod.getId
     unless name == `Statement && args == ["examples"] do
+      if let some (_, what) := forbidden? mod then
+        return ← refuse (lineOf stx) s!"{what} is not allowed."
       -- Lean turns a module's name into a path: only plain words can't lead elsewhere.
       unless name.getRoot == `Mathlib && name.components.all (·.toString (escape := false) |>.all fun c => c.isAlphanum || c == '_') do
         return ← refuse (lineOf stx) s!"{name} may not be imported, only Mathlib and its modules."
-      unless ← (← findOLean name).pathExists do
+      let compiled ← findOLean name
+      unless ← compiled.pathExists do
+        if (← (← getSrcSearchPath).findModuleWithExt "lean" name).isSome then
+          throw <| IO.userError s!"{compiled} is missing"
         return ← refuse (lineOf stx) s!"This Mathlib has no module {name}."
     found := found.push (name, stx)
   let imports := (Elab.headerToImports header).filter (·.module != `Statement)
@@ -187,4 +187,4 @@ unsafe def main (args : List String) : IO Unit := do
   for (name, stx) in found do
     let some stop := stx.getTailPos? | throw <| IO.userError "an import has no end"
     entry "import" name.toString (lineOf stx) stop
-  commands ictx pos (Command.mkState env) {}
+  commands ictx pos (Command.mkState env)

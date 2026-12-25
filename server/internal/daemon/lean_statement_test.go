@@ -21,17 +21,34 @@ func fakeParser(script string) string {
 }
 
 func TestStatementRefusesInvisibleCharacters(t *testing.T) {
-	for name, char := range map[string]string{
-		"U+200B": "\u200b", "U+202E": "\u202e", "U+2066": "\u2066", "U+FEFF": "\ufeff", "U+FE0F": "\ufe0f",
-		"U+0000": "\x00", "U+000D": "\r", "U+2028": "\u2028", "U+E000": "\ue000", "U+E0100": "\U000e0100",
-		"U+3164": "\u3164", "U+2800": "\u2800",
+	const invisible, leftward, space = "an invisible character", "a right-to-left character", "a space that isn't a plain one"
+	for name, c := range map[string]struct{ text, what, char string }{
+		"zero width space":   {"def a\u200b := 1", invisible, "U+200B"},
+		"override":           {"def a\u202e := 1", invisible, "U+202E"},
+		"isolate":            {"def a\u2066 := 1", invisible, "U+2066"},
+		"byte order mark":    {"def a\ufeff := 1", invisible, "U+FEFF"},
+		"variation selector": {"def a\ufe0f := 1", invisible, "U+FE0F"},
+		"far selector":       {"def a\U000e0100 := 1", invisible, "U+E0100"},
+		"NUL":                {"def a\x00 := 1", invisible, "U+0000"},
+		"carriage return":    {"def a := 1\r", invisible, "U+000D"},
+		"line separator":     {"def a\u2028 := 1", invisible, "U+2028"},
+		"private use":        {"def a\ue000 := 1", invisible, "U+E000"},
+		"Hangul filler":      {"def a\u3164 := 1", invisible, "U+3164"},
+		"blank Braille":      {"def a\u2800 := 1", invisible, "U+2800"},
+		"Hebrew names":       {"def a (« \u05d0» b : Prop) : Prop := b", leftward, "U+05D0"},
+		"Hebrew comment":     {"def b : Nat := /-\u05d0-/ 5 - 3", leftward, "U+05D0"},
+		"Arabic letter":      {"-- \u0627", leftward, "U+0627"},
+		"Arabic digit":       {"-- \u0661", leftward, "U+0661"},
+		"hair space":         {"theorem a : ∀ «n» «n\u200a» : Nat, True := by simp", space, "U+200A"},
+		"no-break space":     {"-- a\u00a0b", space, "U+00A0"},
+		"ideographic space":  {"-- a\u3000b", space, "U+3000"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ran := filepath.Join(t.TempDir(), "ran")
 			d, pair := leanDoor(t, fakeParser("touch "+shq(ran)), nil)
-			_, refused, err := d.parseStatement(t.Context(), pair, t.TempDir(), "/-- A. -/\ndef a"+char+" := 1\n", false)
+			_, refused, err := d.parseStatement(t.Context(), pair, t.TempDir(), "/-- A. -/\n"+c.text+"\n", false)
 			must(t, err)
-			if len(refused) != 1 || refused[0] != "Line 2 has an invisible character: "+name+"." {
+			if len(refused) != 1 || refused[0] != "Line 2 has "+c.what+": "+c.char+"." {
 				t.Fatalf("%q", refused)
 			}
 			if _, err := os.Stat(ran); err == nil {
@@ -109,6 +126,20 @@ func TestStatementParserRefusals(t *testing.T) {
 				t.Fatalf("%q", refused)
 			}
 		})
+	}
+}
+
+func TestStatementWithoutCommands(t *testing.T) {
+	for text, output := range map[string]string{
+		"-- nothing\n":                 "",
+		"import Mathlib.Tactic\n-- \n": `{"kind":"import","name":"Mathlib.Tactic","line":1,"end":21}`,
+	} {
+		d, pair := leanDoor(t, fakeParser("echo "+shq(output+`{"end":`+strconv.Itoa(len(text))+`}`)), nil)
+		entries, refused, err := d.parseStatement(t.Context(), pair, t.TempDir(), text, false)
+		must(t, err)
+		if entries != nil || !reflect.DeepEqual(refused, []string{"The file states nothing."}) {
+			t.Fatalf("%q %q", entries, refused)
+		}
 	}
 }
 
