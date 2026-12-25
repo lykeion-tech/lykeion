@@ -83,11 +83,14 @@ func hasEdge(r Report, from, to, kind string) bool {
 func TestReportShowsTheReplayForTheFinishedRound(t *testing.T) {
 	s := newStudy("experimentation", "validation")
 	s.rec("validation", "rerun", "r1", 1, nil, map[string]any{"steps": []map[string]any{{"of": "x1", "exit_status": 0}}})
-	s.rec("validation", "rerun", "r2", 2, nil, map[string]any{"steps": []map[string]any{{"of": "x2", "exit_status": 17, "stderr": "missing marker"}}})
+	s.rec("validation", "rerun", "r2", 2, nil, map[string]any{"steps": []map[string]any{{"of": "x2", "exit_status": 17, "stderr": "missing marker"}, {"of": "x3", "exit_status": 0, "lean": true}}})
 	s.rec("validation", "outcome", "r3", 2, nil, map[string]string{"verdict": "high"})
 	r := Build(s.in)
-	if r.Replay == nil || len(r.Replay.Steps) != 1 {
+	if r.Replay == nil || len(r.Replay.Steps) != 2 {
 		t.Fatalf("wrong replay: %+v", r.Replay)
+	}
+	if steps := r.Replay.Steps; steps[0].Lean || !steps[1].Lean {
+		t.Fatalf("which step is a Lean check: %+v", steps)
 	}
 	if step := r.Replay.Steps[0]; step.Of != "x2" || step.ExitStatus != 17 || step.Stderr != "missing marker" {
 		t.Fatalf("wrong replay step: %+v", step)

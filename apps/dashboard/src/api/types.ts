@@ -171,7 +171,7 @@ export interface StudyReport {
   hand_in: ReportHandIn | null;
   supplementary_validation?: ReportHandIn;
   replay?: {
-    steps: { of: string; exit_status: number; stderr?: string }[] | null;
+    steps: { of: string; exit_status: number; stderr?: string; lean?: boolean }[] | null;
     failure: string | null;
   };
   nodes: ReportNode[];

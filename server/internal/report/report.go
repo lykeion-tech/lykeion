@@ -70,6 +70,7 @@ type Replay struct {
 		Of         string `json:"of"`
 		ExitStatus int    `json:"exit_status"`
 		Stderr     string `json:"stderr,omitempty"`
+		Lean       bool   `json:"lean,omitempty"` // a Lean check, not a script
 	} `json:"steps"`
 	Failure *string `json:"failure"`
 }

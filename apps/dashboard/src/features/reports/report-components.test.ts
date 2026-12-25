@@ -282,7 +282,7 @@ it('shows who found a source without a duplicate expandable agent row', async ()
   );
 });
 
-async function mountReport(extras: string) {
+async function mountReport(extras: string, more: Partial<StudyReport> = {}) {
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal(
     'fetch',
@@ -300,7 +300,7 @@ async function mountReport(extras: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
-  client.setQueryData(keys.studyReport('lab', 'c'), { ...report, extras });
+  client.setQueryData(keys.studyReport('lab', 'c'), { ...report, ...more, extras });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
@@ -318,6 +318,16 @@ async function mountReport(extras: string) {
   await nextTick();
   return root;
 }
+
+it('names a replayed Lean check, and a step of an older report a script', async () => {
+  const steps = [
+    { of: 'r28', exit_status: 0 },
+    { of: 'r29', exit_status: 1, lean: true },
+  ];
+  const root = await mountReport('ready', { replay: { steps, failure: null } });
+  expect(textOf(root)).toContain('Script r28 · Exit status 0');
+  expect(textOf(root)).toContain('Lean check r29 · Exit status 1');
+});
 
 it('offers no Draft paper button or notice, processed or not', async () => {
   for (const state of ['ready', 'pending'] as const) {
