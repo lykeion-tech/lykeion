@@ -471,6 +471,9 @@ export interface DecisionItem {
   text: string;
   // What the item asks for, for a needs_decision; null on other kinds.
   cause?: string | null;
+  // The check whose statement it asks to approve; null on other causes.
+  statement_check?: string | null;
+  statement_sha256?: string | null;
   read_at: string | null;
   resolved_at: string | null;
   created_at: string;
@@ -720,6 +723,8 @@ export interface ProofDetail extends Omit<ProofRow, 'steps'> {
     examples: ProofEntry[];
     close: { name: string; statement: string }[];
     messages: string;
+    assumptions: '' | 'none' | 'shown' | 'not_shown' | (string & {}); // '' before a hand-in
+    assumptions_example: string; // the name of the example that shows them
   } | null;
   approval: ProofApproval | null;
   steps: ProofStep[]; // of the newest version that builds

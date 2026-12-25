@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { onUnmounted } from 'vue';
 import HighlightedSource from '../runs/HighlightedSource.vue';
+import type { RowGroup } from './proof-status';
 
-// context marks a line such as open or variable: its words say what it does here.
-defineProps<{
-  rows: { words: string; lean: string; note?: string; goals?: string[]; context?: boolean }[];
-}>();
+defineProps<{ groups: RowGroup[] }>();
 // Green says Lean's final check passed, so no other note has it.
 const tones: Record<string, string> = {
   'Checked by Lean': 'chip-done',
@@ -26,27 +24,33 @@ const vScrolls = {
 <template>
   <div class="proof-pairs">
     <div class="pairs-head" aria-hidden="true"><span>In words</span><span>In Lean</span></div>
-    <div v-for="(row, i) in rows" :key="i" class="pair" :class="{ context: row.context }">
-      <div class="pair-words">
-        <p v-if="row.words" :class="{ 'pair-missing': row.context }">{{ row.words }}</p>
-        <p v-else-if="!row.context" class="pair-missing">No explanation yet</p>
-        <span v-if="row.note" class="chip" :class="tones[row.note]">{{ row.note }}</span>
-      </div>
-      <div class="pair-lean">
-        <template v-if="row.lean">
-          <HighlightedSource v-scrolls :code="row.lean" language="lean" />
-          <small>Scroll the block to read it all.</small>
-        </template>
-        <p v-else class="pair-missing">Not written yet</p>
-        <div v-if="row.goals?.length" class="pair-goals">
-          <h3>Left to prove</h3>
-          <template v-for="(goal, j) in row.goals" :key="j">
-            <HighlightedSource v-scrolls :code="goal" language="lean" />
+    <template v-for="(group, g) in groups" :key="g">
+      <header v-if="group.title" class="pairs-about">
+        <h2>{{ group.title }}</h2>
+        <p v-if="group.about">{{ group.about }}</p>
+      </header>
+      <div v-for="(row, i) in group.rows" :key="i" class="pair" :class="{ context: row.context }">
+        <div class="pair-words">
+          <p v-if="row.words" :class="{ 'pair-missing': row.context }">{{ row.words }}</p>
+          <p v-else-if="!row.context" class="pair-missing">No explanation yet</p>
+          <span v-if="row.note" class="chip" :class="tones[row.note]">{{ row.note }}</span>
+        </div>
+        <div class="pair-lean">
+          <template v-if="row.lean">
+            <HighlightedSource v-scrolls :code="row.lean" language="lean" />
             <small>Scroll the block to read it all.</small>
           </template>
+          <p v-else class="pair-missing">Not written yet</p>
+          <div v-if="row.goals?.length" class="pair-goals">
+            <h3>Left to prove</h3>
+            <template v-for="(goal, j) in row.goals" :key="j">
+              <HighlightedSource v-scrolls :code="goal" language="lean" />
+              <small>Scroll the block to read it all.</small>
+            </template>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 <style scoped>
@@ -77,6 +81,21 @@ const vScrolls = {
 }
 .pairs-head > span {
   padding-block: 8px;
+}
+.pairs-about {
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.pairs-about h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.pairs-about p {
+  max-width: 80ch;
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 .context > div {
   padding-block: 8px;

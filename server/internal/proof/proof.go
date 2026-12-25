@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/board"
+	"lykeion/server/internal/handin"
 	"lykeion/server/internal/records"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
@@ -172,6 +173,10 @@ type Check struct {
 	Examples        []Entry                `json:"examples"`
 	Close           []records.MathlibMatch `json:"close"`
 	Messages        string                 `json:"messages"`
+	// What the hand-in that rests on the check says of the statement's
+	// assumptions: none, shown (by AssumptionsExample) or not_shown; "" before one.
+	Assumptions        string `json:"assumptions"`
+	AssumptionsExample string `json:"assumptions_example"`
 }
 
 // Entry is one command of a file: a declaration, or a line such as open or
@@ -314,6 +319,24 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 			if approved != "" && b.StatementSHA256 == approved {
 				b.Used = append([]string{}, b.Used...)
 				v.Recheck = &Recheck{ProofRecheck: b, At: rec.CreatedAt}
+			}
+		}
+	}
+	if v.Check != nil {
+		handIns, err := tx.Q.CardKindRecords(ctx, db.CardKindRecordsParams{WorkspaceID: tx.WS, CardID: c.ID, Kind: "hand_in"})
+		if err != nil {
+			return v, err
+		}
+		for _, rec := range handIns {
+			h := records.Body[struct {
+				HandIn struct {
+					Check              string `json:"check"`
+					Assumptions        string `json:"assumptions"`
+					AssumptionsExample string `json:"assumptions_example"`
+				} `json:"hand_in"`
+			}](rec).HandIn
+			if handin.Leads(rec.Role) && h.Check == v.Check.Key {
+				v.Check.Assumptions, v.Check.AssumptionsExample = h.Assumptions, h.AssumptionsExample
 			}
 		}
 	}

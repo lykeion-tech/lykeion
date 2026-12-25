@@ -1,12 +1,19 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { h, nextTick, ref, ssrContextKey } from 'vue';
-import { createMemoryHistory, createRouter } from 'vue-router';
-import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
-import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
+import { describe, expect, it, vi } from 'vitest';
+import { h, nextTick } from 'vue';
+import { all, textOf } from '../../../../../tests/daemon-tree';
+import {
+  agentRun,
+  asks,
+  check,
+  decision,
+  mount,
+  type Page,
+  proving,
+  recheck,
+  step,
+} from '../../../../../tests/proof-page';
 import { keys } from '../../api/keys';
-import { workspaceId } from '../../api/session';
-import type { AgentRun, ProofDetail, ProofStep } from '../../api/types';
-import ProofPage from './ProofPage.vue';
+import type { AgentRun } from '../../api/types';
 
 vi.mock('../runs/AgentRunCard.vue', () => ({
   default: { props: ['run'], render: (c: { run: AgentRun }) => h('run-card', c.run.id) },
@@ -15,198 +22,22 @@ vi.mock('../runs/HighlightedSource.vue', () => ({
   default: { props: ['code'], render: (c: { code: string }) => h('pre', c.code) },
 }));
 
-const statement = '/-- Primes go on. -/\ntheorem Statement : ∀ n, ∃ p > n, IsPrime p';
-const step = (key: string, extra: Partial<ProofStep> = {}): ProofStep => ({
-  key,
-  name: key,
-  words: `Words of ${key}.`,
-  lean: `theorem ${key}`,
-  done: false,
-  used: false,
-  goals: [],
-  ...extra,
-});
-const check: ProofDetail['check'] = {
-  key: 'check:1',
-  at: '2026-12-25T10:00:00Z',
-  accepted: true,
-  statement,
-  statement_sha256: 'h',
-  entries: [
-    { kind: 'open', name: '', words: '', lean: 'open Nat' },
-    { kind: 'def', name: 'IsPrime', words: 'Prime means…', lean: 'def IsPrime' },
-    { kind: 'def', name: 'Statement', words: 'Primes go on.', lean: statement },
-  ],
-  examples: [],
-  close: [],
-  messages: '',
-};
-const approval: ProofDetail['approval'] = {
-  statement,
-  statement_sha256: 'h',
-  check: 'check:1',
-  approved_by: 'ana',
-  approved_by_name: 'Ana',
-  approved_at: '2026-12-25T11:00:00Z',
-  lean_version: '',
-  mathlib_commit: '',
-};
-const base: ProofDetail = {
-  id: 'p1',
-  number: 4,
-  title: 'Infinitely many primes',
-  status: 'background',
-  waiting: '',
-  owner_id: 'ana',
-  owner_name: 'Ana',
-  assignee: { type: 'team', id: 't', name: 'Proof Team' },
-  research_id: null,
-  steps: [],
-  refused: null,
-  updated_at: '2026-12-25T10:00:00Z',
-  may_approve: true,
-  stage: 'grounding',
-  asked: 'Are there infinitely many primes?',
-  asked_in: 'words',
-  lean_version: 'leanprover/lean4:v4.37.1',
-  mathlib_revision: 'v4.37.1',
-  mathlib_commit: 'a'.repeat(40),
-  source_card_id: null,
-  check: null,
-  approval: null,
-  goals: [],
-  recheck: null,
-  open_decision: null,
-  history: [],
-};
-const agentRun = (status: string) => ({
-  id: 'r1',
-  status,
-  attempt: 1,
-  latest_text: 'x',
-  kind: 'role',
-  created_at: '2026-12-25T10:00:00Z',
-});
-const proving: Partial<ProofDetail> = {
-  status: 'proving',
-  stage: 'experimentation',
-  check,
-  approval,
-};
-const decision = (extra: object) =>
-  ({ id: 'd1', kind: 'needs_decision', can_answer: true, proof_title: 'x', ...extra }) as never;
-
-const cleanup: (() => void)[] = [];
-afterEach(() => {
-  cleanup.splice(0).forEach((fn) => fn());
-  workspaceId.value = '';
-  vi.unstubAllGlobals();
-});
-
-type Call = { method: string; path: string; body: unknown };
-async function mount(
-  extra: Partial<ProofDetail> = {},
-  { me = 'ana', replies = {} as Record<string, () => unknown> } = {},
-) {
-  const state = { proof: { ...base, ...extra } as ProofDetail };
-  const calls: Call[] = [];
-  vi.stubGlobal('Document', class {});
-  vi.stubGlobal('ShadowRoot', class {});
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(private seen: (entries: { target: unknown }[]) => void) {}
-      observe(target: object) {
-        const attribute = (key: string, on: boolean) =>
-          Object.assign(target, { props: { ...(target as Page['root']).props, [key]: on } });
-        this.seen([
-          {
-            target: Object.assign(target, {
-              scrollHeight: 900,
-              clientHeight: 440,
-              toggleAttribute: attribute,
-            }),
-          },
-        ]);
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal('document', { activeElement: null });
-  vi.stubGlobal('window', { innerWidth: 1500, addEventListener() {}, removeEventListener() {} });
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (path: string, init: RequestInit = {}) => {
-      const method = init.method ?? 'GET';
-      if (method !== 'GET')
-        calls.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
-      const reply = replies[`${method} ${path}`];
-      if (reply) {
-        const out = reply();
-        return out instanceof Response ? out : Response.json(out);
-      }
-      if (path === '/api/proofs/p1') return Response.json(state.proof);
-      if (path.startsWith('/api/proofs/p1/runs')) return Response.json({ items: [] });
-      return method === 'GET' ? Response.json([]) : Response.json({});
-    }),
-  );
-  workspaceId.value = 'w';
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
-  client.setQueryData(keys.me, { id: me });
-  client.setQueryData(keys.workspace('w'), { id: 'w', display_prefix: 'SMI' });
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/:p(.*)*', component: { render: () => null } }],
-  });
-  await router.push('/proofs/p1');
-  const id = ref('p1');
-  const app = createTreeApp({ render: () => h(ProofPage, { id: id.value }) });
-  app.use(VueQueryPlugin, { queryClient: client });
-  app.use(router);
-  app.provide(ssrContextKey, {});
-  const root = node('root');
-  app.mount(root);
-  cleanup.push(() => {
-    app.unmount();
-    client.clear();
-  });
-  const text = () => textOf(root).replace(/\s+/g, ' ').trim();
-  await vi.waitFor(() => expect(text()).toContain(state.proof.title));
-  const button = (label: RegExp) =>
-    all(root).find(
-      (n) => n.tag === 'button' && label.test(String(n.props['aria-label'] ?? textOf(n)).trim()),
-    );
-  return {
-    root,
-    client,
-    state,
-    calls,
-    text,
-    button,
-    click: async (label: RegExp) => {
-      await (button(label)!.props.onClick as (e?: unknown) => unknown)({ currentTarget: null });
-      await nextTick();
-    },
-    find: (tag: string) => all(root).filter((n) => n.tag === tag),
-    links: () => all(root).flatMap((n) => (n.tag === 'a' ? [n.props.href] : [])),
-  };
-}
-type Page = Awaited<ReturnType<typeof mount>>;
 const notes = (t: Page) =>
   all(t.root)
     .filter((n) => n.tag === 'span' && /\bchip\b/.test(String(n.props.class)))
     .map((n) => textOf(n).trim())
     .slice(1); // the proof's own status comes first
 const stages = (t: Page) =>
-  t.find('li').map((n) => [textOf(n).trim(), n.props['aria-current'] ?? ''].join('|'));
+  all(t.find('ol')[0]!)
+    .filter((n) => n.tag === 'li')
+    .map((n) => [textOf(n).trim(), n.props['aria-current'] ?? ''].join('|'));
 
 describe('a proof on its way', () => {
   it('shows what was asked while agents look for background', async () => {
     const t = await mount();
-    expect(t.text()).toContain('Proof Team is looking for related work in Mathlib');
+    await vi.waitFor(() =>
+      expect(t.text()).toContain('Proof Team is looking for related work in Mathlib'),
+    );
     expect(t.text()).toContain('Are there infinitely many primes?');
     expect(t.text()).toContain('Not written yet');
     expect(stages(t)).toEqual(['Background|step', 'Statement|', 'Proof|', 'Recheck|']);
@@ -214,7 +45,7 @@ describe('a proof on its way', () => {
 
   it('puts a statement given in Lean on the Lean side', async () => {
     const t = await mount({ asked: 'theorem x : 1 = 1', asked_in: 'lean', assignee: null });
-    expect(t.text()).toContain('Agents are looking');
+    await vi.waitFor(() => expect(t.text()).toContain('Agents are looking'));
     expect(t.text()).toContain('No explanation yet');
     expect(textOf(t.find('pre')[0]!)).toBe('theorem x : 1 = 1');
   });
@@ -223,7 +54,7 @@ describe('a proof on its way', () => {
     const t = await mount({ status: 'statement', stage: 'hypotheses', check });
     expect(t.text()).toContain('Latest draft, not approved.');
     expect(t.text()).toContain('Applies to what follows');
-    expect(t.text()).toContain('You approve it before proof work starts.');
+    await vi.waitFor(() => expect(t.text()).toContain('You approve it before proof work starts.'));
     const refused = { ...check!, accepted: false, entries: [], messages: 'unknown identifier' };
     const u = await mount(
       { status: 'statement', stage: 'hypotheses', check: refused },
@@ -234,21 +65,29 @@ describe('a proof on its way', () => {
   });
 
   it('reads the statement and says who it waits for', async () => {
-    const asks = { status: 'approval', stage: 'hypotheses', check } as const;
-    const open_decision = decision({ cause: 'statement_approval', text: 'Long text' });
-    const t = await mount({ ...asks, open_decision });
+    const t = await mount(asks());
     expect(t.text()).toContain('This statement waits for your approval.');
-    expect(t.links()).toContain('/decisions/d1');
     const theirs = await mount(
-      {
-        ...asks,
-        may_approve: false,
-        open_decision: decision({ cause: 'statement_approval', can_answer: false, text: '' }),
-      },
+      { ...asks({ can_answer: false }), may_approve: false },
       { me: 'ben' },
     );
     expect(theirs.text()).toContain('This statement waits for approval by Ana.');
-    expect(theirs.links()).not.toContain('/decisions/d1');
+    for (const page of [t, theirs]) expect(page.links()).not.toContain('/decisions/d1');
+  });
+
+  it.each([
+    ['background', 'grounding'],
+    ['statement', 'hypotheses'],
+    ['proving', 'experimentation'],
+  ] as const)('claims no work in %s while no agent runs', async (status, stage) => {
+    const t = await mount(
+      { status, stage },
+      { replies: { 'GET /api/cards/p1/runs': () => [agentRun('completed')] } },
+    );
+    await vi.waitFor(() =>
+      expect(t.text()).toContain('No agent is working on this proof right now.'),
+    );
+    expect(t.text()).not.toMatch(/working on the proof|looking for|is writing/);
   });
 
   it('shows each step, and the goals exactly as sent', async () => {
@@ -409,11 +248,11 @@ describe('a proof on its way', () => {
 
 describe('a proof that ended', () => {
   it.each([
-    ['proved', 'Lean checked this proof against the approved statement.'],
+    ['proved', 'Lean checked a proof of the approved statement.'],
     ['disproved', 'Lean checked a proof that the approved statement is false.'],
   ])('%s: only the steps its theorem rests on are checked', async (status, line) => {
     const steps = [step('a', { done: true, used: true }), step('b', { done: true })];
-    const t = await mount({ ...proving, status, stage: 'done', steps });
+    const t = await mount({ ...proving, status, stage: 'done', steps, recheck });
     expect(t.text()).toContain(line);
     expect(notes(t).at(-1)).toBe('Checked by Lean');
     expect(t.text()).not.toContain('Words of b.');
@@ -424,7 +263,7 @@ describe('a proof that ended', () => {
 
   it.each([
     ['stopped', 'stopped before it had a result'],
-    ['not_settled', 'without a result that Lean checked'],
+    ['not_settled', 'neither proved nor disproved'],
   ])('%s: nothing left to steer', async (status, line) => {
     const t = await mount({ ...proving, status, stage: 'done' });
     expect(t.text()).toContain(line);
@@ -472,6 +311,25 @@ describe('steering a proof', () => {
     await submit();
     expect(t.calls.at(-1)).toEqual({ method: 'POST', path, body: { guidance: 'Use ℕ' } });
     await vi.waitFor(() => expect(t.find('dialog')).toEqual([]));
+  });
+
+  it('keeps a failed stop on the page while a rename is cancelled', async () => {
+    const t = await mount(proving, {
+      replies: {
+        'POST /api/cards/p1/stop': () => Response.json({ error: 'stop failed' }, { status: 503 }),
+      },
+    });
+    vi.stubGlobal('confirm', () => true);
+    await t.click(/^Stop$/);
+    await vi.waitFor(() => expect(t.text()).toContain('stop failed'));
+    await t.click(/^Infinitely many primes$/);
+    await (t.find('input')[0]!.props.onKeydown as ((e: unknown) => unknown)[])[1]!({
+      key: 'Escape',
+      preventDefault() {},
+    });
+    await nextTick();
+    expect(t.find('input')).toEqual([]);
+    expect(t.text()).toContain('stop failed');
   });
 
   it('stops only once confirmed', async () => {

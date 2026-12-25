@@ -1,16 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useQueryClient } from '@tanstack/vue-query';
-import { api, ApiError } from '../../api/client';
 import QuestionSetOptions from './QuestionSetOptions.vue';
-import { keys } from '../../api/keys';
+import { isConflict, useDecide } from './decide';
 import { useMembers } from '../../api/queries';
 import type { DecisionItem } from '../../api/types';
 import { decisionOutcome, timeAgo, whoAnswers } from '../../lib/studies';
 
 const props = defineProps<{ item: DecisionItem }>();
-const client = useQueryClient();
-const busy = ref(false);
+const { busy, decide } = useDecide();
 const error = ref('');
 const guidance = ref('');
 const selected = ref('');
@@ -35,29 +32,15 @@ function choose(option: string) {
 }
 async function submit() {
   if (!canSubmit.value) return;
-  busy.value = true;
   error.value = '';
-  try {
-    await api('POST', `/api/decisions/${props.item.id}/decide`, {
-      option: selected.value,
-      ...(systemRedo.value ? { guidance: guidance.value.trim() } : {}),
-    });
-    await refresh();
-  } catch (e) {
-    error.value = (e as Error).message;
-    if (e instanceof ApiError && e.status === 409) {
-      conflicted.value = true;
-      await refresh();
-    }
-  } finally {
-    busy.value = false;
-  }
-}
-function refresh() {
-  return Promise.all([
-    client.invalidateQueries({ queryKey: keys.decisionsAll(props.item.workspace_id) }),
-    client.invalidateQueries({ queryKey: keys.decisionCount(props.item.workspace_id) }),
-  ]);
+  const failure = await decide(
+    props.item,
+    selected.value,
+    systemRedo.value ? guidance.value.trim() : undefined,
+  );
+  if (!failure) return;
+  error.value = failure.message;
+  if (isConflict(failure)) conflicted.value = true;
 }
 </script>
 <template>

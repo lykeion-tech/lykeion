@@ -132,6 +132,17 @@ it('stages a choice and submits it only after explicit confirmation', async () =
   expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: keys.decisionsAll('w1') });
 });
 
+it('sends one answer on a double click, and refreshes the proof it is about', async () => {
+  api.mockResolvedValue(undefined);
+  const root = mount(DecisionOptions, { item: item({ proof_title: 'Primes', cause: 'statement_approval' }) });
+  await click(buttonFor(root, 'Park'));
+  await new Promise((r) => setTimeout(r));
+  const submit = buttonFor(root, 'Submit')!;
+  await Promise.all([click(submit), click(submit)]);
+  expect(api).toHaveBeenCalledOnce();
+  expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: keys.proof('w1', 'c1') });
+});
+
 it('refreshes a stale Decision after a conflict and removes Submit', async () => {
   api.mockRejectedValueOnce(new ApiError(409, 'This decision is no longer open'));
   const root = mount(DecisionOptions, { item: item() });

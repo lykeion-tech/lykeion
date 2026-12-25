@@ -383,6 +383,26 @@ func TestProofViewReadsItsRecords(t *testing.T) {
 		v.Check.Entries[1].Lean != "def Statement : Prop := True" || v.Check.Examples == nil || len(v.Check.Close) != 1 || v.Approval != nil {
 		t.Fatalf("check: %+v", v.Check)
 	}
+	// Its lead's hand-in of that very check says whether the assumptions can hold.
+	if v.Check.Assumptions != "" || v.Check.AssumptionsExample != "" {
+		t.Fatalf("assumptions before a hand-in: %+v", v.Check)
+	}
+	handIn := func(key, assumptions, example string) {
+		s.proofRecord(t, w.ID, p.ID, "hypotheses", "hand_in", map[string]any{"hand_in": map[string]any{"status": "done", "check": key, "assumptions": assumptions, "assumptions_example": example}})
+	}
+	handIn("another", "none", "")
+	if v = s.proofView(t, a, w.ID, p.ID); v.Check.Assumptions != "" {
+		t.Fatalf("assumptions of another check: %+v", v.Check)
+	}
+	handIn(check, "none", "")
+	if v = s.proofView(t, a, w.ID, p.ID); v.Check.Assumptions != "" {
+		t.Fatalf("a hand-in that isn't the lead's counts: %+v", v.Check)
+	}
+	handIn(check, "shown", "two_is_prime")
+	s.mustUpdate(t, `UPDATE record SET role = 'leader' WHERE card_id = $1 AND body->'hand_in'->>'assumptions' = 'shown'`, p.ID)
+	if v = s.proofView(t, a, w.ID, p.ID); v.Check.Assumptions != "shown" || v.Check.AssumptionsExample != "two_is_prime" {
+		t.Fatalf("assumptions: %+v", v.Check)
+	}
 
 	// A check of a solution counts only against the approved statement.
 	solution := func(hash string, steps ...records.ProofStep) {

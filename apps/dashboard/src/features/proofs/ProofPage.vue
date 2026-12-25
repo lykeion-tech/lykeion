@@ -5,18 +5,21 @@ import { api, ApiError } from '../../api/client';
 import { keys } from '../../api/keys';
 import { useMe, useProof, useRunMessages, useRuns, useWorkspace } from '../../api/queries';
 import { workspaceId } from '../../api/session';
-import type { ProofDetail } from '../../api/types';
+import type { DecisionItem, ProofDetail } from '../../api/types';
 import { stopReason, studyNumber, whoAnswers } from '../../lib/studies';
 import { confirmDiscard, guardResourceDrafts } from '../../state/resource-draft';
 import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
 import SurfacePane from '../../ui/SurfacePane.vue';
+import { isConflict, useDecide } from '../decisions/decide';
 import InlineRename from '../coresearch/cowrite/InlineRename.vue';
 import ProofActivity from './ProofActivity.vue';
+import ProofApproval from './ProofApproval.vue';
 import ProofPairs from './ProofPairs.vue';
+import ProofResult from './ProofResult.vue';
 import ProofStages from './ProofStages.vue';
 import ProofStatus from './ProofStatus.vue';
-import { statementRows, stepRows } from './proof-status';
+import { recheckNotice, rowGroups } from './proof-status';
 
 const props = defineProps<{ id: string }>();
 const client = useQueryClient();
@@ -36,9 +39,14 @@ const ended = computed(
     proof.data.value?.stage === 'done' ||
     ['proved', 'disproved', 'not_settled', 'stopped'].includes(proof.data.value?.status ?? ''),
 );
-// The server refuses a change in Background and after the end.
+// The server refuses a change in Background and after the end. A statement that
+// waits for approval has its own Ask for changes.
 const canChange = computed(
-  () => !!proof.data.value?.may_approve && !ended.value && proof.data.value.stage !== 'grounding',
+  () =>
+    !!proof.data.value?.may_approve &&
+    !ended.value &&
+    proof.data.value.stage !== 'grounding' &&
+    proof.data.value.status !== 'approval',
 );
 
 const runs = useRuns(() => props.id);
@@ -59,6 +67,8 @@ function situation(p: ProofDetail): string {
     if (setup.value) return setup.value;
     if (!active.value && runs.data.value?.some((r) => r.status === 'queued'))
       return 'Queued. Work starts when a machine takes it.';
+    if (!active.value && p.status !== 'rechecking')
+      return runs.data.value ? 'No agent is working on this proof right now.' : '';
   }
   switch (p.status) {
     case 'background':
@@ -67,7 +77,7 @@ function situation(p: ProofDetail): string {
       return `${who} writing the statement in Lean. ${p.may_approve ? 'You approve' : `${p.owner_name} approves`} it before proof work starts.`;
     case 'approval':
       return p.may_approve
-        ? 'This statement waits for your approval. Proof work starts once you approve it.'
+        ? 'This statement waits for your approval.'
         : `This statement waits for approval by ${p.owner_name}.`;
     case 'proving':
       return `${who} working on the proof.${p.steps.length || p.refused ? '' : ' Steps appear after the first check.'}`;
@@ -83,14 +93,6 @@ function situation(p: ProofDetail): string {
         p.open_decision?.text ||
         'This proof is waiting, and no reason was given. Activity shows its latest work.'
       );
-    case 'proved':
-      return 'Lean checked this proof against the approved statement.';
-    case 'disproved':
-      return 'Lean checked a proof that the approved statement is false.';
-    case 'not_settled':
-      return 'This proof ended without a result that Lean checked.';
-    case 'stopped':
-      return 'This proof was stopped before it had a result.';
   }
   return 'Update Lykeion to see where this proof stands.';
 }
@@ -102,14 +104,21 @@ const refused = computed(() => {
   const p = proof.data.value;
   return p && (!ended.value || p.steps.length) ? p.refused : null;
 });
-const rows = computed(() => {
-  const p = proof.data.value;
-  return p ? [...statementRows(p, viewer.value), ...stepRows(p, !!active.value)] : [];
+const groups = computed(() =>
+  proof.data.value ? rowGroups(proof.data.value, viewer.value, !!active.value) : [],
+);
+const recheckSays = computed(() => (proof.data.value ? recheckNotice(proof.data.value) : ''));
+const recheckRaw = computed(() => {
+  const r = proof.data.value?.recheck;
+  return [r?.reason, r?.messages].filter(Boolean).join('\n');
 });
 
 const busy = ref(false);
 const error = ref('');
+const { busy: answering, decide } = useDecide();
+const held = computed(() => busy.value || answering.value);
 const renaming = ref(false);
+const renameError = ref('');
 const saving = ref(false); // a new title, which holds up no other control
 const titleField = ref('');
 let titleBefore = '';
@@ -117,6 +126,13 @@ const heading = ref<HTMLElement>();
 const pane = ref(false);
 const paneFocused = ref(false);
 const dialogs = {
+  // The answer to the Decision that asks for approval.
+  redo: {
+    title: 'Ask for changes',
+    label: 'What should change?',
+    submit: 'Ask for changes',
+    path: null,
+  },
   change: {
     title: 'Change the statement',
     label: 'What should change?',
@@ -139,7 +155,7 @@ watch(
   () => {
     visit++;
     busy.value = saving.value = renaming.value = pane.value = paneFocused.value = false;
-    error.value = noteError.value = note.value = dialog.value = '';
+    error.value = renameError.value = noteError.value = note.value = dialog.value = '';
   },
   { flush: 'sync' },
 );
@@ -175,7 +191,7 @@ async function send(
 }
 
 async function rename(title: string) {
-  error.value = '';
+  renameError.value = '';
   await closeRename();
   // An agent may have named the proof since, which an untouched field leaves be.
   if (title === titleBefore) return;
@@ -184,7 +200,7 @@ async function rename(title: string) {
   const failure = await send('PATCH', path, { title }, saving);
   if (failure === '') client.setQueryData<ProofDetail>(key, (p) => p && { ...p, title });
   else if (failure) {
-    error.value = failure;
+    renameError.value = failure;
     titleField.value = title;
     await openRename(!!heading.value?.contains(document.activeElement));
   }
@@ -200,7 +216,7 @@ async function openRename(focus: boolean) {
   if (focus) heading.value?.querySelector('input')?.focus();
 }
 async function cancelRename() {
-  error.value = '';
+  renameError.value = '';
   await closeRename();
 }
 async function closeRename() {
@@ -212,26 +228,71 @@ async function closeRename() {
 }
 
 async function stop() {
-  if (busy.value) return;
+  if (held.value) return;
   if (!confirm(`Stop ${number.value}? A stopped proof can’t be started again.`)) return;
   error.value = '';
   error.value =
     (await send('POST', `/api/cards/${props.id}/stop`, { reason: stopReason('') })) || error.value;
 }
 
+type Asked = { item: DecisionItem; sha?: string };
+const asked = (): Asked | undefined => {
+  const p = proof.data.value;
+  return p?.status === 'approval' && p.open_decision
+    ? { item: p.open_decision, sha: p.check?.statement_sha256 }
+    : undefined;
+};
+// Answers what was asked about the statement this person read; as send does,
+// it answers why that was refused.
+async function answer(about: Asked, option: string, guidance?: string) {
+  const own = visit;
+  const failure = await decide(about.item, option, guidance);
+  if (own !== visit) return undefined;
+  const p = proof.data.value;
+  if (!failure) return '';
+  // The question still stands, or couldn't be read again: the server says why.
+  if (!isConflict(failure) || !p || proof.error.value || asked()?.item.id === about.item.id)
+    return failure.message;
+  const what = option === 'approve' ? 'approval' : 'note';
+  if (p.check?.statement_sha256 !== about.sha)
+    return `The statement changed, so your ${what} wasn’t used.`;
+  if (p.approval) return `The statement was already approved, so your ${what} wasn’t used.`;
+  if (asked()) return `You were asked again about the same statement, so your ${what} wasn’t used.`;
+  return `The statement no longer waits for an answer, so your ${what} wasn’t used.`;
+}
+async function approve() {
+  const about = asked();
+  if (held.value || !about) return;
+  error.value = '';
+  error.value = (await answer(about, 'approve')) || error.value;
+}
+let noteAbout: Asked | undefined; // the question the note answers
+
 function openDialog(kind: keyof typeof dialogs) {
   note.value = noteError.value = '';
+  noteAbout = asked();
   dialog.value = kind;
 }
 async function submitNote() {
   const guidance = note.value.trim();
-  if (!dialog.value || busy.value || !guidance) return;
+  if (!dialog.value || held.value || !guidance) return;
   noteError.value = '';
-  const failure = await send('POST', dialogs[dialog.value].path(props.id), { guidance });
+  const { path } = dialogs[dialog.value];
+  const about = noteAbout;
+  let failure: string | undefined;
+  if (path) failure = await send('POST', path(props.id), { guidance });
+  else if (about) failure = await answer(about, 'redo', guidance);
   if (failure === '') dialog.value = '';
-  else if (failure) noteError.value = failure;
+  else if (failure) {
+    noteError.value = failure;
+    const next = asked();
+    if (about && next && next.item.id !== about.item.id) {
+      noteAbout = next;
+      noteError.value += ' Send it again if it still applies.';
+    }
+  }
 }
-const mayCloseDialog = async () => !busy.value && (!note.value.trim() || (await confirmDiscard()));
+const mayCloseDialog = async () => !held.value && (!note.value.trim() || (await confirmDiscard()));
 
 async function togglePane(open: boolean) {
   // A comment being written lives in the pane.
@@ -276,12 +337,12 @@ async function togglePane(open: boolean) {
             v-if="canChange"
             type="button"
             class="button compact"
-            :disabled="busy"
+            :disabled="held"
             @click="openDialog('change')"
           >
             Change the statement
           </button>
-          <button v-if="!ended" type="button" class="button compact" :disabled="busy" @click="stop">
+          <button v-if="!ended" type="button" class="button compact" :disabled="held" @click="stop">
             Stop
           </button>
           <button
@@ -298,6 +359,7 @@ async function togglePane(open: boolean) {
         <ProofStages :proof="proof.data.value" />
         <ProofStatus :proof="proof.data.value" />
       </div>
+      <p v-if="renameError" class="inline-error" role="alert">{{ renameError }}</p>
       <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
       <p v-if="proof.error.value" class="inline-error" role="alert">
         {{ proof.error.value.message }}
@@ -305,11 +367,19 @@ async function togglePane(open: boolean) {
       </p>
       <div class="proof-scroll">
         <div class="proof-now">
-          <p role="status">{{ now }}</p>
+          <ProofResult
+            v-if="
+              ['proved', 'disproved', 'not_settled', 'stopped'].includes(proof.data.value.status)
+            "
+            :key="id"
+            :proof="proof.data.value"
+            :runs="runs.data.value"
+          />
+          <p v-else role="status">{{ now }}</p>
           <p v-if="decision && proof.data.value.status !== 'approval' && now !== decision.text">
             {{ decision.text }}
           </p>
-          <p v-if="decision?.can_answer">
+          <p v-if="decision?.can_answer && proof.data.value.status !== 'approval'">
             <RouterLink :to="'/decisions/' + decision.id">Answer in Decisions</RouterLink>
           </p>
           <p v-else-if="decision && proof.data.value.status !== 'approval'" class="proof-aside">
@@ -322,7 +392,7 @@ async function togglePane(open: boolean) {
             v-if="proof.data.value.status === 'parked' && proof.data.value.may_approve"
             type="button"
             class="button"
-            :disabled="busy"
+            :disabled="held"
             @click="openDialog('resume')"
           >
             Go on
@@ -337,6 +407,13 @@ async function togglePane(open: boolean) {
           <p v-else-if="draft && proof.data.value.status !== 'approval'" class="proof-aside">
             Latest draft, not approved.
           </p>
+          <template v-if="recheckSays">
+            <p>{{ recheckSays }}</p>
+            <details v-if="recheckRaw">
+              <summary>Details of the recheck</summary>
+              <pre>{{ recheckRaw }}</pre>
+            </details>
+          </template>
           <template v-if="refused">
             <p>
               The newest version doesn’t build.{{
@@ -357,8 +434,15 @@ async function togglePane(open: boolean) {
             }}</pre>
           </details>
         </div>
-        <ProofPairs :rows="rows" />
+        <ProofPairs :groups="groups" />
       </div>
+      <ProofApproval
+        v-if="proof.data.value.status === 'approval'"
+        :proof="proof.data.value"
+        :busy="held"
+        @approve="approve"
+        @changes="openDialog('redo')"
+      />
     </div>
     <SurfacePane
       :open="pane"
@@ -401,8 +485,8 @@ async function togglePane(open: boolean) {
           </label>
           <p v-if="noteError" class="inline-error" role="alert">{{ noteError }}</p>
           <footer>
-            <button type="button" class="button" :disabled="busy" @click="close">Cancel</button>
-            <button type="submit" class="button primary" :disabled="busy || !note.trim()">
+            <button type="button" class="button" :disabled="held" @click="close">Cancel</button>
+            <button type="submit" class="button primary" :disabled="held || !note.trim()">
               {{ dialogs[dialog].submit }}
             </button>
           </footer>
