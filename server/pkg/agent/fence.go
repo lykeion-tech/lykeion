@@ -189,7 +189,7 @@ func ACPPermit(o ExecOptions, p Provider, kind, title string, options []ACPOptio
 }
 
 // doorTools mirrors the tool names internal/daemon/door.go serves.
-var doorTools = []string{"ask_member", "call_tool", "fetch_text", "find_tools", "list_connectors", "list_outputs", "list_source_tools", "member_result", "read_output", "run_code", "run_script", "search_literature", "set_up_environment", "submit_output"}
+var doorTools = []string{"ask_member", "call_tool", "check_lean", "fetch_text", "find_tools", "list_connectors", "list_outputs", "list_source_tools", "member_result", "read_output", "run_code", "run_script", "search_literature", "set_up_environment", "submit_output"}
 
 // acpDoorCall reports whether an ACP tool call is identifiably a door call.
 // Only a call of kind other (or none) is judged by its title; a standard

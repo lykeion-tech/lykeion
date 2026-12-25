@@ -20,9 +20,9 @@ import (
 // deleted". It is a real date because Go cannot read Postgres infinity.
 var HeldUntil = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 
-// parkLimit is how many times a study's run is parked for its machines'
+// ParkLimit is how many times a study's run is parked for its machines'
 // sake before it is held for its owner to decide on.
-const parkLimit = 5
+const ParkLimit = 5
 
 // failureWords names each infrastructure cause as the end of "last because …".
 var failureWords = map[string]string{
@@ -39,7 +39,7 @@ var failureWords = map[string]string{
 	agent.ReasonFenceBreach:     "it used a tool outside Lykeion's sources",
 }
 
-// holdForOwner holds a study's run parked parkLimit times and asks the
+// holdForOwner holds a study's run parked ParkLimit times and asks the
 // study's owner, once per study, to decide on it; resolving that item
 // releases the run (ReleaseParkedRuns).
 func holdForOwner(ctx context.Context, tx *store.Tx, run db.AgentRun, reason, detail string) error {
@@ -57,7 +57,7 @@ func holdForOwner(ctx context.Context, tx *store.Tx, run db.AgentRun, reason, de
 	if r := []rune(detail); len(r) > 300 {
 		detail = string(r[:300]) + "…"
 	}
-	text := fmt.Sprintf("Study #%d “%s” has stopped trying: its run failed %d times for reasons outside the agent's work, last because %s", c.Number, name, parkLimit, failureWords[reason])
+	text := fmt.Sprintf("Study #%d “%s” has stopped trying: its run failed %d times for reasons outside the agent's work, last because %s", c.Number, name, ParkLimit, failureWords[reason])
 	if detail != "" {
 		text += " (" + detail + ")"
 	}
@@ -71,13 +71,13 @@ func holdForOwner(ctx context.Context, tx *store.Tx, run db.AgentRun, reason, de
 // ParkedRuns are a study's runs held after too many parks, waiting for its
 // owner.
 func ParkedRuns(ctx context.Context, tx *store.Tx, card uuid.UUID) ([]uuid.UUID, error) {
-	return tx.Q.ParkedAgentRuns(ctx, db.ParkedAgentRunsParams{WorkspaceID: tx.WS, CardID: card, ParkLimit: parkLimit})
+	return tx.Q.ParkedAgentRuns(ctx, db.ParkedAgentRunsParams{WorkspaceID: tx.WS, CardID: card, ParkLimit: ParkLimit})
 }
 
 // ReleaseParkedRuns lets a study's runs held after too many parks try again,
 // from a fresh count, once their owner resolved the item that asked.
 func ReleaseParkedRuns(ctx context.Context, tx *store.Tx, card uuid.UUID) error {
-	return tx.Q.ReleaseParkedAgentRuns(ctx, db.ReleaseParkedAgentRunsParams{WorkspaceID: tx.WS, CardID: card, ParkLimit: parkLimit})
+	return tx.Q.ReleaseParkedAgentRuns(ctx, db.ReleaseParkedAgentRunsParams{WorkspaceID: tx.WS, CardID: card, ParkLimit: ParkLimit})
 }
 
 // machineWaitText is the owner's Inbox text for a machine that cannot run
@@ -137,7 +137,7 @@ func (s *AgentRuns) parkInfra(ctx context.Context, tx *store.Tx, run db.AgentRun
 	if err := tx.Q.ParkAgentRun(ctx, db.ParkAgentRunParams{WorkspaceID: tx.WS, ID: run.ID, CostUsd: spent, Error: detail, FailureReason: &reason}); err != nil {
 		return err
 	}
-	if run.InfraFailures+1 >= parkLimit {
+	if run.InfraFailures+1 >= ParkLimit {
 		if err := holdForOwner(ctx, tx, run, reason, detail); err != nil {
 			return err
 		}
@@ -219,7 +219,7 @@ func runtimeHealthChanged(ctx context.Context, tx *store.Tx, runtime uuid.UUID) 
 // ReleaseHeldRuns makes the runs held for a runtime claimable again, when the
 // runtime is marked healthy or deleted.
 func ReleaseHeldRuns(ctx context.Context, tx *store.Tx, runtime uuid.UUID) error {
-	return tx.Q.ReleaseHeldAgentRuns(ctx, db.ReleaseHeldAgentRunsParams{WorkspaceID: tx.WS, RuntimeID: &runtime, HeldUntil: &HeldUntil, ParkLimit: parkLimit})
+	return tx.Q.ReleaseHeldAgentRuns(ctx, db.ReleaseHeldAgentRunsParams{WorkspaceID: tx.WS, RuntimeID: &runtime, HeldUntil: &HeldUntil, ParkLimit: ParkLimit})
 }
 
 // MarkUnhealthy flags the owner's runtime after a failed preflight: it stops

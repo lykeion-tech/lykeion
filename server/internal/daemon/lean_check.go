@@ -18,20 +18,38 @@ import (
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/internal/records"
+	"lykeion/server/pkg/agent"
 )
 
 const (
-	leanQuickLimit = 10 * time.Minute
-	leanLibrary    = ".lake/build/lib/lean"
-	leanCompiled   = leanLibrary + "/Check.olean"
-	maxLeanOlean   = 256 << 20
-	maxLeanName    = 1024
+	leanQuickLimit   = 10 * time.Minute
+	leanRecheckLimit = 60 * time.Minute
+	leanLibrary      = ".lake/build/lib/lean"
+	leanCompiled     = leanLibrary + "/Check.olean"
+	maxLeanOlean     = 256 << 20
+	maxLeanName      = 1024
 	// maxLeanDeclarations is the most the server records for one check.
 	maxLeanDeclarations = 1000
 	// leanNoCore is how lean_report.lean exits for a file without Lean's core
 	// library, whose permitted axioms could be the file's own.
 	leanNoCore = 3
+	// maxLeanReasons is how many declarations a rejection explains.
+	maxLeanReasons = 20
+	leanExport     = "check.export"
+	// leanUnsandboxed is what Lean's judge says of its own sandbox, which
+	// Lykeion's replaces.
+	leanUnsandboxed = "WARNING: Sandbox disabled, this run is not trustworthy.\n"
 )
+
+// maxLeanExport is four times the largest export seen for a real proof.
+var maxLeanExport int64 = 1_250_000_000
+
+// leanTargets are what the judge needs exported besides the file's own names.
+var leanTargets = strings.Fields("propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam")
+
+// leanJudgeBroke matches a judge that exits 1, as it does for a rejection,
+// because a kernel was killed or never ran, or the export was cut off.
+var leanJudgeBroke = regexp.MustCompile(`exited with (12[89]|1[3-9][0-9]|[2-9][0-9]{2}|[0-9]{4,})|Error while interacting with|Invalid JSON`)
 
 // leanReport lists a compiled file's declarations. It imports the file as
 // data, never under the file's own syntax, whose macros could change the list.
@@ -46,7 +64,7 @@ var leanUnfinished = regexp.MustCompile(`declaration uses \W?sorry`)
 
 type leanResult struct {
 	Accepted     bool
-	Messages     string // errors, goals, warnings, then why it was rejected
+	Messages     string // why it was rejected, then errors, goals and warnings
 	Declarations []records.LeanDeclaration
 }
 
@@ -64,20 +82,30 @@ func (r leanResult) exit() int {
 	return 1
 }
 
-func (r *leanResult) reject(why string) {
+// reject puts why first: a record that is too long loses its end.
+func (r *leanResult) reject(why ...string) {
 	r.Accepted = false
-	if r.Messages != "" && !strings.HasSuffix(r.Messages, "\n") {
-		r.Messages += "\n"
+	if n := len(why) - maxLeanReasons; n > 0 {
+		why = append(why[:maxLeanReasons:maxLeanReasons], fmt.Sprintf("%d more declarations have such problems.", n))
 	}
-	r.Messages += why + "\n"
+	r.Messages = strings.Join(why, "\n") + "\n" + r.Messages
 }
 
 // quickLeanCheck builds source against pair and lists what it states. An
 // error is this machine's problem, never a rejection of the file.
 func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source string) (leanResult, error) {
-	limit := d.LeanTimeout
-	if limit == 0 {
-		limit = leanQuickLimit
+	return d.leanCheck(ctx, pair, source, leanQuickLimit, false)
+}
+
+// recheckLean is quickLeanCheck and then Lean's own judge, which no code in
+// the file can reach. Both must accept: the judge knows axioms by name only.
+func (d *Door) recheckLean(ctx context.Context, pair envs.LeanPair, source string) (leanResult, error) {
+	return d.leanCheck(ctx, pair, source, leanRecheckLimit, true)
+}
+
+func (d *Door) leanCheck(ctx context.Context, pair envs.LeanPair, source string, limit time.Duration, judge bool) (leanResult, error) {
+	if d.LeanTimeout != 0 {
+		limit = d.LeanTimeout
 	}
 	ctx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
@@ -85,7 +113,8 @@ func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source st
 	if err != nil {
 		return leanResult{}, err
 	}
-	defer os.RemoveAll(work)
+	// Even where the file's code left folders no one may write.
+	defer func() { agent.RemoveTree(work) }()
 	// Lean prints resolved paths, which are cut from its messages below.
 	if work, err = filepath.EvalSymlinks(work); err != nil {
 		return leanResult{}, err
@@ -96,13 +125,25 @@ func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source st
 		return leanResult{}, err
 	}
 	defer root.Close()
+	r, err := d.buildLean(ctx, pair, work, root, source)
+	if err == nil && r.Accepted && judge {
+		err = d.judgeLean(ctx, pair, work, &r)
+	}
+	if err != nil {
+		return leanResult{}, err
+	}
+	return r, nil
+}
 
+// buildLean builds source in work's build folder and lists what it states
+// from its report folder. root is work.
+func (d *Door) buildLean(ctx context.Context, pair envs.LeanPair, work string, root *os.Root, source string) (leanResult, error) {
 	build := filepath.Join(work, "build")
 	if err := leanProject(pair, build, "Check.lean", source); err != nil {
 		return leanResult{}, err
 	}
 	var stdout capped
-	stderr, exit, err := d.leanStep(ctx, pair, build, nil, &stdout, "lake", "env", "lean", "-o", leanCompiled, "Check.lean")
+	stderr, exit, err := d.leanStep(ctx, pair, build, &stdout, "lake", "env", "lean", "-o", leanCompiled, "Check.lean")
 	if err != nil {
 		return leanResult{}, fmt.Errorf("building the Lean file: %w", err)
 	}
@@ -113,6 +154,10 @@ func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source st
 			return leanResult{}, fmt.Errorf("building the Lean file: exit status %d: %s", exit, tail(strings.TrimSpace(r.Messages)))
 		}
 		r.reject("Lean could not build this file.")
+		return r, nil
+	}
+	if stdout.cut {
+		r.reject("The file prints more than 32 MiB, so its warnings can't all be read.")
 		return r, nil
 	}
 
@@ -130,7 +175,7 @@ func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source st
 		}
 	}
 	var list capped
-	stderr, exit, err = d.leanStep(ctx, pair, report, nil, &list, "lake", "env", "lean", "--run", "Report.lean")
+	stderr, exit, err = d.leanStep(ctx, pair, report, &list, "lake", "env", "lean", "--run", "Report.lean")
 	if err == nil && exit == leanNoCore {
 		r.reject("The file doesn't import Lean's core library, so its statements can't be checked.")
 		return r, nil
@@ -156,32 +201,89 @@ func (d *Door) quickLeanCheck(ctx context.Context, pair envs.LeanPair, source st
 		r.reject("The file uses a name longer than 1,024 bytes.")
 		return r, nil
 	}
-	r.Accepted = true
+	// The sources are added up first: each may be the whole file.
+	size := 0
+	for _, decl := range r.Declarations {
+		size += len(decl.Source)
+	}
+	if size > records.MaxLeanDeclarationsSize || records.LeanDeclarationsSize(r.Declarations) > records.MaxLeanDeclarationsSize {
+		r.Declarations = nil
+		r.reject("The file states more than 1 MiB of text. Split it into smaller files.")
+		return r, nil
+	}
+	var why []string
 	if len(r.Declarations) == 0 {
-		r.reject("The file states nothing to check.")
+		why = append(why, "The file states nothing to check.")
 	}
 	// An unfinished example leaves only a warning: Lean keeps no constant for it.
 	if leanUnfinished.MatchString(r.Messages) && !slices.ContainsFunc(r.Declarations, func(l records.LeanDeclaration) bool { return l.Sorry }) {
-		r.reject("The file has an unfinished step: it uses sorry.")
+		why = append(why, "The file has an unfinished step: it uses sorry.")
 	}
 	for _, decl := range r.Declarations {
-		if decl.Sorry {
-			r.reject(decl.Name + " is unfinished: it uses sorry.")
+		i := slices.IndexFunc(decl.Axioms, func(a string) bool { return !records.LeanAxiomsPermitted([]string{a}) })
+		switch {
+		case decl.Unsafe:
+			why = append(why, decl.Name+" is marked unsafe, so Lean doesn't check it.")
+		case decl.Sorry:
+			why = append(why, decl.Name+" is unfinished: it uses sorry.")
+		case i >= 0:
+			why = append(why, decl.Name+" uses the axiom "+decl.Axioms[i]+", which is not permitted.")
 		}
-		for _, a := range decl.Axioms {
-			if a != "sorryAx" && !records.LeanAxiomsPermitted([]string{a}) {
-				r.reject(decl.Name + " uses the axiom " + a + ", which is not permitted.")
-			}
-		}
+	}
+	if r.Accepted = len(why) == 0; !r.Accepted {
+		r.reject(why...)
 	}
 	return r, nil
 }
 
+// judgeLean has Lean's own judge check r's declarations from an export, in a
+// folder that holds nothing else, and rejects r if the judge does.
+func (d *Door) judgeLean(ctx context.Context, pair envs.LeanPair, work string, r *leanResult) error {
+	judge := filepath.Join(work, "judge")
+	if err := os.Mkdir(judge, 0o700); err != nil {
+		return err
+	}
+	export, err := os.OpenFile(filepath.Join(judge, leanExport), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	args := []string{"env", "leanexport", "Check", "--"}
+	for _, decl := range r.Declarations {
+		args = append(args, decl.FullName)
+	}
+	stderr, exit, err := d.leanStep(ctx, pair, filepath.Join(work, "report"), &capWriter{w: export, left: maxLeanExport}, "lake", append(args, leanTargets...)...)
+	err = errors.Join(err, export.Close())
+	// The exporter exits 0 when it can't find a name; it only says so.
+	if err == nil && (exit != 0 || stderr != "") {
+		err = fmt.Errorf("exit status %d: %s", exit, tail(strings.TrimSpace(stderr)))
+	}
+	if err != nil {
+		return fmt.Errorf("exporting the Lean file: %w", err)
+	}
+
+	var stdout capped
+	stderr, exit, err = d.leanStep(ctx, pair, judge, &stdout, "lake", "check", "--from-export", leanExport, "--paranoid", "--inadvisably-no-sandbox")
+	if err != nil {
+		return fmt.Errorf("Lean's judge: %w", err)
+	}
+	if exit == 0 {
+		return nil
+	}
+	said := strings.NewReplacer(leanUnsandboxed, "", judge+"/", "", judge, ".").Replace(stdout.String() + stderr)
+	// The judge names each kernel on stdout before it runs it.
+	if exit != 1 || stdout.b.Len() == 0 || strings.Contains(said, outputCut) || leanJudgeBroke.MatchString(said) || leanOutOfRoom(said) {
+		return fmt.Errorf("Lean's judge: exit status %d: %s", exit, tail(strings.TrimSpace(said)))
+	}
+	r.Messages = said + r.Messages
+	r.reject("Lean's own judge rejected this file.")
+	return nil
+}
+
 // leanStep runs one of the pair's programs in the sandbox, offline, in dir,
-// the only folder it may write; it reads the pair and read. Folders beside
-// dir are hidden from it. A step that was killed, ran out of time or never
+// the only folder it may write; it reads the pair. Folders beside dir are
+// hidden from it. A step that was killed, ran out of time or never
 // started is an error; any other exit is the caller's to judge.
-func (d *Door) leanStep(ctx context.Context, pair envs.LeanPair, dir string, read []string, stdout io.Writer, name string, args ...string) (stderr string, exit int, err error) {
+func (d *Door) leanStep(ctx context.Context, pair envs.LeanPair, dir string, stdout io.Writer, name string, args ...string) (stderr string, exit int, err error) {
 	if err := d.sandboxReady(); err != nil {
 		return "", 0, err
 	}
@@ -190,7 +292,7 @@ func (d *Door) leanStep(ctx context.Context, pair envs.LeanPair, dir string, rea
 	if _, err := os.Stat(program); err != nil {
 		return "", 0, err
 	}
-	policy := sandbox.Policy{NoNetwork: true, Write: []string{dir}, Read: append([]string{pair.Dir}, read...),
+	policy := sandbox.Policy{NoNetwork: true, Write: []string{dir}, Read: []string{pair.Dir},
 		Home: d.policy.Home, Hidden: d.policy.Hidden, StrictRead: d.policy.StrictRead,
 		RestrictedRoots: append(slices.Clone(d.policy.RestrictedRoots), filepath.Dir(dir))}
 	cmd, err := d.commandIn(ctx, policy, program, args...)
@@ -289,6 +391,7 @@ func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) 
 			Name, User, Doc string
 			First, Last     int
 			Unplaced        bool // no source position, so first and last are 0
+			Unsafe          bool
 			Axioms          []string
 		}
 		if err := dec.Decode(&in); err == io.EOF {
@@ -308,7 +411,7 @@ func leanDeclarations(report, source string) ([]records.LeanDeclaration, error) 
 			text = source[starts[in.First-1] : starts[in.Last]-1]
 		}
 		decls = append(decls, records.LeanDeclaration{Name: in.User, FullName: in.Name, Doc: in.Doc, Source: text,
-			Sorry: slices.Contains(in.Axioms, "sorryAx"), Axioms: in.Axioms})
+			Sorry: slices.Contains(in.Axioms, "sorryAx"), Axioms: in.Axioms, Unsafe: in.Unsafe})
 	}
 	return decls, nil
 }

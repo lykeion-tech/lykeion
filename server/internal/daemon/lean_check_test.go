@@ -22,7 +22,12 @@ import (
 func fakeLeanStudy(t *testing.T, script string) (*envs.Study, envs.LeanPair) {
 	t.Helper()
 	s := fakeStudy(t)
-	dir := filepath.Join(s.Bases.Dir, "lean", "leanprover-lean4-v4.35.0@v4.35.0")
+	return s, fakeLeanPair(t, s.Bases, "v4.35.0", script)
+}
+
+func fakeLeanPair(t *testing.T, b *envs.Bases, tag, script string) envs.LeanPair {
+	t.Helper()
+	dir := filepath.Join(b.Dir, "lean", "leanprover-lean4-"+tag+"@"+tag)
 	for name, content := range map[string]string{
 		"ready":                      "",
 		"mathlib/.git/HEAD":          strings.Repeat("a", 40) + "\n",
@@ -33,9 +38,9 @@ func fakeLeanStudy(t *testing.T, script string) (*envs.Study, envs.LeanPair) {
 		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		must(t, os.WriteFile(path, []byte(content), 0o755))
 	}
-	pair, err := s.Bases.LeanPairAt(dir)
+	pair, err := b.LeanPairAt(dir)
 	must(t, err)
-	return s, pair
+	return pair
 }
 
 const (
@@ -44,9 +49,18 @@ const (
 	source    = "import Mathlib.Tactic\n/-- Adds. -/\ntheorem adds :\n    1 + 1 = 2 := by\n  norm_num\n"
 )
 
-// fakeLake answers exactly the two commands of a check; the report needs the
-// compiled file.
-func fakeLake(build, report string) string {
+// fakeLake answers exactly the two commands of a quick check; the report needs
+// the compiled file.
+func fakeLake(build, report string) string { return fakeJudge(build, report, "exit 9", "exit 9") }
+
+const (
+	exports  = "echo exported"
+	ranJudge = "echo 'Running nanoda kernel on solution'; "
+)
+
+// fakeJudge is fakeLake for a recheck of a file that declares adds: the judge
+// needs the export the daemon wrote.
+func fakeJudge(build, report, export, judge string) string {
 	return `case "$*" in
 "env lean -o ` + leanOlean + ` Check.lean")
 ` + build + `
@@ -54,6 +68,14 @@ func fakeLake(build, report string) string {
 "env lean --run Report.lean")
 [ "$(cat ` + leanOlean + `)" = compiled ] || exit 9
 ` + report + `
+;;
+"env leanexport Check -- adds propext Quot.sound Classical.choice Quot Quot.mk "*" semiOutParam outParam")
+[ "$(cat ` + leanOlean + `)" = compiled ] || exit 9
+` + export + `
+;;
+"check --from-export check.export --paranoid --inadvisably-no-sandbox")
+[ "$(ls)$(cat check.export)" = check.exportexported ] || exit 9
+` + judge + `
 ;;
 *) exit 9 ;;
 esac
@@ -364,5 +386,182 @@ echo '{"axioms":[],"doc":"'$doc'","first":3,"last":5,"name":"adds","user":"adds"
 	}
 	if _, err := os.Stat(filepath.Join(pair.Dir, "elan", "planted")); err == nil {
 		t.Fatal("a step wrote the pair")
+	}
+}
+
+// A recheck builds, reports, exports and judges, each step apart from what the
+// file's own code could write.
+func TestRecheckLean(t *testing.T) {
+	s := &sandboxed{}
+	d, pair := leanDoor(t, fakeJudge(builds, declares(`["propext"]`), exports, ranJudge+"exit 0"), func(d *Door) { d.wrap = stubSandbox(s) })
+	r, err := d.recheckLean(t.Context(), pair, source)
+	must(t, err)
+	if !r.Accepted || len(r.Declarations) != 1 || r.Messages != "" {
+		t.Fatalf("%+v", r)
+	}
+	commands, policies := s.seen()
+	if len(commands) != 4 || commands[0][3] != "-o" || commands[1][3] != "--run" || commands[2][2] != "leanexport" || commands[3][1] != "check" {
+		t.Fatalf("commands %q", commands)
+	}
+	build, report, export, judge := policies[0], policies[1], policies[2], policies[3]
+	if build.Write[0] == report.Write[0] || export.Write[0] != report.Write[0] || judge.Write[0] == build.Write[0] || judge.Write[0] == report.Write[0] {
+		t.Fatalf("folders %q %q %q %q", build.Write, report.Write, export.Write, judge.Write)
+	}
+	work := filepath.Dir(build.Write[0])
+	if !judge.NoNetwork || len(judge.Write) != 1 || !slices.Equal(judge.Read, []string{pair.Dir}) || !slices.Contains(judge.RestrictedRoots, work) {
+		t.Fatalf("the judge's policy %+v", judge)
+	}
+	for i, c := range commands[:3] {
+		if slices.Contains(c, "--inadvisably-no-sandbox") {
+			t.Errorf("step %d turns Lean's sandbox off", i)
+		}
+	}
+	if _, err := os.Stat(work); !os.IsNotExist(err) {
+		t.Errorf("the recheck left its folder: %v", err)
+	}
+}
+
+func TestRecheckLeanRejects(t *testing.T) {
+	reject := ranJudge + "echo 'nanoda kernel rejected the solution'; echo 'WARNING: Sandbox disabled, this run is not trustworthy.' >&2; echo \"error: nanoda exited with 101 in $PWD/x\" >&2; exit 1"
+	for name, c := range map[string]struct {
+		build, report, judge string
+		steps                int
+		want                 string
+	}{
+		"judge":        {builds, declares(`[]`), reject, 4, "nanoda exited with 101 in x"},
+		"judge, axiom": {builds, declares(`[]`), ranJudge + `echo "error: Axiom 'a' is not permitted; it is used by 'adds'" >&2; exit 1`, 4, "Axiom 'a' is not permitted"},
+		// The judge compares axioms by name only, so it would accept these.
+		"no core":  {builds, "exit 3", "exit 0", 2, "core library"},
+		"axiom":    {builds, declares(`["myAxiom"]`), "exit 0", 2, "myAxiom"},
+		"no names": {builds, "", "exit 0", 2, "states nothing"},
+		"build":    {"echo 'Check.lean:3:4: error: unsolved goals'; exit 1", "", "exit 0", 1, "unsolved goals"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &sandboxed{}
+			d, pair := leanDoor(t, fakeJudge(c.build, c.report, exports, c.judge), func(d *Door) { d.wrap = stubSandbox(s) })
+			r, err := d.recheckLean(t.Context(), pair, source)
+			must(t, err)
+			if r.exit() != 1 || r.output() != "Lean check: rejected\n" || !strings.Contains(r.Messages, c.want) || strings.Contains(r.Messages, "trustworthy") {
+				t.Fatalf("%q", r.Messages)
+			}
+			if commands, _ := s.seen(); len(commands) != c.steps {
+				t.Fatalf("%d steps ran, want %d: %q", len(commands), c.steps, commands)
+			}
+		})
+	}
+}
+
+// A build can't leave a folder that the daemon doesn't remove, and no way out
+// of a recheck leaves one.
+func TestRecheckLeanMachineProblems(t *testing.T) {
+	limit := maxLeanExport
+	maxLeanExport = 64 << 10
+	t.Cleanup(func() { maxLeanExport = limit })
+	locks := builds + "; mkdir -p kept/deep; echo x > kept/deep/file; chmod 0 kept/deep; chmod 0 kept"
+	for name, c := range map[string]struct {
+		export, judge string
+		want          string
+	}{
+		"judge can't start":     {exports, "echo 'error: needs git' >&2; exit 2", "exit status 2"},
+		"judge said nothing":    {exports, "echo 'bwrap: no namespaces' >&2; exit 1", "namespaces"},
+		"killed kernel":         {exports, ranJudge + "echo 'error: nanoda exited with 137' >&2; exit 1", "137"},
+		"aborted kernel":        {exports, ranJudge + "echo 'error: Lean default exited with 134' >&2; exit 1", "134"},
+		"kernel can't start":    {exports, ranJudge + "echo 'error: Error while interacting with nanoda kernel: resource exhausted' >&2; exit 1", "interacting"},
+		"cut export":            {exports, ranJudge + "echo 'error: Invalid JSON' >&2; exit 1", "Invalid JSON"},
+		"full disk":             {exports, ranJudge + "echo 'error: no space left on device' >&2; exit 1", "space"},
+		"judge's signal":        {exports, ranJudge + "kill -9 $$", "signal"},
+		"judge's child":         {exports, ranJudge + "exit 137", "137"},
+		"missing name":          {exports + "; echo 'PANIC: Constant adds not found in environment.' >&2", "exit 0", "not found in environment"},
+		"exporter fails":        {exports + "; exit 1", "exit 0", "exit status 1"},
+		"exporter's signal":     {exports + "; kill -9 $$", "exit 0", "signal"},
+		"export over the limit": {"head -c 1000000 /dev/zero", "exit 0", "exporting the Lean file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &sandboxed{}
+			d, pair := leanDoor(t, fakeJudge(locks, declares(`[]`), c.export, c.judge), func(d *Door) { d.wrap = stubSandbox(s) })
+			if r, err := d.recheckLean(t.Context(), pair, source); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("%+v %v", r, err)
+			}
+			_, policies := s.seen()
+			if _, err := os.Stat(filepath.Dir(policies[0].Write[0])); !os.IsNotExist(err) {
+				t.Errorf("the recheck left its folder: %v", err)
+			}
+		})
+	}
+}
+
+// A hostile report could otherwise cost minutes of work and a huge record.
+func TestLeanRejectionsStayShort(t *testing.T) {
+	line := `{"axioms":[%s"zz"],"doc":"","first":3,"last":5,"name":"adds","user":"adds"}` + "\n"
+	for name, c := range map[string]struct {
+		report string
+		lines  int
+	}{
+		"many axioms":       {strings.Replace(line, "%s", strings.Repeat(`"myAxiom",`, 5000), 1), 1},
+		"many declarations": {strings.Repeat(strings.Replace(line, "%s", "", 1), 1000), 21},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "report")
+			must(t, os.WriteFile(file, []byte(c.report), 0o600))
+			d, pair := leanDoor(t, fakeLake(builds, "cat "+shq(file)), nil)
+			r, err := d.quickLeanCheck(t.Context(), pair, source)
+			must(t, err)
+			if got := strings.Count(r.Messages, "\n"); r.Accepted || got != c.lines {
+				t.Fatalf("%v, %d lines, want %d", r.Accepted, got, c.lines)
+			}
+			if name == "many declarations" && !strings.Contains(r.Messages, "980 more") {
+				t.Fatalf("%q", r.Messages)
+			}
+		})
+	}
+}
+
+func TestLeanRejectsWhatItCannotReadWhole(t *testing.T) {
+	t.Run("build output", func(t *testing.T) {
+		limit := maxAnswer
+		maxAnswer = 1 << 10
+		t.Cleanup(func() { maxAnswer = limit })
+		d, pair := leanDoor(t, fakeLake(builds+"; head -c 2000 /dev/zero | tr '\\0' x; echo 'declaration uses `sorry`'", declares(`[]`)), nil)
+		r, err := d.quickLeanCheck(t.Context(), pair, source)
+		must(t, err)
+		if r.Accepted || !strings.HasPrefix(r.Messages, "The file prints more than 32 MiB") {
+			t.Fatalf("%v %.100q", r.Accepted, r.Messages)
+		}
+	})
+	t.Run("declarations", func(t *testing.T) {
+		big := strings.Repeat("x\n", 100<<10)
+		entry := `{"axioms":[],"doc":"","first":1,"last":102400,"name":"a","user":"a"}` + "\n"
+		file := filepath.Join(t.TempDir(), "report")
+		for n, accepted := range map[int]bool{3: true, 6: false} {
+			must(t, os.WriteFile(file, []byte(strings.Repeat(entry, n)), 0o600))
+			d, pair := leanDoor(t, fakeLake(builds, "cat "+shq(file)), nil)
+			r, err := d.quickLeanCheck(t.Context(), pair, big)
+			must(t, err)
+			if r.Accepted != accepted || !accepted && (r.Messages != "The file states more than 1 MiB of text. Split it into smaller files.\n" || r.Declarations != nil) {
+				t.Fatalf("%d: %v %.200q", n, r.Accepted, r.Messages)
+			}
+		}
+	})
+}
+
+// Lean does not check what is marked unsafe, and the exporter leaves it out
+// without a word.
+func TestLeanRejectsUnsafeDeclarations(t *testing.T) {
+	d, pair := leanDoor(t, fakeLake(builds, `echo '{"axioms":[],"doc":"","first":3,"last":5,"name":"adds","user":"adds","unsafe":true}'`), nil)
+	r, err := d.quickLeanCheck(t.Context(), pair, source)
+	must(t, err)
+	if r.Accepted || r.Messages != "adds is marked unsafe, so Lean doesn't check it.\n" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestTheJudgeReadsOnlyTheExport(t *testing.T) {
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skip("no sandbox: ", err)
+	}
+	d, pair := leanDoor(t, fakeJudge(builds, declares(`[]`), exports,
+		ranJudge+`for f in ../build/Check.lean ../report/Report.lean; do cat $f 2>/dev/null && { echo READ $f; exit 1; }; done; exit 0`), func(d *Door) { d.wrap = nil })
+	if r, err := d.recheckLean(t.Context(), pair, source); err != nil || !r.Accepted {
+		t.Fatalf("%+v %v", r, err)
 	}
 }

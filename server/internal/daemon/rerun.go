@@ -254,7 +254,35 @@ func (d *daemon) runRerun(ctx context.Context, c claimed) (localErr error) {
 		ended(err)
 		return nil
 	}
-	if err := d.rebuild(runCtx, door, c.Rerun); err != nil {
+	// ponytail: each step gets an even share of the body limit, cut from its
+	// tail; share by need if one step's output crowds out the others.
+	share := maxRunBody / max(len(c.Rerun.Steps), 1)
+	// Lean checks need nothing the scripts do, so what stops the scripts takes
+	// no verdict away.
+	var scripts []service.RerunStep
+	for _, s := range c.Rerun.Steps {
+		if !s.Lean() {
+			scripts = append(scripts, s)
+			continue
+		}
+		step, err := door.rerunLean(runCtx, s, share)
+		switch {
+		case err == nil:
+			result.Steps = append(result.Steps, step)
+		case runCtx.Err() == nil && c.AgentRun.InfraFailures+1 >= service.ParkLimit:
+			// This was the last retry. Without its step the server knows the
+			// file was not rechecked, and the scripts still count.
+			slog.Warn("Lean recheck", "run", r.AgentRunID, "step", s.Key, "err", err)
+		default:
+			ended(fmt.Errorf("rechecking %s: %w", s.Path, err))
+			return nil
+		}
+	}
+	if len(scripts) == 0 {
+		settle("")
+		return nil
+	}
+	if err := d.rebuild(runCtx, door, scripts, c.Rerun.Python); err != nil {
 		ended(err)
 		return nil
 	}
@@ -291,10 +319,7 @@ func (d *daemon) runRerun(ctx context.Context, c claimed) (localErr error) {
 	scoped := c.Rerun.ScopedOutputs
 	snapshots := map[string][]string{}
 	outputsFull := false
-	// ponytail: each step gets an even share of the body limit, cut from its
-	// tail; share by need if one step's output crowds out the others.
-	share := maxRunBody / max(len(c.Rerun.Steps), 1)
-	for _, s := range c.Rerun.Steps {
+	for _, s := range scripts {
 		// A step is written just before it runs: a script may have changed
 		// between two runs of the same path.
 		err := protectedStep(s.Path)
@@ -384,6 +409,25 @@ func (d *daemon) runRerun(ctx context.Context, c claimed) (localErr error) {
 	}
 	settle("")
 	return nil
+}
+
+// rerunLean repeats a recorded Lean check against its own recorded pair,
+// installed here if need be.
+func (d *Door) rerunLean(ctx context.Context, s service.RerunStep, share int) (rerunStep, error) {
+	pair, err := envs.ParseLeanPackages(s.Packages)
+	if err == nil {
+		pair, err = d.Study.Bases.EnsureLeanPair(ctx, pair)
+	}
+	if err != nil {
+		return rerunStep{}, err
+	}
+	checked, err := d.recheckLean(ctx, pair, s.Script)
+	if err != nil {
+		return rerunStep{}, err
+	}
+	body := map[string]any{"key": s.Key, "exit_status": checked.exit(), "output": checked.output(), "error": checked.Messages}
+	fitBody(body, share)
+	return rerunStep{Key: s.Key, ExitStatus: checked.exit(), Output: checked.output(), Error: body["error"].(string)}, nil
 }
 
 func saveReplayOutput(ctx context.Context, role *apiclient.Client, name string, data io.Reader) (string, error) {
@@ -520,10 +564,10 @@ func protectedStep(p string) error {
 //     the study installed at its saved version from CRAN.
 //   - Julia: the machine's base, which must be the one saved, and the
 //     study's saved Manifest.toml, instantiated.
-func (d *daemon) rebuild(ctx context.Context, door *Door, rerun *service.ClaimedRerun) error {
+func (d *daemon) rebuild(ctx context.Context, door *Door, scripts []service.RerunStep, python string) error {
 	lists := map[string]string{}
 	var langs []string
-	for _, s := range rerun.Steps {
+	for _, s := range scripts {
 		if _, ok := lists[s.Language]; !ok {
 			langs = append(langs, s.Language)
 		}
@@ -542,7 +586,7 @@ func (d *daemon) rebuild(ctx context.Context, door *Door, rerun *service.Claimed
 		// timeout, never the saved list's fault.
 		setupCtx, stop := context.WithTimeout(ctx, limit)
 		start := time.Now()
-		err := d.rebuildLanguage(setupCtx, door, rerun.Python, lang, base, own)
+		err := d.rebuildLanguage(setupCtx, door, python, lang, base, own)
 		stop()
 		if err != nil && (setupCtx.Err() == context.DeadlineExceeded || (ctx.Err() == nil && time.Since(start) >= limit)) {
 			return fmt.Errorf("%w: rebuilding %s: %v", context.DeadlineExceeded, lang, err)

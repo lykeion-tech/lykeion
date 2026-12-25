@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"lykeion/server/internal/apiclient"
 	"lykeion/server/internal/daemon/envs"
+	"lykeion/server/internal/records"
 )
 
 const setupDescription = "Set up this study's environment: python chooses one Python version, conda adds packages from conda-forge then bioconda, and lock installs an explicit conda lock file or environment.yml inside the working folder or attachments. A study keeps one Python version; a new Python has only ipykernel, so install any other packages you need. lean selects a Lean toolchain with an optional mathlib revision; its shared base is built by the daemon and used read-only by the study. Setup has a 30 minute limit."
@@ -104,6 +105,9 @@ func (d *Door) setUp(ctx context.Context, _ *mcp.CallToolRequest, in setupIn) (*
 		quote := func(path string) string { return "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'" }
 		project := filepath.Join(d.Study.Dir, "lean")
 		output += fmt.Sprintf("\nLean %s with Mathlib %s is ready. Lake project: %s\nUse run_script with a saved script that runs lake build in this project to record results. For an existing CLI shell:\nexport ELAN_HOME=%s\nexport PATH=%s:\"$PATH\"\ncd %s", in.Lean, revision, project, quote(home), quote(filepath.Join(home, "bin")), quote(project))
+		if d.LeanCheck && records.LeanChecks(in.Lean) {
+			output += "\nUse check_lean to check a finished .lean file."
+		}
 	}
 	return cited("", "Environment set up. "+output), nil, nil
 }

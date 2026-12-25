@@ -17,4 +17,5 @@ def main : IO Unit := do
     IO.println (Json.mkObj [("name", toJson name.toString), ("user", toJson user.toString), ("doc", toJson (doc.getD "")),
       ("first", toJson ((range.map (·.range.pos.line)).getD 0)), ("last", toJson ((range.map (·.range.endPos.line)).getD 0)),
       ("unplaced", toJson range.isNone),
+      ("unsafe", toJson ((env.find? name).any (·.isUnsafe))),
       ("axioms", toJson (axs.map (·.toString)))]).compress

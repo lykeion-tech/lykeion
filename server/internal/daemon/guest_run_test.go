@@ -221,6 +221,9 @@ func TestGuestIsolationCapabilityRequest(t *testing.T) {
 			if got := r.URL.Query().Get("output_attestation"); got != agent.OutputAttestationProtocol {
 				t.Errorf("output attestation protocol = %q, want %q", got, agent.OutputAttestationProtocol)
 			}
+			if got := r.URL.Query().Get("lean_check"); got != agent.LeanCheckProtocol {
+				t.Errorf("Lean check protocol = %q, want %q", got, agent.LeanCheckProtocol)
+			}
 			calls++
 			var body map[string]any
 			must(t, json.NewDecoder(r.Body).Decode(&body))

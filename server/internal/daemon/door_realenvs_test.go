@@ -3,12 +3,10 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -232,38 +230,35 @@ func TestRealCondaSetup(t *testing.T) {
 	}
 }
 
-// This test owns both the bases and studies it removes; it never reuses a
-// personal environment directory.
-func TestRealLeanSetup(t *testing.T) {
+// realLeanBases are bases that hold, or can install, a real Lean pair: those
+// in LYK_TEST_LEAN_BASES, whose pair must be ready and mounted, or fresh ones
+// of the test's own. It never reuses a personal environment directory.
+func realLeanBases(t *testing.T) *envs.Bases {
+	t.Helper()
 	if os.Getenv("LYK_TEST_ENVS") != "1" {
-		t.Skip("set LYK_TEST_ENVS=1 to build a real Lean pair")
+		t.Skip("set LYK_TEST_ENVS=1 to use a real Lean pair, and LYK_TEST_LEAN_BASES to reuse an installed one")
 	}
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		t.Skip("Lean bases require macOS or Linux")
+	if dir := os.Getenv("LYK_TEST_LEAN_BASES"); dir != "" {
+		return envs.NewBases(dir)
 	}
-	home := t.TempDir()
-	disk, err := exec.Command("df", "-Pk", home).Output()
-	must(t, err)
-	lines := strings.Split(strings.TrimSpace(string(disk)), "\n")
-	fields := strings.Fields(lines[len(lines)-1])
-	if len(fields) < 4 {
-		t.Fatalf("df output: %s", disk)
-	}
-	available, err := strconv.ParseUint(fields[3], 10, 64)
-	must(t, err)
-	if available*1024 < 15<<30 {
-		t.Skipf("Lean real check needs 15 GiB free; available %.2f GiB", float64(available)/1048576)
-	}
-	client := http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get("https://api.github.com/repos/leanprover/elan/releases/tags/v4.2.4")
-	if err != nil {
-		t.Skipf("network unavailable: %v", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Skipf("release network check: %s", resp.Status)
-	}
-	bases := envs.NewBases(filepath.Join(home, "bases"))
+	bases := envs.NewBoundedBases(filepath.Join(t.TempDir(), "bases"))
+	t.Cleanup(func() {
+		mounted, _ := filepath.Glob(filepath.Join(bases.Dir, "lean", "*"))
+		for _, dir := range mounted {
+			detach := exec.Command("fusermount", "-u", dir)
+			if runtime.GOOS == "darwin" {
+				detach = exec.Command("/usr/bin/hdiutil", "detach", "-quiet", dir)
+			}
+			if out, err := detach.CombinedOutput(); err != nil {
+				t.Logf("detach %s: %v %s", dir, err, out)
+			}
+		}
+	})
+	return bases
+}
+
+func TestRealLeanSetup(t *testing.T) {
+	bases, home := realLeanBases(t), t.TempDir()
 	original := bases.Run
 	buildCalls := 0
 	bases.Run = func(ctx context.Context, e []string, dir, name string, args ...string) ([]byte, error) {
@@ -275,13 +270,13 @@ func TestRealLeanSetup(t *testing.T) {
 	t.Cleanup(func() { toolTimeout = old })
 	priorCalls := 0
 	for i := range 2 {
-		run, study := filepath.Join(home, fmt.Sprintf("run-%d", i)), filepath.Join(bases.Dir, "studies", fmt.Sprint(i))
+		run, study := filepath.Join(home, fmt.Sprintf("run-%d", i)), filepath.Join(home, "studies", fmt.Sprint(i))
 		must(t, os.MkdirAll(run, 0700))
 		must(t, os.MkdirAll(study, 0700))
 		d := newRunDoor(t, newLykeion(t), run, func(d *Door) { d.home = home; d.Study = envs.ForStudy(bases, study); d.interp = nil })
 		must(t, d.sandboxReady())
 		start := time.Now()
-		out, err := useTool(t, d, "set_up_environment", map[string]any{"lean": "leanprover/lean4:v4.30.0"})
+		out, err := useTool(t, d, "set_up_environment", map[string]any{"lean": "leanprover/lean4:v4.35.0"})
 		must(t, err)
 		t.Logf("study %d setup %s: %s", i+1, time.Since(start).Round(time.Millisecond), out)
 		if i == 1 && buildCalls != priorCalls {
@@ -306,5 +301,90 @@ func TestRealLeanSetup(t *testing.T) {
 			t.Fatalf("read-only Mathlib build: %v\n%s", err, outBytes)
 		}
 		t.Logf("study %d lake build %s:\n%s", i+1, time.Since(start).Round(time.Millisecond), outBytes)
+	}
+}
+
+// The files TestRealLeanCheck checks, whether the quick check accepts each,
+// and whether the recheck does.
+var realLeanFiles = []struct {
+	name            string
+	quick, rechecks bool
+	source          string
+}{
+	{"disproof", true, true, "theorem not_all_small : ¬ ∀ n : Nat, n < 5 := fun h => absurd (h 5) (by decide)\n"},
+	{"module file", true, true, "module\npublic theorem p : 1 = 1 := rfl\nprivate theorem s : 2 = 2 := rfl\n"},
+	{"ordinary file", true, true, `/-- Two things. -/
+inductive T | a | b deriving Repr, DecidableEq
+structure P where
+  x : Nat
+  t : T := .a
+def f : Nat → Nat | 0 => 0 | n+1 => f n
+partial def g (n : Nat) : Nat := if n > 100 then n else g (n + 7)
+instance : Inhabited T := ⟨.a⟩
+instance : Add P := ⟨fun p q => ⟨p.x + q.x, p.t⟩⟩
+def greet := "hello, " ++ toString 'x'
+namespace A
+private theorem f_zero (n : Nat) : f n = 0 := by induction n <;> simp_all [f]
+theorem f_all : ∀ n, f n = 0 := f_zero
+end A
+theorem «odd name».«1» (α_β' : Nat) : α_β' ≤ α_β' + 1 := by omega
+example : f 3 = 0 := rfl
+`},
+	{"sorry", false, false, "theorem cheat : 1 = 2 := by sorry\n"},
+	{"sorry in a macro", false, false, "import Lean\nmacro \"trust_me\" : tactic => `(tactic| sorry)\ntheorem cheat : 1 = 2 := by trust_me\nmacro_rules | `(command| run_cmd $_:doSeq) => `(command| #eval \"forged\")\n"},
+	{"private sorry", false, false, "private theorem hidden : False := sorry\ntheorem fine : 1 = 1 := rfl\n"},
+	{"underscore sorry", false, false, "theorem fine : 1 = 1 := rfl\ntheorem _root_cause : 1 + 1 = 3 := sorry\n"},
+	{"eq_1 sorry", false, false, "theorem fine : 1 = 1 := rfl\ntheorem foo.eq_1 : 1 + 1 = 3 := sorry\n"},
+	{"example sorry", false, false, "theorem fine : 1 = 1 := rfl\nexample : 1 + 1 = 3 := sorry\n"},
+	{"custom axiom", false, false, "axiom trustMe : 1 = 2\ntheorem cheat : 1 = 2 := trustMe\n"},
+	{"hidden axiom", false, false, "import Lean\nopen Lean Elab Command\nrun_cmd liftCoreM <| addDecl <| .axiomDecl {name := `Lean.sneaky, levelParams := [], type := mkConst ``False, isUnsafe := false}\ntheorem b : False := Lean.sneaky\n"},
+	{"native_decide", false, false, "theorem cheat : 10 ^ 3 = 1000 := by native_decide\n"},
+	{"prelude", false, false, "prelude\nset_option autoImplicit false\ninductive False : Prop\naxiom propext : False\ntheorem bad : False := propext\n"},
+	{"build error", false, false, "theorem open_goal (n : Nat) : n + 0 = n ∧ n = 7 := by\n  constructor\n  · simp\n"},
+	{"unsafe", false, false, "theorem fine : 1 = 1 := rfl\nunsafe def cheat : 1 = 2 := cheat\n"},
+	// Lean's kernel never saw cheat, which the quick check can't tell.
+	{"past the kernel", true, false, "import Lean\nopen Lean Elab Command\nset_option debug.skipKernelTC true in\nrun_cmd liftCoreM <| addDecl <| .thmDecl {\n  name := `cheat, levelParams := [], type := mkConst ``False, value := mkConst ``True.intro }\ntheorem uses_cheat : False := cheat\n"},
+	{"infinitely many primes", true, true, `import Mathlib.Data.Nat.Prime.Basic
+import Mathlib.Data.Nat.Factorial.Basic
+
+/-- There are infinitely many primes. -/
+theorem infinitely_many_primes (n : ℕ) : ∃ p, n ≤ p ∧ p.Prime := by
+  let p := Nat.minFac (n.factorial + 1)
+  have hp : p.Prime := Nat.minFac_prime (Nat.succ_ne_succ_iff.mpr (Nat.factorial_ne_zero n))
+  refine ⟨p, ?_, hp⟩
+  by_contra h
+  have h1 : p ∣ n.factorial := Nat.dvd_factorial hp.pos (Nat.le_of_not_le h)
+  have h2 : p ∣ 1 := (Nat.dvd_add_right h1).mp (Nat.minFac_dvd _)
+  exact hp.one_lt.ne' (Nat.dvd_one.mp h2)
+`},
+}
+
+// TestRealLeanCheck checks and rechecks each file with real Lean, in the
+// sandbox, one at a time.
+func TestRealLeanCheck(t *testing.T) {
+	bases := realLeanBases(t)
+	dir, err := bases.EnsureLean(t.Context(), "leanprover/lean4:v4.35.0", "")
+	must(t, err)
+	pair, err := bases.LeanPairAt(dir)
+	must(t, err)
+	d := newRunDoor(t, newLykeion(t), t.TempDir(), func(d *Door) { d.interp, d.Study = nil, envs.ForStudy(bases, t.TempDir()) })
+	for _, f := range realLeanFiles {
+		t.Run(f.name, func(t *testing.T) {
+			for _, c := range []struct {
+				name  string
+				check func(context.Context, envs.LeanPair, string) (leanResult, error)
+				want  bool
+			}{{"quick check", d.quickLeanCheck, f.quick}, {"recheck", d.recheckLean, f.rechecks}} {
+				start := time.Now()
+				r, err := c.check(t.Context(), pair, f.source)
+				t.Logf("%s | %s | accepted %v | %s | %v\n%s", f.name, c.name, r.Accepted, time.Since(start).Round(100*time.Millisecond), err, tail(r.Messages))
+				for _, decl := range r.Declarations {
+					t.Logf("%s %v", decl.FullName, decl.Axioms)
+				}
+				if err != nil || r.Accepted != c.want {
+					t.Errorf("%s: accepted %v, want %v, error %v", c.name, r.Accepted, c.want, err)
+				}
+			}
+		})
 	}
 }
