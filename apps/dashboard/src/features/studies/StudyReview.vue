@@ -578,7 +578,10 @@ const unlinkedObjections = computed(() =>
               {{ objection }}
             </p>
           </section>
-          <p v-if="validation?.route_back">Sent back to Experimentation once</p>
+          <p v-if="validation?.route_back">
+            Sent back to Experimentation
+            {{ validation.route_back.owner ? 'by the study’s owner' : 'once' }}
+          </p>
         </section>
         <footer class="type-caption">
           Jev checks whether each claim is backed by the evidence this study recorded. It does not

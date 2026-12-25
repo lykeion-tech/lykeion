@@ -247,6 +247,18 @@ func (st Standing) LeanChecks() []string {
 	return out
 }
 
+// RunPath is the file the run key ran or checked.
+func (st Standing) RunPath(key string) string {
+	for _, r := range st.runs {
+		if r.Key == key {
+			var b struct{ Path string }
+			_ = json.Unmarshal(r.Body, &b)
+			return b.Path
+		}
+	}
+	return ""
+}
+
 // RestsOnLean reports whether a standing value cites a Lean check.
 func (st Standing) RestsOnLean(value db.Record) bool {
 	cites := valueOf(value).Cites

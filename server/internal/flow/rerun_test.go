@@ -465,6 +465,9 @@ func leanStudy(t *testing.T, l *lab, hypotheses bool) (db.Card, string) {
 	return c, key
 }
 
+// leanName is how people read a leanStudy's check.
+func leanName(key string) string { return "Lean check of outputs/Proof.lean (run:" + key + ")" }
+
 // leanStep is a replayed check's step, as RerunResult records it.
 func leanStep(key string, exit int, output string) rerunStep {
 	return rerunStep{Of: key, ExitStatus: exit, OutputSHA256: hashText(output)}
@@ -553,16 +556,28 @@ func TestARecheckedLeanCheckDecidesValidation(t *testing.T) {
 					if got.State != "blocked" || got.BoardColumn != "validation" {
 						t.Fatalf("a check that could not be rechecked left the study %s in %s", got.State, got.BoardColumn)
 					}
-					if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, "Lean check run:"+key+" could not be rechecked") || strings.Contains(text, "rejected") {
+					if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, leanName(key)+" could not be rechecked") || strings.Contains(text, "rejected") || !strings.Contains(text, "runs Experimentation again") {
 						t.Fatalf("question %q", text)
 					}
-					l.redo(t, c.ID, l.owner, "The machine is back.")
-					if got = l.card(t, c.ID); got.State != "working" || got.BoardColumn != "validation" || strings.Contains(got.HandoffNote, "sent back") {
-						t.Fatalf("after the owner's redo: %s %s %q", got.BoardColumn, got.State, got.HandoffNote)
+					if n := l.count(t, "SELECT count(*) FROM inbox_item WHERE card_id = $1 AND options::text LIKE '%Experimentation runs again with your guidance%'", c.ID); n != 1 {
+						t.Fatal("the redo's option doesn't say where the study goes")
+					}
+					l.redo(t, c.ID, l.owner, "Split the file.")
+					after := l.card(t, c.ID)
+					if after.State != "working" || after.BoardColumn != "experimentation" || after.Round != got.Round+1 || after.Redos != 0 {
+						t.Fatalf("after the owner's redo: %+v", after)
+					}
+					for _, want := range []string{"Split the file.", leanName(key) + " could not be rechecked", "import only the Mathlib modules it uses"} {
+						if !strings.Contains(after.HandoffNote, want) {
+							t.Errorf("note %q lacks %q", after.HandoffNote, want)
+						}
+					}
+					if n := l.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND board_column = 'experimentation' AND round = $2 AND role = 'leader' AND status = 'queued'", c.ID, after.Round); n != 1 {
+						t.Fatalf("%d leaders queued in the new Experimentation round", n)
 					}
 				case "rejected":
 					if got.BoardColumn != "experimentation" || got.State != "working" ||
-						got.HandoffNote != "Validation sent this back: Lean check run:"+key+" was rejected when rechecked" {
+						got.HandoffNote != "Validation sent this back: "+leanName(key)+" was rejected when rechecked" {
 						t.Fatalf("after a rejected recheck: %s %s %q", got.BoardColumn, got.State, got.HandoffNote)
 					}
 				}
@@ -595,11 +610,38 @@ func TestALeanCheckCitedAgainAfterASendBackIsRechecked(t *testing.T) {
 				if got = l.validateLean(t, c.ID, hypotheses, true, leanStep(key, 1, "Lean check: rejected\n")); got.State != "blocked" || got.BoardColumn != "validation" {
 					t.Fatalf("after the second rejection: %s %s", got.BoardColumn, got.State)
 				}
-				if text := l.question(t, c.ID, "validation_invalid"); !strings.Contains(text, "Lean check run:"+key+" was rejected when rechecked") {
+				if text := l.question(t, c.ID, "validation_invalid"); !strings.Contains(text, leanName(key)+" was rejected when rechecked") {
 					t.Fatalf("question %q", text)
+				}
+				l.redo(t, c.ID, l.owner, "Prove it another way.")
+				got = l.card(t, c.ID)
+				if got.State != "working" || got.BoardColumn != "experimentation" || !strings.Contains(got.HandoffNote, "Prove it another way.") || !strings.Contains(got.HandoffNote, leanName(key)+" was rejected when rechecked") {
+					t.Fatalf("after the owner's redo: %s %s %q", got.BoardColumn, got.State, got.HandoffNote)
+				}
+				// Validation sends a study back by itself only once.
+				l.put(t, c.ID, "experimentation", got.Round, "observation", "server", map[string]any{"refs": []string{"run:" + key}})
+				l.put(t, c.ID, "experimentation", got.Round, "summary", "leader", map[string]any{"text": "Tried again."})
+				l.move(t, c.ID, "validation", got.Round+1)
+				if got = l.validateLean(t, c.ID, hypotheses, true, leanStep(key, 1, "Lean check: rejected\n")); got.State != "blocked" || got.BoardColumn != "validation" {
+					t.Fatalf("after the third rejection: %s %s", got.BoardColumn, got.State)
 				}
 			})
 		}
+	}
+}
+
+// The owner's own send-back leaves Validation its one.
+func TestAnOwnersRedoLeavesValidationItsSendBack(t *testing.T) {
+	l := leanLab(t)
+	c, key := leanStudy(t, l, false)
+	got := l.validateLean(t, c.ID, false, true)
+	l.redo(t, c.ID, l.owner, "Split the file.")
+	got = l.card(t, c.ID)
+	l.put(t, c.ID, "experimentation", got.Round, "observation", "server", map[string]any{"refs": []string{"run:" + key}})
+	l.put(t, c.ID, "experimentation", got.Round, "summary", "leader", map[string]any{"text": "Split it."})
+	l.move(t, c.ID, "validation", got.Round+1)
+	if got = l.validateLean(t, c.ID, false, true, leanStep(key, 1, "Lean check: rejected\n")); got.State != "working" || got.BoardColumn != "experimentation" {
+		t.Fatalf("the study is %s in %s", got.State, got.BoardColumn)
 	}
 }
 
@@ -624,7 +666,7 @@ func TestACitedLeanCheckWithNoStepIsNotRechecked(t *testing.T) {
 		if got.State != "blocked" || got.BoardColumn != "validation" {
 			t.Fatalf("hypotheses %v: the study is %s in %s", hypotheses, got.State, got.BoardColumn)
 		}
-		if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, "Lean check run:"+key+" could not be rechecked") {
+		if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, leanName(key)+" could not be rechecked") {
 			t.Fatalf("question %q", text)
 		}
 	}
@@ -663,7 +705,7 @@ func TestAValueNamingALeanFileRestsOnItsNewestCheck(t *testing.T) {
 			if got.State != "blocked" || got.BoardColumn != "validation" {
 				t.Fatalf("the study is %s in %s", got.State, got.BoardColumn)
 			}
-			if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, "Lean check run:"+second+" could not be rechecked") {
+			if text := l.question(t, c.ID, "could_not_do"); !strings.Contains(text, leanName(second)+" could not be rechecked") {
 				t.Fatalf("question %q", text)
 			}
 		})

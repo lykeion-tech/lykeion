@@ -195,19 +195,20 @@ func leanVerdict(steps []rerunStep, key string) string {
 	return ""
 }
 
-// recheckedLean reads what rerun says of checks, by run key.
-func recheckedLean(checks []string, rerun db.Record) leanRecheck {
+// recheckedLean reads what rerun says of the Lean checks st cites.
+func recheckedLean(st service.Standing, rerun db.Record) leanRecheck {
 	var out leanRecheck
 	ran := records.Body[rerunBody](rerun).Steps
-	for _, key := range checks {
+	for _, key := range st.LeanChecks() {
+		name := fmt.Sprintf("Lean check of %s (run:%s)", oneLine(st.RunPath(key)), key)
 		it := review.Item{Key: key, Kind: review.KindObservation, Identity: "run:" + key, Checks: []review.Check{}}
 		switch leanVerdict(ran, key) {
 		case records.LeanAccepted:
 		case records.LeanRejected:
-			it.Label, it.Status = "Lean check run:"+key+" was rejected when rechecked", review.Invalid
+			it.Label, it.Status = name+" was rejected when rechecked", review.Invalid
 			out.rejected = append(out.rejected, it)
 		default:
-			it.Label, it.Status = "Lean check run:"+key+" could not be rechecked", review.Inconclusive
+			it.Label, it.Status = name+" could not be rechecked", review.Inconclusive
 			out.unchecked = append(out.unchecked, it)
 		}
 	}

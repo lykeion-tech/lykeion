@@ -288,7 +288,7 @@ func (e *Engine) reviewValidation(ctx context.Context, ws uuid.UUID, in scoring)
 			if err != nil {
 				return err
 			}
-			lean := recheckedLean(st.LeanChecks(), *rerun)
+			lean := recheckedLean(st, *rerun)
 			if !lean.failed() {
 				claims = true
 				return nil
@@ -453,7 +453,7 @@ func (v *validating) read(ctx context.Context, tx *store.Tx, c db.Card, study []
 		return nil, written, err
 	}
 	v.values = st.Values
-	v.lean = recheckedLean(st.LeanChecks(), *rerun)
+	v.lean = recheckedLean(st, *rerun)
 	for _, r := range st.Records {
 		if r.Kind == "output" {
 			v.outputs = append(v.outputs, r)
@@ -754,7 +754,7 @@ func (e *Engine) applyValidation(ctx context.Context, ws uuid.UUID, in scoring, 
 // settleValidation writes a Validation round's review and outcome and returns
 // its decision. Invalid results and rejected Lean checks send the study back
 // to Experimentation once, then ask its owner. A Lean check no machine could
-// repeat asks the owner at once: Experimentation has nothing to fix.
+// repeat asks the owner at once: the file may not be at fault.
 func (e *Engine) settleValidation(ctx context.Context, tx *store.Tx, c db.Card, res review.Result, invalid []string, lean leanRecheck) (string, error) {
 	recs, err := tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: tx.WS, CardID: c.ID, BoardColumn: c.BoardColumn})
 	if err != nil {
@@ -773,7 +773,7 @@ func (e *Engine) settleValidation(ctx context.Context, tx *store.Tx, c db.Card, 
 			invalid = append(invalid, it.Label)
 		}
 	case len(invalid) == 0:
-	case !slices.ContainsFunc(recs, func(r db.Record) bool { return r.Kind == "route_back" }):
+	case !slices.ContainsFunc(recs, func(r db.Record) bool { return r.Kind == "route_back" && !records.Body[routeBackBody](r).Owner }):
 		res.Decision = decideRouteBack
 	default:
 		res.Decision = review.DecideAsk
@@ -786,20 +786,33 @@ func (e *Engine) settleValidation(ctx context.Context, tx *store.Tx, c db.Card, 
 	}
 	switch {
 	case unfinished:
-		err = e.holdValidation(ctx, tx, c, "could_not_do", validationUnfinishedText(c.Number, invalid))
+		err = e.holdValidation(ctx, tx, c, "could_not_do", validationUnfinishedText(c.Number, invalid), true)
 	case res.Decision == decideRouteBack:
 		err = e.routeBack(ctx, tx, c, board.Experimentation, "Validation sent this back: "+strings.Join(invalid, "; "), invalid)
 	case res.Decision == review.DecideAsk:
-		err = e.holdValidation(ctx, tx, c, "validation_invalid", validationInvalidText(c.Number, invalid))
+		text := validationInvalidText
+		if len(lean.rejected) > 0 {
+			text = leanRejectedText
+		}
+		err = e.holdValidation(ctx, tx, c, "validation_invalid", text(c.Number, invalid), len(lean.rejected) > 0)
 	}
 	return res.Decision, err
+}
+
+// routeBackBody is a `route_back` record: where a study was sent back from and
+// to, and why. Owner says its owner's redo did it, not Validation itself.
+type routeBackBody struct {
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Reasons []string `json:"reasons"`
+	Owner   bool     `json:"owner,omitempty"`
 }
 
 // routeBack sends the study from its current column back to column, as a
 // fresh round with no redo spent and note for its first run, and records
 // that it did and why, one reason a line.
 func (e *Engine) routeBack(ctx context.Context, tx *store.Tx, c db.Card, column, note string, reasons []string) error {
-	if err := writeServer(ctx, tx, c, "route_back", map[string]any{"from": c.BoardColumn, "to": column, "reasons": reasons}); err != nil {
+	if err := writeServer(ctx, tx, c, "route_back", routeBackBody{From: c.BoardColumn, To: column, Reasons: reasons}); err != nil {
 		return err
 	}
 	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: column, State: board.Working,
@@ -811,13 +824,18 @@ func (e *Engine) routeBack(ctx context.Context, tx *store.Tx, c db.Card, column,
 
 // holdValidation holds a study whose Validation found invalid results after
 // it had already been routed back once, or could not finish, and asks its
-// owner; the owner's redo restarts Validation.
-func (e *Engine) holdValidation(ctx context.Context, tx *store.Tx, c db.Card, cause, text string) error {
+// owner. The owner's redo restarts Validation or, when a Lean check failed
+// its recheck, Experimentation.
+func (e *Engine) holdValidation(ctx context.Context, tx *store.Tx, c db.Card, cause, text string, lean bool) error {
 	if err := tx.Q.SaveCardFlow(ctx, db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: "blocked",
 		Round: c.Round, Redos: c.Redos, HandoffNote: c.HandoffNote}); err != nil {
 		return err
 	}
-	if err := holdForDecision(ctx, tx, c, "needs_decision", cause, text, e.now()); err != nil {
+	hold := func() error { return holdForDecision(ctx, tx, c, "needs_decision", cause, text, e.now()) }
+	if lean {
+		hold = func() error { return service.HoldForLean(ctx, tx, c, cause, text, e.now()) }
+	}
+	if err := hold(); err != nil {
 		return err
 	}
 	if err := tx.Emit(ctx, "inbox.created", &c.ID, store.System, map[string]any{"card_id": c.ID}); err != nil {
@@ -827,7 +845,15 @@ func (e *Engine) holdValidation(ctx context.Context, tx *store.Tx, c db.Card, ca
 }
 
 func validationUnfinishedText(number int32, reasons []string) string {
-	return fmt.Sprintf("Study #%d's Validation could not finish: %s. Redo this stage with guidance, or close the study.", number, strings.Join(reasons, "; "))
+	return fmt.Sprintf("Study #%d's Validation could not finish: %s. "+leanRedoText, number, strings.Join(reasons, "; "))
+}
+
+// leanRedoText is what the owner can do about a Lean file that failed its
+// recheck, which Validation can't change.
+const leanRedoText = "Redo with guidance runs Experimentation again, where the Lean file can be changed. You can also close the study."
+
+func leanRejectedText(number int32, reasons []string) string {
+	return fmt.Sprintf("Study #%d's Validation still finds problems after sending it back to Experimentation once: %s. "+leanRedoText, number, strings.Join(reasons, "; "))
 }
 
 func validationInvalidText(number int32, invalid []string) string {

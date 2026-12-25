@@ -47,7 +47,19 @@ func StopOptions(cause string) []Option {
 // one per study and cause, whose default, parking the study, applies after
 // DecisionWindow.
 func HoldForDecision(ctx context.Context, tx *store.Tx, c db.Card, kind, cause, text string, now time.Time) error {
-	options, err := json.Marshal(StopOptions(cause))
+	return holdWith(ctx, tx, c, kind, cause, text, StopOptions(cause), now)
+}
+
+// HoldForLean is HoldForDecision for a Validation whose Lean recheck failed:
+// Validation can't change the file, so the redo goes to Experimentation.
+func HoldForLean(ctx context.Context, tx *store.Tx, c db.Card, cause, text string, now time.Time) error {
+	redo := optRedo
+	redo.Consequence = "Experimentation runs again with your guidance as its brief."
+	return holdWith(ctx, tx, c, "needs_decision", cause, text, []Option{redo, optClose, optPark}, now)
+}
+
+func holdWith(ctx context.Context, tx *store.Tx, c db.Card, kind, cause, text string, answers []Option, now time.Time) error {
+	options, err := json.Marshal(answers)
 	if err != nil {
 		return err
 	}
