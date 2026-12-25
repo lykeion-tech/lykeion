@@ -114,7 +114,7 @@ const problem = computed(() => {
       return `Check ${m.name}'s unavailable skills.`;
     if (m.connectors.some((c) => connectorProblem(c))) return `Check ${m.name}'s connectors.`;
   }
-  if (criteria.value.some((c) => !c.trim() || c.length > 200))
+  if (audited.value && criteria.value.some((c) => !c.trim() || c.length > 200))
     return 'Each criterion is 1 to 200 characters.';
   if (!(steps.value >= 1 && steps.value <= 50)) return 'Steps per column is 1 to 50.';
   return '';
@@ -172,7 +172,7 @@ async function create() {
       leader: slot(leader.value, 'leader'),
       ...(audited.value ? { auditor: slot(auditor.value, 'auditor') } : {}),
       members: members.value.map((m) => slot(m, m.name)),
-      criteria: criteria.value.map((c) => c.trim()),
+      criteria: audited.value ? criteria.value.map((c) => c.trim()) : [],
       steps: steps.value,
     });
     await Promise.all([
@@ -194,7 +194,13 @@ async function create() {
       <header class="team-editor-heading">
         <div>
           <h1>Create Team</h1>
-          <p>Create a scientific Team with a leader, members and an independent auditor.</p>
+          <p>
+            {{
+              audited
+                ? 'Create a scientific Team with a leader, members and an independent auditor.'
+                : 'Create a Team that works on proofs, with a leader and members.'
+            }}
+          </p>
         </div>
         <button type="button" class="icon-button" aria-label="Close" @click="router.push('/teams')">
           <Icon name="close" :size="18" />
@@ -450,31 +456,33 @@ async function create() {
           >
         </div>
 
-        <h2>Scoring criteria</h2>
-        <ul class="criteria">
-          <li v-for="c in core" :key="c" class="core-criterion">
-            {{ c }}
-          </li>
-          <li v-for="(_, i) in criteria" :key="i" class="row">
-            <input v-model="criteria[i]" :aria-label="`Criterion ${i + 1}`" maxlength="200" />
-            <button
-              type="button"
-              class="button"
-              :aria-label="`Remove criterion ${i + 1}`"
-              @click="criteria.splice(i, 1)"
-            >
-              <Icon name="close" :size="14" />
-            </button>
-          </li>
-        </ul>
-        <button
-          type="button"
-          class="button"
-          :disabled="criteria.length >= MAX_CRITERIA"
-          @click="criteria.push('')"
-        >
-          + This Team's own criterion
-        </button>
+        <template v-if="audited">
+          <h2>Scoring criteria</h2>
+          <ul class="criteria">
+            <li v-for="c in core" :key="c" class="core-criterion">
+              {{ c }}
+            </li>
+            <li v-for="(_, i) in criteria" :key="i" class="row">
+              <input v-model="criteria[i]" :aria-label="`Criterion ${i + 1}`" maxlength="200" />
+              <button
+                type="button"
+                class="button"
+                :aria-label="`Remove criterion ${i + 1}`"
+                @click="criteria.splice(i, 1)"
+              >
+                <Icon name="close" :size="14" />
+              </button>
+            </li>
+          </ul>
+          <button
+            type="button"
+            class="button"
+            :disabled="criteria.length >= MAX_CRITERIA"
+            @click="criteria.push('')"
+          >
+            + This Team's own criterion
+          </button>
+        </template>
 
         <h2>Limits</h2>
         <label class="steps"

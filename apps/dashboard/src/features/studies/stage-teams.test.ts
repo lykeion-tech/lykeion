@@ -772,6 +772,44 @@ describe('a Team of the proof stage', () => {
       t.unmount();
     }
   });
+
+  it('has agents that never draft a study', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('[]', { status: 200 })),
+    );
+    for (const [stage, name] of [
+      ['proof', 'Agent'],
+      ['grounding', 'Algebra agent'],
+    ]) {
+      const t = await mount(
+        CreateStudy,
+        () => ({ assignee: { type: 'agent', id: 'x' } }),
+        '/',
+        (c) => {
+          seedStudy(c);
+          c.setQueryData(keys.agents('w'), [
+            {
+              id: 'x',
+              name: 'Algebra agent',
+              visibility: 'workspace',
+              owner_id: 'u1',
+              stage,
+              archived_at: null,
+            },
+          ]);
+        },
+      );
+      try {
+        await t.click(/^Switch to Agent$/);
+        expect(t.nodes().some((n) => n.props['aria-label'] === `Created by agent: ${name}`)).toBe(
+          true,
+        );
+      } finally {
+        t.unmount();
+      }
+    }
+  });
 });
 
 describe('Team availability', () => {

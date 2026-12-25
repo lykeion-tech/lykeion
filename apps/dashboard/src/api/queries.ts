@@ -14,6 +14,9 @@ import type {
   AutoresearchDetail,
   AutoresearchRun,
   AutoresearchRunDetail,
+  ProofDetail,
+  ProofRow,
+  ProofVersion,
   Research,
   ResearchDetail,
   ReviewColumn,
@@ -110,6 +113,22 @@ export const useStudyProposals = () =>
   });
 
 export const useCards = () => list<Card>(keys.cards, '/api/cards');
+export const useProofs = (researchId?: MaybeRefOrGetter<string | undefined>) =>
+  useQuery({
+    queryKey: computed(() => [...keys.proofs(ws.value), 'list', toValue(researchId) ?? '']),
+    queryFn: () => {
+      const project = toValue(researchId);
+      return api<ProofRow[]>(
+        'GET',
+        '/api/proofs' + (project ? `?research_id=${encodeURIComponent(project)}` : ''),
+      );
+    },
+    enabled: inWorkspace,
+  });
+export const useProof = (id: MaybeRefOrGetter<string>) =>
+  ofCard<ProofDetail>(id, keys.proof, (p) => `/api/proofs/${encodeURIComponent(p)}`);
+export const useProofVersions = () =>
+  list<ProofVersion>((w) => [...keys.proofs(w), 'versions'], '/api/proofs/versions');
 export const useRuntimes = () => list<Runtime>(keys.runtimes, '/api/runtimes');
 export const useMembers = () =>
   useQuery({

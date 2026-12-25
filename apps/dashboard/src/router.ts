@@ -13,6 +13,8 @@ import AristotleChat from './features/coresearch/AristotleChat.vue';
 import StudyBoard from './features/studies/StudyBoard.vue';
 import ResearchesView from './features/projects/ResearchesView.vue';
 import AutoresearchView from './features/autoresearch/AutoresearchView.vue';
+import ProofsView from './features/proofs/ProofsView.vue';
+import ProofPage from './features/proofs/ProofPage.vue';
 import AgentsView from './features/agents/AgentsView.vue';
 import AgentDetail from './features/agents/AgentDetail.vue';
 import StudyDetail from './features/studies/StudyDetail.vue';
@@ -116,6 +118,13 @@ const routes: RouteRecordRaw[] = [
     component: AutoresearchView,
     props: true,
     meta: { page: 'autoresearch', title: 'Autoresearch' },
+  },
+  { path: '/proofs', component: ProofsView, meta: { page: 'proofs', title: 'Proofs' } },
+  {
+    path: '/proofs/:id',
+    component: ProofPage,
+    props: true,
+    meta: { page: 'proofs', title: 'Proofs', ownHeader: true },
   },
   {
     path: '/agents/new',

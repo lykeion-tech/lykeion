@@ -47,6 +47,16 @@ describe('study destinations', () => {
     expect(router.currentRoute.value.path).toBe(base);
   });
 
+  it('gives proofs a list and a page each, which Lykeion can reopen on', async () => {
+    await router.push('/proofs');
+    expect(router.currentRoute.value.meta).toMatchObject({ page: 'proofs', title: 'Proofs' });
+    await router.push('/proofs/p1');
+    const route = router.currentRoute.value;
+    expect(route.meta.page).toBe('proofs');
+    expect(route.params).toEqual({ id: 'p1' });
+    expect(route.meta.bare || route.meta.public).toBeFalsy();
+  });
+
   it('sends default and unknown paths to Aristotle', async () => {
     await router.push('/');
     expect(router.currentRoute.value.path).toBe('/coresearch');

@@ -185,6 +185,7 @@ const groups = [
   {
     name: '',
     items: [
+      { id: 'proofs', name: 'Proofs', icon: 'sigma' },
       { id: 'autoresearch', name: 'Autoresearch', icon: 'zap' },
       { id: 'my-studies', name: 'My Studies', icon: 'tasks' },
     ],

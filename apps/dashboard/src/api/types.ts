@@ -637,6 +637,105 @@ export interface AgentDefinition {
   updated_at: string;
 }
 
+// A proof (server/internal/proof/proof.go). Its id is its card's.
+export interface ProofRow {
+  id: string;
+  number: number;
+  title: string;
+  status:
+    | 'background'
+    | 'statement'
+    | 'approval'
+    | 'proving'
+    | 'rechecking'
+    | 'parked'
+    | 'waiting'
+    | 'proved'
+    | 'disproved'
+    | 'not_settled'
+    | 'stopped'
+    | (string & {}); // from a newer server
+  waiting: string; // why a queued run can't start, or ''
+  owner_id: string;
+  owner_name: string;
+  assignee: { type: 'team' | 'agent'; id: string; name: string } | null;
+  research_id: string | null;
+  steps: { done: number; total: number };
+  updated_at: string;
+}
+
+export interface ProofVersion {
+  lean_version: string;
+  mathlib_revision: string; // a tag or a commit
+  mathlib_commit: string;
+  default: boolean;
+  ready: boolean; // installed on a machine this person can use
+}
+
+export interface ProofEntry {
+  kind: string;
+  name: string;
+  words: string;
+  lean: string;
+}
+
+export interface ProofApproval {
+  statement: string;
+  statement_sha256: string;
+  check: string;
+  approved_by: string;
+  approved_by_name: string;
+  approved_at: string;
+  lean_version: string;
+  mathlib_commit: string;
+}
+
+export interface ProofStep {
+  key: string;
+  name: string;
+  words: string;
+  lean: string;
+  done: boolean;
+  used: boolean; // only once proved or disproved
+  goals: string[];
+}
+
+export interface ProofDetail extends Omit<ProofRow, 'steps'> {
+  stage: Column;
+  asked: string;
+  asked_in: 'words' | 'lean';
+  lean_version: string;
+  mathlib_revision: string;
+  mathlib_commit: string;
+  source_card_id: string | null;
+  check: {
+    key: string;
+    at: string;
+    accepted: boolean;
+    statement: string;
+    statement_sha256: string;
+    entries: ProofEntry[];
+    examples: ProofEntry[];
+    close: { name: string; statement: string }[];
+    messages: string;
+  } | null;
+  approval: ProofApproval | null;
+  steps: ProofStep[];
+  goals: string[];
+  recheck: {
+    verdict: string;
+    reason: string;
+    messages: string;
+    used: string[];
+    statement_sha256: string;
+    solution_sha256: string;
+    at: string;
+  } | null;
+  open_decision: DecisionItem | null;
+  may_approve: boolean;
+  history: ProofApproval[];
+}
+
 // What a Team's manifest holds.
 export interface TeamMember {
   name: string;
