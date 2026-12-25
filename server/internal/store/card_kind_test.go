@@ -130,6 +130,7 @@ func refAliases(sql string) []string {
 }
 
 // unfiltered lists the aliases with fewer kind = 'study' filters than references.
+// The filters are counted, not proven effective: one under an OR still counts.
 func unfiltered(sql string) []string {
 	need := map[string]int{}
 	for _, a := range refAliases(sql) {
@@ -189,7 +190,7 @@ func splitQueries(file string) map[string]string {
 }
 
 // goStrings maps each top-level declaration in a Go file to its string
-// literals, joined so SQL built by concatenation reads as one text.
+// literals, one per line, so SQL built by concatenation still reads as one text.
 func goStrings(path, src string) (map[string]string, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), path, src, 0)
 	if err != nil {
@@ -205,7 +206,7 @@ func goStrings(path, src string) (map[string]string, error) {
 		ast.Inspect(d, func(n ast.Node) bool {
 			if l, ok := n.(*ast.BasicLit); ok && l.Kind == token.STRING {
 				s, _ := strconv.Unquote(l.Value)
-				b.WriteString(s)
+				b.WriteString(s + "\n")
 			}
 			return true
 		})
@@ -326,8 +327,14 @@ func TestCardQueryScanCatchesUnsortedQueries(t *testing.T) {
 		map[string]sorted{"Q": {studies, 2}}); len(w) != 1 {
 		t.Errorf("one filter for two references: %v", w)
 	}
-	src, err := goStrings("internal/x.go", "package x\nfunc F() { q(`SELECT 1 FROM ` + \"card\" + ` WHERE id=$1`) }\n")
-	if w := checkSorted(src, nil); err != nil || len(w) != 1 || !strings.HasPrefix(w[0], "internal/x.go F ") {
-		t.Errorf("raw SQL in Go: %v %v", w, err)
+	for _, body := range []string{
+		"q(`SELECT 1 FROM ` + \"card\" + ` WHERE id=$1`)",
+		"q(\"study\", `UPDATE card SET title=''`)",
+		"a := `SELECT 1 FROM card`; b := `x`",
+	} {
+		src, err := goStrings("internal/x.go", "package x\nfunc F() { "+body+" }\n")
+		if w := checkSorted(src, nil); err != nil || len(w) != 1 || !strings.HasPrefix(w[0], "internal/x.go F ") {
+			t.Errorf("raw SQL in Go, %s: %v %v", body, w, err)
+		}
 	}
 }
