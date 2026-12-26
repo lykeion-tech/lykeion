@@ -811,6 +811,143 @@ describe('useRealtimeSync', () => {
     });
   });
 
+  it('lets a first load finish while events keep coming, then reads it again', async () => {
+    const reads: ((value: string) => void)[] = [];
+    const observer = new QueryObserver(client, {
+      queryKey: keys.proof('w1', 'c1'),
+      queryFn: () => new Promise<string>((resolve) => reads.push(resolve)),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const event = (i: number) => sockets[0]!.event(ev('card.updated', 'c1', 41 + i));
+    try {
+      sockets[0]!.onopen!({});
+      await settle();
+      // The socket opening cancelled the first read and started another.
+      event(0);
+      await vi.advanceTimersByTimeAsync(100);
+      const started = reads.length;
+      // Events keep coming, faster than a read returns.
+      for (let i = 1; i < 12; i++) {
+        event(i);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      reads[started - 1]!('loaded');
+      await settle();
+      expect(client.getQueryData(keys.proof('w1', 'c1'))).toBe('loaded');
+      // It is read once more for the events meanwhile, with no further event.
+      expect(reads.length).toBe(started + 1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('lets a loaded query take its new data while events keep coming', async () => {
+    const reads: { value: string; resolve: () => void }[] = [];
+    let answer = 'approval';
+    const observer = new QueryObserver(client, {
+      queryKey: keys.proof('w1', 'c1'),
+      queryFn: () => {
+        const value = answer;
+        return new Promise<string>((resolve) =>
+          reads.push({ value, resolve: () => resolve(value) }),
+        );
+      },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const event = (i: number) => sockets[0]!.event(ev('card.updated', 'c1', 41 + i));
+    try {
+      reads[0]!.resolve();
+      await settle();
+      answer = 'proving';
+      // The answer to a Decision reads the proof again.
+      let refreshed = false;
+      void client.invalidateQueries({ queryKey: keys.proof('w1', 'c1') }).then(() => {
+        refreshed = true;
+      });
+      await settle();
+      const started = reads.length;
+      for (let i = 0; i < 12; i++) {
+        event(i);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      // The first event may restart the read once; the read it started is left to finish.
+      reads[started]!.resolve();
+      await settle();
+      expect(client.getQueryData(keys.proof('w1', 'c1'))).toBe('proving');
+      expect(refreshed).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('reads a held query again after a reconnect while its read is under way', async () => {
+    const reads: ((value: string) => void)[] = [];
+    const observer = new QueryObserver(client, {
+      queryKey: keys.proof('w1', 'c1'),
+      queryFn: () => new Promise<string>((resolve) => reads.push(resolve)),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      sockets[0]!.onopen!({});
+      await settle();
+      sockets[0]!.event(ev('card.updated', 'c1', 41));
+      await vi.advanceTimersByTimeAsync(100);
+      // A later event holds the read that the refresh started.
+      sockets[0]!.event(ev('card.updated', 'c1', 42));
+      await vi.advanceTimersByTimeAsync(100);
+      const held = reads.length;
+      sockets[0]!.onclose!({});
+      await vi.advanceTimersByTimeAsync(500);
+      expect(sockets).toHaveLength(2);
+      sockets[1]!.onopen!({});
+      await settle();
+      expect(reads.length).toBe(held);
+      // The held read, started before the reconnect, settles.
+      reads[held - 1]!('before reconnect');
+      await settle();
+      // The reconnect's whole-workspace refresh still reads it again.
+      expect(reads.length).toBe(held + 1);
+      reads[held]!('after reconnect');
+      await settle();
+      expect(client.getQueryData(keys.proof('w1', 'c1'))).toBe('after reconnect');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('does not hold a later unrelated fetch after a refresh-started read settled', async () => {
+    const reads: ((value: string) => void)[] = [];
+    const observer = new QueryObserver(client, {
+      queryKey: keys.proof('w1', 'c1'),
+      queryFn: () => new Promise<string>((resolve) => reads.push(resolve)),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      reads[0]!('first');
+      await settle();
+      sockets[0]!.onopen!({});
+      await settle();
+      // A refresh starts a read, which settles with no later event.
+      void client.invalidateQueries({ queryKey: keys.proof('w1', 'c1') });
+      await settle();
+      sockets[0]!.event(ev('card.updated', 'c1', 41));
+      await vi.advanceTimersByTimeAsync(100);
+      reads.at(-1)!('refreshed');
+      await settle();
+      const settled = reads.length;
+      // An unrelated fetch starts later, and one event arrives while it is under way.
+      void client.invalidateQueries({ queryKey: keys.proof('w1', 'c1') });
+      await settle();
+      expect(reads.length).toBe(settled + 1);
+      sockets[0]!.event(ev('card.updated', 'c1', 42));
+      await vi.advanceTimersByTimeAsync(100);
+      // That fetch was not started by a refresh, so the event restarts it once.
+      expect(reads.length).toBe(settled + 2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('reconnect replaces a pending library snapshot and late responses cannot overwrite it', async () => {
     const snapshots = [deferred<string[]>(), deferred<string[]>(), deferred<string[]>()];
     let requests = 0;
@@ -827,10 +964,13 @@ describe('useRealtimeSync', () => {
       await vi.advanceTimersByTimeAsync(500);
       sockets[1]!.onopen!({});
       await settle();
+      // The read that the first open started is left to finish, and read again after.
+      expect(requests).toBe(2);
+      snapshots[1]!.resolve(['stale first-open snapshot']);
+      await settle();
       expect(requests).toBe(3);
       snapshots[2]!.resolve(['authoritative library after reconnect']);
       await settle();
-      snapshots[1]!.resolve(['stale first-open snapshot']);
       snapshots[0]!.resolve(['stale initial snapshot']);
       await settle();
       expect(client.getQueryData(keys.skills('w1'))).toEqual([
