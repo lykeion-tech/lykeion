@@ -46,14 +46,13 @@ async function deleteProof() {
   let failure = '';
   try {
     await api('DELETE', `/api/cards/${proof.id}`, undefined, undefined, { workspace: home });
+    // Nothing of it is left to read again.
+    for (const queryKey of [keys.proof(home, proof.id), ['ws', home, 'card', proof.id]])
+      client.removeQueries({ queryKey });
     await Promise.all(
-      [
-        keys.proofs(home),
-        keys.proof(home, proof.id),
-        keys.card(home, proof.id),
-        keys.decisionsAll(home),
-        keys.decisionCount(home),
-      ].map((queryKey) => client.invalidateQueries({ queryKey })),
+      [keys.proofs(home), keys.decisionsAll(home), keys.decisionCount(home)].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
+      ),
     );
   } catch (e) {
     failure = (e as Error).message;
@@ -138,8 +137,8 @@ async function deleteProof() {
       <div class="directory-delete-dialog">
         <h2>Delete {{ deleting.title }}?</h2>
         <p>
-          Any work on this proof stops, and its statement, steps, files and activity are deleted.
-          Files already added to a study are kept. This cannot be undone.
+          Any work on this proof stops, and its statement, steps, files, runs and messages are
+          deleted. Files already added to a study are kept. This cannot be undone.
         </p>
         <p v-if="deleteError" class="inline-error" role="alert">{{ deleteError }}</p>
         <footer>

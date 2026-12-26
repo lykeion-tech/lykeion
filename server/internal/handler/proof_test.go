@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -788,5 +789,55 @@ func TestAProofRoutesToolsWithoutJev(t *testing.T) {
 	route(claims[0].Token)
 	if n := len(asked()); n != before {
 		t.Fatalf("a proof asked Jev %d questions", n-before)
+	}
+}
+
+// What the dashboard says before a proof is deleted: its runs and messages go,
+// and a study keeps the files that were added to it, even the same bytes.
+func TestADeletedProofLeavesAStudysFiles(t *testing.T) {
+	s := newServer(t)
+	s.H.Shipped = pack.Shipped()
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab")
+	data := []byte("theorem x : True := trivial\n")
+	code, v, e := s.newProof(t, a, w.ID, map[string]any{"asked": "x", "asked_in": "words", "attachment_ids": []string{s.uploadData(t, a, w.ID, "p.lean", data)}})
+	if code != 201 {
+		t.Fatalf("%d %s", code, e)
+	}
+	study, file := s.idleCard(t, a, w.ID, "A study"), s.uploadData(t, a, w.ID, "p.lean", data)
+	if code := s.call(t, "POST", "/api/cards/"+study.ID+"/attachments", a, w.ID, map[string]any{"attachment_ids": []string{file}}, nil); code != 200 {
+		t.Fatalf("attach: %d", code)
+	}
+	path := "/api/cards/" + v.ID.String()
+	if code := s.call(t, "POST", path+"/comments", a, w.ID, map[string]string{"body": "Try induction."}, nil); code != 201 {
+		t.Fatalf("comment: %d", code)
+	}
+	left := func(table string) int {
+		return s.count(t, `SELECT count(*) FROM `+table+` WHERE card_id = $1`, v.ID)
+	}
+	tables := []string{"proof", "agent_run", "comment", "attachment"}
+	for _, table := range tables {
+		if left(table) == 0 {
+			t.Fatalf("no %s to delete", table)
+		}
+	}
+	if code := s.call(t, "DELETE", path, a, w.ID, nil, nil); code != 204 {
+		t.Fatalf("delete: %d", code)
+	}
+	for _, table := range tables {
+		if n := left(table); n != 0 {
+			t.Errorf("%d %s left", n, table)
+		}
+	}
+	req, _ := http.NewRequest("GET", s.URL+"/api/cards/"+study.ID+"/attachments/"+file, nil)
+	req.Header.Set("Authorization", "Bearer "+a)
+	req.Header.Set("X-Workspace-ID", w.ID)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if got, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != 200 || string(got) != string(data) {
+		t.Fatalf("the study's file: %d %q %v", resp.StatusCode, got, err)
 	}
 }

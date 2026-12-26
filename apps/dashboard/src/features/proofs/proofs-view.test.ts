@@ -173,17 +173,23 @@ describe('the proof list', () => {
     expect(links.map((n) => n.props.href)).toEqual(['/proofs/p1', '/proofs/p2']);
   });
 
-  it('deletes a proof only once confirmed, and keeps the question open when that fails', async () => {
+  it.each([
+    ['the lab’s list', {}, '/api/proofs'],
+    ['a project’s list', { projectId: 'r' }, '/api/proofs?research_id=r'],
+  ])('deletes a proof from %s only once confirmed', async (_, props, list) => {
     let rows = [row(), row({ id: 'p2', title: 'Another theorem' })];
     let refuse = true;
     const deleted: string[] = [];
-    const t = await mount(async (path, init) => {
-      if (init?.method !== 'DELETE') return Response.json(rows);
+    const respond = async (path: string, init?: RequestInit) => {
+      if (init?.method !== 'DELETE') return Response.json(path === list ? rows : []);
       deleted.push(path);
       if (refuse) return Response.json({ error: 'database unavailable' }, { status: 503 });
       rows = rows.slice(1);
       return new Response(null, { status: 204 });
-    });
+    };
+    const t = await mount(respond, ProofsView, props);
+    const ofIt = [keys.proof('w', 'p1'), keys.runs('w', 'p1'), keys.comments('w', 'p1')];
+    for (const key of [...ofIt, keys.runs('w', 'p2')]) t.client.setQueryData(key, []);
     await vi.waitFor(() => expect(t.text()).toContain('Infinitely many primes'));
     const press = (n?: { props: Record<string, unknown> }) => (n!.props.onClick as () => void)();
     press(all(t.root).find((n) => n.props['aria-label'] === 'Delete proof Infinitely many primes'));
@@ -200,6 +206,8 @@ describe('the proof list', () => {
     await vi.waitFor(() => expect(t.text()).not.toContain('Infinitely many primes'));
     expect(deleted).toEqual(['/api/cards/p1', '/api/cards/p1']);
     expect(t.text()).toContain('Another theorem');
+    for (const key of ofIt) expect(t.client.getQueryState(key)).toBeUndefined();
+    expect(t.client.getQueryState(keys.runs('w', 'p2'))).toBeDefined();
   });
 
   it('says one sentence in an empty lab and opens New proof', async () => {
