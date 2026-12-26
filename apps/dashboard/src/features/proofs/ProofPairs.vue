@@ -31,7 +31,7 @@ const vScrolls = {
       </header>
       <div v-for="(row, i) in group.rows" :key="i" class="pair" :class="{ context: row.context }">
         <div class="pair-words">
-          <p v-if="row.words" :class="{ 'pair-missing': row.context }">{{ row.words }}</p>
+          <p v-if="row.words">{{ row.words }}</p>
           <p v-else-if="!row.context" class="pair-missing">No explanation yet</p>
           <span v-if="row.note" class="chip" :class="tones[row.note]">{{ row.note }}</span>
         </div>

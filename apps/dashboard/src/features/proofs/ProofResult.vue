@@ -5,7 +5,7 @@ import { useMe } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import type { AgentRun, ProofDetail } from '../../api/types';
 import UseInStudy from './UseInStudy.vue';
-import { approver, leanName, mathlibName, proofStatusLabel, settled } from './proof-status';
+import { proofStatusLabel, settled } from './proof-status';
 
 const props = defineProps<{ proof: ProofDetail; runs?: AgentRun[] }>();
 const me = useMe();
@@ -79,7 +79,7 @@ async function download(file: 'lean.zip' | 'summary.md') {
         <button type="button" class="button" :disabled="busy" @click="download('summary.md')">
           Download summary
         </button>
-        <button v-if="checked" type="button" class="button" @click="choosing = true">
+        <button v-if="checked" type="button" class="button primary" @click="choosing = true">
           Use in a study
         </button>
       </div>
@@ -101,14 +101,7 @@ async function download(file: 'lean.zip' | 'summary.md') {
         }
       "
     />
-    <ul v-if="checked">
-      <li>Rechecked from scratch in a clean environment</li>
-      <li>Same statement and definitions {{ approver(proof, viewer) }} approved</li>
-      <li>Nothing in the final proof is left unfinished</li>
-      <li>Uses only Lean’s standard axioms</li>
-      <li>{{ leanName(proof.lean_version) }}, {{ mathlibName(proof) }}</li>
-    </ul>
-    <figure v-else-if="lastWords">
+    <figure v-if="lastWords">
       <figcaption>An agent wrote this. Lean didn’t check it.</figcaption>
       <blockquote>{{ lastWords }}</blockquote>
     </figure>
@@ -132,11 +125,6 @@ h2 {
 }
 h2.proved {
   color: var(--stage-validation-dot);
-}
-ul {
-  margin: 0;
-  padding-left: 18px;
-  list-style: disc;
 }
 .result-files {
   display: flex;

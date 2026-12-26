@@ -117,8 +117,6 @@ test('a question becomes an approved statement, then a proof that anyone can dow
   await expect(status(page, 'Proved')).toBeVisible({ timeout: 90_000 });
   const result = page.getByRole('region', { name: 'Result' });
   await expect(result).toContainText('Lean checked a proof of the approved statement.');
-  await expect(result).toContainText('Same statement and definitions you approved');
-  await expect(result).toContainText('Lean 4.37.1, Mathlib 4.37.1');
   await expect(pair(page, 'What Mathlib calls a prime')).toContainText('Checked by Lean');
   await expect(page.getByRole('list', { name: 'Stages' })).toContainText('Proof, 2 of 2 steps');
 

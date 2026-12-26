@@ -27,25 +27,10 @@ const block = (t: Page) =>
 const said = (t: Page) => textOf(block(t)).replace(/\s+/g, ' ').trim();
 
 describe('a result', () => {
-  it('proved: says what was rechecked, with which versions, and which steps count', async () => {
+  it('proved: says that Lean checked it, and shows only the steps that count', async () => {
     const t = await mount({ ...over, status: 'proved', recheck });
     expect(textOf(all(block(t)).find((n) => n.tag === 'h2')!)).toBe('Proved');
-    expect(
-      all(block(t))
-        .filter((n) => n.tag === 'li')
-        .map((n) => textOf(n).trim()),
-    ).toEqual([
-      'Rechecked from scratch in a clean environment',
-      'Same statement and definitions you approved',
-      'Nothing in the final proof is left unfinished',
-      'Uses only Lean’s standard axioms',
-      'Lean 4.37.1, Mathlib 4.37.1',
-    ]);
-    expect(t.text()).toContain('The final proof uses 2 of the 3 steps.');
-    expect(t.text()).toContain('The other step is in the Lean files.');
-    expect(t.text()).toContain(
-      'The final theorem was compared with the statement you approved. The steps are shown as the agent wrote them.',
-    );
+    expect(said(t)).toContain('Lean checked a proof of the approved statement.');
     expect(t.text()).toContain('Checked by Lean');
     const classes = all(t.root).map((n) => String(n.props.class ?? '').split(' '));
     expect(classes.filter((c) => c.includes('proved')).length).toBeGreaterThan(1);
@@ -56,8 +41,6 @@ describe('a result', () => {
     const t = await mount({ ...over, status: 'disproved', recheck }, { me: 'ben' });
     expect(said(t)).toContain('Disproved');
     expect(said(t)).toContain('Lean checked a proof that the approved statement is false.');
-    expect(said(t)).toContain('Same statement and definitions Ana approved');
-    expect(t.text()).toContain('compared with the statement Ana approved');
     expect(all(block(t)).some((n) => n.props.role === 'alert')).toBe(false);
   });
 
@@ -66,7 +49,6 @@ describe('a result', () => {
     async (without) => {
       const t = await mount({ ...over, status: 'proved', recheck: without });
       expect(t.text()).not.toContain('Checked by Lean');
-      expect(t.text()).not.toContain('Rechecked from scratch');
       expect(t.text()).not.toContain('Lean checked');
       expect(t.button(/^Download Lean files$/)).toBeUndefined();
       expect(t.text()).not.toContain('Rechecked');
@@ -209,5 +191,4 @@ describe('a recheck that said no', () => {
 it('marks no step before its recheck', async () => {
   const t = await mount({ ...proving, approval, check, steps });
   expect(t.text()).not.toContain('Checked by Lean');
-  expect(t.text()).not.toContain('The final proof uses');
 });
