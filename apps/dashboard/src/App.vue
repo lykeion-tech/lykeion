@@ -218,6 +218,14 @@ const userName = computed(() => me.data.value?.name || me.data.value?.email || '
 const heading = computed(() =>
   current.value === 'teams' ? 'Teams' : (route.meta.title ?? 'Studies'),
 );
+// The guide a sidebar page's header links to.
+const headerDoc = computed(() => {
+  if (current.value === 'proofs') return { slug: 'proofs', topic: 'Proofs' };
+  if (current.value === 'decisions') return { slug: 'decisions', topic: 'Decisions' };
+  if (['studies', 'my-studies'].includes(current.value ?? '') && !cardId.value)
+    return { slug: 'scientific-stages', topic: 'scientific stages' };
+  return null;
+});
 const shownCard = computed(() => cards.data.value?.find((c) => c.id === cardId.value));
 // Arriving at a study's report opens Aristotle once, with the report as its
 // context; closing it holds until the next arrival. Leaving the report
@@ -1194,14 +1202,14 @@ onUnmounted(() => {
           'machine-detail-shell-heading': current === 'machines' && route.params.machineId,
         }"
       >
-        <div v-if="(['studies', 'my-studies'].includes(current ?? '') && !cardId) || current === 'decisions'" class="study-heading">
+        <div v-if="headerDoc" class="study-heading">
           <h1>{{ heading }}</h1>
           <a
             class="header-doc-link"
-            :href="current === 'decisions' ? 'https://app.lykeion.tech/docs/decisions/' : 'https://app.lykeion.tech/docs/scientific-stages/'"
+            :href="`https://app.lykeion.tech/docs/${headerDoc.slug}/`"
             target="_blank"
             rel="noopener noreferrer"
-          >{{ current === 'decisions' ? 'Learn about Decisions ↗' : 'Learn about scientific stages ↗' }}</a>
+          >Learn about {{ headerDoc.topic }} ↗</a>
         </div>
         <h1 v-else>{{ heading }}</h1>
         <span id="page-header-count" class="page-header-count" />
@@ -1526,6 +1534,13 @@ onUnmounted(() => {
   color: var(--primary-text);
   font-size: 13px;
   line-height: 1.3;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .page-header .study-heading {
+    flex-direction: column;
+    gap: 0;
+  }
 }
 .page-header-count {
   margin-left: 8px;
@@ -1698,7 +1713,7 @@ onUnmounted(() => {
 .application.sidebar-hidden
   :is(
     .main-pane > .page-header,
-    .study-heading,
+    .study-heading:not(.page-header *),
     .project-heading,
     .aristotle-header,
     .coresearch-list-header,

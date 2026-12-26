@@ -11,7 +11,26 @@ import ProofsView from './ProofsView.vue';
 import ProofPage from './ProofPage.vue';
 import { leanName, mathlibName, proofStatusLabel, proofTone } from './proof-status';
 
+// This tree has no page header for the list's button to move to.
+vi.mock('vue', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue')>();
+  return {
+    ...actual,
+    Teleport: {
+      setup(_: unknown, { slots }: { slots: { default?: () => unknown } }) {
+        return () => actual.h('div', slots.default?.() as never);
+      },
+    },
+  };
+});
 vi.mock('./NewProof.vue', () => ({ default: { render: () => h('new-proof') } }));
+vi.mock('../../ui/Modal.vue', () => ({
+  default: {
+    setup(_: unknown, { slots }: { slots: { default?: () => unknown } }) {
+      return () => h('section', { role: 'dialog' }, slots.default?.() as never);
+    },
+  },
+}));
 
 const row = (extra: Partial<ProofRow> = {}): ProofRow => ({
   id: 'p1',
@@ -88,7 +107,7 @@ afterEach(() => {
 });
 
 async function mount(
-  respond: (path: string) => Promise<Response>,
+  respond: (path: string, init?: RequestInit) => Promise<Response>,
   component: Component = ProofsView,
   props = {},
 ) {
@@ -147,11 +166,40 @@ describe('the proof list', () => {
       .map((n) => textOf(n).trim());
     expect(cells[1]).toBe('Needs your approval');
     expect(cells[2]).toBe('Proof Team');
-    expect(cells[3]).toContain('Update Lykeion on this machine');
-    expect(cells[4]).toBe('Waiting');
-    expect(cells[5]).toBe('Unassigned');
+    expect(cells[4]).toContain('Update Lykeion on this machine');
+    expect(cells[5]).toBe('Waiting');
+    expect(cells[6]).toBe('Unassigned');
     const links = all(t.root).filter((n) => n.tag === 'a');
     expect(links.map((n) => n.props.href)).toEqual(['/proofs/p1', '/proofs/p2']);
+  });
+
+  it('deletes a proof only once confirmed, and keeps the question open when that fails', async () => {
+    let rows = [row(), row({ id: 'p2', title: 'Another theorem' })];
+    let refuse = true;
+    const deleted: string[] = [];
+    const t = await mount(async (path, init) => {
+      if (init?.method !== 'DELETE') return Response.json(rows);
+      deleted.push(path);
+      if (refuse) return Response.json({ error: 'database unavailable' }, { status: 503 });
+      rows = rows.slice(1);
+      return new Response(null, { status: 204 });
+    });
+    await vi.waitFor(() => expect(t.text()).toContain('Infinitely many primes'));
+    const press = (n?: { props: Record<string, unknown> }) => (n!.props.onClick as () => void)();
+    press(all(t.root).find((n) => n.props['aria-label'] === 'Delete proof Infinitely many primes'));
+    await nextTick();
+    expect(t.text()).toContain('Delete Infinitely many primes?');
+    expect(deleted).toEqual([]);
+
+    press(t.button(/^Delete proof$/));
+    await vi.waitFor(() => expect(t.text()).toContain('database unavailable'));
+    expect(t.text()).toContain('Delete Infinitely many primes?');
+
+    refuse = false;
+    press(t.button(/^Delete proof$/));
+    await vi.waitFor(() => expect(t.text()).not.toContain('Infinitely many primes'));
+    expect(deleted).toEqual(['/api/cards/p1', '/api/cards/p1']);
+    expect(t.text()).toContain('Another theorem');
   });
 
   it('says one sentence in an empty lab and opens New proof', async () => {

@@ -375,7 +375,7 @@ async function save() {
               <button
                 v-if="canDelete"
                 type="button"
-                class="icon-button project-delete"
+                class="icon-button directory-delete"
                 :aria-label="`Delete project ${r.name}`"
                 title="Delete project"
                 @click="requestDelete(r)"
@@ -399,12 +399,12 @@ async function save() {
     <p v-if="id ? detail.isPending.value : list.isPending.value" role="status">Loading Projects…</p>
     <Modal
       v-if="deleting"
-      class="project-delete-modal"
+      class="directory-delete-modal"
       :title="`Delete ${deleting.name}?`"
       :before-close="() => !deleteBusy"
       @close="deleting = null"
     >
-      <div class="project-delete-dialog">
+      <div class="directory-delete-dialog">
         <h2>Delete {{ deleting.name }}?</h2>
         <p>
           Studies in this project will be kept and removed from the project. This cannot be undone.
@@ -950,37 +950,6 @@ async function save() {
 .projects-table td:last-child {
   text-align: right;
 }
-.project-actions .project-delete {
-  width: 28px;
-  height: 28px;
-  color: var(--muted);
-}
-.project-delete-modal {
-  width: 420px;
-}
-.project-delete-dialog {
-  padding: 24px;
-}
-.project-delete-dialog h2 {
-  margin-bottom: 12px;
-  font-size: 16px;
-}
-.project-delete-dialog p {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.project-delete-dialog footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 20px;
-}
-.project-delete-dialog .danger {
-  color: var(--danger-text);
-  background: var(--danger-bg);
-}
-
 .projects-table th {
   height: 32px;
   padding-top: 0;
