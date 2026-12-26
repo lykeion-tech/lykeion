@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, watch, type Ref } from 'vue';
-import type { QueryClient, QueryKey } from '@tanstack/vue-query';
+import type { Query, QueryClient, QueryKey } from '@tanstack/vue-query';
 import { verifying } from './auth-loss';
 import { api } from './client';
 import { keys } from './keys';
@@ -269,18 +269,52 @@ export function useRealtimeSync(
   let shown = '';
   const pending = new Map<string, QueryKey>();
 
+  // A fetch that a refresh started. Cancelling or restarting it on every later
+  // event, when events come faster than the read returns, means no read ever
+  // finishes: a first load stays on its loading state, and a loaded query keeps
+  // its old data while whoever awaits its refresh is answered with that data.
+  const restarted = new WeakSet<Query>();
+  // Queries whose read is under way and must be read once more after it.
+  const again = new WeakSet<Query>();
+
+  function readAgainAfter(query: Query, current: () => boolean) {
+    if (again.has(query)) return;
+    again.add(query);
+    void Promise.resolve(query.promise)
+      .catch(() => undefined)
+      .then(() => {
+        again.delete(query);
+        restarted.delete(query);
+        if (current()) void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+      });
+  }
+
   async function refresh(list: QueryKey[], current: () => boolean) {
     // Invalidating a first load reuses its pending request. Cancel it first,
     // even when its transport ignores abort, so a late snapshot cannot win.
     // A loaded query is left alone: invalidating it restarts its request,
     // and whoever awaits that request then waits for the restarted one.
-    await Promise.all(
-      list.map((queryKey) =>
-        client.cancelQueries({ queryKey, predicate: (query) => query.state.data === undefined }),
-      ),
-    );
+    // A read that an earlier refresh started is not cancelled or restarted
+    // again: it finishes, and the query is read once more after it.
+    const held = new Set<Query>();
+    const cancel: Query[] = [];
+    for (const queryKey of list)
+      for (const query of client.getQueryCache().findAll({ queryKey })) {
+        if (query.state.fetchStatus !== 'fetching') continue;
+        if (restarted.has(query)) {
+          held.add(query);
+          readAgainAfter(query, current);
+          continue;
+        }
+        if (query.state.data === undefined) cancel.push(query);
+        restarted.add(query);
+      }
+    await Promise.all(cancel.map((query) => query.cancel()));
     if (!current()) return;
-    for (const queryKey of list) void client.invalidateQueries({ queryKey });
+    for (const queryKey of list)
+      void client.invalidateQueries(
+        held.size ? { queryKey, predicate: (query) => !held.has(query) } : { queryKey },
+      );
   }
 
   function schedule(list: QueryKey[], current: () => boolean) {

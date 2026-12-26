@@ -811,6 +811,79 @@ describe('useRealtimeSync', () => {
     });
   });
 
+  it('lets a first load finish while events keep coming, then reads it again', async () => {
+    const reads: ((value: string) => void)[] = [];
+    const observer = new QueryObserver(client, {
+      queryKey: keys.proof('w1', 'c1'),
+      queryFn: () => new Promise<string>((resolve) => reads.push(resolve)),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const event = (i: number) => sockets[0]!.event(ev('card.updated', 'c1', 41 + i));
+    try {
+      sockets[0]!.onopen!({});
+      await settle();
+      // The socket opening cancelled the first read and started another.
+      event(0);
+      await vi.advanceTimersByTimeAsync(100);
+      const started = reads.length;
+      // Events keep coming, faster than a read returns.
+      for (let i = 1; i < 12; i++) {
+        event(i);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      reads[started - 1]!('loaded');
+      await settle();
+      expect(client.getQueryData(keys.proof('w1', 'c1'))).toBe('loaded');
+      // Once it has data, it is read once more for the events meanwhile.
+      for (let i = 12; i < 14; i++) {
+        event(i);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(reads.length).toBeGreaterThan(started);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('lets a loaded query take its new data while events keep coming', async () => {
+    const reads: { value: string; resolve: () => void }[] = [];
+    let answer = 'approval';
+    const observer = new QueryObserver(client, {
+      queryKey: keys.proof('w1', 'c1'),
+      queryFn: () => {
+        const value = answer;
+        return new Promise<string>((resolve) =>
+          reads.push({ value, resolve: () => resolve(value) }),
+        );
+      },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const event = (i: number) => sockets[0]!.event(ev('card.updated', 'c1', 41 + i));
+    try {
+      reads[0]!.resolve();
+      await settle();
+      answer = 'proving';
+      // The answer to a Decision reads the proof again.
+      let refreshed = false;
+      void client.invalidateQueries({ queryKey: keys.proof('w1', 'c1') }).then(() => {
+        refreshed = true;
+      });
+      await settle();
+      const started = reads.length;
+      for (let i = 0; i < 12; i++) {
+        event(i);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      // The first event may restart the read once; the read it started is left to finish.
+      reads[started]!.resolve();
+      await settle();
+      expect(client.getQueryData(keys.proof('w1', 'c1'))).toBe('proving');
+      expect(refreshed).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('reconnect replaces a pending library snapshot and late responses cannot overwrite it', async () => {
     const snapshots = [deferred<string[]>(), deferred<string[]>(), deferred<string[]>()];
     let requests = 0;
@@ -827,10 +900,13 @@ describe('useRealtimeSync', () => {
       await vi.advanceTimersByTimeAsync(500);
       sockets[1]!.onopen!({});
       await settle();
+      // The read that the first open started is left to finish, and read again after.
+      expect(requests).toBe(2);
+      snapshots[1]!.resolve(['stale first-open snapshot']);
+      await settle();
       expect(requests).toBe(3);
       snapshots[2]!.resolve(['authoritative library after reconnect']);
       await settle();
-      snapshots[1]!.resolve(['stale first-open snapshot']);
       snapshots[0]!.resolve(['stale initial snapshot']);
       await settle();
       expect(client.getQueryData(keys.skills('w1'))).toEqual([
