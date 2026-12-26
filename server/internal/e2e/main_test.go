@@ -3,14 +3,23 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
 func TestMain(m *testing.M) {
 	if os.Getenv("LYK_UI_CONNECTOR_STDIO") == "1" {
 		uiConnectorStdio()
+		os.Exit(0)
+	}
+	if program := uiProofPrograms[filepath.Base(os.Args[0])]; program != nil {
+		if err := program(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())

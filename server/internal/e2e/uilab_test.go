@@ -577,6 +577,8 @@ func TestUILab(t *testing.T) {
 			Poll: 200 * time.Millisecond, Heartbeat: time.Second, Flush: 200 * time.Millisecond})
 	}()
 
+	uiProofDaemon(ctx, t, st, iss, base)
+
 	t.Logf("lab serving on %s", base)
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
