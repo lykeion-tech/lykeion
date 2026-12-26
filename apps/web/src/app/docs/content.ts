@@ -541,7 +541,7 @@ A \`.lean\` file from a study can start a proof too. Open it in the study's File
 - **Proof:** agents work on the proof in steps. A finished step reads **Builds in Lean**. That comes from a quick check and is not the final word.
 - **Recheck:** no agent takes part. The machine starts again from the statement you approved and has Lean compare the finished proof with it.
 
-Agents get three rounds in the Proof stage. If the proof still isn't finished, you choose in [Decisions](/docs/decisions/): keep trying, change the statement, or end the proof as not settled. If a recheck rejects the proof, the reason goes back to the agents and that uses a round. A check that runs out of time says nothing against the proof.
+Agents get three rounds in the Proof stage. If the proof still isn't finished, you choose in [Decisions](/docs/decisions/): keep trying, change the statement, or end the proof as not settled. A workspace owner or admin can also answer this, but only you can change the statement. If a recheck rejects the proof, the reason goes back to the agents and that uses a round. A check that runs out of time says nothing against the proof.
 
 ## Read the statement before you approve it
 
@@ -559,14 +559,14 @@ Choose **Approve statement** if it says what you meant. That exact text becomes 
 
 **Only the proof's owner can approve or change the statement.** Colleagues can read it, and so can workspace owners and admins, but they can't approve it for you. The one exception is an owner who has left the workspace: a workspace owner or admin can then decide, and becomes the proof's owner. If nobody answers for 7 days, the proof is parked. It is never approved by itself.
 
-You can choose **Change the statement** later, until the proof has a result. Work on the current statement stops, and you approve the new one before proof work starts again.
+You can choose **Change the statement** later, until the proof has ended. Work on the current statement stops, and you approve the new one before proof work starts again.
 
 ## What each result means
 
 - **Proved:** Lean accepted a proof of exactly the statement you approved, with nothing left unfinished and only Lean's three standard axioms. It doesn't say that the statement is what you meant, or that the result is new.
 - **Disproved:** Lean accepted a proof that the approved statement, as written, is false. Often an assumption is missing. Read the statement again before you give up the idea behind it.
-- **Not settled:** the owner ended the work without a result. It doesn't say that the statement is false, or that it can't be proved.
-- **Stopped:** the proof was stopped before it had a result. It says nothing about the statement.
+- **Not settled:** the work was ended without a result. It doesn't say that the statement is false, or that it can't be proved.
+- **Stopped:** someone in the workspace stopped the proof before it had a result. It can't be started again. It says nothing about the statement.
 
 With **Proved** and **Disproved**, the steps that the final proof uses read **Checked by Lean**. The steps and their explanations are shown as an agent wrote them. The final theorem is the part that was compared with your statement.
 
@@ -586,7 +586,7 @@ New proofs use Lean 4.37.1 with the matching Mathlib. The version menu also offe
 
 When a proof is proved or disproved, choose **Download Lean files**. The download holds the approved statement, the solution, the settings of the comparison and a README with the commands to repeat the check without Lykeion.
 
-Follow that README on Linux, where the check runs the solution in a sandbox. On Windows use WSL 2, and on a Mac a Linux virtual machine. An agent wrote the solution, and Lean runs code from the files it builds or opens. Until you have read them, open the files in a plain text viewer, not in an editor with Lean.
+Follow that README on Linux, where the check runs the solution in a sandbox. On Windows use WSL 2, and on a Mac a Linux virtual machine. An agent wrote the solution, and Lean runs code from the files it builds or opens. Until you have read them, open the files in a plain text viewer, not in an editor with Lean. After the check, delete the folder, as the README explains.
 
 **Download summary** gives one page with the result, the statement and the versions.
 

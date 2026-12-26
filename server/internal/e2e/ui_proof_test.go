@@ -65,15 +65,17 @@ func uiProofDaemon(ctx context.Context, t *testing.T, st *store.Store, iss auth.
 		Harnesses: map[string]string{"claude": agent}, Slots: 2, EnvDir: envDir,
 		Poll: 200 * time.Millisecond, Heartbeat: time.Second, Flush: 200 * time.Millisecond}
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan error, 1)
-	go func() { done <- daemon.Run(ctx, cfg) }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := daemon.Run(ctx, cfg); err != nil || ctx.Err() == nil {
+			t.Errorf("lab proof daemon ended: %v", err)
+		}
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
+		case <-done:
 		case <-time.After(15 * time.Second):
 			t.Error("lab proof daemon shutdown did not join")
 		}
