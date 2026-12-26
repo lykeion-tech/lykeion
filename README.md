@@ -73,7 +73,7 @@ _Give every stage the right researchers, and every researcher the right tools._
 <table>
   <tr>
     <td width="50%"><img src="apps/web/public/demo-use-cases/03-agents.webp" alt="Agents available in the demo workspace"></td>
-    <td width="50%"><img src="apps/web/public/demo-use-cases/04-teams.webp" alt="Research Teams for the four study stages"></td>
+    <td width="50%"><img src="apps/web/public/demo-use-cases/04-teams.webp" alt="Research Teams for the four study stages and for proofs"></td>
   </tr>
   <tr>
     <td align="center">Agents</td>
