@@ -67,3 +67,40 @@ describe('stopping a proof', () => {
     expect(t.text()).not.toContain('This proof was stopped before it had a result.');
   });
 });
+
+describe('a stop that fails after another proof is opened', () => {
+  it("leaves the newly opened proof's error untouched", async () => {
+    let reject!: () => void;
+    const t = await mount(proving, {
+      replies: {
+        'POST /api/cards/p1/stop': () =>
+          new Promise<Response>((resolve) => {
+            reject = () => resolve(Response.json({ error: 'stop failed' }, { status: 503 }));
+          }),
+        'GET /api/proofs/p2': () =>
+          Response.json({
+            ...proving,
+            id: 'p2',
+            number: 5,
+            title: 'Every prime above 2 is odd',
+            owner_id: 'ana',
+            owner_name: 'Ana',
+            may_approve: true,
+            steps: [],
+            waiting: '',
+          }),
+      },
+    });
+    vi.stubGlobal('confirm', () => true);
+    // The click is not awaited: the stop stays in flight until it is answered.
+    void (t.button(/^Stop$/)!.props.onClick as () => unknown)();
+    await vi.waitFor(() => expect(reject).toBeTypeOf('function'));
+    // Another proof is opened while the stop is still on its way.
+    t.id.value = 'p2';
+    await vi.waitFor(() => expect(t.text()).toContain('Every prime above 2 is odd'));
+    reject();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(t.text()).not.toContain('stop failed');
+    expect(t.button(/^Stop$/)).toBeDefined();
+  });
+});

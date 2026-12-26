@@ -257,6 +257,7 @@ async function stop() {
   busy.value = true;
   error.value = '';
   let stopped = false;
+  let failure = '';
   try {
     const card = await api<{ state?: string }>(
       'POST',
@@ -267,7 +268,7 @@ async function stop() {
     );
     stopped = card?.state === 'stopped';
   } catch (e) {
-    error.value = (e as Error).message;
+    failure = (e as Error).message;
   }
   // The runs say whether the last run was cancelled, which decides the page's
   // words, so they are read again with the proof.
@@ -288,6 +289,7 @@ async function stop() {
       p && p.status !== 'stopped' ? { ...p, status: 'stopped', stage: 'done' } : p,
     );
   if (own !== visit) return;
+  if (failure) error.value = failure;
   busy.value = false;
 }
 
