@@ -16,7 +16,6 @@ import (
 )
 
 var leanToolchainPattern = regexp.MustCompile(`^leanprover/lean4:v[0-9A-Za-z.\-]+$`)
-var mathlibRevisionPattern = regexp.MustCompile(`^([0-9a-f]{7,40}|v[0-9A-Za-z.\-]+)$`)
 
 // leanReleased starts the folder name of a pair whose Mathlib commit was
 // checked before any of its code ran. Earlier versions installed pairs without
@@ -30,7 +29,7 @@ func leanPair(toolchain, mathlib string) (string, error) {
 	if mathlib == "" {
 		_, mathlib, _ = strings.Cut(toolchain, ":")
 	}
-	if !mathlibRevisionPattern.MatchString(mathlib) {
+	if !records.MathlibRevision.MatchString(mathlib) {
 		return "", errors.New("mathlib must be a version tag or a 7 to 40 character hexadecimal revision")
 	}
 	return strings.NewReplacer("/", "-", ":", "-").Replace(toolchain) + "@" + mathlib, nil
@@ -118,7 +117,8 @@ func (b *Bases) EnsureLean(ctx context.Context, toolchain, mathlib string) (stri
 		return nil
 	})
 	if err != nil {
-		return "", err
+		// A command stopped at the limit says only that it was killed.
+		return "", errors.Join(err, ctx.Err())
 	}
 	return dir, nil
 }

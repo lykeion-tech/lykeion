@@ -72,6 +72,27 @@ afterEach(() => {
   finishAuthenticationRecovery();
 });
 
+it('goes back from an autoresearch to the list in Settings', async () => {
+  fixture.detail = { id: 'a1', title: 'Weekly watch', status: 'active', triggers: [] };
+  const { default: View } = await import('./AutoresearchView.vue');
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: View }],
+  });
+  const root = node('root');
+  const app = createTreeApp({ render: () => h(View, { id: 'a1' }) });
+  app.use(router);
+  app.use(VueQueryPlugin, { queryClient: new QueryClient() });
+  app.mount(root);
+  await nextTick();
+  const back = all(root).find((n) => n.tag === 'a' && textOf(n) === 'Back to Autoresearch');
+  expect(back?.props.href).toBe('/settings/autoresearch');
+  const actions = all(root).filter((n) => n.tag === 'button').map((n) => textOf(n).trim());
+  expect(actions).toEqual(expect.arrayContaining(['Pause', 'Run now', 'Delete']));
+  app.unmount();
+  fixture.detail = null;
+});
+
 it('does not navigate or show an old trigger error after the account changes', async () => {
   vi.stubGlobal('document', {
     addEventListener() {},
@@ -97,7 +118,7 @@ it('does not navigate or show an old trigger error after the account changes', a
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', component: View }],
   });
-  await router.push('/autoresearch');
+  await router.push('/settings/autoresearch');
   await router.isReady();
   const root = node('root');
   const app = createTreeApp({ render: () => h(View) });
@@ -131,7 +152,7 @@ it('does not navigate or show an old trigger error after the account changes', a
   release(Response.json({ autoresearch: { id: 'private-a' }, url: 'https://private.example' }));
   await promise;
   await nextTick();
-  expect(router.currentRoute.value.path).toBe('/autoresearch');
+  expect(router.currentRoute.value.path).toBe('/settings/autoresearch');
   expect(notice.value).toBe('');
   app.unmount();
 });
@@ -170,7 +191,7 @@ it.each(['loss', 'logout', 'switch'])(
       history: createMemoryHistory(),
       routes: [{ path: '/:pathMatch(.*)*', component: View }],
     });
-    await router.push('/autoresearch');
+    await router.push('/settings/autoresearch');
     await router.isReady();
     const root = node('root');
     const app = createTreeApp({ render: () => h(View) });
@@ -270,7 +291,7 @@ it(
       history: createMemoryHistory(),
       routes: [{ path: '/:pathMatch(.*)*', component: View }],
     });
-    await router.push('/autoresearch');
+    await router.push('/settings/autoresearch');
     await router.isReady();
     const root = node('root');
     const app = createTreeApp({ render: () => h(View) });
@@ -308,7 +329,7 @@ it(
     await nextTick();
     // The Autoresearch and its trigger are created by one request.
     expect(separateCalls).toBe(0);
-    expect(router.currentRoute.value.path).toBe('/autoresearch');
+    expect(router.currentRoute.value.path).toBe('/settings/autoresearch');
     expect(notice.value).toBe('');
     app.unmount();
     fixture.detail = { id: 'private-a', title: 'Private A', triggers: [] };

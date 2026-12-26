@@ -129,6 +129,9 @@ func (d *daemon) runRerun(ctx context.Context, c claimed) (localErr error) {
 		fail(errors.New("unknown runtime owner"))
 		return nil
 	}
+	if c.ProofRecheck != nil {
+		c.Rerun = &service.ClaimedRerun{} // no scripts and no files
+	}
 	if c.Rerun == nil || c.AgentRun.CardID == nil {
 		fail(errors.New("the rerun names no study or scripts"))
 		return nil
@@ -252,6 +255,19 @@ func (d *daemon) runRerun(ctx context.Context, c claimed) (localErr error) {
 	door.Study.PersistPython = nil
 	if _, err := door.command(runCtx, "/usr/bin/true"); err != nil {
 		ended(err)
+		return nil
+	}
+	if c.ProofRecheck != nil {
+		verdict, err := d.recheckClaimed(runCtx, *c.ProofRecheck, door, dir, func(m agent.Message) error { return d.persistMessage(r, 1, m) })
+		var setup leanSetupError
+		switch {
+		case errors.As(err, &setup):
+			machine(agent.ReasonLeanSetup, err)
+		case err != nil:
+			ended(err)
+		default:
+			r.Kind, r.ProofRecheck, r.Error, r.FailureReason = "proof_recheck", verdict, "", ""
+		}
 		return nil
 	}
 	// ponytail: each step gets an even share of the body limit, cut from its

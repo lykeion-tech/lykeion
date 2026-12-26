@@ -24,9 +24,11 @@ type decisionView struct {
 	CanEdit    bool `json:"can_edit"`
 	CanResolve bool `json:"can_resolve"`
 	CanDismiss bool `json:"can_dismiss"`
+	// ProofTitle names the card where it is a proof; absent on a study's items.
+	ProofTitle string `json:"proof_title,omitempty"`
 }
 
-func viewDecision(item db.InboxItem, mayAnswer bool) decisionView {
+func viewDecision(item db.InboxItem, mayAnswer bool, proofTitle string) decisionView {
 	open := item.Status == "open" && item.ResolvedAt == nil
 	if open && item.Cause != nil && *item.Cause == "no_jev" {
 		item.Text = strings.Replace(item.Text, "passed the server's checks", "needs a fresh server check before approval", 1)
@@ -35,7 +37,7 @@ func viewDecision(item db.InboxItem, mayAnswer bool) decisionView {
 			"The owner accepts the work and the study advances or ends."))
 	}
 	manual := item.Kind == "manual_decision" && open
-	return decisionView{InboxItem: item, CanAnswer: mayAnswer && open && item.ArchivedAt == nil && item.Kind != "manual_decision", CanEdit: manual, CanResolve: manual, CanDismiss: manual}
+	return decisionView{InboxItem: item, CanAnswer: mayAnswer && open && item.ArchivedAt == nil && item.Kind != "manual_decision", CanEdit: manual, CanResolve: manual, CanDismiss: manual, ProofTitle: proofTitle}
 }
 
 // listDecisions lists the open items (snoozed ones last), or with
@@ -46,7 +48,7 @@ func (h *H) listDecisions(w http.ResponseWriter, r *http.Request) {
 	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
 		rows, err := tx.Q.ListDecisions(r.Context(), db.ListDecisionsParams{WorkspaceID: ws, Viewer: user, IsAdmin: agentAdmin(r), History: history})
 		for _, row := range rows {
-			out = append(out, viewDecision(row.InboxItem, row.MayAnswer))
+			out = append(out, viewDecision(row.InboxItem, row.MayAnswer, row.ProofTitle))
 		}
 		return err
 	})
@@ -227,7 +229,7 @@ func (h *H) decideDecision(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &opt):
 		writeErr(w, http.StatusBadRequest, opt.Error())
 		return
-	case errors.Is(err, flow.ErrNotAnswerer):
+	case errors.Is(err, flow.ErrNotAnswerer), errors.Is(err, flow.ErrNotApprover):
 		writeErr(w, http.StatusForbidden, err.Error())
 		return
 	case errors.Is(err, flow.ErrDecisionClosed), errors.Is(err, flow.ErrNotWaiting):
@@ -240,7 +242,7 @@ func (h *H) decideDecision(w http.ResponseWriter, r *http.Request) {
 	var out decisionView
 	err = h.Store.InWorkspace(r.Context(), ws, who, func(tx *store.Tx) error {
 		row, err := tx.Q.GetDecision(r.Context(), db.GetDecisionParams{ID: id, WorkspaceID: ws, Viewer: who})
-		out = viewDecision(row.InboxItem, row.MayAnswer)
+		out = viewDecision(row.InboxItem, row.MayAnswer, row.ProofTitle)
 		return err
 	})
 	if err != nil {
@@ -275,7 +277,7 @@ func (h *H) answerDecision(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &opt):
 		writeErr(w, http.StatusBadRequest, opt.Error())
 		return
-	case errors.Is(err, flow.ErrNotAnswerer):
+	case errors.Is(err, flow.ErrNotAnswerer), errors.Is(err, flow.ErrNotApprover):
 		writeErr(w, http.StatusForbidden, err.Error())
 		return
 	case errors.Is(err, flow.ErrDecisionClosed), errors.Is(err, flow.ErrNotWaiting):
@@ -288,7 +290,7 @@ func (h *H) answerDecision(w http.ResponseWriter, r *http.Request) {
 	var out decisionView
 	err = h.Store.InWorkspace(r.Context(), ws, who, func(tx *store.Tx) error {
 		row, err := tx.Q.GetDecision(r.Context(), db.GetDecisionParams{ID: id, WorkspaceID: ws, Viewer: who})
-		out = viewDecision(row.InboxItem, row.MayAnswer)
+		out = viewDecision(row.InboxItem, row.MayAnswer, row.ProofTitle)
 		return err
 	})
 	if err != nil {

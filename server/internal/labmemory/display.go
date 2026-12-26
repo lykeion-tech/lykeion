@@ -16,6 +16,7 @@ type DisplayRef struct {
 	Title   string       `json:"title"`
 	Via     string       `json:"via,omitempty"`
 	StudyID *uuid.UUID   `json:"study_id,omitempty"`
+	ProofID *uuid.UUID   `json:"proof_id,omitempty"` // in place of StudyID, for a proof and what it holds
 	Facts   []DisplayRef `json:"facts,omitempty"`
 }
 
@@ -105,12 +106,16 @@ func displayRef(f *Fact) DisplayRef {
 	switch f.Ref.Kind {
 	case "study", "report":
 		result.StudyID = &f.Ref.ID
+	case "proof":
+		result.ProofID = &f.Ref.ID
 	case "record", "comment", "decision":
 		for _, link := range f.Links {
-			if link.Kind == "study" {
-				id := link.ID
+			id := link.ID
+			switch link.Kind {
+			case "study":
 				result.StudyID = &id
-				break
+			case "proof":
+				result.ProofID = &id
 			}
 		}
 	}

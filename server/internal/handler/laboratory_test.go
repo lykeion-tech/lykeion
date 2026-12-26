@@ -11,8 +11,8 @@ func TestCreateWorkspaceInstallsLaboratory(t *testing.T) {
 	s.H.Shipped = pack.Shipped()
 	a := s.signIn(t, "a@lab.org")
 	w := s.workspace(t, a, "lab-one")
-	if n := s.count(t, `SELECT count(*) FROM agent WHERE workspace_id=$1 AND laboratory = 'built-in'`, w.ID); n != 18 {
-		t.Fatalf("%d laboratory agents, want 18", n)
+	if n := s.count(t, `SELECT count(*) FROM agent WHERE workspace_id=$1 AND laboratory = 'built-in'`, w.ID); n != 22 {
+		t.Fatalf("%d laboratory agents, want 22", n)
 	}
 	if n := s.count(t, `SELECT count(*) FROM workspace WHERE id=$1 AND laboratory='built-in'`, w.ID); n != 1 {
 		t.Fatalf("workspace.laboratory is not built-in")

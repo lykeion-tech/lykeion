@@ -38,6 +38,30 @@ describe('event to query map', () => {
     expect(invalidationsFor('w1', ev('card.moved'))).not.toContainEqual(keys.labChart('w1'));
   });
 
+  it('refreshes the proofs that an event can change', () => {
+    for (const type of [
+      'card.moved',
+      'agent_run.completed',
+      'record.created',
+      'inbox.created',
+      'decision.resolved',
+    ]) {
+      has(type, keys.proofs('w1'));
+      has(type, keys.proof('w1', 'c1'));
+      expect(invalidationsFor('w2', ev(type))).toEqual([]);
+    }
+    // An event that names no proof may be about any of them. A member's role, or
+    // their leaving, decides who may approve.
+    for (const type of ['runtime.updated', 'inbox.created', 'member.role_changed']) {
+      has(type, keys.proofs('w1'), null);
+      has(type, ['ws', 'w1', 'proof'], null);
+    }
+    expect(invalidationsFor('w1', ev('agent_run.usage_updated'))).not.toContainEqual(
+      keys.proofs('w1'),
+    );
+    expect(invalidationsFor('w1', ev('comment.created'))).not.toContainEqual(keys.proofs('w1'));
+  });
+
   it('refreshes workspace proposals after changes and study cards after launch', () => {
     for (const type of ['study_proposal.saved', 'study_proposal.discarded', 'study_proposal.started']) {
       const event = ev(type);

@@ -266,6 +266,7 @@ export interface Card {
   spent_usd: number;
   board_column: Column;
   legacy_column?: Column | '';
+  kind?: 'study' | 'proof'; // absent from older servers
   state: 'working' | 'done' | 'blocked' | 'stopped';
   flag: '' | 'escalated';
   ending: '' | 'released' | 'stopped';
@@ -451,6 +452,8 @@ export interface DecisionItem {
   id: string;
   workspace_id: string;
   card_id: string | null;
+  // The title of the proof the item is about; absent on a study's item.
+  proof_title?: string;
   autoresearch_run_id: string | null;
   user_id: string;
   kind:
@@ -468,6 +471,9 @@ export interface DecisionItem {
   text: string;
   // What the item asks for, for a needs_decision; null on other kinds.
   cause?: string | null;
+  // The check whose statement it asks to approve; null on other causes.
+  statement_check?: string | null;
+  statement_sha256?: string | null;
   read_at: string | null;
   resolved_at: string | null;
   created_at: string;
@@ -622,7 +628,7 @@ export interface AgentDefinition {
   instructions: string;
   harness: string;
   model: string;
-  stage: '' | 'grounding' | 'hypotheses' | 'experimentation' | 'validation';
+  stage: '' | 'grounding' | 'hypotheses' | 'experimentation' | 'validation' | 'proof';
   laboratory: '' | 'built-in';
   runtime_id: string | null;
   visibility: 'workspace' | 'private';
@@ -633,6 +639,120 @@ export interface AgentDefinition {
   source?: 'built_in' | 'custom';
   created_at: string;
   updated_at: string;
+}
+
+// A proof (server/internal/proof/proof.go). Its id is its card's.
+export interface ProofRow {
+  id: string;
+  number: number;
+  title: string;
+  status:
+    | 'background'
+    | 'statement'
+    | 'approval'
+    | 'proving'
+    | 'rechecking'
+    | 'parked'
+    | 'waiting'
+    | 'proved'
+    | 'disproved'
+    | 'not_settled'
+    | 'stopped'
+    | (string & {}); // from a newer server
+  waiting: string; // why a queued run can't start, or ''
+  owner_id: string;
+  owner_name: string;
+  assignee: { type: 'team' | 'agent'; id: string; name: string } | null;
+  research_id: string | null;
+  steps: { done: number; total: number };
+  updated_at: string;
+  may_approve: boolean; // whether this person decides on the statement
+}
+
+export interface ProofVersion {
+  lean_version: string;
+  mathlib_revision: string; // a tag or a commit
+  mathlib_commit: string;
+  default: boolean;
+  ready: boolean; // installed on a machine this person can use
+}
+
+export interface ProofEntry {
+  kind: string;
+  name: string;
+  words: string;
+  lean: string;
+}
+
+export interface ProofApproval {
+  statement: string;
+  statement_sha256: string;
+  check: string;
+  approved_by: string;
+  approved_by_name: string;
+  approved_at: string;
+  lean_version: string;
+  mathlib_commit: string;
+}
+
+export interface ProofStep {
+  key: string;
+  name: string;
+  words: string;
+  lean: string;
+  done: boolean;
+  used: boolean; // only once proved or disproved
+  goals: string[];
+}
+
+export interface ProofDetail extends Omit<ProofRow, 'steps'> {
+  stage: Column;
+  asked: string;
+  asked_in: 'words' | 'lean';
+  lean_version: string;
+  mathlib_revision: string;
+  mathlib_commit: string;
+  source_card_id: string | null;
+  check: {
+    key: string;
+    at: string;
+    accepted: boolean;
+    statement: string;
+    statement_sha256: string;
+    entries: ProofEntry[];
+    examples: ProofEntry[];
+    close: { name: string; statement: string }[];
+    messages: string;
+    assumptions: '' | 'none' | 'shown' | 'not_shown' | (string & {}); // '' before a hand-in
+    assumptions_example: string; // the name of the example that shows them
+  } | null;
+  approval: ProofApproval | null;
+  steps: ProofStep[]; // of the newest version that builds
+  solution_sha256: string; // of that version, or ''
+  // A newer version, which doesn't build.
+  refused: { key: string; at: string; messages: string } | null;
+  goals: string[];
+  recheck: {
+    verdict: string;
+    reason: string;
+    messages: string;
+    used: string[];
+    statement_sha256: string;
+    solution_sha256: string;
+    at: string;
+  } | null;
+  open_decision: DecisionItem | null;
+  history: ProofApproval[];
+}
+
+// A round of a proof's stage: an item of GET /api/proofs/:id/runs, whose shape
+// the study run history shares.
+export interface ProofRound {
+  id: string;
+  stage: Column;
+  round: number;
+  status: string;
+  elapsed_seconds: number | null;
 }
 
 // What a Team's manifest holds.
@@ -655,6 +775,7 @@ export interface TeamManifest {
   domain: string;
   stage: string;
   leader: TeamMember;
+  // Named '' when a proof Team has none.
   auditor: TeamMember;
   members: TeamMember[];
   criteria: string[];

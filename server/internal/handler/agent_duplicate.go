@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -80,17 +81,13 @@ func (h *H) duplicateAgent(w http.ResponseWriter, r *http.Request) {
 		if !answer(w, r, err) {
 			return
 		}
-		var member *pack.Member
-		for _, item := range append([]*pack.Member{&p.Manifest.Leader, &p.Manifest.Auditor}, memberPointers(p.Manifest.Members)...) {
-			if item.Name == memberName {
-				member = item
-				break
-			}
-		}
-		if member == nil {
+		members := p.Manifest.All()
+		at := slices.IndexFunc(members, func(m pack.Member) bool { return m.Name == memberName })
+		if at < 0 {
 			writeErr(w, 409, "Team member no longer exists")
 			return
 		}
+		member := members[at]
 		skills := []string{}
 		for _, name := range member.Skills {
 			if _, embedded := p.Skills[member.Name+"/"+name]; !embedded && science.Has(name) {

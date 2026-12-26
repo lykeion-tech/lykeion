@@ -16,6 +16,7 @@ export interface Picked {
   size: number;
   progress: number;
   id?: string;
+  at?: number; // when its upload began
   error?: string;
 }
 
@@ -26,9 +27,9 @@ export function formatSize(bytes: number): string {
   return `${Number((bytes / 2 ** 30).toFixed(1))} GB`;
 }
 
-// The files picked for a new study: each uploads as soon as it passes the
+// The files picked for a new study or proof: each uploads as soon as it passes the
 // limits, and a refused file is never sent.
-export function useAttachments(upload: Upload) {
+export function useAttachments(upload: Upload, holder = 'study') {
   const items = ref<Picked[]>([]);
   const error = ref('');
   let next = 0;
@@ -39,9 +40,9 @@ export function useAttachments(upload: Upload) {
 
   function refusal(file: File): string {
     if (file.size > MAX_FILE) return `${file.name}: A file can be at most 5 GB`;
-    if (items.value.length >= MAX_FILES) return 'A study can have at most 100 files';
+    if (items.value.length >= MAX_FILES) return `A ${holder} can have at most 100 files`;
     if (items.value.reduce((n, i) => n + i.size, 0) + file.size > MAX_TOTAL)
-      return "A study's files can total at most 10 GB";
+      return `A ${holder}'s files can total at most 10 GB`;
     return '';
   }
 
@@ -54,7 +55,13 @@ export function useAttachments(upload: Upload) {
         error.value ||= refused;
         continue;
       }
-      items.value.push({ key: next++, name: file.name, size: file.size, progress: 0 });
+      items.value.push({
+        key: next++,
+        name: file.name,
+        size: file.size,
+        progress: 0,
+        at: Date.now(),
+      });
       const item = items.value[items.value.length - 1]!;
       sending.push(
         upload(file, (f) => (item.progress = f)).then(

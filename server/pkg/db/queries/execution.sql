@@ -11,6 +11,11 @@ ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   WHERE runtime.owner_id = EXCLUDED.owner_id
 RETURNING *;
 
+-- name: SetRuntimeProofs :execrows
+UPDATE runtime SET proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs)
+WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id
+  AND (proofs, lean_pairs) IS DISTINCT FROM (@proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
+
 -- name: TouchRuntime :execrows
 UPDATE runtime SET status = 'online', last_seen_at = now()
 WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
@@ -59,6 +64,8 @@ WHERE id = (
   WHERE t.workspace_id = @workspace_id AND t.status = 'queued'
     AND (NOT t.requires_output_attestation OR @output_attestation::boolean)
     AND (NOT t.requires_lean_check OR @lean_check::boolean)
+    -- a daemon that doesn't work proofs takes no run of one, whatever its kind
+    AND (c.kind IS DISTINCT FROM 'proof' OR @proofs::boolean)
  AND ((@coresearch_only::boolean AND t.kind='coresearch') OR (NOT @coresearch_only::boolean AND t.kind IN ('role','autoresearch','rerun','aristotle','report','reply')))
     -- a rerun runs no agent CLI, so any of the machine's runtimes may take it
     AND (t.harness = r.harness OR t.kind = 'rerun') AND (t.kind NOT IN ('role', 'autoresearch', 'coresearch') OR t.harness <> 'cursor') AND r.status = 'online' AND r.unhealthy_reason IS NULL

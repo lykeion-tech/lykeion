@@ -34,7 +34,8 @@ func InstallShipped(ctx context.Context, tx *store.Tx, blobs storage.Storage, sh
 		}
 		row, err := tx.Q.ShippedPack(ctx, db.ShippedPackParams{WorkspaceID: tx.WS, Name: name})
 		if err == nil {
-			if row.DeletedAt == nil && row.Sha256 != p.SHA256 {
+			// Migration 0113's rollback clears the proof stage and leaves the pack.
+			if row.DeletedAt == nil && (row.Sha256 != p.SHA256 || row.Stage != p.Manifest.Stage) {
 				if err := refreshShipped(ctx, tx, blobs, row, zipBytes, p); err != nil {
 					return err
 				}
@@ -91,12 +92,17 @@ func refreshShipped(ctx context.Context, tx *store.Tx, blobs storage.Storage, ro
 		BlobKey: key, Domain: m.Domain, Stage: m.Stage, WorkspaceID: tx.WS, ID: row.ID}); err != nil {
 		return err
 	}
+	if row.Stage == "" && m.Stage != "" {
+		if err := tx.Q.RestoreLaboratoryAgents(ctx, db.RestoreLaboratoryAgentsParams{Stage: m.Stage, WorkspaceID: tx.WS, PackID: row.ID}); err != nil {
+			return err
+		}
+	}
 	// Added agents are linked to their member by its name.
 	was := map[string]string{}
-	for _, mem := range append([]Member{old.Leader, old.Auditor}, old.Members...) {
+	for _, mem := range old.All() {
 		was[mem.Name] = mem.Agent.Instructions
 	}
-	for _, mem := range append([]Member{m.Leader, m.Auditor}, m.Members...) {
+	for _, mem := range m.All() {
 		before, ok := was[mem.Name]
 		if !ok || before == mem.Agent.Instructions {
 			continue

@@ -24,6 +24,8 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
   const card = e.card_id ?? (typeof e.payload.card_id === 'string' ? e.payload.card_id : null);
   const own = (...make: ((ws: string, id: string) => QueryKey)[]) =>
     card ? make.map((k) => k(ws, card)) : [];
+  // An event that names no proof may be about any of them.
+  const proofs = [keys.proofs(ws), card ? keys.proof(ws, card) : ['ws', ws, 'proof']];
   const researchIds = [e.payload.previous_research_id, e.payload.research_id].filter(
     (id): id is string => typeof id === 'string',
   );
@@ -102,6 +104,7 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
         keys.analytics(ws),
         keys.decisionsAll(ws),
         keys.decisionCount(ws),
+        ...proofs,
         ...own(keys.card, keys.events),
         keys.researches(ws),
         ...(researchIds.length
@@ -118,6 +121,7 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
               keys.proposals(ws),
               keys.cards(ws),
               ['ws', ws, 'card'],
+              ...proofs,
               keys.coresearchConversations(ws),
               ...researchIds.map((id) => keys.researchCoresearch(ws, id)),
             ]
@@ -132,7 +136,7 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
         ...(typeof e.payload.agent_id === 'string' ? [keys.agent(ws, e.payload.agent_id)] : []),
       ];
     case 'record':
-      return own(keys.recordsAll);
+      return [...own(keys.recordsAll), ...proofs];
     case 'review':
       return [...own(keys.events, keys.card, keys.recordsAll)];
     case 'study':
@@ -149,15 +153,16 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
         keys.runtimes(ws),
         keys.analytics(ws),
         ...own(keys.runs, keys.card, keys.comments),
+        ...(e.type === 'agent_run.usage_updated' ? [] : proofs),
         ...(card && e.type !== 'agent_run.usage_updated' ? [keys.agentWorkAll(ws)] : []),
       ];
     case 'inbox':
     case 'decision':
-      return [keys.decisionsAll(ws), keys.decisionCount(ws)];
+      return [keys.decisionsAll(ws), keys.decisionCount(ws), ...proofs];
     case 'runtime':
       // A machine going offline or being flagged changes which studies wait
       // on it; any study's runs may name it.
-      return [keys.runtimes(ws), keys.storage(ws), keys.cards(ws), ['ws', ws, 'card']];
+      return [keys.runtimes(ws), keys.storage(ws), keys.cards(ws), ['ws', ws, 'card'], ...proofs];
     case 'research_profile': {
       const account = e.payload.user_id;
       return typeof account === 'string'
@@ -183,6 +188,7 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
         ['ws', ws, 'skill'],
         keys.workspaceMCP(ws),
         ['ws', ws, 'mcp-server'],
+        ...proofs,
       ];
     case 'invitation':
       return [keys.invitations(ws), keys.members(ws), keys.plan(ws)];

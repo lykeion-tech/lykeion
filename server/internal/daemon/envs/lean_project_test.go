@@ -375,3 +375,44 @@ func TestTwoDaemonsInstallALeanPairOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReadyLeanPairs(t *testing.T) {
+	b, _ := fakeLeanBases(t)
+	if got := b.readLeanPairs(); len(got) != 0 {
+		t.Fatalf("no folder yet: %+v", got)
+	}
+	ctx := context.Background()
+	for _, v := range []string{"v4.34.0", "v4.35.0"} {
+		if _, err := b.buildLeanForTest(ctx, "leanprover/lean4:"+v, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An unfinished folder and a pair from before Mathlib's commit was checked.
+	if err := os.MkdirAll(filepath.Join(b.Dir, "lean", "released-leanprover-lean4-v4.36.0@v4.36.0"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// A mount that hangs never holds the caller, which hears of the pair once it is read.
+	vol := b.vol.(*fakeVolume)
+	if err := vol.detach(ctx, filepath.Join(b.Dir, "lean", "released-leanprover-lean4-v4.35.0@v4.35.0")); err != nil {
+		t.Fatal(err)
+	}
+	vol.mu.Lock()
+	asked := make(chan []LeanPair, 1)
+	go func() { asked <- b.ReadyLeanPairs() }()
+	select {
+	case got := <-asked:
+		if len(got) != 0 {
+			t.Errorf("before they were read: %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("waited for a mount")
+	}
+	vol.mu.Unlock()
+	var got []LeanPair
+	for deadline := time.Now().Add(5 * time.Second); len(got) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		got = b.ReadyLeanPairs()
+	}
+	if len(got) != 1 || got[0].Toolchain != checkLean || got[0].Revision != "v4.35.0" || got[0].Commit != strings.Repeat("a", 40) {
+		t.Fatalf("%+v", got)
+	}
+}

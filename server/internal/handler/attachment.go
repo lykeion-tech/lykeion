@@ -55,6 +55,8 @@ const (
 // study read it as pending.
 const errFileTaken = conflict("An attached file is no longer available")
 
+const errUnknownFile = cardInputError("Unknown attachment")
+
 // studyFiles checks a new study's attachment ids against the caller's pending
 // uploads and the study's limits, and answers the uploads in the order the ids
 // name them, a repeated id once. Nothing is written, so a refusal here leaves
@@ -86,14 +88,14 @@ func (h *H) studyFiles(r *http.Request, ids []uuid.UUID) ([]db.Attachment, error
 		return nil, err
 	}
 	if len(rows) != len(ids) {
-		return nil, cardInputError("Unknown attachment")
+		return nil, errUnknownFile
 	}
 	// The files are linked and keyed in the order they were attached.
 	slices.SortFunc(rows, func(a, b db.Attachment) int { return at[a.ID] - at[b.ID] })
 	// Coresearch uploads share the pending table but never become study files.
 	for _, a := range rows {
 		if a.Kind != "file" || strings.HasPrefix(a.BlobKey, coresearchKeys) {
-			return nil, cardInputError("Unknown attachment")
+			return nil, errUnknownFile
 		}
 	}
 	if err := checkStudyFileLimits(rows); err != nil {

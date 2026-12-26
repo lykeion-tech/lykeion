@@ -1,5 +1,6 @@
 import { ref, watch } from 'vue';
 import { onAuthenticationLost, onAuthenticationRestored } from '../api/auth-loss';
+import { movedPath } from '../lib/moved-path';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 
 export type Tab = {
@@ -57,6 +58,8 @@ function restored(t: unknown): Tab[] {
     )
       return t.map((x) => ({
         ...x,
+        path: movedPath(x.path),
+        history: x.history.map(movedPath),
         title:
           x.title === 'Researches' && /^\/projects(?:\/|[?#]|$)/.test(x.path)
             ? 'Projects'

@@ -428,7 +428,7 @@ var selfClearing = map[string]bool{agent.ReasonRuntimeOffline: true, "timeout": 
 // breach asks for none: the hello can't see its cause, and only the owner or
 // a restart clears it.
 func (d *daemon) recheck(harness, reason string) {
-	if harness == "" || !service.Infra(reason) || reason == agent.ReasonProviderQuota || reason == agent.ReasonFenceBreach || reason == agent.ReasonRuntimeOffline {
+	if harness == "" || !service.Infra(reason) || reason == agent.ReasonProviderQuota || reason == agent.ReasonFenceBreach || reason == agent.ReasonRuntimeOffline || reason == agent.ReasonLeanSetup {
 		return
 	}
 	select {

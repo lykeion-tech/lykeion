@@ -688,6 +688,8 @@ func insideDir(dir, path string) (string, error) {
 	return full, nil
 }
 
+var errLongScript = errors.New("the script is over 256 KiB, more than a run record keeps")
+
 // readScript reads a script in dir for the run's record, refusing one that
 // leaves dir. The run's code may have planted links there, so the file is
 // opened without following a link, and the path is checked again after the
@@ -719,7 +721,7 @@ func readScript(dir, path string) (string, []byte, error) {
 		return "", nil, err
 	}
 	if len(contents) > maxScript {
-		return "", nil, errors.New("the script is over 256 KiB, more than a run record keeps")
+		return "", nil, errLongScript
 	}
 	return full, contents, nil
 }

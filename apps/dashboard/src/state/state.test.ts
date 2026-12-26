@@ -147,6 +147,28 @@ describe('workspace tab defaults', () => {
     expect([...stored.values()].join(' ')).not.toContain('Private study A');
   });
 
+  it('moves tabs saved on the old Autoresearch address, with their history', async () => {
+    vi.stubGlobal('sessionStorage', memoryStorage());
+    const { useWorkspaceTabs } = await import('./workspace-tabs');
+    const state = useWorkspaceTabs();
+    state.setAccount('account-a');
+    state.openTab('/autoresearch/a1?from=slack', 'Autoresearch', 'zap');
+    state.tabs.value[0]!.history = ['/autoresearch', '/autoresearch/a1?from=slack'];
+    state.tabs.value[0]!.index = 1;
+    await nextTick();
+    vi.resetModules();
+    const reloaded = (await import('./workspace-tabs')).useWorkspaceTabs();
+    reloaded.setAccount('account-a');
+    expect(reloaded.tabs.value).toMatchObject([
+      {
+        path: '/settings/autoresearch/a1?from=slack',
+        title: 'Autoresearch',
+        history: ['/settings/autoresearch', '/settings/autoresearch/a1?from=slack'],
+        index: 1,
+      },
+    ]);
+  });
+
   it('drops prior-account tabs on a direct switch and never adopts legacy tabs', async () => {
     vi.stubGlobal('sessionStorage', memoryStorage());
     stored.set(
@@ -343,6 +365,15 @@ describe('last page', () => {
     rememberPage(to('/studies/c1?tab=runs#paper-draft'), 'w1');
     expect(lastPage('w1')).toBe('/studies/c1?tab=runs');
     expect(lastPage('w2')).toBe('/coresearch');
+  });
+
+  // Signing in checks that it landed on this exact path, so a redirect is not enough.
+  it('returns the new address of a page saved before Autoresearch moved', async () => {
+    const { lastPage, rememberPage } = await import('./last-page');
+    rememberPage(to('/autoresearch/a1?from=slack'), 'w1');
+    expect(lastPage('w1')).toBe('/settings/autoresearch/a1?from=slack');
+    rememberPage(to('/autoresearch'), 'w1');
+    expect(lastPage('w1')).toBe('/settings/autoresearch');
   });
 
   it('never remembers sign-in, onboarding, invites or public pages', async () => {

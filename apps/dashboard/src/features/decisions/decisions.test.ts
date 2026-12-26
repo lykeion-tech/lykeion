@@ -1,4 +1,5 @@
 import { ref, type Component } from 'vue';
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
 import DecisionRail from './DecisionRail.vue';
@@ -129,6 +130,30 @@ it('stages a choice and submits it only after explicit confirmation', async () =
   await click(buttonFor(root, 'Submit'));
   expect(api).toHaveBeenCalledWith('POST', '/api/decisions/d1/decide', { option: 'park' });
   expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: keys.decisionsAll('w1') });
+});
+
+it('sends one answer on a double click, and refreshes the proof it is about', async () => {
+  api.mockResolvedValue(undefined);
+  const root = mount(DecisionOptions, { item: item({ proof_title: 'Primes', cause: 'statement_approval' }) });
+  await click(buttonFor(root, 'Park'));
+  await new Promise((r) => setTimeout(r));
+  const submit = buttonFor(root, 'Submit')!;
+  await Promise.all([click(submit), click(submit)]);
+  expect(api).toHaveBeenCalledOnce();
+  expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: keys.proof('w1', 'c1') });
+});
+
+it('reads a proof’s Decision again when the response was lost, and a study’s as before', async () => {
+  for (const [proof_title, calls] of [['Primes', 5], [undefined, 0]] as const) {
+    invalidateQueries.mockClear();
+    api.mockRejectedValueOnce(new ApiError(504, 'gateway timeout'));
+    const root = mount(DecisionOptions, { item: item({ proof_title }) });
+    await click(buttonFor(root, 'Park'));
+    await new Promise((r) => setTimeout(r));
+    await click(buttonFor(root, 'Submit'));
+    expect(invalidateQueries).toHaveBeenCalledTimes(calls);
+    expect(buttonFor(root, 'Submit')).toBeDefined();
+  }
 });
 
 it('refreshes a stale Decision after a conflict and removes Submit', async () => {
@@ -286,6 +311,26 @@ it('a Done card opens its study page after its read receipt', async () => {
   expect(replace).not.toHaveBeenCalled();
 });
 
+it('names a proof and opens its page', async () => {
+  api.mockResolvedValue(undefined);
+  rows.value = [item({ kind: 'needs_decision', text: 'Proof #4 needs your approval.', proof_title: 'Primes' })];
+  const root = mount(DecisionsView, { itemId: 'd1' });
+  expect(textOf(root)).toContain('Primes');
+  expect(textOf(root)).toContain('Open proof');
+  expect(textOf(root)).not.toContain('Open study');
+  expect(all(root).some((n) => n.props.to === '/proofs/c1')).toBe(true);
+  rows.value = [item({ can_answer: false, proof_title: 'Primes' })];
+  expect(textOf(mount(DecisionsView, { itemId: 'd1' }))).toContain('Only the proof owner or');
+  rows.value = [item({ can_answer: false, cause: 'statement_approval', proof_title: 'Primes' })];
+  const approval = textOf(mount(DecisionsView, { itemId: 'd1' }));
+  expect(approval).toContain("Only the proof's owner can decide on its statement.");
+  expect(approval).not.toContain('admin');
+  rows.value = [item({ kind: 'done', text: 'Proved: Primes', proof_title: 'Primes' })];
+  mount(DecisionsView, { itemId: 'd1' });
+  await new Promise((r) => setTimeout(r));
+  expect(replace).toHaveBeenCalledWith('/proofs/c1');
+});
+
 it('shows the study context and a link to its activity without embedding its sidebar', () => {
   rows.value = [item({ kind: 'agent_decision', text: 'Choose a population\n\nTwo readings.' })];
   cards.value = [{ id: 'c1', number: 4, title: 'Memory study', question: 'Does sleep help?' }];
@@ -424,6 +469,8 @@ it('requires a text answer, permits skipped optional questions and disables cont
   expect(api).toHaveBeenCalledWith('POST', '/api/decisions/d1/answers', { answers: [{ question_id: 'note', option_ids: [], text: '  Answer with spaces  ' }] });
   const other = mount(DecisionOptions, { item: item({ kind: 'agent_decision', options: [], question_set: questionSet, can_answer: false } as never) });
   expect(textOf(other)).toContain('Only the study owner');
+  const onProof = mount(DecisionOptions, { item: item({ kind: 'agent_decision', options: [], question_set: questionSet, can_answer: false, proof_title: 'Primes' } as never) });
+  expect(textOf(onProof)).toContain('Only the proof owner or');
   expect(buttonFor(other, 'Children')?.props.disabled).toBe(true);
   expect(buttonFor(other, 'Submit')).toBeUndefined();
 });
@@ -518,4 +565,11 @@ it('never renders cached manual rows for a foreign creator or after access failu
   expect(textOf(rail)).not.toContain('Private title'); expect(textOf(detail)).not.toContain('Private title');
   me.value = { id: 'me' }; decisionsError.value = new Error('Forbidden'); await new Promise(r => setTimeout(r));
   expect(textOf(rail)).not.toContain('Private title'); expect(textOf(detail)).not.toContain('Private title');
+});
+
+it('wraps code inside a question, so nothing a person approves is off screen', () => {
+  const view = readFileSync('apps/dashboard/src/features/decisions/DecisionsView.vue', 'utf8');
+  const rule = /\.question-body :deep\(pre\) \{([^}]*)\}/.exec(view)?.[1];
+  expect(rule).toContain('white-space:pre-wrap');
+  expect(rule).toContain('overflow-wrap:anywhere');
 });

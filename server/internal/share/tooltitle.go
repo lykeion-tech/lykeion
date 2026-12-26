@@ -152,8 +152,13 @@ func ToolStepTitle(tool string, input map[string]any) string {
 		}
 		return "Run a notebook cell"
 	}
-	if name == "check_lean" {
+	switch name {
+	case "check_lean":
 		return "Check a Lean file"
+	case "check_statement":
+		return "Check a Lean statement"
+	case "check_proof":
+		return "Check a Lean proof"
 	}
 	command := firstString(text(input["command"]), text(input["CommandLine"]), text(input["cmd"]))
 	switch {

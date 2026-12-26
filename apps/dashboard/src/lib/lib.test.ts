@@ -4,7 +4,16 @@ import { dateKey, longDateLabel, monthWeeks, moveDate, parseDateKey } from '../f
 import { scheduleCron, scheduleError, scheduleLabel, toggleWeekday, type Schedule } from '../features/autoresearch/schedule';
 import { validCreateFields } from './settings';
 import { matchesQuery, paletteEntries, paletteSelection, rankPaletteEntries } from './search';
+import { movedPath } from './moved-path';
 import type { Card, Research } from '../api/types';
+
+it.each([
+  '/autoresearch-x',
+  '/autoresearches',
+  '/autoresearch%2Fa',
+  '/studies?x=/autoresearch/a',
+  '/settings/autoresearch/a',
+])('leaves %s where it is', (path) => expect(movedPath(path)).toBe(path));
 
 describe('workspace search palette', () => {
   const researches = [{ id: 'r1', name: 'Metabolism', updated_at: '2026-10-21' }] as Research[];
@@ -33,6 +42,13 @@ describe('workspace search palette', () => {
       '/studies/s2',
     ]);
     expect(rankPaletteEntries(entries, 'unfindable')).toEqual([]);
+  });
+  it('finds Autoresearch, which has no place in the sidebar', () => {
+    expect(rankPaletteEntries(paletteEntries([], [], 'LAB'), 'auto')).toMatchObject([
+      { label: 'Autoresearch', subtitle: 'Settings', path: '/settings/autoresearch' },
+    ]);
+    // Enter while the rest still loads must not open it.
+    expect(rankPaletteEntries(paletteEntries([], [], 'LAB'), ' ')).toEqual([]);
   });
   it('finds an entry by its extra search text, below a label match', () => {
     const entry = (id: string, label: string, search?: string) => ({

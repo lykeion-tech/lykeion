@@ -20,6 +20,9 @@ func TestRefPathMatchesDashboard(t *testing.T) {
 		{DisplayRef{Ref: "report:" + study.String() + "#concept:x", StudyID: &study}, "/decisions/report/" + study.String()},
 		{DisplayRef{Ref: "record:" + id.String(), StudyID: &study}, "/studies/" + study.String() + "?cite=record%3A" + id.String()},
 		{DisplayRef{Ref: "comment:" + id.String(), StudyID: &study}, "/studies/" + study.String() + "?cite=comment%3A" + id.String()},
+		{DisplayRef{Ref: "proof:" + id.String(), ProofID: &study}, "/proofs/" + study.String()},
+		{DisplayRef{Ref: "record:" + id.String(), ProofID: &study}, "/proofs/" + study.String()},
+		{DisplayRef{Ref: "comment:" + id.String(), ProofID: &study}, "/proofs/" + study.String()},
 		{DisplayRef{Ref: "record:" + id.String()}, ""},
 		{DisplayRef{Ref: "lesson:" + id.String(), StudyID: &study}, ""},
 	} {

@@ -203,7 +203,7 @@ function clip(text: string, max: number): string {
 export function seo(listing: Listing | null, tab: Tab): { title: string; description: string } {
   if (!listing) {
     const t = {
-      teams: ['Ready-made research Teams for AI agents | Lykeion', 'Browse the four stage Teams that carry a study through Grounding, Hypotheses, Experimentation and Validation, with their members and skills.'],
+      teams: ['Ready-made research Teams for AI agents | Lykeion', 'Browse the four Teams that carry a study from Grounding to Validation, and the Proof Team for Lean proofs, with their members and skills.'],
       skills: ['Research skills for AI agents in science | Lykeion', 'Browse ' + count('skills') + ' scientific methods that Lykeion agents load on demand, from citation management to exploratory data analysis.'],
       connectors: ['Scientific database connectors | Lykeion', 'Browse ' + count('connectors') + ' scientific databases and literature sources that Lykeion agents can query, with their access terms.'],
       apps: ['Research apps for AI agents in science | Lykeion', 'Connect Notion, Google Drive, Zotero, Dropbox and ' + (count('apps') - 4) + ' more research apps so agents can read your notes and files.'],

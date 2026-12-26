@@ -188,7 +188,7 @@ async function create() {
     editor.value = false;
     await client.invalidateQueries({ queryKey: keys.autoresearches(ws) });
     if (generation !== authenticationDataGeneration()) return;
-    await router.push('/autoresearch/' + ap.id);
+    await router.push('/settings/autoresearch/' + ap.id);
   } catch (e) {
     if (
       (e instanceof Error && e.name === 'AbortError') ||
@@ -218,7 +218,7 @@ async function remove() {
     await api('DELETE', `/api/autoresearch/${ap.id}`);
     delete freshWebhooks.value[ap.id];
     await client.invalidateQueries({ queryKey: keys.autoresearches(workspaceId.value) });
-    await router.push('/autoresearch');
+    await router.push('/settings/autoresearch');
   } catch (e) {
     notify((e as Error).message);
   }
@@ -238,12 +238,14 @@ const when = (t: string | null) => (t ? new Date(t).toLocaleString() : '—');
 const failure = computed(() => (props.id ? detail.error.value : list.error.value));
 </script>
 <template>
-  <section class="directory-page">
+  <section>
     <template v-if="id">
+      <RouterLink class="back" to="/settings/autoresearch"
+        ><Icon name="back" :size="14" />Back to Autoresearch</RouterLink
+      >
       <div v-if="detail.data.value" class="research-detail">
         <header>
-          <h1>{{ detail.data.value.title }}</h1>
-          <span class="push-right" />
+          <h2>{{ detail.data.value.title }}</h2>
           <button
             v-if="detail.data.value.status === 'active'"
             class="button"
@@ -265,9 +267,9 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
           {{ detail.data.value.pause_reason }}
         </p>
         <p class="muted">Assigned to {{ assigneeLine(detail.data.value) }}</p>
-        <h2>Runbook</h2>
+        <h3>Runbook</h3>
         <p class="description runbook">{{ detail.data.value.description }}</p>
-        <h2>Triggers</h2>
+        <h3>Triggers</h3>
         <label v-if="freshWebhooks[detail.data.value.id]" class="webhook-url"
           >Copy this URL now; it is not shown again.
           <input
@@ -293,7 +295,7 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
             No triggers. Run it by hand.
           </p>
         </div>
-        <h2>Runs</h2>
+        <h3>Runs</h3>
         <div class="research-studies">
           <component
             :is="r.card_id ? 'RouterLink' : 'button'"
@@ -320,13 +322,17 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
         </div>
       </div></template
     ><template v-else
-      ><Teleport defer to="#page-header-actions">
+      ><header class="list-heading">
+        <h2>Autoresearch</h2>
         <button class="button primary" @click="open()">
           <Icon name="plus" :size="14" />New autoresearch
         </button>
-      </Teleport>
+      </header>
       <div class="directory-list">
-        <RouterLink v-for="a in list.data.value ?? []" :key="a.id" :to="'/autoresearch/' + a.id"
+        <RouterLink
+          v-for="a in list.data.value ?? []"
+          :key="a.id"
+          :to="'/settings/autoresearch/' + a.id"
           ><Icon name="zap" /><span
             >{{ a.title
             }}<small
@@ -526,6 +532,40 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
 </template>
 <style src="../../ui/directory.css" />
 <style scoped>
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.list-heading h2,
+.research-detail > header h2 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+  margin: 0;
+}
+.research-detail {
+  margin: 16px 0 0;
+}
+.research-detail > header h2 {
+  /* Wide enough that on a phone all the actions wrap below it together. */
+  flex: 1 1 260px;
+  overflow-wrap: anywhere;
+}
+.research-detail h3 {
+  font-size: 15px;
+  font-weight: 500;
+  margin: 30px 0 10px;
+}
 .autoresearch-content {
   display: flex;
   align-items: center;
@@ -542,7 +582,9 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
 }
 .template-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(180px, 248px));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  width: 100%;
+  max-width: 768px;
   gap: 12px;
   margin: 24px 0 16px;
 }
@@ -573,7 +615,9 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
   margin-top: 3px;
 }
 .research-detail > header {
+  flex-wrap: wrap;
   gap: 8px;
+  margin-bottom: 8px;
 }
 .run-action:not(:disabled) {
   color: var(--accent);
@@ -663,10 +707,5 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
 .inline-fields input[type='time'] {
   width: auto;
   min-width: 0;
-}
-@media (max-width: 800px) {
-  .template-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

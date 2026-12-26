@@ -70,7 +70,10 @@ export const boardColumns: { id: BoardColumn; name: string }[] = [
   { id: 'blocked', name: 'Blocked' },
 ];
 export const stages: Column[] = ['grounding', 'hypotheses', 'experimentation', 'validation'];
-export const columnName = (id: string) => boardColumns.find((c) => c.id === id)?.name ?? id;
+// The stages a Team or an agent may have. 'proof' works proofs and never a study.
+export const teamStages = [...stages, 'proof'];
+export const columnName = (id: string) =>
+  id === 'proof' ? 'Proof' : (boardColumns.find((c) => c.id === id)?.name ?? id);
 
 // A study scored low twice, or flagged for a person, sits in Blocked; its
 // board_column still names the column it is stuck in, and it returns there
@@ -457,6 +460,12 @@ export function agentDecisionParts(text: string): { title: string; body: string 
 export function decisionRaiser(item: { raised_by: string; from_member: string }): string {
   if (item.raised_by !== 'agent') return 'Lykeion';
   return item.from_member ? `Agent (${item.from_member})` : 'Agent';
+}
+
+// Who may answer a decision, for a person who may not.
+export function whoAnswers(item: Pick<DecisionItem, 'cause' | 'proof_title'>): string {
+  if (item.cause === 'statement_approval') return "Only the proof's owner can decide on its statement.";
+  return `Only the ${item.proof_title ? 'proof' : 'study'} owner or a workspace owner or admin can answer this decision.`;
 }
 
 // What became of a decision that is no longer open.

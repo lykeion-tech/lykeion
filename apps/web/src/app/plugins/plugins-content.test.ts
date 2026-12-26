@@ -3,9 +3,9 @@ import { apps } from '../../../../../packages/plugins/generated/apps';
 import { categories, connectSteps, count, featured, filterListings, listings, seo, tabs } from './content';
 
 describe('catalog adapter', () => {
-  it('has four tabs with 4, 125, 72 and 15 entries, 216 detail pages in all', () => {
-    expect(tabs.map((t) => [t.label, count(t.id)])).toEqual([['Teams', 4], ['Skills', 125], ['Connectors', 72], ['Apps', 15]]);
-    expect(tabs.reduce((n, t) => n + count(t.id), 0)).toBe(216);
+  it('has four tabs with 5, 125, 72 and 15 entries, 217 detail pages in all', () => {
+    expect(tabs.map((t) => [t.label, count(t.id)])).toEqual([['Teams', 5], ['Skills', 125], ['Connectors', 72], ['Apps', 15]]);
+    expect(tabs.reduce((n, t) => n + count(t.id), 0)).toBe(217);
   });
   it('has three Featured entries on every tab, each a real listing', () => {
     for (const t of tabs) {
@@ -36,9 +36,9 @@ describe('filtering', () => {
 });
 
 describe('SEO', () => {
-  it('keeps every title within 60 characters and every description within 155, on all 220 pages', () => {
+  it('keeps every title within 60 characters and every description within 155, on all 221 pages', () => {
     const pages = [...tabs.map((t) => seo(null, t.id)), ...tabs.flatMap((t) => listings(t.id).map((l) => seo(l, t.id)))];
-    expect(pages).toHaveLength(220);
+    expect(pages).toHaveLength(221);
     for (const p of pages) {
       expect(p.title.length).toBeGreaterThan(0);
       expect(p.title.length).toBeLessThanOrEqual(60);

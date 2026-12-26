@@ -3,6 +3,8 @@
 package board
 
 import (
+	"slices"
+
 	"github.com/google/uuid"
 
 	db "lykeion/server/pkg/db/generated"
@@ -20,6 +22,13 @@ const (
 
 // Stages are the four scientific columns, in board order.
 var Stages = []string{Grounding, Hypotheses, Experimentation, Validation}
+
+// Proof is the stage of the Teams and agents that work proofs. No study has it,
+// so it stays out of Stages.
+const Proof = "proof"
+
+// TeamStages are the stages a Team or an agent may have.
+var TeamStages = append(slices.Clone(Stages), Proof)
 
 func StageIndex(c string) int {
 	for i, s := range Stages {

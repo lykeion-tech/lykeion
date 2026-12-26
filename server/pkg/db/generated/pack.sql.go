@@ -410,6 +410,25 @@ func (q *Queries) ReplaceFieldPack(ctx context.Context, arg ReplaceFieldPackPara
 	return i, err
 }
 
+const restoreLaboratoryAgents = `-- name: RestoreLaboratoryAgents :exec
+UPDATE agent a SET stage = $1, laboratory = 'built-in', updated_at = now()
+FROM team_agent t
+WHERE t.workspace_id = $2 AND t.pack_id = $3 AND t.user_id IS NULL
+  AND a.workspace_id = t.workspace_id AND a.id = t.agent_id AND a.stage = '' AND a.laboratory = ''
+`
+
+type RestoreLaboratoryAgentsParams struct {
+	Stage       string    `json:"stage"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	PackID      uuid.UUID `json:"pack_id"`
+}
+
+// A shipped Team's shared agents that lost their stage take it back.
+func (q *Queries) RestoreLaboratoryAgents(ctx context.Context, arg RestoreLaboratoryAgentsParams) error {
+	_, err := q.db.Exec(ctx, restoreLaboratoryAgents, arg.Stage, arg.WorkspaceID, arg.PackID)
+	return err
+}
+
 const setFieldPackAvatar = `-- name: SetFieldPackAvatar :one
 UPDATE field_pack SET avatar_url = $1 WHERE workspace_id = $2 AND id = $3 RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility
 `
@@ -476,12 +495,13 @@ func (q *Queries) ShippedPack(ctx context.Context, arg ShippedPackParams) (Field
 }
 
 const teamUses = `-- name: TeamUses :one
-SELECT
-  (SELECT count(DISTINCT c.id) FROM card c JOIN card_team t ON t.workspace_id = c.workspace_id AND t.card_id = c.id
-   WHERE c.workspace_id = $1 AND t.pack_id = $2 AND c.ending = '' AND c.state <> 'done'
-     AND array_position($3::text[], t.board_column) >= array_position($3::text[], c.board_column))::int AS studies,
+SELECT count(DISTINCT c.id) FILTER (WHERE c.kind = 'study')::int AS studies,
+  count(DISTINCT c.id) FILTER (WHERE c.kind = 'proof')::int AS proofs,
   (SELECT count(DISTINCT a.autoresearch_id) FROM autoresearch_team a
    WHERE a.workspace_id = $1 AND a.pack_id = $2)::int AS autoresearches
+FROM card c JOIN card_team t ON t.workspace_id = c.workspace_id AND t.card_id = c.id
+WHERE c.workspace_id = $1 AND t.pack_id = $2 AND c.ending = '' AND c.state <> 'done'
+  AND array_position($3::text[], t.board_column) >= array_position($3::text[], c.board_column)
 `
 
 type TeamUsesParams struct {
@@ -492,16 +512,17 @@ type TeamUsesParams struct {
 
 type TeamUsesRow struct {
 	Studies        int32 `json:"studies"`
+	Proofs         int32 `json:"proofs"`
 	Autoresearches int32 `json:"autoresearches"`
 }
 
-// What still needs the Team as it is: unfinished studies with the Team on a
+// What still needs the Team as it is: unfinished studies and proofs with the Team on a
 // column they have not finished (the current one included), and the
 // Autoresearches that name it.
 func (q *Queries) TeamUses(ctx context.Context, arg TeamUsesParams) (TeamUsesRow, error) {
 	row := q.db.QueryRow(ctx, teamUses, arg.WorkspaceID, arg.PackID, arg.Stages)
 	var i TeamUsesRow
-	err := row.Scan(&i.Studies, &i.Autoresearches)
+	err := row.Scan(&i.Studies, &i.Proofs, &i.Autoresearches)
 	return i, err
 }
 

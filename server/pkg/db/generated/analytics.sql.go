@@ -15,7 +15,7 @@ import (
 
 const analyticsEvents = `-- name: AnalyticsEvents :many
 SELECT e.id, e.workspace_id, e.card_id, e.type, e.actor_type, e.actor_id, e.payload, e.created_at, e.recipient_id FROM event e
-JOIN card c ON c.id = e.card_id AND c.workspace_id = e.workspace_id
+JOIN card c ON c.id = e.card_id AND c.workspace_id = e.workspace_id AND c.kind = 'study'
 WHERE e.workspace_id = $1 AND e.type IN (
  'agent_run.dispatched', 'agent_run.started', 'agent_run.completed',
  'agent_run.failed', 'agent_run.cancelled', 'agent_run.queued', 'agent_run.requeued')
@@ -64,7 +64,7 @@ func (q *Queries) AnalyticsEvents(ctx context.Context, arg AnalyticsEventsParams
 const analyticsRuns = `-- name: AnalyticsRuns :many
 SELECT r.id, r.workspace_id, r.card_id, r.responsible_user_id, r.board_column, r.round, r.role, r.harness, r.prompt, r.skill, r.status, r.queue_reason, r.runtime_id, r.prepare_lease_expires_at, r.dispatched_at, r.started_at, r.completed_at, r.attempt, r.max_attempts, r.session_id, r.continuity_scope, r.profile_mode, r.policy_digest, r.model, r.error, r.failure_reason, r.cost_usd, r.late_usage_at, r.created_at, r.handoff_note, r.input_lease_expires_at, r.input_fetch_expires_at, r.input_fetch_id, r.input_outcomes, r.addon_hash, r.addon_mcp, r.kind, r.requester_id, r.requested_model, r.agent_id, r.assignment, r.cancel_reason, r.machine_name, r.machine_owner_id, r.coresearch_chat_id, r.coresearch_build_id, r.retry_after, r.infra_failures, r.attachment_snapshot, r.lab_chat_id, r.lab_purpose, r.pinned_runtime_id, r.first_started_at, r.legacy_unverified_started, r.requires_output_attestation, r.requires_lean_check, r.lean_only, COALESCE(a.name, '')::text AS agent_name
 FROM agent_run r
-JOIN card c ON c.id = r.card_id AND c.workspace_id = r.workspace_id
+JOIN card c ON c.id = r.card_id AND c.workspace_id = r.workspace_id AND c.kind = 'study'
 LEFT JOIN agent a ON a.id = r.agent_id AND a.workspace_id = r.workspace_id
 WHERE r.workspace_id = $1
   AND ($2::text = 'all'
@@ -222,7 +222,7 @@ func (q *Queries) AnalyticsRuns(ctx context.Context, arg AnalyticsRunsParams) ([
 const analyticsUsage = `-- name: AnalyticsUsage :many
 SELECT u.id, u.workspace_id, u.agent_run_id, u.attempt, u.model, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens, u.cost_usd, u.cost_reported, u.created_at, u.estimated FROM agent_run_usage u
 JOIN agent_run r ON r.id = u.agent_run_id AND r.workspace_id = u.workspace_id
-JOIN card c ON c.id = r.card_id AND c.workspace_id = r.workspace_id
+JOIN card c ON c.id = r.card_id AND c.workspace_id = r.workspace_id AND c.kind = 'study'
 WHERE u.workspace_id = $1
   AND ($2::text = 'all'
     OR ($2::text = 'standalone' AND c.research_id IS NULL)

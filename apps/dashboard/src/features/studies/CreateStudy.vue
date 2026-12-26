@@ -19,6 +19,7 @@ import {
   useWorkspace,
 } from '../../api/queries';
 import { formatSize, useAttachments } from '../../lib/attachments';
+import { fitPopup, fitPropertyMenu } from '../../lib/fit-popup';
 import type { Card, StudyProposalContent } from '../../api/types';
 import { coversStage, studyNumber, type Picked, type Range } from '../../lib/studies';
 import { notify } from '../../state/notice';
@@ -42,6 +43,7 @@ const availableAgents = computed(() =>
   (agents.data.value ?? []).filter(
     (agent) =>
       !agent.archived_at &&
+      agent.stage !== 'proof' &&
       (agent.visibility === 'workspace' || agent.owner_id === me.data.value?.id),
   ),
 );
@@ -199,24 +201,6 @@ async function openMenu(name: string) {
 }
 function closeMenu() {
   menu.value = '';
-}
-function fitPopup(anchor: HTMLElement) {
-  const popup = anchor.querySelector<HTMLElement>('.composer-menu, .composer-calendar');
-  if (!popup) return;
-  const bounds = anchor.getBoundingClientRect();
-  popup.style.boxSizing = 'border-box';
-  popup.style.maxHeight = `${Math.max(0, window.innerHeight - bounds.bottom - 14)}px`;
-  popup.style.maxWidth = `${Math.max(0, window.innerWidth - 16)}px`;
-  popup.style.overflowY = 'auto';
-  popup.style.left = '0px';
-  const right = popup.getBoundingClientRect().right;
-  if (right > window.innerWidth - 8) popup.style.left = `${window.innerWidth - 8 - right}px`;
-}
-async function fitPropertyMenu(event: MouseEvent) {
-  const anchor = (event.target as HTMLElement).closest<HTMLElement>('.property-anchor');
-  if (!anchor) return;
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  fitPopup(anchor);
 }
 function fitOpenPropertyMenus() {
   form.value?.querySelectorAll<HTMLElement>('.property-anchor').forEach(fitPopup);
@@ -578,7 +562,7 @@ onUnmounted(() => {
             </button>
             <div
               v-if="menu === 'report'"
-              class="composer-menu compact-menu report-menu"
+              class="composer-menu compact-menu hint-menu"
               role="menu"
               aria-label="Draft paper"
             >
@@ -593,8 +577,9 @@ onUnmounted(() => {
                   closeMenu();
                 "
               >
-                <span class="report-option"
-                  ><span>{{ option.label }}</span><small>{{ option.hint }}</small></span
+                <span class="hint-option"
+                  ><span>{{ option.label }}</span
+                  ><small>{{ option.hint }}</small></span
                 ><Icon v-if="writesReport === option.value" name="check" :size="14" />
               </button>
             </div>
@@ -767,16 +752,8 @@ onUnmounted(() => {
   </Modal>
 </template>
 <style scoped src="../../ui/composer-menu.css"></style>
+<style scoped src="../../ui/composer.css"></style>
 <style scoped>
-.compact-menu {
-  width: max-content;
-  min-width: 144px;
-  padding: 4px;
-}
-.compact-menu > button {
-  min-height: 28px;
-  padding-block: 4px;
-}
 .priority-mark {
   display: inline-flex;
   width: 16px;
@@ -828,28 +805,6 @@ onUnmounted(() => {
 }
 .study-composer.expanded form {
   height: min(740px, 85vh);
-}
-.composer-breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 20px;
-  height: 50px;
-  flex: none;
-  font-size: 13px;
-}
-.composer-breadcrumb > span {
-  color: var(--muted);
-}
-.composer-breadcrumb strong {
-  font-weight: 400;
-}
-.composer-breadcrumb > .icon {
-  color: var(--icon-dim);
-}
-.composer-breadcrumb .icon-button {
-  width: 24px;
-  height: 24px;
 }
 .draft-agent {
   display: flex;
@@ -933,13 +888,6 @@ onUnmounted(() => {
     animation: none;
   }
 }
-.composer-body {
-  display: flex;
-  flex-direction: column;
-  padding: 0 20px;
-  flex: 1;
-  min-height: 166px;
-}
 .manual .composer-body,
 .agent .composer-body {
   min-height: 171px;
@@ -955,27 +903,8 @@ onUnmounted(() => {
   width: 100%;
   margin-bottom: 10px;
 }
-.composer-description,
-.composer-prompt {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 14px;
-  line-height: 23px;
-  resize: none;
-  outline: 0;
-  flex: 1;
-  min-height: 120px;
-  width: 100%;
-}
 .composer-prompt {
   margin-top: 7px;
-}
-.composer-title::placeholder,
-.composer-description::placeholder,
-.composer-prompt::placeholder {
-  color: var(--muted);
-  opacity: 1;
 }
 .created-by {
   display: flex;
@@ -1002,13 +931,6 @@ onUnmounted(() => {
 .created-by > button:hover > .icon:last-child {
   opacity: 1;
 }
-.composer-properties {
-  position: relative;
-  padding: 8px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .composer-tips {
   color: var(--muted);
   font-size: 12px;
@@ -1024,123 +946,12 @@ onUnmounted(() => {
 .composer-tips li + li {
   margin-top: 4px;
 }
-.property-line {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-height: 26px;
-  min-width: 0;
-}
-.property-line > *,
-.property-line :deep(.property-anchor) {
-  flex: none;
-}
-.property-line :deep(.property-pill) {
-  height: 26px;
-  border: 1px solid var(--control-border);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text);
-}
-.property-line :deep(.property-pill > .icon) {
-  transform: translateY(-1px);
-}
-.property-line :deep(.property-pill:hover:not(:disabled)) {
-  background: var(--fill-chip);
-}
 .property-line .property-pill.required {
   border-color: var(--stage-experimentation-dot);
-}
-.property-line :deep(.assignee-pill) {
-  max-width: 180px;
-  border-radius: 7px;
-}
-.project-pill {
-  max-width: 180px;
-}
-.project-pill span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.report-menu {
-  width: 300px;
-}
-.report-menu > button {
-  align-items: flex-start;
-  gap: 8px;
-  white-space: normal;
-}
-.report-option {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-}
-.report-menu > button > :deep(svg) {
-  flex: none;
-  margin-top: 2px;
-}
-.report-menu small {
-  margin-left: 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-.project-menu {
-  top: calc(100% + 6px);
-  bottom: auto;
-  min-width: 180px;
-  max-height: 240px;
-  overflow-y: auto;
-  padding: 6px;
 }
 .property-line :deep(.composer-calendar) {
   top: calc(100% + 6px);
   bottom: auto;
-}
-.project-menu button {
-  display: block;
-  width: 100%;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-.project-menu button:hover,
-.project-menu button[aria-checked='true'] {
-  background: var(--fill-chip);
-}
-.composer-footer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-top: 1px solid #ffffff40;
-  min-height: 54px;
-  flex: none;
-}
-.composer-footer > .button {
-  padding: 0 9px;
-  gap: 5px;
-  height: 26px;
-  font-weight: 400;
-  line-height: 18px;
-}
-.composer-footer kbd {
-  height: 20px;
-  min-width: 23px;
-  border: 1px solid #ffffff4d;
-  color: white;
-  background: #ffffff15;
-  font-size: 13px;
-  padding: 0 3px;
-}
-.attachment-button {
-  width: 24px;
-  height: 24px;
 }
 .mode-switch {
   display: flex;
@@ -1154,12 +965,6 @@ onUnmounted(() => {
 }
 .mode-switch:hover {
   background: #cdd9e433;
-}
-.composer-error {
-  color: var(--error-text-composer);
-  font-size: 13px;
-  line-height: 18px;
-  padding: 4px 20px 12px;
 }
 .more-menu {
   min-width: 164px;
@@ -1271,71 +1076,9 @@ onUnmounted(() => {
   min-height: 0;
 }
 @media (max-width: 650px) {
-  .composer-footer {
-    gap: 5px;
-    padding: 12px;
-  }
-  .composer-footer kbd {
-    display: none;
-  }
   .mode-switch > span {
     font-size: 11px;
     padding: 4px;
   }
-}
-.composer-files {
-  padding: 0 20px 8px;
-  font-size: 12px;
-}
-.composer-files ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 120px;
-  overflow: auto;
-}
-.composer-files li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
-}
-.composer-files li:focus-visible {
-  outline: 2px solid var(--primary-text);
-}
-.composer-files .file-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
-.composer-files .composer-error {
-  padding: 0;
-}
-.attachment-button {
-  cursor: pointer;
-  color: var(--muted);
-}
-.composer-footer:has(#composer-files-input:focus-visible) .attachment-button {
-  outline: 2px solid var(--primary-text);
-}
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-.composer-warning {
-  margin: 0 20px 6px;
-  font-size: 12.5px;
-  color: #8a6a1c;
-  background: #fbf3df;
-  border-radius: 6px;
-  padding: 6px 10px;
-}
-.composer-warning .text-button {
-  font-size: 12.5px;
-  text-decoration: underline;
 }
 </style>

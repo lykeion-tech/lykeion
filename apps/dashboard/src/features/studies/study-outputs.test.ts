@@ -4,6 +4,12 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import StudyOutputs from './StudyOutputs.vue';
 vi.mock('./StudyFileThumbnail.vue', () => ({ default: { template: '<span />' } }));
 vi.mock('../coresearch/viewers/lazy-artifact-viewer', () => ({ ArtifactViewer: { template: '<div />' } }));
+vi.mock('../proofs/NewProof.vue', () => ({
+  default: {
+    props: ['lean', 'sourceStudyId', 'projectId'],
+    render: (c: { $props: object }) => h('new-proof', { ...c.$props }),
+  },
+}));
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
@@ -33,7 +39,7 @@ function setup(
   client.setQueryData([...keys.recordsAll('w', 'c'), 'kind', 'output'], [output]);
   const id = ref('c'),
     root = node('root');
-  const app = createTreeApp({ render: () => h(StudyOutputs, { cardId: id.value, attachments, runs }) });
+  const app = createTreeApp({ render: () => h(StudyOutputs, { cardId: id.value, projectId: 'r', attachments, runs }) });
   app.use(VueQueryPlugin, { queryClient: client });
   app.mount(root);
   return {
@@ -304,5 +310,92 @@ it('reads no checks for a study without Lean files', async () => {
   const t = setup();
   await nextTick();
   expect(fetch).not.toHaveBeenCalled();
+  t.dispose();
+});
+
+const lean = 'import Mathlib\n\ntheorem a : ∀ n : ℕ, n = n := by\n  intro n\n  rfl\n';
+async function openLean(
+  versions: () => Response,
+  {
+    text = lean,
+    size = 100,
+    name = 'a.lean',
+  }: { text?: BodyInit; size?: number; name?: string } = {},
+) {
+  const asked: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      asked.push(url);
+      if (url === '/api/proofs/versions') return versions();
+      return url.includes('/attachments/') ? new Response(text) : Response.json([]);
+    }),
+  );
+  const t = setup([{ id: 'f', name, size_bytes: size, content_type: 'text/plain' }]);
+  const button = (label: RegExp) =>
+    all(t.root).find((n) => n.tag === 'button' && label.test(textOf(n).trim()));
+  await nextTick();
+  await (button(new RegExp(name))!.props.onClick as () => Promise<void>)();
+  await vi.waitFor(() => expect(t.client.isFetching()).toBe(0));
+  await nextTick();
+  return {
+    ...{ ...t, asked, turn: () => button(/^Turn into a proof$/) },
+    press: async () => {
+      await (button(/^Turn into a proof$/)!.props.onClick as () => Promise<void>)();
+      await nextTick();
+    },
+    started: () => all(t.root).find((n) => n.tag === 'new-proof')?.props,
+  };
+}
+
+it('turns a Lean file into a proof with its whole text, its study and its project', async () => {
+  const t = await openLean(() => Response.json([]));
+  await t.press();
+  expect(t.started()).toMatchObject({ lean, sourceStudyId: 'c', projectId: 'r' });
+  t.id.value = 'other';
+  await nextTick();
+  expect(t.started()).toBeUndefined();
+  t.dispose();
+});
+
+it('offers no proof from another file, or with a server that has none', async () => {
+  const csv = await openLean(() => Response.json([]), { name: 'a.csv' });
+  expect(csv.turn()).toBeUndefined();
+  expect(csv.asked).not.toContain('/api/proofs/versions');
+  csv.dispose();
+  const old = await openLean(() => Response.json({ error: 'not found' }, { status: 404 }));
+  expect(old.turn()).toBeUndefined();
+  old.dispose();
+  const down = await openLean(() => Response.json({ error: 'busy' }, { status: 503 }));
+  expect(down.turn()).toBeDefined();
+  down.dispose();
+});
+
+it('says that a file is too long before opening anything', async () => {
+  const long = 'This file is too long to turn into a proof.';
+  // Quotes and line breaks take two bytes each on their way to the server.
+  const t = await openLean(() => Response.json([]), { text: '"\n'.repeat(270_000) });
+  await t.press();
+  expect(textOf(t.root)).toContain(long);
+  expect(textOf(t.root)).not.toContain('1 MB');
+  expect(t.started()).toBeUndefined();
+  t.dispose();
+  const huge = await openLean(() => Response.json([]), { size: 9 * 1024 * 1024 });
+  await huge.press();
+  expect(textOf(huge.root)).toContain(long);
+  expect(huge.asked.some((url) => url.includes('/attachments/'))).toBe(false);
+  huge.dispose();
+});
+
+it.each([
+  ['Latin-1', Uint8Array.of(0x2d, 0x2d, 0x20, 0xe9)],
+  ['a NUL', 'theorem a\0 : True'],
+])('refuses a file with %s rather than change it', async (_, text) => {
+  const t = await openLean(() => Response.json([]), { text });
+  await t.press();
+  expect(textOf(t.root)).toContain(
+    "This file isn't UTF-8 text, so it can't be turned into a proof.",
+  );
+  expect(t.started()).toBeUndefined();
   t.dispose();
 });

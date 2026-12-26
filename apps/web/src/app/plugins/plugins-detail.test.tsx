@@ -7,7 +7,7 @@ const detail = (tab: Tab, slug: string) => renderToStaticMarkup(<PluginDetail ta
 const texts = (html: string) => [...html.matchAll(/>([^<>]+)</g)].map((m) => m[1].trim()).filter(Boolean);
 
 describe('detail pages', () => {
-  it('has no Verified mark and no badge element on any of the 216 detail pages', () => {
+  it('has no Verified mark and no badge element on any of the 217 detail pages', () => {
     for (const t of tabs) for (const l of listings(t.id)) {
       const html = detail(t.id, l.slug);
       expect(texts(html)).not.toContain('Verified');

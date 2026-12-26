@@ -5,14 +5,17 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"lykeion/server/internal/board"
 	"lykeion/server/internal/testutil"
 )
 
@@ -318,5 +321,46 @@ func TestModelsMapReplacesHarness(t *testing.T) {
 		if _, err := Parse(goodZip(t, func(m *Manifest) { m.Members[0].Agent = def })); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestOnlyProofTeamsMayLackAnAuditor(t *testing.T) {
+	without := func(stage string, edit func(*Manifest)) (*Pack, error) {
+		return Parse(goodZip(t, func(m *Manifest) {
+			m.Stage, m.Auditor = stage, Member{}
+			if edit != nil {
+				edit(m)
+			}
+		}))
+	}
+	p, err := without("proof", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, mem := range p.Manifest.All() {
+		names = append(names, mem.Name)
+	}
+	if want := []string{"pi", "scout", "analyst"}; !slices.Equal(names, want) {
+		t.Fatalf("members %v, want %v", names, want)
+	}
+	if _, ok := p.Manifest.MemberFor("auditor"); ok {
+		t.Error("an absent auditor answers to its role")
+	}
+	// Installed clients read auditor.agent, so the key is always sent.
+	raw, err := json.Marshal(p.Manifest)
+	if err != nil || !bytes.Contains(raw, []byte(`"auditor":{"name":"","role":"","agent":{"instructions":""}}`)) {
+		t.Fatalf("%v: %s", err, raw)
+	}
+	for _, stage := range append([]string{""}, board.Stages...) {
+		if _, err := without(stage, nil); err == nil || !strings.Contains(err.Error(), "auditor") {
+			t.Errorf("stage %q without an auditor: %v", stage, err)
+		}
+	}
+	if _, err := without("proof", func(m *Manifest) { m.Auditor.Role = "audits" }); err == nil || !strings.Contains(err.Error(), "auditor") {
+		t.Errorf("a nameless auditor with a role: %v", err)
+	}
+	if p, err := Parse(goodZip(t, func(m *Manifest) { m.Stage = "proof" })); err != nil || len(p.Manifest.All()) != 4 {
+		t.Errorf("a proof Team with an auditor: %v", err)
 	}
 }

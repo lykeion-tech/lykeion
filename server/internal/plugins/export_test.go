@@ -20,11 +20,11 @@ func TestExportAllCountsAndSlugs(t *testing.T) {
 		if tm.Criteria == nil {
 			t.Fatalf("%s: criteria must export as [] and not null", tm.Slug)
 		}
-		if len(tm.Members) < 2 || tm.Members[0].Name != "leader" || tm.Members[1].Name != "auditor" {
-			t.Fatalf("%s: members must start with leader and auditor: %+v", tm.Slug, tm.Members)
+		if len(tm.Members) < 2 || tm.Members[0].Name != "leader" || (tm.Members[1].Name == "auditor") != (tm.Stage != "proof") {
+			t.Fatalf("%s: members must start with leader, then the auditor of a Team that has one: %+v", tm.Slug, tm.Members)
 		}
 	}
-	if !slices.Equal(teams, []string{"experimentation-team", "grounding-team", "hypotheses-team", "validation-team"}) {
+	if !slices.Equal(teams, []string{"experimentation-team", "grounding-team", "hypotheses-team", "proof-team", "validation-team"}) {
 		t.Fatalf("team slugs: %v", teams)
 	}
 	for _, s := range []string{"citation-management", "database-lookup", "exploratory-data-analysis"} {

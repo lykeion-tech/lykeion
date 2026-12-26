@@ -35,6 +35,9 @@ func (h *H) listLaboratories(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		m := p.Manifest
+		if board.StageIndex(m.Stage) < 0 {
+			continue // the Proof Team has no room, and no auditor
+		}
 		room := labRoom{Stage: m.Stage, Team: m.Name, Agents: []labAgent{{m.Leader.Name, "leader"}, {m.Auditor.Name, "auditor"}}}
 		for _, mem := range m.Members {
 			room.Agents = append(room.Agents, labAgent{mem.Name, "member"})

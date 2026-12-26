@@ -16,7 +16,7 @@ import '../coresearch/l2.css';
 import { modelChoices } from '../coresearch/api';
 import { backendLabel, reportedBackends } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
-import { columnName, stages, timeAgo } from '../../lib/studies';
+import { columnName, teamStages, timeAgo } from '../../lib/studies';
 import { agentDisplayName, agentNameWithoutCli } from '../../lib/agent-name';
 import { agentAvailable as isAgentAvailable } from './availability';
 const props = defineProps<{ create?: boolean }>();
@@ -350,7 +350,7 @@ async function save() {
         <div class="new-agent-model-field">
           <span>Stage</span>
           <div class="coresearch new-agent-model-picker">
-            <ModelSwitcher v-model="draft.stage" :models="[...stages.map((stage) => ({ value: stage, label: columnName(stage) })), { value: '', label: 'No stage' }]" label="Stage" open-up />
+            <ModelSwitcher v-model="draft.stage" :models="[...teamStages.map((stage) => ({ value: stage, label: columnName(stage) })), { value: '', label: 'No stage' }]" label="Stage" open-up />
           </div>
         </div>
         <div class="new-agent-model-field">

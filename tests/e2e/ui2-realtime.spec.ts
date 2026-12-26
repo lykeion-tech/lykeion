@@ -185,7 +185,7 @@ test('report event refreshes member history and selected run independently of ex
   const member = await labMember(browser, page.request, f.workspace_id);
   try {
     const socket = await labRealtime(member.page);
-    await member.page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+    await member.page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
     await member.page.getByRole('button', { name: /Running.*View run/ }).click();
     const dialog = member.page.getByRole('dialog', { name: 'Autoresearch run', exact: true });
     await expect(dialog.getByText('Waiting for a report', { exact: true })).toBeVisible();
@@ -518,7 +518,7 @@ test('late real run response cannot reopen a report modal after a workspace swit
       await route.fulfill({ response }).catch(() => {});
       delivered.resolve();
     });
-    await member.page.goto(`/#/autoresearch/${f.autoresearch_id}`);
+    await member.page.goto(`/#/settings/autoresearch/${f.autoresearch_id}`);
     await member.page.getByRole('button', { name: /Running.*Open report/ }).click();
     await captured.promise;
     await expect(

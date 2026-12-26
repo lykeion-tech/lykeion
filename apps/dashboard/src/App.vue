@@ -185,7 +185,7 @@ const groups = [
   {
     name: '',
     items: [
-      { id: 'autoresearch', name: 'Autoresearch', icon: 'zap' },
+      { id: 'proofs', name: 'Proofs', icon: 'sigma' },
       { id: 'my-studies', name: 'My Studies', icon: 'tasks' },
     ],
   },
@@ -246,7 +246,7 @@ const tabTitle = computed(() =>
         : (route.meta.tabTitle ?? heading.value),
 );
 const headingIcon = computed(
-  () => destinations.find((x) => x.id === current.value)?.icon ?? 'tasks',
+  () => route.meta.tabIcon ?? destinations.find((x) => x.id === current.value)?.icon ?? 'tasks',
 );
 const rail = usePaneResize('lykeion.sidebar-width', 219, 219, 360);
 const collapsed = ref(readText('lykeion.sidebar-collapsed') === 'true');
@@ -1703,7 +1703,8 @@ onUnmounted(() => {
     .aristotle-header,
     .coresearch-list-header,
     .agent-create-header,
-    .team-breadcrumb
+    .team-breadcrumb,
+    .proof-page .surface-pane:is(.surface-overlay, .surface-focused) > .surface-header
   ) {
   padding-left: 44px;
 }

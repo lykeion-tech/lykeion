@@ -76,6 +76,10 @@ func blockedText(number int32, column, weak string) string {
 // runFailedText says why a column stopped when its lead's runs failed: the
 // failure's reason and the first line of what it reported.
 func runFailedText(number int32, column, reason, detail string) string {
+	return fmt.Sprintf("Study #%d's %s column stopped: %s. Redo this stage to try again.", number, title(column), failedTwice(reason, detail))
+}
+
+func failedTwice(reason, detail string) string {
 	why := "the agent's run failed"
 	switch reason {
 	case "hand_in_invalid":
@@ -90,7 +94,7 @@ func runFailedText(number int32, column, reason, detail string) string {
 	if r := []rune(first); len(r) > 300 {
 		first = string(r[:300]) + "…"
 	}
-	return fmt.Sprintf("Study #%d's %s column stopped: %s, twice (%s). Redo this stage to try again.", number, title(column), why, first)
+	return fmt.Sprintf("%s, twice (%s)", why, first)
 }
 
 func couldNotDoText(number int32, reason string) string {
@@ -342,7 +346,7 @@ func (e *Engine) readScoring(ctx context.Context, ws, id uuid.UUID, recheck bool
 	ok := false
 	err := e.Store.InWorkspace(ctx, ws, uuid.Nil, func(tx *store.Tx) error {
 		c, err := lockCard(ctx, tx, id)
-		if err != nil || !recheck && (!working(c) || c.GatingUntil != nil && c.GatingUntil.After(e.now())) || recheck && c.State != "blocked" {
+		if err != nil || c.Kind == "proof" || !recheck && (!working(c) || c.GatingUntil != nil && c.GatingUntil.After(e.now())) || recheck && c.State != "blocked" {
 			return err
 		}
 		recs, err := tx.Q.ListRecords(ctx, db.ListRecordsParams{WorkspaceID: tx.WS, CardID: c.ID, BoardColumn: c.BoardColumn})
@@ -886,12 +890,28 @@ func (e *Engine) Redo(ctx context.Context, tx *store.Tx, c db.Card, author uuid.
 	if !board.Redoable(c) {
 		return false, nil
 	}
-	note := "The researcher asked for this column to be redone:\n" + comment
+	note, column := "The researcher asked for this column to be redone:\n"+comment, c.BoardColumn
+	if c.Kind == "proof" {
+		p, err := tx.Q.GetProof(ctx, db.GetProofParams{WorkspaceID: tx.WS, CardID: c.ID})
+		if err != nil || p.Result != "" {
+			return false, err
+		}
+		if c, err = e.adopt(ctx, tx, c, author); err != nil {
+			return false, err
+		}
+		note = "The researcher asked for changes to this stage's work:\n" + comment
+		if err := tx.Q.RenewProofRounds(ctx, db.RenewProofRoundsParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
+			return false, err
+		}
+		if column == board.Validation { // no agent works there to read the note
+			column = board.Experimentation
+		}
+	}
 	still, lean, err := stillFailing(ctx, tx, c)
 	if err != nil {
 		return false, err
 	}
-	next := db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: c.BoardColumn, State: board.Working, Round: c.Round + 1, Redos: c.Redos}
+	next := db.SaveCardFlowParams{ID: c.ID, WorkspaceID: tx.WS, BoardColumn: column, State: board.Working, Round: c.Round + 1, Redos: c.Redos}
 	if len(lean) > 0 {
 		next.BoardColumn, next.Redos = board.Experimentation, 0
 		note = "The researcher sent this study back from Validation to Experimentation:\n" + comment

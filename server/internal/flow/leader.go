@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -185,6 +186,9 @@ func (e *Engine) afterRun(ctx context.Context, t db.AgentRun) error {
 			c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: *t.CardID})
 			owner = c.OwnerID
 			brief = c.Question
+			if c.Kind == "proof" {
+				h = nil // proofs don't use Jev
+			}
 			return err
 		})
 		if err != nil {
@@ -217,7 +221,7 @@ func (e *Engine) afterRun(ctx context.Context, t db.AgentRun) error {
 			if h.BlockedByEnvironment != nil && slices.Contains(h.EnvironmentFailures, *h.BlockedByEnvironment) {
 				return e.holdEnvironment(ctx, tx, c, ptrOr(h.Reason))
 			}
-			if planning(c.BoardColumn) && c.Redos == 0 {
+			if c.Kind != "proof" && planning(c.BoardColumn) && c.Redos == 0 {
 				return e.redoPlanning(ctx, tx, c, ptrOr(h.Reason))
 			}
 			return e.askOwner(ctx, tx, c, ptrOr(h.Reason))
@@ -278,6 +282,10 @@ type handInBody struct {
 	Reason               *string            `json:"reason"`
 	Decision             *handin.DecisionIn `json:"decision"`
 	BlockedByEnvironment *string            `json:"blocked_by_environment"`
+	Check                *string            `json:"check"`
+	Title                *string            `json:"title"`
+	Assumptions          *string            `json:"assumptions"`
+	AssumptionsExample   *string            `json:"assumptions_example"`
 	EnvironmentFailures  []string           `json:"-"`
 }
 
@@ -315,7 +323,7 @@ func (e *Engine) askOwner(ctx context.Context, tx *store.Tx, c db.Card, reason s
 		Round: c.Round, Redos: c.Redos, HandoffNote: c.HandoffNote}); err != nil {
 		return err
 	}
-	if err := holdForDecision(ctx, tx, c, "needs_decision", "could_not_do", couldNotDoText(c.Number, reason), e.now()); err != nil {
+	if err := holdForDecision(ctx, tx, c, "needs_decision", "could_not_do", couldNotDo(c, reason), e.now()); err != nil {
 		return err
 	}
 	if err := tx.Emit(ctx, "inbox.created", &c.ID, store.System, map[string]any{"card_id": c.ID}); err != nil {
@@ -336,6 +344,9 @@ func (e *Engine) runFailed(ctx context.Context, tx *store.Tx, c db.Card, t db.Ag
 	if c.Redos == 0 {
 		next.Redos, next.Round = 1, c.Round+1
 		next.HandoffNote = "The last attempt at this column failed. Fix this first:\n" + detail
+		if c.Kind == "proof" {
+			next.HandoffNote = "The last attempt at this stage failed. Fix this first:\n" + detail
+		}
 	} else {
 		next.State = "blocked"
 	}
@@ -343,7 +354,11 @@ func (e *Engine) runFailed(ctx context.Context, tx *store.Tx, c db.Card, t db.Ag
 		return err
 	}
 	if next.State == "blocked" {
-		if err := holdForDecision(ctx, tx, c, "blocked", "run_failed", runFailedText(c.Number, c.BoardColumn, ptrOr(t.FailureReason), detail), e.now()); err != nil {
+		text := runFailedText(c.Number, c.BoardColumn, ptrOr(t.FailureReason), detail)
+		if c.Kind == "proof" {
+			text = fmt.Sprintf("Proof #%d's %s stage stopped: %s. Redo it to try again.", c.Number, proofStages[c.BoardColumn], failedTwice(ptrOr(t.FailureReason), detail))
+		}
+		if err := holdForDecision(ctx, tx, c, "blocked", "run_failed", text, e.now()); err != nil {
 			return err
 		}
 	}

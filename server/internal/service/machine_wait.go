@@ -37,6 +37,7 @@ var failureWords = map[string]string{
 	agent.ReasonCLIBroken:       "the agent's CLI failed to start or answer",
 	agent.ReasonSandbox:         "the sandbox could not start",
 	agent.ReasonFenceBreach:     "it used a tool outside Lykeion's sources",
+	agent.ReasonLeanSetup:       "its machine could not set up Lean",
 }
 
 // holdForOwner holds a study's run parked ParkLimit times and asks the
@@ -57,7 +58,11 @@ func holdForOwner(ctx context.Context, tx *store.Tx, run db.AgentRun, reason, de
 	if r := []rune(detail); len(r) > 300 {
 		detail = string(r[:300]) + "…"
 	}
-	text := fmt.Sprintf("Study #%d “%s” has stopped trying: its run failed %d times for reasons outside the agent's work, last because %s", c.Number, name, ParkLimit, failureWords[reason])
+	what := "Study"
+	if c.Kind == "proof" {
+		what = "Proof"
+	}
+	text := fmt.Sprintf("%s #%d “%s” has stopped trying: its run failed %d times for reasons outside the agent's work, last because %s", what, c.Number, name, ParkLimit, failureWords[reason])
 	if detail != "" {
 		text += " (" + detail + ")"
 	}
@@ -81,34 +86,34 @@ func ReleaseParkedRuns(ctx context.Context, tx *store.Tx, card uuid.UUID) error 
 }
 
 // machineWaitText is the owner's Inbox text for a machine that cannot run
-// studies. For fence_breach, tool names the tool the run used.
+// its work. For fence_breach, tool names the tool the run used.
 func machineWaitText(machine, harness, reason, tool string) string {
 	name := harnessName(harness)
 	switch reason {
 	case agent.ReasonProviderQuota:
-		return fmt.Sprintf("%s on %s reached its provider usage limit. Lykeion checks again every 30 minutes; waiting studies continue after a successful check.", name, machine)
+		return fmt.Sprintf("%s on %s reached its provider usage limit. Lykeion checks again every 30 minutes; waiting work continues after a successful check.", name, machine)
 	case agent.ReasonSignIn:
-		return fmt.Sprintf("%s on %s is signed out. Sign in again on that machine (run `%s login`); waiting studies continue by themselves.", name, machine, harness)
+		return fmt.Sprintf("%s on %s is signed out. Sign in again on that machine (run `%s login`); waiting work continues by itself.", name, machine, harness)
 	case agent.ReasonCLIMissing:
-		return fmt.Sprintf("%s is not installed on %s any more. Reinstall it; waiting studies continue by themselves.", name, machine)
+		return fmt.Sprintf("%s is not installed on %s any more. Reinstall it; waiting work continues by itself.", name, machine)
 	case agent.ReasonCLITooOld:
-		return fmt.Sprintf("%s on %s is too old for Lykeion. Update it; waiting studies continue by themselves.", name, machine)
+		return fmt.Sprintf("%s on %s is too old for Lykeion. Update it; waiting work continues by itself.", name, machine)
 	case agent.ReasonSandbox:
-		return fmt.Sprintf("%s could not start the sandbox for %s. Restart the Lykeion daemon there; waiting studies continue by themselves.", machine, name)
+		return fmt.Sprintf("%s could not start the sandbox for %s. Restart the Lykeion daemon there; waiting work continues by itself.", machine, name)
 	case agent.ReasonFenceBreach:
 		return fmt.Sprintf("A run on %s used %s, which is outside Lykeion's sources, so its work was discarded. Check %s's apps and plugins on that machine.", machine, tool, name)
 	case agent.ReasonDoor:
-		return fmt.Sprintf("%s on %s cannot reach Lykeion's tools. Waiting studies continue once it recovers.", name, machine)
+		return fmt.Sprintf("%s on %s cannot reach Lykeion's tools. Waiting work continues once it recovers.", name, machine)
 	case agent.ReasonCLIBroken:
-		return fmt.Sprintf("%s on %s keeps failing to start or answer. Waiting studies continue once it recovers.", name, machine)
+		return fmt.Sprintf("%s on %s keeps failing to start or answer. Waiting work continues once it recovers.", name, machine)
 	case agent.ReasonProviderNetwork:
-		return fmt.Sprintf("%s on %s cannot reach its provider. Waiting studies continue once the connection is back.", name, machine)
+		return fmt.Sprintf("%s on %s cannot reach its provider. Waiting work continues once the connection is back.", name, machine)
 	case "timeout":
-		return fmt.Sprintf("Runs of %s on %s keep running out of time. Waiting studies continue once it recovers.", name, machine)
+		return fmt.Sprintf("Runs of %s on %s keep running out of time. Waiting work continues once it recovers.", name, machine)
 	case agent.ReasonRuntimeOffline:
-		return fmt.Sprintf("%s is offline. Waiting studies continue once it is back online.", machine)
+		return fmt.Sprintf("%s is offline. Waiting work continues once it is back online.", machine)
 	}
-	return fmt.Sprintf("%s keeps failing to run %s. Waiting studies continue once it recovers.", machine, name)
+	return fmt.Sprintf("%s keeps failing to run %s. Waiting work continues once it recovers.", machine, name)
 }
 
 func harnessName(harness string) string {
@@ -143,8 +148,9 @@ func (s *AgentRuns) parkInfra(ctx context.Context, tx *store.Tx, run db.AgentRun
 		}
 	}
 	// A machine that went offline already shows as offline, so a lost
-	// attempt neither counts toward its streak nor flags it.
-	if run.RuntimeID == nil || reason == agent.ReasonRuntimeOffline {
+	// attempt neither counts toward its streak nor flags it. One that can't set
+	// up Lean still works studies.
+	if run.RuntimeID == nil || reason == agent.ReasonRuntimeOffline || reason == agent.ReasonLeanSetup {
 		return nil
 	}
 	streak, err := tx.Q.BumpRuntimeStreak(ctx, db.BumpRuntimeStreakParams{WorkspaceID: tx.WS, ID: *run.RuntimeID})

@@ -75,6 +75,12 @@ test('search opens with researches and standalone and nested studies, previews a
   await expect(page).toHaveURL(new RegExp(`#/projects/${research.id}$`));
   await expect(dialog).toHaveCount(0);
 
+  await page.keyboard.press('Control+k');
+  await input.fill('auto');
+  await dialog.getByRole('option', { name: /^Autoresearch/ }).click();
+  await expect(page).toHaveURL(/#\/settings\/autoresearch$/);
+  await expect(dialog).toHaveCount(0);
+
   await page.setViewportSize({ width: 560, height: 800 });
   await page.keyboard.press('Control+k');
   await expect(dialog).toHaveCSS('width', '528px');

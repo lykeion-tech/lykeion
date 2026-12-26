@@ -450,6 +450,7 @@ export function liveStatus(messages: readonly RunMessage[]): string {
   const content = object(last.content);
   if (last.type === 'status' && content.type === 'blocked_action')
     return `${last.tool || 'A tool call'} was blocked`;
+  if (last.type === 'status' && content.type === 'lean_setup') return string(content.message);
   if (last.type === 'log') {
     const item = object(content.item);
     if (content.type === 'item.started' || content.type === 'item.updated') {
@@ -480,6 +481,7 @@ export function attemptDivider(attempt: number, end: AttemptEnd | undefined): st
     door: `${on} lost its connection to Lykeion`,
     sandbox: `the sandbox on ${on} did not start`,
     fence_breach: "it used a tool outside Lykeion's sources, so its work was discarded",
+    lean_setup: `${on} could not set up Lean`,
   };
   return `Attempt ${attempt} — ${why[end?.failure_reason ?? ''] ?? 'it stopped'}; continued below`;
 }

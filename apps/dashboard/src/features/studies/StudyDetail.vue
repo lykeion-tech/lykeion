@@ -1023,6 +1023,7 @@ function pin() {
           v-else-if="active === 'files'"
           ref="studyOutputs"
           :card-id="id"
+          :project-id="c.research_id"
           :attachments="c.attachments"
           :runs="agentRuns"
         />

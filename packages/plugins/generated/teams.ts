@@ -112,6 +112,36 @@ export const teams: readonly Team[] = [
     "criteria": []
   },
   {
+    "slug": "proof-team",
+    "name": "Proof Team",
+    "description": "Turns a mathematical question into a Lean statement you approve, then proves or disproves it. Lean checks the proof.",
+    "domain": "",
+    "stage": "proof",
+    "members": [
+      {
+        "name": "leader",
+        "role": "Hands out the steps of each stage and answers for what the statement says",
+        "skills": []
+      },
+      {
+        "name": "librarian",
+        "role": "Searches Mathlib and the literature for the result, close theorems and the definitions needed",
+        "skills": []
+      },
+      {
+        "name": "formaliser",
+        "role": "Writes the Lean statement in plain words and code, with examples that test its definitions",
+        "skills": []
+      },
+      {
+        "name": "prover",
+        "role": "Proves or disproves the approved statement in Lean, one named lemma at a time",
+        "skills": []
+      }
+    ],
+    "criteria": []
+  },
+  {
     "slug": "validation-team",
     "name": "Validation Team",
     "description": "Checks a study's hypotheses against its recorded runs, or a stated claim against the evidence it was given or the literature it retrieves, and points to errors.",

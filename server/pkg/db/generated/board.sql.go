@@ -15,7 +15,7 @@ import (
 
 const activeDuplicate = `-- name: ActiveDuplicate :one
 SELECT id, number FROM card
-WHERE workspace_id = $1 AND ending = '' AND state <> 'done'
+WHERE workspace_id = $1 AND kind = 'study' AND ending = '' AND state <> 'done'
   AND (norm_text(title) = norm_text($2::text) OR norm_text(question) = norm_text($3::text))
 ORDER BY number LIMIT 1
 `
@@ -223,7 +223,7 @@ func (q *Queries) CardKindRecords(ctx context.Context, arg CardKindRecordsParams
 const dismissMachineFailures = `-- name: DismissMachineFailures :many
 UPDATE inbox_item SET status = 'dismissed', resolved_at = now(), touched_at = now()
 WHERE workspace_id = $1 AND card_id = $2::uuid
-  AND (kind = 'needs_decision' AND cause = 'machine_failures' OR kind = 'waiting_for_machine' AND cause = 'environment_unavailable')
+  AND (kind = 'needs_decision' AND cause IN ('machine_failures', 'proof_stuck', 'recheck_timeout') OR kind = 'waiting_for_machine' AND cause = 'environment_unavailable')
   AND resolved_at IS NULL
 RETURNING id
 `
@@ -233,7 +233,8 @@ type DismissMachineFailuresParams struct {
 	CardID      uuid.UUID `json:"card_id"`
 }
 
-// A redone column clears its machine-failure and environment holds.
+// A redone column clears its machine-failure and environment holds, and what
+// a proof's rounds or recheck asked.
 func (q *Queries) DismissMachineFailures(ctx context.Context, arg DismissMachineFailuresParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, dismissMachineFailures, arg.WorkspaceID, arg.CardID)
 	if err != nil {
@@ -255,7 +256,7 @@ func (q *Queries) DismissMachineFailures(ctx context.Context, arg DismissMachine
 }
 
 const getCardByNumber = `-- name: GetCardByNumber :one
-SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE workspace_id = $1 AND number = $2
+SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report, kind FROM card WHERE workspace_id = $1 AND number = $2 AND kind = 'study'
 `
 
 type GetCardByNumberParams struct {
@@ -304,6 +305,7 @@ func (q *Queries) GetCardByNumber(ctx context.Context, arg GetCardByNumberParams
 		&i.StartDate,
 		&i.Priority,
 		&i.Report,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -493,7 +495,7 @@ func (q *Queries) LiveCardRecordByKey(ctx context.Context, arg LiveCardRecordByK
 }
 
 const lockCard = `-- name: LockCard :one
-SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report FROM card WHERE id = $1 AND workspace_id = $2 FOR NO KEY UPDATE
+SELECT id, workspace_id, number, title, question, owner_id, deadline, spent_usd, board_column, state, flag, ending, end_reason, rounds, version, created_at, round, handoff_note, gating_until, position, research_id, assignee_type, assignee_id, origin, pack_id, block_kind, scope_from, scope_to, redos, machine, grounding_criteria, legacy_column, study_cli, auditor_cli, start_date, priority, report, kind FROM card WHERE id = $1 AND workspace_id = $2 FOR NO KEY UPDATE
 `
 
 type LockCardParams struct {
@@ -542,6 +544,7 @@ func (q *Queries) LockCard(ctx context.Context, arg LockCardParams) (Card, error
 		&i.StartDate,
 		&i.Priority,
 		&i.Report,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -626,7 +629,7 @@ const redoCardStops = `-- name: RedoCardStops :many
 UPDATE inbox_item SET status = 'decided', chosen_option = 'redo', guidance = $1, decided_by = $2::uuid,
   decided_at = now(), resolved_at = now(), touched_at = now()
 WHERE workspace_id = $3 AND card_id = $4::uuid AND resolved_at IS NULL
-  AND (kind = 'blocked' OR kind = 'needs_decision' AND cause IN ('could_not_do', 'all_withdrawn', 'validation_invalid'))
+  AND (kind = 'blocked' OR kind = 'needs_decision' AND cause IN ('could_not_do', 'all_withdrawn', 'validation_invalid', 'statement_approval'))
 RETURNING id
 `
 
@@ -731,7 +734,7 @@ const resolveOpenOwnerItem = `-- name: ResolveOpenOwnerItem :one
 UPDATE inbox_item SET resolved_at = now(), status = 'dismissed', touched_at = now()
 WHERE id = $1 AND workspace_id = $2 AND user_id = $3 AND resolved_at IS NULL
   AND kind = 'waiting_for_machine'
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at, statement_check, statement_sha256
 `
 
 type ResolveOpenOwnerItemParams struct {
@@ -782,6 +785,8 @@ func (q *Queries) ResolveOpenOwnerItem(ctx context.Context, arg ResolveOpenOwner
 		&i.Context,
 		&i.Deadline,
 		&i.PushedAt,
+		&i.StatementCheck,
+		&i.StatementSha256,
 	)
 	return i, err
 }
@@ -1060,23 +1065,25 @@ func (q *Queries) UpsertMachineWait(ctx context.Context, arg UpsertMachineWaitPa
 }
 
 const upsertStopDecision = `-- name: UpsertStopDecision :exec
-INSERT INTO inbox_item (workspace_id, card_id, user_id, kind, text, cause, options, default_option, expires_at)
-VALUES ($1, $2::uuid, $3, $4, $5, $6::text, $7::jsonb, $8, $9)
+INSERT INTO inbox_item (workspace_id, card_id, user_id, kind, text, cause, options, default_option, expires_at, statement_check, statement_sha256)
+VALUES ($1, $2::uuid, $3, $4, $5, $6::text, $7::jsonb, $8, $9, $10, $11)
 ON CONFLICT (workspace_id, card_id, cause) WHERE kind = 'needs_decision' AND resolved_at IS NULL
 DO UPDATE SET text = EXCLUDED.text, options = EXCLUDED.options, default_option = EXCLUDED.default_option,
-  expires_at = EXCLUDED.expires_at, reminded_at = NULL
+  expires_at = EXCLUDED.expires_at, reminded_at = NULL, statement_check = EXCLUDED.statement_check, statement_sha256 = EXCLUDED.statement_sha256
 `
 
 type UpsertStopDecisionParams struct {
-	WorkspaceID   uuid.UUID       `json:"workspace_id"`
-	CardID        uuid.UUID       `json:"card_id"`
-	UserID        uuid.UUID       `json:"user_id"`
-	Kind          string          `json:"kind"`
-	Text          string          `json:"text"`
-	Cause         string          `json:"cause"`
-	Options       json.RawMessage `json:"options"`
-	DefaultOption string          `json:"default_option"`
-	ExpiresAt     *time.Time      `json:"expires_at"`
+	WorkspaceID     uuid.UUID       `json:"workspace_id"`
+	CardID          uuid.UUID       `json:"card_id"`
+	UserID          uuid.UUID       `json:"user_id"`
+	Kind            string          `json:"kind"`
+	Text            string          `json:"text"`
+	Cause           string          `json:"cause"`
+	Options         json.RawMessage `json:"options"`
+	DefaultOption   string          `json:"default_option"`
+	ExpiresAt       *time.Time      `json:"expires_at"`
+	StatementCheck  *string         `json:"statement_check"`
+	StatementSha256 *string         `json:"statement_sha256"`
 }
 
 // A study's stop is a decision: one open item per study and cause (a needs_decision
@@ -1092,6 +1099,8 @@ func (q *Queries) UpsertStopDecision(ctx context.Context, arg UpsertStopDecision
 		arg.Options,
 		arg.DefaultOption,
 		arg.ExpiresAt,
+		arg.StatementCheck,
+		arg.StatementSha256,
 	)
 	return err
 }

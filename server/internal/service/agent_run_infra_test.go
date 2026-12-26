@@ -101,7 +101,7 @@ func TestInfraFailureRequeuesWithoutChargingAnAttempt(t *testing.T) {
 	if r := f.unhealthy(t, ref.RuntimeID); r != "sign_in" {
 		t.Fatalf("unhealthy %q", r)
 	}
-	want := "Claude Code on laptop is signed out. Sign in again on that machine (run `claude login`); waiting studies continue by themselves."
+	want := "Claude Code on laptop is signed out. Sign in again on that machine (run `claude login`); waiting work continues by itself."
 	if w := f.openWaits(t, ref.RuntimeID); len(w) != 1 || w[0].User != f.Owner || w[0].Cause != "sign_in" || w[0].Text != want {
 		t.Fatalf("items %+v", w)
 	}
@@ -152,7 +152,7 @@ func TestFiveStudiesOneSignedOutMachineOneInboxItem(t *testing.T) {
 		}
 	}
 	w := f.openWaits(t, ref.RuntimeID)
-	want := "Codex on Lab Mac is signed out. Sign in again on that machine (run `codex login`); waiting studies continue by themselves."
+	want := "Codex on Lab Mac is signed out. Sign in again on that machine (run `codex login`); waiting work continues by itself."
 	if len(w) != 1 || w[0].Text != want {
 		t.Fatalf("items %+v", w)
 	}
@@ -188,7 +188,7 @@ func TestBackoffSchedule(t *testing.T) {
 	if r := f.unhealthy(t, runtime.RuntimeID); r != "provider_network" {
 		t.Fatalf("unhealthy %q", r)
 	}
-	want := "Claude Code on laptop cannot reach its provider. Waiting studies continue once the connection is back."
+	want := "Claude Code on laptop cannot reach its provider. Waiting work continues once the connection is back."
 	if w := f.openWaits(t, runtime.RuntimeID); len(w) != 1 || w[0].Text != want {
 		t.Fatalf("items %+v", w)
 	}
@@ -283,7 +283,7 @@ func TestThreeRunsFailingOnceFlagTheRuntime(t *testing.T) {
 		}
 		f.failOnce(t, runtime, "timeout")
 	}
-	want := "Runs of Claude Code on laptop keep running out of time. Waiting studies continue once it recovers."
+	want := "Runs of Claude Code on laptop keep running out of time. Waiting work continues once it recovers."
 	if w := f.openWaits(t, runtime.RuntimeID); f.unhealthy(t, runtime.RuntimeID) != "timeout" || len(w) != 1 || w[0].Text != want {
 		t.Fatalf("items %+v", w)
 	}
@@ -471,6 +471,36 @@ func TestTheFifthParkHoldsTheRunAndAsksItsOwner(t *testing.T) {
 	}
 	if again, _ := f.claimStart(t, runtime); again.Attempt != 6 {
 		t.Fatalf("released run claimed as attempt %d", again.Attempt)
+	}
+}
+
+// A machine without room for Lean still works studies, so it isn't flagged,
+// and the proof's owner reads what to do on which machine.
+func TestLeanSetupFailuresParkTheProofAndAskItsOwner(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.enqueue(t, 1, "claude")
+	runtime := f.runtime(t, f.Owner, "d1", "claude")
+	for n := 1; n <= ParkLimit; n++ {
+		f.clearBackoff(t)
+		ref, id := f.claimStart(t, runtime)
+		if n == ParkLimit {
+			// A card keeps its kind, so only a test can turn one into a proof.
+			if _, err := f.Env.Owner.Exec(ctx, "ALTER TABLE card DISABLE TRIGGER card_kind_fixed; UPDATE card SET kind = 'proof'; ALTER TABLE card ENABLE TRIGGER card_kind_fixed"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := f.T.Fail(ctx, f.Owner, ref, id, Report{FailureReason: "lean_setup", Error: "Ada's laptop couldn't set up Lean: this install needs 18 GB of free disk space and 5 GB is free. Free some space in Storage settings"})
+		if err != nil || got.Status != "queued" || got.InfraFailures != int32(n) || got.Round != 1 {
+			t.Fatalf("park %d: %+v %v", n, got, err)
+		}
+	}
+	if w := f.openWaits(t, runtime.RuntimeID); len(w) != 0 || f.unhealthy(t, runtime.RuntimeID) != "" {
+		t.Errorf("the machine was flagged: %+v, %q", w, f.unhealthy(t, runtime.RuntimeID))
+	}
+	want := "Proof #1 “t” has stopped trying: its run failed 5 times for reasons outside the agent's work, last because its machine could not set up Lean (Ada's laptop couldn't set up Lean: this install needs 18 GB of free disk space and 5 GB is free. Free some space in Storage settings). Choose Try again or Park."
+	if d := f.openDecisions(t); len(d) != 1 || d[0].Text != want {
+		t.Fatalf("items %+v", d)
 	}
 }
 

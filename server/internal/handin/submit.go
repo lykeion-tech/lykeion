@@ -80,6 +80,16 @@ func (s *HandIns) SubmitWithEnvironment(ctx context.Context, user uuid.UUID, ref
 		if !ok {
 			return service.ErrConflict
 		}
+		var proof *db.Card
+		if t.Kind == "role" && t.CardID != nil {
+			c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: *t.CardID})
+			if err != nil {
+				return err
+			}
+			if c.Kind == "proof" {
+				proof, k = &c, k.ForProof()
+			}
+		}
 		if len(failures) > 3 {
 			probs = append(probs, "environment_failures: at most three languages")
 		}
@@ -207,12 +217,15 @@ func (s *HandIns) SubmitWithEnvironment(ctx context.Context, user uuid.UUID, ref
 			}
 			probs = append(probs, p...)
 		}
+		if lead && proof != nil && h.Status == "done" {
+			probs = append(probs, proofProblems(k, proof.Number, h, study, t.Round)...)
+		}
 		var prev Review
 		binding := k == Experimentation && h.Status == "done" && slices.ContainsFunc(h.Values, Value.hasBinding)
 		experimentDone := lead && k == Experimentation && h.Status == "done"
 		checkMeasurements := false
 		emptyHypotheses := lead && k == Hypotheses && h.Status == "done" && len(h.Hypotheses) == 0
-		if binding || experimentDone || emptyHypotheses || lead && s.SentBack != nil {
+		if binding || experimentDone || emptyHypotheses || lead && s.SentBack != nil && proof == nil {
 			c, err := tx.Q.GetCard(ctx, db.GetCardParams{WorkspaceID: tx.WS, ID: w.Card})
 			if err != nil {
 				return err

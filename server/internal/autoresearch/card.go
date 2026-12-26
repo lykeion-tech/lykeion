@@ -143,7 +143,7 @@ func (s *Service) openCard(ctx context.Context, tx *store.Tx, ap db.Autoresearch
 			return db.Card{}, fmt.Errorf("%w: %w", ErrStartFailed, err)
 		}
 		for _, p := range teams {
-			if err := team.Ensure(ctx, tx, run.ActingUserID, p); err != nil {
+			if err := team.Ensure(ctx, tx, run.ActingUserID, p, "study"); err != nil {
 				return db.Card{}, fmt.Errorf("%w: %w", ErrStartFailed, err)
 			}
 		}
@@ -208,7 +208,7 @@ func (s *Service) assigneeReady(ctx context.Context, tx *store.Tx, ap db.Autores
 		return false
 	}
 	for _, t := range teams {
-		if team.Ensure(ctx, tx, actor, t.PackID) != nil {
+		if team.Ensure(ctx, tx, actor, t.PackID, "study") != nil {
 			return false
 		}
 	}

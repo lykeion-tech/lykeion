@@ -43,6 +43,38 @@ func TestMachineAndDoneNotes(t *testing.T) {
 	}
 }
 
+// A proof's phone notes say proof, give its true result, offer no approval from
+// a lock screen, and open the item itself: installed apps have no proof page.
+func TestProofNotes(t *testing.T) {
+	ws, card := uuid.New(), uuid.New()
+	approval, stuck, failures := "statement_approval", "proof_stuck", "machine_failures"
+	for name, tc := range map[string]struct {
+		it                    db.InboxItem
+		result                string
+		title, body, category string
+	}{
+		"approval":     {db.InboxItem{Kind: "needs_decision", Cause: &approval, Text: "Proof #3 needs your approval of its statement."}, "", "Statement needs your approval", "'Primes': read the statement before you approve it.", "decision"},
+		"stuck":        {db.InboxItem{Kind: "needs_decision", Cause: &stuck, Text: "Proof #3 has used its rounds."}, "", "Decision needed", "'Primes': Proof #3 has used its rounds.", "decision"},
+		"asks":         {db.InboxItem{Kind: "agent_decision", Text: "Which lemma?"}, "", "Decision needed", "'Primes': Which lemma?", "decision"},
+		"machine":      {db.InboxItem{Kind: "needs_decision", Cause: &failures, Text: "Proof #3 has stopped trying."}, "", "Machine needs attention", "'Primes' is waiting: Proof #3 has stopped trying.", "machine"},
+		"blocked":      {db.InboxItem{Kind: "blocked"}, "", "Proof blocked", "'Primes' is waiting for your guidance.", "decision"},
+		"proved":       {db.InboxItem{Kind: "done"}, "proved", "Proved", "'Primes': Lean checked the proof.", "inbox"},
+		"disproved":    {db.InboxItem{Kind: "done"}, "disproved", "Disproved", "'Primes': Lean checked that the statement is false.", "inbox"},
+		"not settled":  {db.InboxItem{Kind: "done"}, "not_settled", "Proof ended", "'Primes' ended without a result.", "inbox"},
+		"no result":    {db.InboxItem{Kind: "done"}, "", "Proof ended", "'Primes' ended without a result.", "inbox"},
+		"never a gate": {db.InboxItem{Kind: "needs_decision", Cause: new("no_jev"), Text: "Read it."}, "", "Decision needed", "'Primes': Read it.", "decision"},
+	} {
+		tc.it.ID, tc.it.CardID = uuid.New(), &card
+		n := inboxNote(ws, tc.it, &db.PushStudyRow{Title: "Primes", Kind: "proof", Result: tc.result, BoardColumn: "hypotheses", Sources: 2})
+		if n.Title != tc.title || n.Body != tc.body || n.Category != tc.category || strings.Contains(strings.ToLower(n.Title+n.Body), "study") {
+			t.Errorf("%s: %+v", name, n)
+		}
+		if n.Data["path"] != "/w/"+ws.String()+"?item="+tc.it.ID.String() || n.Data["card_id"] != card.String() {
+			t.Errorf("%s opens %v", name, n.Data)
+		}
+	}
+}
+
 func TestAddressMatchesPeopleToTheirPhones(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	msgs := Address([]Note{{Users: []uuid.UUID{a}, Title: "t", Data: map[string]any{"card_id": "c"}}},

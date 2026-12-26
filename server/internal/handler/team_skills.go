@@ -22,8 +22,8 @@ import (
 
 const errBuiltInTeam = forbidden("Built-in Teams can't be changed")
 
-// editable refuses changes to a built-in Team and to a Team that studies or
-// Autoresearches still need as it is.
+// editable refuses changes to a built-in Team and to a Team that studies,
+// proofs or Autoresearches still need as it is.
 func editable(r *http.Request, tx *store.Tx, p db.FieldPack) error {
 	if p.Source == "shipped" {
 		return errBuiltInTeam
@@ -39,10 +39,16 @@ func editable(r *http.Request, tx *store.Tx, p db.FieldPack) error {
 	if uses.Studies > 0 {
 		by = append(by, plural(uses.Studies, "study", "studies"))
 	}
+	if uses.Proofs > 0 {
+		by = append(by, plural(uses.Proofs, "proof", "proofs"))
+	}
 	if uses.Autoresearches > 0 {
 		by = append(by, plural(uses.Autoresearches, "Autoresearch", "Autoresearches"))
 	}
 	if len(by) > 0 {
+		if uses.Studies+uses.Autoresearches == 0 { // a proof keeps its Team
+			return conflict("Used by " + by[0] + ". It can change once they finish or their owners delete them.")
+		}
 		return conflict("Used by " + strings.Join(by, " and ") + ". Swap it off the columns not yet reached, or wait for them to finish.")
 	}
 	return nil
@@ -163,7 +169,7 @@ func (h *H) saveTeamCapabilities(w http.ResponseWriter, r *http.Request, connect
 		target.Skills = in.Skills
 	}
 	folders := map[string]map[string][]byte{}
-	for _, mem := range append([]pack.Member{m.Leader, m.Auditor}, m.Members...) {
+	for _, mem := range m.All() {
 		for _, name := range mem.Skills {
 			key := mem.Name + "/" + name
 			if files, ok := base.Skills[key]; ok {

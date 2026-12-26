@@ -62,6 +62,9 @@ type Bases struct {
 	// states holds the bases being built or that failed in this process.
 	states  map[string]string
 	studies map[string]studyState
+	// leanPairs is what ReadyLeanPairs read last.
+	leanPairs   []LeanPair
+	readingLean bool
 }
 
 // NewBases gives the bases at dir without installing any: missing bases stay

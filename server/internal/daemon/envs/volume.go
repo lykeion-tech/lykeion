@@ -22,10 +22,22 @@ import (
 // measured to need at its peak (the Python base uses 654 MB once installed).
 // The whole cap is reserved on disk while the base installs; sealing shrinks
 // it to what the base uses.
-var baseSizes = map[string]int64{Python: 3 << 30, R: 5 << 30, Julia: 5 << 30, "lean": 16 << 30}
+var baseSizes = map[string]int64{Python: 3 << 30, R: 5 << 30, Julia: 5 << 30, "lean": leanImage}
+
+const leanImage = 16 << 30
 
 // hostReserve is the disk an install leaves free beside its new image.
 const hostReserve = 2 << 30
+
+// LeanSpace is the free disk that installing a Lean pair needs.
+const LeanSpace = leanImage + hostReserve
+
+// NoSpaceError is an install refused for want of disk, in bytes.
+type NoSpaceError struct{ Need, Free int64 }
+
+func (e NoSpaceError) Error() string {
+	return fmt.Sprintf("this install needs %d GB of free disk space and %d GB is free", e.Need>>30, e.Free>>30)
+}
 
 type volume interface {
 	// create makes a writable image of size bytes, reserved on disk, and

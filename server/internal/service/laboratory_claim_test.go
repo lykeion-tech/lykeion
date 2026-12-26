@@ -292,19 +292,19 @@ func TestOwnerMachineAutoBinds(t *testing.T) {
 	if _, err := l.T.Register(t.Context(), l.member, l.WS, "member-first", "m", []string{"claude", "codex"}, nil, agent.Platform{OS: "linux"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := bound(); len(got) != 1 || got["none"] != 18 {
+	if got := bound(); len(got) != 1 || got["none"] != 22 {
 		t.Fatalf("a member's machine bound: %v", got)
 	}
 	if _, err := l.T.Register(t.Context(), l.Owner, l.WS, "owner", "o", []string{"codex", "claude"}, nil, agent.Platform{OS: "darwin"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := bound(); len(got) != 1 || got["owner/claude"] != 18 {
+	if got := bound(); len(got) != 1 || got["owner/claude"] != 22 {
 		t.Fatalf("after the owner's machine: %v", got)
 	}
 	if _, err := l.T.Register(t.Context(), l.member, l.WS, "member-later", "m", []string{"claude"}, nil, agent.Platform{OS: "linux"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := bound(); len(got) != 1 || got["owner/claude"] != 18 {
+	if got := bound(); len(got) != 1 || got["owner/claude"] != 22 {
 		t.Fatalf("after a member's later machine: %v", got)
 	}
 }

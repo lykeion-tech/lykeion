@@ -106,7 +106,7 @@ func (e *Engine) AnswerQuestionSet(ctx context.Context, ws, item, user uuid.UUID
 			return err
 		}
 		if !row.MayAnswer {
-			return ErrNotAnswerer
+			return mayNotAnswer(row)
 		}
 		if row.InboxItem.CardID == nil {
 			return ErrNotWaiting
@@ -126,7 +126,10 @@ func (e *Engine) AnswerQuestionSet(ctx context.Context, ws, item, user uuid.UUID
 			return OptionError("this decision has no question set")
 		}
 		if card.ID == uuid.Nil || card.Ending != "" || !waitsOnQuestion(card) {
-			return ErrNotWaiting
+			return movedOn(card)
+		}
+		if card, err = e.adopt(ctx, tx, card, user); err != nil {
+			return err
 		}
 		var set handin.QuestionSetIn
 		if err := json.Unmarshal(it.QuestionSet, &set); err != nil {
@@ -149,7 +152,7 @@ func (e *Engine) AnswerQuestionSet(ctx context.Context, ws, item, user uuid.UUID
 		}
 		err = e.resumeAfterDecision(ctx, tx, card, decided)
 		if errors.Is(err, ErrPackUnavailable) || errors.Is(err, errNoAgent) {
-			return e.askOwner(ctx, tx, card, "its question was answered and its lead could not be woken: "+err.Error())
+			return e.askOwner(ctx, tx, card, "its question was answered and its lead could not be woken: "+cantStart(card, err))
 		}
 		if err != nil {
 			return err

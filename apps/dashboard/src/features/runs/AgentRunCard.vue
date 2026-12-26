@@ -43,7 +43,12 @@ const stoppable = computed(() => ['queued', 'dispatched', 'running'].includes(pr
 const logOpen = ref(false);
 const stopping = ref(false);
 const stopError = ref('');
-const isRerun = computed(() => props.run.kind === 'rerun');
+const studyCard = useCard(() => props.studyId);
+const noun = computed(() => (studyCard.data.value?.kind === 'proof' ? 'proof' : 'study'));
+// A proof's recheck is a rerun too, whose verdict the proof's page shows. Stopped,
+// it would only be queued again.
+const isRecheck = computed(() => props.run.kind === 'rerun' && noun.value === 'proof');
+const isRerun = computed(() => props.run.kind === 'rerun' && !isRecheck.value);
 const reruns = useKindRecords(() => props.studyId, 'rerun', isRerun);
 const rerun = computed(() => reruns.data.value?.find((record) => record.agent_run_id === props.run.id)?.body);
 const replaySteps = computed(() =>
@@ -58,7 +63,7 @@ const replayFailure = computed(() => typeof rerun.value?.failure === 'string' ? 
 const replayFailed = computed(() => Boolean(replayFailure.value) || replaySteps.value.some((step) => step.exit_status !== 0));
 const finalMessages = useRunMessages(
   () => props.run,
-  () => !isRerun.value && props.run.status === 'completed' && !props.run.answer,
+  () => props.run.kind !== 'rerun' && props.run.status === 'completed' && !props.run.answer,
 );
 // A report run hands in the study's report as concepts, facts and links, not
 // as prose, so its card says what it wrote and where to read it.
@@ -129,7 +134,6 @@ async function stopRun() {
   }
 }
 const members = useMembers();
-const studyCard = useCard(() => props.studyId);
 const client = useQueryClient();
 const reply = ref('');
 const replyFiles = useAttachments(uploadAttachment);
@@ -280,7 +284,7 @@ const lastActive = computed(
         >
           <FileText :size="15" /></button
         ><button
-          v-if="stoppable"
+          v-if="stoppable && !isRecheck"
           type="button"
           class="header-action stop-run"
           :aria-label="`Stop ${name} run`"
@@ -292,7 +296,10 @@ const lastActive = computed(
         ><RunReactions :study-id="studyId" :run-id="run.id" />
       </div>
       <div :id="`run-transcript-${run.id}`" class="run-result">
-        <p v-if="isRerun && run.status === 'completed'">
+        <p v-if="isRecheck && run.status === 'completed'">
+          Recheck finished. The proof’s page shows its outcome.
+        </p>
+        <p v-else-if="isRerun && run.status === 'completed'">
           {{
             replayFailed ? 'Replay failed. Open the full log for details.'
             : rerun ? 'Replay finished. See Study Review for the validation outcome.'
@@ -446,10 +453,10 @@ const lastActive = computed(
       </form>
       <p v-if="replyError" class="reply-error" role="alert">{{ replyError }}</p>
       <p v-if="reply.trim() && active && run.harness === 'codex'" class="reply-note">
-        Codex cannot receive replies during this run; the reply is saved as a study comment.
+        Codex cannot receive replies during this run; the reply is saved as a {{ noun }} comment.
       </p>
       <p v-else-if="reply.trim() && run.status !== 'running'" class="reply-note">
-        This reply will be saved as a study comment.
+        This reply will be saved as a {{ noun }} comment.
       </p>
     </article>
   </section>

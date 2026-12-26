@@ -17,13 +17,16 @@ vi.mock('./settings/CommunicationPanel.vue', () => ({
 vi.mock('./settings/AnalyticsPanel.vue', () => ({
   default: { render: () => h('div', 'Usage analytics') },
 }));
+vi.mock('../autoresearch/AutoresearchView.vue', () => ({
+  default: { props: ['id'], render: (view: { id?: string }) => h('div', `Runbooks ${view.id ?? 'list'}`) },
+}));
 const apps: Array<() => void> = [];
 afterEach(() => {
   apps.splice(0).forEach((unmount) => unmount());
   workspaceId.value = '';
   vi.unstubAllGlobals();
 });
-async function mount(section = 'profile') {
+async function mount(section = 'profile', role = 'owner', autoresearchId?: string) {
   vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal('Document', class {});
   vi.stubGlobal('ShadowRoot', class {});
@@ -38,13 +41,14 @@ async function mount(section = 'profile') {
   });
   client.setQueryData(keys.me, { id: 'u', name: 'Researcher', email: 'r@example.test' });
   client.setQueryData(keys.workspace('w'), { id: 'w', name: 'Lab', description: '' });
+  client.setQueryData(keys.workspaces, [{ id: 'w', name: 'Lab', role }]);
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:path(.*)*', component: { render: () => null } }],
   });
   await router.push('/settings');
   const props = ref(section);
-  const app = createTreeApp({ render: () => h(SettingsView, { section: props.value }) });
+  const app = createTreeApp({ render: () => h(SettingsView, { section: props.value, autoresearchId }) });
   app.use(VueQueryPlugin, { queryClient: client });
   app.use(router);
   app.provide(ssrContextKey, {});
@@ -150,4 +154,32 @@ it('opens Code in workspace settings with its scope badge', async () => {
   expect(
     all(root).some((n) => n.props.class === 'scope-badge' && textOf(n).includes('Lab workspace')),
   ).toBe(true);
+});
+
+it.each(['owner', 'admin', 'member'])(
+  'shows Autoresearch in the workspace group to a workspace %s and finds it by search',
+  async (role) => {
+    const { root } = await mount('autoresearch', role);
+    const nav = all(root).find((n) => n.tag === 'nav' && n.props['aria-label'] === 'Settings')!;
+    const group = all(nav).find(
+      (n) => n.tag === 'section' && all(n).some((x) => x.tag === 'strong' && textOf(x) === 'Lab'),
+    )!;
+    const labels = (scope: typeof nav) =>
+      all(scope)
+        .filter((n) => n.tag === 'button')
+        .map(textOf);
+    expect(labels(group)).toContain('Autoresearch');
+    expect(textOf(root)).toContain('Runbooks list');
+    const search = all(nav).find((n) => n.props['aria-label'] === 'Search settings')!;
+    (search.props['onUpdate:modelValue'] as (v: string) => void)('auto');
+    await nextTick();
+    expect(labels(nav)).toEqual(['Autoresearch']);
+  },
+);
+
+it('opens one autoresearch inside Settings', async () => {
+  const { root } = await mount('autoresearch', 'member', 'a1');
+  expect(textOf(root)).toContain('Runbooks a1');
+  const active = all(root).find((n) => n.tag === 'button' && n.props['aria-current'] === 'page');
+  expect(active && textOf(active)).toBe('Autoresearch');
 });

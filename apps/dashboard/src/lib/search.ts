@@ -7,7 +7,7 @@ export function matchesQuery(text: string, query: string) {
 
 export interface PaletteEntry {
   id: string;
-  kind: 'research' | 'study' | 'conversation' | 'decision';
+  kind: 'research' | 'study' | 'conversation' | 'decision' | 'page';
   label: string;
   title: string;
   subtitle: string;
@@ -53,6 +53,14 @@ export function paletteEntries(
         updated: study.updated_at,
       };
     }),
+    {
+      id: 'page-autoresearch',
+      kind: 'page',
+      label: 'Autoresearch',
+      title: 'Autoresearch',
+      subtitle: 'Settings',
+      path: '/settings/autoresearch',
+    },
   ];
 }
 
@@ -71,7 +79,8 @@ function matchScore(label: string, query: string): number {
 
 export function rankPaletteEntries(entries: PaletteEntry[], query: string): PaletteEntry[] {
   const normalized = query.trim().toLowerCase();
-  if (!normalized) return entries;
+  // Enter opens the top entry, which must not be a page while the rest loads.
+  if (!normalized) return entries.filter((entry) => entry.kind !== 'page');
   return entries
     .map((entry) => ({
       entry,

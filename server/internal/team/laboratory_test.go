@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -67,7 +68,7 @@ func (l *shippedLab) stagePacks(t *testing.T) map[uuid.UUID]pack.Manifest {
 	t.Helper()
 	out := map[uuid.UUID]pack.Manifest{}
 	l.do(t, uuid.Nil, func(ctx context.Context, tx *store.Tx) error {
-		for _, s := range board.Stages {
+		for _, s := range board.TeamStages {
 			p, err := tx.Q.BuiltInStageTeam(ctx, db.BuiltInStageTeamParams{WorkspaceID: tx.WS, Stage: s})
 			if err != nil {
 				return err
@@ -90,7 +91,7 @@ func (l *shippedLab) addCopies(t *testing.T, user uuid.UUID, daemon string) {
 		if _, err := tx.Q.UpsertRuntime(ctx, db.UpsertRuntimeParams{WorkspaceID: tx.WS, OwnerID: user, DaemonID: daemon, Harness: "claude", DeviceName: daemon}); err != nil {
 			return err
 		}
-		for _, s := range board.Stages {
+		for _, s := range board.TeamStages {
 			p, err := tx.Q.BuiltInStageTeam(ctx, db.BuiltInStageTeamParams{WorkspaceID: tx.WS, Stage: s})
 			if err != nil {
 				return err
@@ -143,7 +144,7 @@ func (l *shippedLab) count(t *testing.T, sql string, args ...any) int {
 	return n
 }
 
-// wantLaboratory checks the 18 shared agents against the shipped manifests.
+// wantLaboratory checks the 22 shared agents against the shipped manifests.
 func (l *shippedLab) wantLaboratory(t *testing.T) map[string]agentRow {
 	t.Helper()
 	byName := map[string]agentRow{}
@@ -159,7 +160,7 @@ func (l *shippedLab) wantLaboratory(t *testing.T) map[string]agentRow {
 			p, err = tx.Q.GetFieldPack(ctx, db.GetFieldPackParams{WorkspaceID: tx.WS, ID: id})
 			return
 		})
-		for _, mem := range slices.Concat([]pack.Member{m.Leader, m.Auditor}, m.Members) {
+		for _, mem := range m.All() {
 			want++
 			a, ok := byName[mem.Name+" · "+m.Name]
 			if !ok {
@@ -185,14 +186,14 @@ func (l *shippedLab) wantLaboratory(t *testing.T) map[string]agentRow {
 			}
 		}
 	}
-	if want != 18 {
-		t.Fatalf("the shipped laboratory has %d members, want 18", want)
+	if want != 22 {
+		t.Fatalf("the shipped laboratory has %d members, want 22", want)
 	}
-	if n := l.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND deleted_at IS NULL`, l.ws); n != 18 {
-		t.Fatalf("%d live agents, want 18", n)
+	if n := l.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND deleted_at IS NULL`, l.ws); n != 22 {
+		t.Fatalf("%d live agents, want 22", n)
 	}
-	if n := l.count(t, `SELECT count(*) FROM team_agent WHERE workspace_id = $1 AND user_id IS NULL`, l.ws); n != 18 {
-		t.Fatalf("%d shared team rows, want 18", n)
+	if n := l.count(t, `SELECT count(*) FROM team_agent WHERE workspace_id = $1 AND user_id IS NULL`, l.ws); n != 22 {
+		t.Fatalf("%d shared team rows, want 22", n)
 	}
 	if n := l.count(t, `SELECT count(*) FROM team_agent WHERE workspace_id = $1 AND user_id IS NOT NULL`, l.ws); n != 0 {
 		t.Fatalf("%d private team rows remain", n)
@@ -239,8 +240,8 @@ func TestInstallLaboratoryMergesPrivateCopies(t *testing.T) {
 	l.addCopies(t, l.owner, "d-owner")
 	l.addCopies(t, ben, "d-ben")
 	copies := l.allAgents(t)
-	if len(copies) != 36 {
-		t.Fatalf("%d copies, want 36", len(copies))
+	if len(copies) != 44 {
+		t.Fatalf("%d copies, want 44", len(copies))
 	}
 	// The owner's copies are older; Ben's carry the suffixed names.
 	var leaderName string
@@ -392,8 +393,12 @@ func TestEnsureShippedTeamMakesNoCopies(t *testing.T) {
 	ben := l.user(t, "ben@lab.org")
 	l.install(t)
 	before := l.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1`, l.ws)
-	for id := range l.stagePacks(t) {
-		l.do(t, ben, func(ctx context.Context, tx *store.Tx) error { return Ensure(ctx, tx, ben, id) })
+	for id, m := range l.stagePacks(t) {
+		kind := "study"
+		if m.Stage == board.Proof {
+			kind = "proof"
+		}
+		l.do(t, ben, func(ctx context.Context, tx *store.Tx) error { return Ensure(ctx, tx, ben, id, kind) })
 	}
 	if n := l.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1`, l.ws); n != before {
 		t.Fatalf("Ensure made %d agents", n-before)
@@ -402,8 +407,11 @@ func TestEnsureShippedTeamMakesNoCopies(t *testing.T) {
 
 func TestEnsureShippedTeamInstallsTheLaboratory(t *testing.T) {
 	l := newShippedLab(t)
-	for id := range l.stagePacks(t) {
-		l.do(t, l.owner, func(ctx context.Context, tx *store.Tx) error { return Ensure(ctx, tx, l.owner, id) })
+	for id, m := range l.stagePacks(t) {
+		if m.Stage == board.Proof {
+			continue
+		}
+		l.do(t, l.owner, func(ctx context.Context, tx *store.Tx) error { return Ensure(ctx, tx, l.owner, id, "study") })
 		break
 	}
 	l.wantLaboratory(t)
@@ -425,8 +433,8 @@ func TestOwnerLeavingKeepsLaboratory(t *testing.T) {
 	if len(archived) != 1 || archived[0].ID != own.ID {
 		t.Fatalf("archived %d agents, want only the owner's own", len(archived))
 	}
-	if n := l.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND archived_at IS NULL`, l.ws); n != 18 {
-		t.Fatalf("%d live laboratory agents after the owner left, want 18", n)
+	if n := l.count(t, `SELECT count(*) FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND archived_at IS NULL`, l.ws); n != 22 {
+		t.Fatalf("%d live laboratory agents after the owner left, want 22", n)
 	}
 }
 
@@ -464,5 +472,88 @@ func TestInstallLaboratoryGivesAConvertedCopyAnIcon(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatal("no laboratory agents installed")
+	}
+}
+
+// A workspace installed before proofs existed.
+func (l *shippedLab) dropProofTeam(t *testing.T) {
+	t.Helper()
+	for _, q := range []string{
+		`DELETE FROM team_agent WHERE workspace_id = $1 AND pack_id IN (SELECT id FROM field_pack WHERE stage = 'proof')`,
+		`DELETE FROM agent WHERE workspace_id = $1 AND stage = 'proof'`,
+		`DELETE FROM field_pack WHERE workspace_id = $1 AND stage = 'proof'`,
+	} {
+		if _, err := l.env.Owner.Exec(t.Context(), q, l.ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (l *shippedLab) upgrade(t *testing.T) {
+	t.Helper()
+	l.do(t, uuid.Nil, func(ctx context.Context, tx *store.Tx) error {
+		if err := pack.InstallShipped(ctx, tx, storage.Local{Dir: t.TempDir()}, pack.Shipped()); err != nil {
+			return err
+		}
+		return InstallLaboratory(ctx, tx)
+	})
+}
+
+func TestLaboratoryGainsTheProofTeam(t *testing.T) {
+	l := newShippedLab(t)
+	l.install(t)
+	l.dropProofTeam(t)
+	before := l.allAgents(t)
+	l.upgrade(t)
+	var gained []string
+	for _, a := range l.allAgents(t) {
+		if slices.Contains(before, a) {
+			continue
+		}
+		gained = append(gained, a.Name)
+		if a.Stage != board.Proof || a.Lab != "built-in" || a.Visibility != "workspace" || a.Instructions == "" {
+			t.Errorf("%+v", a)
+		}
+	}
+	slices.Sort(gained)
+	if want := []string{"formaliser · Proof Team", "leader · Proof Team", "librarian · Proof Team", "prover · Proof Team"}; !slices.Equal(gained, want) {
+		t.Fatalf("gained %v, want %v", gained, want)
+	}
+	l.wantLaboratory(t)
+}
+
+// Migration 0113's rollback leaves the Team and its agents without a stage.
+func TestInstallRestoresTheProofTeamAfterARollback(t *testing.T) {
+	l := newShippedLab(t)
+	l.install(t)
+	before := l.allAgents(t)
+	for _, q := range []string{
+		`UPDATE field_pack SET stage = '' WHERE workspace_id = $1 AND stage = 'proof'`,
+		`UPDATE agent SET stage = '', laboratory = '', runtime_id = NULL WHERE workspace_id = $1 AND stage = 'proof'`,
+	} {
+		if _, err := l.env.Owner.Exec(t.Context(), q, l.ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.upgrade(t)
+	if after := l.allAgents(t); !slices.Equal(before, after) {
+		t.Fatalf("agents after the restore:\n%v\nwant\n%v", after, before)
+	}
+	l.wantLaboratory(t)
+	if n := l.count(t, `SELECT count(*) FROM field_pack WHERE workspace_id = $1`, l.ws); n != 5 {
+		t.Fatalf("%d Teams, want 5", n)
+	}
+}
+
+func TestAProofTeamIsReadiedOnlyForAProof(t *testing.T) {
+	l := newShippedLab(t)
+	l.install(t)
+	for id, m := range l.stagePacks(t) {
+		for _, kind := range []string{"study", "proof"} {
+			err := l.store.InWorkspace(t.Context(), l.ws, l.owner, func(tx *store.Tx) error { return Ensure(t.Context(), tx, l.owner, id, kind) })
+			if allowed := (kind == "proof") == (m.Stage == board.Proof); allowed != (err == nil) || err != nil && !errors.Is(err, ErrInvalid) {
+				t.Errorf("%s on a %s: %v", m.Name, kind, err)
+			}
+		}
 	}
 }

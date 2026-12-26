@@ -220,7 +220,7 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 		if strings.HasPrefix(route, "/api/workspaces/{id}") {
 			path = strings.Replace(path, "{id}", wa.ID, 1)
 			header = ""
-		} else if strings.HasPrefix(route, "/api/mobile/") || strings.HasPrefix(route, "/api/study-proposals") || strings.HasPrefix(route, "/api/study-runs") {
+		} else if strings.HasPrefix(route, "/api/mobile/") || strings.HasPrefix(route, "/api/study-proposals") || strings.HasPrefix(route, "/api/study-runs") || strings.HasPrefix(route, "/api/proofs") {
 			// Lists and proposal creation operate on the workspace in the header.
 			header = wa.ID
 			path = strings.NewReplacer("{card}", c.ID, "{stage}", "grounding", "{round}", "1", "{output}", attached, "{id}", c.ID).Replace(path)
@@ -310,7 +310,7 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 			body = map[string]string{"pack_id": c.ID}
 		case route == "/api/me/pack":
 			body = map[string]string{"name": "demo"}
-		case route == "/api/cards/{id}/reopen" || route == "/api/cards/{id}/redo":
+		case route == "/api/cards/{id}/reopen" || route == "/api/cards/{id}/redo" || route == "/api/proofs/{id}/statement/change":
 			body = map[string]string{"guidance": "outsider guidance"}
 		case route == "/api/cards/{id}/properties":
 			body = map[string]any{"research_id": nil}
@@ -322,6 +322,8 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 			body = map[string]any{"attachment_ids": []string{uuid.NewString()}}
 		case route == "/api/decisions/{id}/answers":
 			body = map[string]any{"answers": []any{}}
+		case route == "/api/proofs" && method == http.MethodPost:
+			body = map[string]string{"asked": "outsider proof", "asked_in": "words"}
 		case route == "/api/study-drafts":
 			body = map[string]string{"agent_id": uuid.NewString(), "prompt": "outsider draft"}
 		case route == "/api/cards/{id}/teams":

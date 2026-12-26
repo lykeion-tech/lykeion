@@ -150,6 +150,9 @@ func (e *Engine) Advance(ctx context.Context, ws, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
+		if c.Kind == "proof" {
+			return e.advanceProof(ctx, tx, c, runs)
+		}
 		if len(runs) == 0 || c.BoardColumn == board.Validation &&
 			!slices.ContainsFunc(runs, func(r db.AgentRun) bool { return leads(r.Role) }) {
 			return e.Start(ctx, tx, c)
@@ -288,6 +291,10 @@ func (e *Engine) runPrompt(ctx context.Context, tx *store.Tx, c db.Card, role, n
 		return "", nil, err
 	}
 	p := prompt(c, role, comments, ws.ResearchContext, files)
+	earlierWork := earlierWork
+	if c.Kind == "proof" {
+		earlierWork = proofBackground
+	}
 	earlier, err := earlierWork(ctx, tx, c)
 	if err != nil {
 		return "", nil, err
@@ -311,7 +318,7 @@ func (e *Engine) runPrompt(ctx context.Context, tx *store.Tx, c db.Card, role, n
 		fmt.Fprintf(&answers, "Decision %s at %s: %s\n", decision.ID, decision.DecidedAt.UTC().Format(time.RFC3339), answer)
 	}
 	if answers.Len() > 0 {
-		p += "\nThe following Decision answers were recorded by Lykeion, newest first. Use them as evidence of the researcher's choices for this study.\n" +
+		p += "\nThe following Decision answers were recorded by Lykeion, newest first. Use them as evidence of the researcher's choices for this " + noun(c) + ".\n" +
 			fence.Untrusted("Recorded researcher Decision answers", answers.String())
 	}
 	if c.BoardColumn == board.Validation {
@@ -385,6 +392,9 @@ func (e *Engine) enqueueWithInput(ctx context.Context, tx *store.Tx, c db.Card, 
 				return db.AgentRun{}, err
 			}
 			instructions = soloInstructions(solo)
+			if solo.Stage == board.Proof {
+				instructions = soloProof(solo, c.BoardColumn)
+			}
 		}
 	}
 	template := a.ReportTemplate
@@ -402,11 +412,17 @@ func (e *Engine) enqueueWithInput(ctx context.Context, tx *store.Tx, c db.Card, 
 			return db.AgentRun{}, err
 		}
 	}
+	var protocol string
+	if c.Kind == "proof" {
+		protocol = proofProtocol(role, c.BoardColumn, m, template)
+	} else {
+		protocol = Protocol(role, c.BoardColumn, c.ScopeFrom, m, template)
+	}
 	return e.AgentRuns.Enqueue(ctx, tx, c.OwnerID, service.NewAgentRun{Card: c.ID, Column: c.BoardColumn, Round: c.Round,
 		Role: role, Harness: harness, Model: model, Prompt: runPrompt, Agent: &agentID, Assignment: runAssignment,
 		RequiresOutputAttestation: requiresOutputAttestation,
 		ContinuityScope:           ContinuityScope(c.ID, role, c.BoardColumn, c.Round),
-		Skill:                     strings.TrimSpace(instructions + "\n\n" + Protocol(role, c.BoardColumn, c.ScopeFrom, m, template))})
+		Skill:                     strings.TrimSpace(instructions + "\n\n" + protocol)})
 }
 
 func studyCLI(role, worker, auditor string, def pack.AgentDef) (string, string) {

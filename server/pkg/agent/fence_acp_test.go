@@ -100,6 +100,8 @@ func TestHermesFence(t *testing.T) {
 		{lab, hermes, "other", "mcp__lyk_door__call_tool: x", true},
 		{study, hermes, "other", "mcp__lyk_door__check_lean: outputs/Proof.lean", true},
 		{study, other, "other", "lyk_door/check_lean", true},
+		{study, other, "other", "check_statement", true},
+		{study, other, "other", "lyk_door/check_proof", true},
 		{study, hermes, "other", "mcp__other__submit_output", false},
 		{study, hermes, "other", "note mcp__lyk_door__submit_output", false},
 		{study, other, "other", "todo", false},

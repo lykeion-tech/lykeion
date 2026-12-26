@@ -18,6 +18,7 @@ import (
 	"lykeion/server/internal/flow"
 	"lykeion/server/internal/jev"
 	"lykeion/server/internal/middleware"
+	"lykeion/server/internal/proof"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	"lykeion/server/pkg/agent"
@@ -67,6 +68,9 @@ func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, e
 			return err
 		}
 		if c.Ending != "" && !ended {
+			if c.Kind == "proof" {
+				return conflict("This proof has ended. Start a new proof to continue.")
+			}
 			return errEnded
 		}
 		wsRow, err := tx.Q.GetWorkspace(r.Context(), ws)
@@ -146,6 +150,9 @@ func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 	h.steer(w, r, true, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
 		reason := in.Reason
 		if in.DuplicateOf != 0 {
+			if err := refuseProof(c, "A proof can't be a study's duplicate. Stop it with a reason."); err != nil {
+				return nil, err
+			}
 			o, err := tx.Q.GetCardByNumber(r.Context(), db.GetCardByNumberParams{WorkspaceID: tx.WS, Number: in.DuplicateOf})
 			if errors.Is(err, pgx.ErrNoRows) || (err == nil && o.ID == c.ID) {
 				return nil, cardInputError(fmt.Sprintf("duplicate_of: no other card #%d", in.DuplicateOf))
@@ -154,6 +161,9 @@ func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			reason = fmt.Sprintf("duplicate of #%d", o.Number)
+		}
+		if c.Kind == "proof" && c.State == board.Done {
+			return nil, conflict("This proof has its result, so there is nothing to stop.")
 		}
 		board.Stop(s, reason)
 		return nil, service.EndStudyItems(r.Context(), tx, c.ID, store.User(user(r)))
@@ -180,6 +190,9 @@ func (h *H) reopenCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.steer(w, r, false, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+		if err := refuseProof(c, "A proof can't be reopened."); err != nil {
+			return nil, err
+		}
 		if c.OwnerID != user(r) {
 			return nil, forbidden("only the study's owner reopens it")
 		}
@@ -200,7 +213,15 @@ func (h *H) redoCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.steer(w, r, false, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
-		if c.OwnerID != user(r) {
+		if c.Kind == "proof" {
+			may, err := proof.MayApprove(r.Context(), tx, c, user(r))
+			if err != nil {
+				return nil, err
+			}
+			if !may {
+				return nil, forbidden("Only the proof's owner can redo it.")
+			}
+		} else if c.OwnerID != user(r) {
 			return nil, forbidden("only the study's owner redoes it")
 		}
 		redone, err := h.Engine.Redo(r.Context(), tx, c, user(r), guidance)
@@ -208,6 +229,9 @@ func (h *H) redoCard(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		if !redone {
+			if c.Kind == "proof" {
+				return nil, conflict("This proof is not waiting to be redone.")
+			}
 			return nil, conflict("this study is not blocked")
 		}
 		// Redo saved the card itself; steerCard saves s after act.

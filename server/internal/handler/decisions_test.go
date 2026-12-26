@@ -520,7 +520,7 @@ func TestOpenLegacyKeylessDecisionDoesNotClaimChecksPassed(t *testing.T) {
 		Text:    "Study #7's Grounding column passed the server's checks. Jev did not review it because you have saved no TypeSafe key.",
 		Options: json.RawMessage(`[{"id":"approve","label":"Approve","consequence":"The column passes and the study moves on, as if Jev had passed it."}]`),
 	}
-	shown := viewDecision(item, true)
+	shown := viewDecision(item, true, "")
 	if !shown.CanAnswer || !strings.Contains(shown.Text, "needs a fresh server check before approval") ||
 		strings.Contains(shown.Text, "passed the server's checks") || strings.Contains(string(shown.Options), "as if Jev had passed it") {
 		t.Fatalf("the projected old decision still promises a pass: %+v", shown)

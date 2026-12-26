@@ -899,6 +899,9 @@ describe('shared library queries and mutations', () => {
       name: { value: string };
       leader: { value: { agent: string; role: string } };
       auditor: { value: { agent: string; role: string } };
+      stage: { value: string };
+      criteria: { value: string[] };
+      create: () => Promise<void>;
       members: {
         value: Array<{
           name: string;
@@ -927,6 +930,22 @@ describe('shared library queries and mutations', () => {
       },
     ];
     await vi.waitFor(() => expect(form.canCreate.value).toBe(true));
+    form.auditor.value = { agent: '', role: '' };
+    expect(form.problem.value).toBe('The auditor needs an agent and a role.');
+    form.stage.value = 'proof';
+    expect(form.problem.value).toBe('');
+    // The hidden criteria of a Team with no auditor neither block nor are sent.
+    form.criteria.value = [''];
+    expect(form.problem.value).toBe('');
+    form.criteria.value = ['Is it elegant?'];
+    await form.create();
+    const created = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST')!;
+    const sent = JSON.parse(String(created[1]!.body));
+    expect(sent.criteria).toEqual([]);
+    expect(sent).not.toHaveProperty('auditor');
+    form.criteria.value = [];
+    form.stage.value = '';
+    form.auditor.value = { agent: 'a2', role: 'Audit' };
     client.setQueryData(keys.skills('w1'), []);
     await vi.waitFor(() => expect(form.canCreate.value).toBe(false));
     expect(form.members.value[0]!.skills).toEqual(['method']);

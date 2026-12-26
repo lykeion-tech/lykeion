@@ -47,10 +47,10 @@ WHERE workspace_id = @workspace_id AND id = @id AND deleted_at IS NULL;
 SELECT EXISTS (SELECT 1 FROM agent_run WHERE workspace_id = @workspace_id AND agent_id = @agent_id AND kind NOT IN ('report', 'reply') AND status IN ('queued', 'dispatched', 'running'));
 
 -- name: AgentUses :many
--- The studies still working with an agent (Blocked ones and mixed Autoresearch
--- studies included) and the Autoresearches that name it, studies first.
+-- The studies and proofs still working with an agent (Blocked ones and mixed
+-- Autoresearch studies included), then the Autoresearches that name it.
 SELECT kind::text AS kind, label::text AS label, owner::text AS owner FROM (
-  SELECT 0 AS ord, c.number AS n, 'study' AS kind, '#' || c.number AS label, COALESCE(NULLIF(u.name, ''), u.email) AS owner
+  SELECT 0 AS ord, c.number AS n, c.kind AS kind, '#' || c.number AS label, COALESCE(NULLIF(u.name, ''), u.email) AS owner
   FROM card c JOIN "user" u ON u.id = c.owner_id
   WHERE c.workspace_id = @workspace_id AND c.assignee_id = @agent_id AND c.ending = '' AND c.state <> 'done'
   UNION ALL

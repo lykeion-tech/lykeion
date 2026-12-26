@@ -12,6 +12,7 @@ type Node = {
   querySelector(): null;
   contains(): boolean;
   focus(): void;
+  setSelectionRange(): void;
   showModal(): void;
   getRootNode(): null;
   value?: unknown;
@@ -36,6 +37,7 @@ export function node(tag: string, text = ''): Node {
     querySelector: () => null,
     contains: () => true,
     focus() {},
+    setSelectionRange() {},
     showModal() {},
     getRootNode: () => null,
   };

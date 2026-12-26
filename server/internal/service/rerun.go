@@ -34,6 +34,42 @@ func (s *AgentRuns) OnRerun(ctx context.Context, user uuid.UUID, ref RuntimeRef,
 	return err
 }
 
+// ClaimedProofRecheck is what a recheck of a proof checks: the text its owner
+// approved, and the solution handed in last with the result it claims.
+type ClaimedProofRecheck struct {
+	Statement       string `json:"statement"`
+	StatementSHA256 string `json:"statement_sha256"`
+	Solution        string `json:"solution"`
+	Result          string `json:"result"` // proved or disproved
+	LeanVersion     string `json:"lean_version"`
+	MathlibRevision string `json:"mathlib_revision"`
+	MathlibCommit   string `json:"mathlib_commit"`
+}
+
+// ProofToRecheck is what the locked proof c's recheck t checks, with the body
+// of the proof_check its solution comes from; ErrConflict once the proof no
+// longer waits for t.
+func ProofToRecheck(ctx context.Context, tx *store.Tx, c db.Card, t db.AgentRun) (ClaimedProofRecheck, json.RawMessage, error) {
+	var out ClaimedProofRecheck
+	if c.BoardColumn != board.Validation || c.Round != t.Round || c.State != board.Working || c.Ending != "" || c.Flag != "" {
+		return out, nil, ErrConflict
+	}
+	r, err := tx.Q.ProofSolution(ctx, db.ProofSolutionParams{WorkspaceID: tx.WS, CardID: c.ID})
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && r.Proof.Result != "" {
+		return out, nil, ErrConflict
+	}
+	if err != nil {
+		return out, nil, err
+	}
+	var check struct{ Solution, Finished string }
+	if err := json.Unmarshal(r.Body, &check); err != nil {
+		return out, nil, err
+	}
+	p := r.Proof
+	return ClaimedProofRecheck{Statement: *p.Statement, StatementSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(*p.Statement))),
+		Solution: check.Solution, Result: check.Finished, LeanVersion: p.LeanVersion, MathlibRevision: p.MathlibRevision, MathlibCommit: p.MathlibCommit}, r.Body, nil
+}
+
 // Standing is the study's Experimentation as Validation checks it: the
 // live records of the Experimentation rounds since Validation last sent the
 // study back, in the order they were written, and the values that stand.

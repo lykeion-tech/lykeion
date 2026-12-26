@@ -17,6 +17,7 @@ import (
 	"lykeion/server/internal/fence"
 	"lykeion/server/internal/handin"
 	"lykeion/server/internal/jev"
+	"lykeion/server/internal/proof"
 	"lykeion/server/internal/review"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
@@ -30,9 +31,41 @@ func holdForDecision(ctx context.Context, tx *store.Tx, c db.Card, kind, cause, 
 
 var (
 	ErrNotAnswerer    = errors.New("only the study's owner or a workspace owner or admin may answer this decision")
+	ErrNotApprover    = errors.New("Only the proof's owner can decide on its statement.")
 	ErrDecisionClosed = errors.New("this decision is no longer open")
 	ErrNotWaiting     = errors.New("the study is no longer waiting on this decision")
 )
+
+// notAnswerer is an ErrNotAnswerer in a proof's words.
+type notAnswerer string
+
+func (e notAnswerer) Error() string        { return string(e) }
+func (e notAnswerer) Is(target error) bool { return target == ErrNotAnswerer }
+
+// mayNotAnswer refuses a person who may not answer row.
+func mayNotAnswer(row db.GetDecisionRow) error {
+	switch {
+	case ptrOr(row.InboxItem.Cause) == proof.ApprovalCause:
+		return ErrNotApprover
+	case row.ProofTitle != "":
+		return notAnswerer("Only the proof's owner or a workspace owner or admin may answer this decision.")
+	}
+	return ErrNotAnswerer
+}
+
+// notWaiting is an ErrNotWaiting that says in a proof's words why.
+type notWaiting string
+
+func (e notWaiting) Error() string        { return string(e) }
+func (e notWaiting) Is(target error) bool { return target == ErrNotWaiting }
+
+// movedOn refuses an answer that c no longer waits for.
+func movedOn(c db.Card) error {
+	if c.Kind == "proof" {
+		return notWaiting("The proof is no longer waiting on this decision.")
+	}
+	return ErrNotWaiting
+}
 
 // OptionError is an answer the decision does not accept.
 type OptionError string
@@ -54,7 +87,7 @@ func (e *Engine) Decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 
 func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, guidance string, checked *approvalChecks) error {
 	guidance = strings.TrimSpace(guidance)
-	restart := false
+	restart, study := false, false
 	var card uuid.UUID
 	var cancel []uuid.UUID
 	var recheck *db.Card
@@ -75,7 +108,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 			return err
 		}
 		if !row.MayAnswer {
-			return ErrNotAnswerer
+			return mayNotAnswer(row)
 		}
 		if row.InboxItem.CardID == nil {
 			return ErrNotWaiting
@@ -86,6 +119,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 		if err != nil {
 			return err
 		}
+		study = c.Kind != "proof"
 		it, err := tx.Q.LockDecision(ctx, db.LockDecisionParams{ID: item, WorkspaceID: ws})
 		if err != nil {
 			return err
@@ -105,7 +139,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 			return OptionError("redo needs guidance")
 		}
 		if c.ID == uuid.Nil || c.Ending != "" || agent && !waitsOnQuestion(c) {
-			return ErrNotWaiting
+			return movedOn(c)
 		}
 		if !agent {
 			held, err := heldBy(ctx, tx, c, it)
@@ -113,7 +147,12 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 				return err
 			}
 			if !held {
-				return ErrNotWaiting
+				return movedOn(c)
+			}
+		}
+		if agent || option != "park" && option != "close" {
+			if c, err = e.adopt(ctx, tx, c, user); err != nil {
+				return err
 			}
 		}
 		if option == "approve" && ptrOr(it.Cause) == "no_jev" {
@@ -193,7 +232,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 			err = e.resumeAfterDecision(ctx, tx, c, decided)
 			if errors.Is(err, ErrPackUnavailable) || errors.Is(err, errNoAgent) {
 				// askOwner tells the board itself.
-				return e.askOwner(ctx, tx, c, "its question was answered and its lead could not be woken: "+err.Error())
+				return e.askOwner(ctx, tx, c, "its question was answered and its lead could not be woken: "+cantStart(c, err))
 			}
 		} else {
 			restart, cancel, err = e.applyOption(ctx, tx, c, it, user, option, guidance)
@@ -232,7 +271,7 @@ func (e *Engine) decide(ctx context.Context, ws, item, user uuid.UUID, option, g
 	if restart {
 		e.Kick(ws, card)
 	}
-	if option == "approve" {
+	if option == "approve" && study {
 		// A study its owner approved to the end gets its report checks, which
 		// mark themselves unavailable without a TypeSafe key.
 		e.goReport("check report", ws, card, e.checkReport)
@@ -465,10 +504,13 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 	}
 	switch option {
 	case "redo":
+		if ptrOr(decision.Cause) == "proof_stuck" {
+			return true, nil, e.changeStatement(ctx, tx, c, user, guidance)
+		}
 		// redo emits card.steered itself.
 		restart, err := e.Redo(ctx, tx, c, user, guidance)
 		if err == nil && !restart {
-			err = ErrNotWaiting
+			err = movedOn(c)
 		}
 		return restart, nil, err
 	case "close":
@@ -477,7 +519,16 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 			why = c.Title
 		}
 		s := board.FromCard(c)
-		board.Stop(&s, "closed as a negative result: "+why)
+		ended := "closed as a negative result: "
+		if c.Kind == "proof" {
+			ended = "ended as not settled: "
+			if n, err := tx.Q.EndProofNotSettled(ctx, db.EndProofNotSettledParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
+				return false, nil, err
+			} else if n == 0 {
+				return false, nil, movedOn(c)
+			}
+		}
+		board.Stop(&s, ended+why)
 		if err := tx.Q.SaveCardBoard(ctx, s.Params(c.ID, tx.WS)); err != nil {
 			return false, nil, err
 		}
@@ -502,8 +553,37 @@ func (e *Engine) applyOption(ctx context.Context, tx *store.Tx, c db.Card, decis
 		}
 		return false, cancel, nil
 	case "try_again":
+		if c.Kind == "proof" {
+			held, err := service.ParkedRuns(ctx, tx, c.ID)
+			if err != nil {
+				return false, nil, err
+			}
+			// Nothing is held after its rounds or its recheck ran out, or once
+			// adopt cancelled the runs: the stage starts again.
+			if len(held) == 0 {
+				if err := tx.Q.RenewProofRounds(ctx, db.RenewProofRoundsParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
+					return false, nil, err
+				}
+				_, err = moveProof(ctx, tx, c, c.BoardColumn, c.HandoffNote)
+				return true, nil, err
+			}
+		}
 		return false, nil, service.ReleaseParkedRuns(ctx, tx, c.ID)
+	case "faster_proof":
+		if err := tx.Q.RenewProofRounds(ctx, db.RenewProofRoundsParams{WorkspaceID: tx.WS, CardID: c.ID}); err != nil {
+			return false, nil, err
+		}
+		note := "The last proof was handed in as finished, but its recheck gave no verdict. Write another that avoids what stopped it. " +
+			"One that checks faster, without heavy automation or string literals, is safest.\n\n" + fence.Untrusted("What stopped the recheck", decision.Text)
+		if guidance != "" {
+			note += "\nThe researcher added:\n" + guidance
+		}
+		_, err := moveProof(ctx, tx, c, board.Experimentation, note)
+		return true, nil, err
 	case "approve":
+		if c.Kind == "proof" {
+			return true, nil, e.approveStatement(ctx, tx, c, decision, user)
+		}
 		// Approval records an owner decision independently of Jev judgment.
 		if err := writeServer(ctx, tx, c, "outcome", map[string]any{"verdict": "approved_by_owner", "by": user, "decision_id": decision.ID, "decision_cause": ptrOr(decision.Cause)}); err != nil {
 			return false, nil, err
@@ -712,7 +792,7 @@ func (e *Engine) expire(ctx context.Context, d db.DueDecisionsRow, now time.Time
 			err = e.resumeAfterDecision(ctx, tx, c, expired)
 			if errors.Is(err, ErrPackUnavailable) || errors.Is(err, errNoAgent) {
 				// askOwner tells the board itself.
-				return e.askOwner(ctx, tx, c, "its question expired and its lead could not be woken: "+err.Error())
+				return e.askOwner(ctx, tx, c, "its question expired and its lead could not be woken: "+cantStart(c, err))
 			}
 		case it.DefaultOption != "":
 			held, herr := heldBy(ctx, tx, c, it)

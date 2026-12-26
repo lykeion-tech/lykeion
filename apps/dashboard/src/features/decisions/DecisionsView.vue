@@ -15,6 +15,7 @@ import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { useCards, useDecisions, useMe } from '../../api/queries';
 import { agentDecisionParts, decisionKindOf, inboxTitle, isMachineWait, timeAgo } from '../../lib/studies';
+import type { DecisionItem } from '../../api/types';
 
 const RecordedMarkdown = lazyRecordedMarkdown();
 const StudyReport = defineAsyncComponent(() => import('../reports/StudyReport.vue'));
@@ -30,12 +31,13 @@ const selected = computed(() =>
 const display = selected;
 const filteredOut = computed(() => !!display.value && !matchesDecisionFilters(display.value));
 const study = computed(() => cards.data.value?.find((card) => card.id === display.value?.card_id));
+const cardPath = (item: DecisionItem) => (item.proof_title ? '/proofs/' : '/studies/') + item.card_id;
 const question = computed(() => {
   const item = display.value;
   if (!item) return { title: '', body: '' };
   if (item.kind === 'manual_decision') return { title: item.title ?? '', body: item.context ?? '' };
   if (item.kind === 'agent_decision') return agentDecisionParts(item.text);
-  return { title: study.value?.title || (item.card_id ? inboxTitle(item) : decisionKindOf(item.kind).label), body: item.text };
+  return { title: item.proof_title || study.value?.title || (item.card_id ? inboxTitle(item) : decisionKindOf(item.kind).label), body: item.text };
 });
 const error = ref('');
 let generation = 0;
@@ -85,7 +87,7 @@ const router = useRouter();
 watch(
   () => display.value,
   (item) => {
-    if (item?.kind === 'done' && item.card_id) void router.replace('/studies/' + item.card_id);
+    if (item?.kind === 'done' && item.card_id) void router.replace(cardPath(item));
   },
   { immediate: true },
 );
@@ -103,7 +105,7 @@ watch(
               <span class="status-pill">{{ display.status === 'open' ? (display.kind === 'manual_decision' ? 'Open' : 'Pending') : display.status }}</span>
               <div class="status-actions">
                 <span class="card-time">{{ timeAgo(display.created_at) }}</span>
-                <RouterLink v-if="display.card_id" class="study-link" :to="'/studies/' + display.card_id">Open study →</RouterLink>
+                <RouterLink v-if="display.card_id" class="study-link" :to="cardPath(display)">{{ display.proof_title ? 'Open proof' : 'Open study' }} →</RouterLink>
               </div>
             </div>
             <h2>{{ question.title }}</h2>
@@ -136,6 +138,7 @@ watch(
 .question-panel { display:flex; flex-direction:column; gap:14px; padding:20px; border:1px solid color-mix(in srgb, var(--primary) 45%, var(--border)); border-radius:8px; background:color-mix(in srgb, var(--surface) 94%, var(--primary)); }
 .card-body h2 { font-size:20px; line-height:1.35; font-weight:650; margin:0; }
 .question-body, .study-context { font-size:14px; line-height:1.65; overflow-wrap:anywhere; }
+.question-body :deep(pre) { white-space:pre-wrap; overflow-wrap:anywhere; }
 .study-context { color:var(--muted); }
 .status-line { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .status-actions { display:flex; align-items:center; gap:16px; margin-left:auto; }

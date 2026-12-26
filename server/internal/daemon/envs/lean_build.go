@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"lykeion/server/internal/records"
 )
 
 var mathlibRepositories = map[string]bool{
@@ -21,7 +22,7 @@ var mathlibRepositories = map[string]bool{
 	"https://github.com/leanprover-community/batteries":        true,
 	"https://github.com/leanprover/lean4-cli":                  true,
 }
-var gitCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var gitCommitPattern = records.MathlibCommit
 
 type mathlibPackage struct {
 	Name         string `json:"name"`

@@ -7,7 +7,7 @@ import RunTurn from './RunTurn.vue';
 import { workspaceId } from '../../api/session';
 import { keys } from '../../api/keys';
 import type { AgentRun, RunMessage } from '../../api/types';
-import { liveStatus, transcriptBlocks } from './run-transcript';
+import { attemptDivider, liveStatus, transcriptBlocks } from './run-transcript';
 import { readableAssignment } from '../../lib/studies';
 
 const run = {
@@ -112,6 +112,11 @@ describe('a retried run', () => {
     expect(html).toContain('Attempt 1 — laptop went offline; continued below');
     expect(html.indexOf('First attempt writing.')).toBeLessThan(html.indexOf('Attempt 1 —'));
     expect(html.indexOf('Attempt 1 —')).toBeLessThan(html.indexOf('Second attempt writing.'));
+  });
+  it('says when a machine could not set up Lean', () => {
+    expect(attemptDivider(1, { attempt: 1, failure_reason: 'lean_setup', machine: 'laptop' })).toBe(
+      'Attempt 1 — laptop could not set up Lean; continued below',
+    );
   });
   it('says plainly when an earlier attempt ended for another reason', async () => {
     const html = await render([{ ...msg(1, 'text', 'One.'), attempt: 1 }, msg(1, 'text', 'Two.')], {
@@ -789,6 +794,9 @@ describe('live status line', () => {
       ]),
     ).toBe('WebFetch was blocked');
     expect(liveStatus([msg(1, 'status', { type: 'accounting', message: 'estimate' })])).toBe('');
+    expect(
+      liveStatus([msg(1, 'status', { type: 'lean_setup', message: 'Setting up Lean.' })]),
+    ).toBe('Setting up Lean.');
   });
 });
 describe('run assignment and agent name', () => {

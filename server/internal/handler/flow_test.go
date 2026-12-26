@@ -187,7 +187,7 @@ func TestMembersCannotWriteServerKinds(t *testing.T) {
 	leader := l.claim(t)
 	l.step(t, leader.token, map[string]any{"member": "member-1", "content": "one"})
 	m := l.claim(t)
-	for _, kind := range []string{"score", "delegation", "self_step", "summary", "audit", "outcome", "call", "tools", "Bad Kind", "1note"} {
+	for _, kind := range []string{"score", "delegation", "self_step", "summary", "audit", "outcome", "call", "tools", "proof_check", "proof_approval", "proof_recheck", "Bad Kind", "1note"} {
 		if c := l.s.call(t, "POST", "/api/role/records", m.token, "", map[string]any{"kind": kind, "body": map[string]any{}}, nil); c != 400 {
 			t.Fatalf("%s: %d", kind, c)
 		}
@@ -372,7 +372,11 @@ func TestACommentOnABlockedStudyRepliesNotRedoes(t *testing.T) {
 // The dashboard lifts the need out after "what it needed: ", so that text is pinned.
 func TestNoToolText(t *testing.T) {
 	want := "An agent on study #7's grounding column found no skill or connector that fits what it needed: a mass-spec parser"
-	if got := noToolText(7, "grounding", "a mass-spec parser"); got != want {
+	if got := noToolText(db.Card{Number: 7, Kind: "study"}, "grounding", "a mass-spec parser"); got != want {
+		t.Fatalf("got %q", got)
+	}
+	want = "An agent on proof #7 found no skill or connector that fits what it needed: a mass-spec parser"
+	if got := noToolText(db.Card{Number: 7, Kind: "proof"}, "grounding", "a mass-spec parser"); got != want {
 		t.Fatalf("got %q", got)
 	}
 }

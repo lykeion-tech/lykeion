@@ -10,6 +10,7 @@ export interface LabRef {
   title: string;
   via?: string;
   study_id?: string;
+  proof_id?: string;
   facts?: LabRef[];
 }
 export interface LabStatement {
@@ -101,6 +102,7 @@ export function sourcePath(source: LabRef): string | undefined {
   if (kind === 'workspace') return '/settings?tab=workspace';
   if (kind === 'proposal') return '/studies';
   if (kind === 'decision') return '/decisions/' + encodeURIComponent(id!);
+  if (source.proof_id) return '/proofs/' + encodeURIComponent(source.proof_id);
   if (!source.study_id) return;
   const path = '/studies/' + encodeURIComponent(source.study_id);
   if (kind === 'study') return path;

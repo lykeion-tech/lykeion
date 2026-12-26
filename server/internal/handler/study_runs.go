@@ -20,6 +20,7 @@ import (
 	"lykeion/server/internal/board"
 	"lykeion/server/internal/share"
 	"lykeion/server/internal/store"
+	db "lykeion/server/pkg/db/generated"
 )
 
 func studyRunGroup(w http.ResponseWriter, r *http.Request) (store.RunGroup, bool) {
@@ -77,7 +78,25 @@ func (h *H) mobileStudies(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *H) listStudyRuns(w http.ResponseWriter, r *http.Request) {
+func (h *H) listStudyRuns(w http.ResponseWriter, r *http.Request) { h.runHistory(w, r, "study", nil) }
+
+// listProofRuns is one proof's run history, with the rows of a study's.
+func (h *H) listProofRuns(w http.ResponseWriter, r *http.Request) {
+	id, ok := cardID(w, r)
+	if !ok {
+		return
+	}
+	err := h.inWS(r, func(tx *store.Tx, ws, _ uuid.UUID) error {
+		_, err := tx.Q.GetProof(r.Context(), db.GetProofParams{WorkspaceID: ws, CardID: id})
+		return err
+	})
+	if answer(w, r, err) {
+		h.runHistory(w, r, "proof", &store.RunGroup{CardID: id})
+	}
+}
+
+// runHistory pages through the rounds of the cards of kind, or of one of them.
+func (h *H) runHistory(w http.ResponseWriter, r *http.Request, kind string, card *store.RunGroup) {
 	q := r.URL.Query()
 	var project *uuid.UUID
 	if q.Has("project_id") {
@@ -111,7 +130,7 @@ func (h *H) listStudyRuns(w http.ResponseWriter, r *http.Request) {
 	var items []store.StudyRunRow
 	err := h.inWS(r, func(tx *store.Tx, _, _ uuid.UUID) error {
 		var err error
-		items, err = tx.StudyRunGroups(r.Context(), project, nil, before, cursor.RunGroup, limit+1)
+		items, err = tx.StudyRunGroups(r.Context(), kind, project, card, before, cursor.RunGroup, limit+1)
 		return err
 	})
 	if !answer(w, r, err) {
@@ -137,7 +156,10 @@ type studyRunDetail struct {
 	Activity     []store.StudyActivity    `json:"activity"`
 }
 
-func (h *H) studyRun(w http.ResponseWriter, r *http.Request) {
+func (h *H) studyRun(w http.ResponseWriter, r *http.Request) { h.runDetail(w, r, "study") }
+func (h *H) proofRun(w http.ResponseWriter, r *http.Request) { h.runDetail(w, r, "proof") }
+
+func (h *H) runDetail(w http.ResponseWriter, r *http.Request, kind string) {
 	g, ok := studyRunGroup(w, r)
 	if !ok {
 		return
@@ -145,7 +167,7 @@ func (h *H) studyRun(w http.ResponseWriter, r *http.Request) {
 	var d studyRunDetail
 	ctx := r.Context()
 	err := h.inWS(r, func(tx *store.Tx, _, _ uuid.UUID) error {
-		rows, err := tx.StudyRunGroups(ctx, nil, &g, nil, store.RunGroup{}, 1)
+		rows, err := tx.StudyRunGroups(ctx, kind, nil, &g, nil, store.RunGroup{}, 1)
 		if err != nil {
 			return err
 		}
@@ -247,7 +269,7 @@ func (h *H) mobileStudyRunSteps(w http.ResponseWriter, r *http.Request) {
 	steps := []share.Step{}
 	found := true
 	err := h.inWS(r, func(tx *store.Tx, _, _ uuid.UUID) error {
-		rows, err := tx.StudyRunGroups(r.Context(), nil, &g, nil, store.RunGroup{}, 1)
+		rows, err := tx.StudyRunGroups(r.Context(), "study", nil, &g, nil, store.RunGroup{}, 1)
 		if err != nil || len(rows) == 0 {
 			found = err != nil
 			return err
@@ -290,6 +312,14 @@ func (h *H) mobileStudyRunSteps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *H) previewStudyRunOutput(w http.ResponseWriter, r *http.Request) {
+	h.previewRunOutput(w, r, "study")
+}
+
+func (h *H) previewProofRunOutput(w http.ResponseWriter, r *http.Request) {
+	h.previewRunOutput(w, r, "proof")
+}
+
+func (h *H) previewRunOutput(w http.ResponseWriter, r *http.Request, kind string) {
 	g, ok := studyRunGroup(w, r)
 	if !ok {
 		return
@@ -302,6 +332,11 @@ func (h *H) previewStudyRunOutput(w http.ResponseWriter, r *http.Request) {
 	}
 	var file store.StudyRunOutput
 	err = h.memberTx(r, ws, false, func(tx *store.Tx) error {
+		if c, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: g.CardID}); err != nil {
+			return err
+		} else if c.Kind != kind {
+			return pgx.ErrNoRows
+		}
 		files, err := tx.StudyRunOutputs(r.Context(), g, &id)
 		if err != nil {
 			return err

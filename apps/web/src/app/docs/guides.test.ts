@@ -16,6 +16,7 @@ const required = [
   'decisions',
   'jev',
   'evidence-and-results',
+  'proofs',
   'agents',
   'teams',
   'skills',

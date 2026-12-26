@@ -104,15 +104,17 @@ func (h *H) attachStudyFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A study the caller can't see is not found, whatever files they name.
+	var kind string
 	err := h.inWS(r, func(tx *store.Tx, ws, _ uuid.UUID) error {
-		_, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id})
+		c, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: id})
+		kind = c.Kind
 		return err
 	})
 	if !answer(w, r, err) {
 		return
 	}
 	files, err := h.studyFiles(r, in.AttachmentIDs)
-	if !answer(w, r, err) {
+	if !answer(w, r, forKind(err, kind)) {
 		return
 	}
 	var view studyView
@@ -134,7 +136,7 @@ func (h *H) attachStudyFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		all := append(append(existing, services...), files...)
 		if err := checkStudyFileLimits(all); err != nil {
-			return err
+			return forKind(err, c.Kind)
 		}
 		if err := linkStudyFiles(r, tx, h.Blobs, c, files); err != nil {
 			return err

@@ -24,6 +24,7 @@ WHERE workspace_id = @workspace_id AND pushed_at IS NULL AND kind <> 'manual_dec
 RETURNING *;
 
 -- name: PushStudy :one
-SELECT c.number, c.title, c.board_column,
+SELECT c.number, c.title, c.board_column, c.kind, COALESCE(p.result, '')::text AS result,
   (SELECT count(*) FROM record r WHERE r.workspace_id = c.workspace_id AND r.card_id = c.id AND r.kind = 'paper' AND r.superseded_at IS NULL)::int AS sources
-FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @id;
+FROM card c LEFT JOIN proof p ON p.workspace_id = c.workspace_id AND p.card_id = c.id
+WHERE c.workspace_id = @workspace_id AND c.id = @id;

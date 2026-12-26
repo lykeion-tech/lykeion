@@ -30,7 +30,7 @@ type Tools struct {
 }
 
 type refInput struct {
-	Directory string `json:"directory,omitempty" jsonschema:"For workspace:context, studies (default), proposals or lessons."`
+	Directory string `json:"directory,omitempty" jsonschema:"For workspace:context, studies (default), proofs, proposals or lessons."`
 	Limit     int    `json:"limit,omitempty" jsonschema:"Page size, 1 to 20; defaults to 20."`
 	After     string `json:"after,omitempty" jsonschema:"Pass next_after from the previous page."`
 	Ref       string `json:"ref"`
@@ -227,7 +227,7 @@ func (t Tools) server(role middleware.Role, token string) *mcp.Server {
 		})
 		return nil, result, toolError(err)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Name: "links", Description: "Follow a lab record's links by page. Start from workspace:context with directory studies, proposals (saved to To-do, not started) or lessons when search is unavailable. Pass next_after as after until it is absent, even when a page has no visible hits."}, func(ctx context.Context, _ *mcp.CallToolRequest, in refInput) (*mcp.CallToolResult, hitList, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "links", Description: "Follow a lab record's links by page. Start from workspace:context with directory studies, proofs, proposals (saved to To-do, not started) or lessons when search is unavailable. Pass next_after as after until it is absent, even when a page has no visible hits."}, func(ctx context.Context, _ *mcp.CallToolRequest, in refInput) (*mcp.CallToolResult, hitList, error) {
 		var result hitList
 		err := c.authorized(ctx, func(tx *store.Tx, asker uuid.UUID) error {
 			ref, e := ParseRef(in.Ref)

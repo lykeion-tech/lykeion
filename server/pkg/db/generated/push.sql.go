@@ -16,7 +16,7 @@ UPDATE inbox_item SET pushed_at = now()
 WHERE workspace_id = $1 AND pushed_at IS NULL AND kind <> 'manual_decision'
   AND resolved_at IS NULL AND created_at > now() - interval '10 minutes'
   AND (id = $2::uuid OR card_id = $3::uuid)
-RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at
+RETURNING id, workspace_id, card_id, user_id, kind, text, read_at, created_at, resolved_at, autoresearch_run_id, runtime_id, cause, options, default_option, status, expires_at, reminded_at, chosen_option, guidance, decided_by, decided_at, raised_by, raised_run_id, from_member, decision_kind, decide_by, decide_by_date, snoozed_until, kept, archived_at, touched_at, question_set, answers, title, context, deadline, pushed_at, statement_check, statement_sha256
 `
 
 type ClaimInboxPushesParams struct {
@@ -74,6 +74,8 @@ func (q *Queries) ClaimInboxPushes(ctx context.Context, arg ClaimInboxPushesPara
 			&i.Context,
 			&i.Deadline,
 			&i.PushedAt,
+			&i.StatementCheck,
+			&i.StatementSha256,
 		); err != nil {
 			return nil, err
 		}
@@ -155,9 +157,10 @@ func (q *Queries) DropDeviceToken(ctx context.Context, arg DropDeviceTokenParams
 }
 
 const pushStudy = `-- name: PushStudy :one
-SELECT c.number, c.title, c.board_column,
+SELECT c.number, c.title, c.board_column, c.kind, COALESCE(p.result, '')::text AS result,
   (SELECT count(*) FROM record r WHERE r.workspace_id = c.workspace_id AND r.card_id = c.id AND r.kind = 'paper' AND r.superseded_at IS NULL)::int AS sources
-FROM card c WHERE c.workspace_id = $1 AND c.id = $2
+FROM card c LEFT JOIN proof p ON p.workspace_id = c.workspace_id AND p.card_id = c.id
+WHERE c.workspace_id = $1 AND c.id = $2
 `
 
 type PushStudyParams struct {
@@ -169,6 +172,8 @@ type PushStudyRow struct {
 	Number      int32  `json:"number"`
 	Title       string `json:"title"`
 	BoardColumn string `json:"board_column"`
+	Kind        string `json:"kind"`
+	Result      string `json:"result"`
 	Sources     int32  `json:"sources"`
 }
 
@@ -179,6 +184,8 @@ func (q *Queries) PushStudy(ctx context.Context, arg PushStudyParams) (PushStudy
 		&i.Number,
 		&i.Title,
 		&i.BoardColumn,
+		&i.Kind,
+		&i.Result,
 		&i.Sources,
 	)
 	return i, err

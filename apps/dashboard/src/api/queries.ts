@@ -14,6 +14,10 @@ import type {
   AutoresearchDetail,
   AutoresearchRun,
   AutoresearchRunDetail,
+  ProofDetail,
+  ProofRound,
+  ProofRow,
+  ProofVersion,
   Research,
   ResearchDetail,
   ReviewColumn,
@@ -78,11 +82,15 @@ export const usePlan = () =>
     enabled: inWorkspace,
   });
 
-function list<T>(key: (ws: string) => readonly unknown[], path: string) {
+function list<T>(
+  key: (ws: string) => readonly unknown[],
+  path: string,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
   return useQuery({
     queryKey: computed(() => key(ws.value)),
     queryFn: async () => (await api<T[] | null>('GET', path)) ?? [],
-    enabled: inWorkspace,
+    enabled: computed(() => inWorkspace.value && toValue(enabled)),
   });
 }
 export const useStudyProposals = () =>
@@ -110,6 +118,30 @@ export const useStudyProposals = () =>
   });
 
 export const useCards = () => list<Card>(keys.cards, '/api/cards');
+export const useProofs = (researchId?: MaybeRefOrGetter<string | undefined>) =>
+  useQuery({
+    queryKey: computed(() => [...keys.proofs(ws.value), 'list', toValue(researchId) ?? '']),
+    queryFn: () => {
+      const project = toValue(researchId);
+      return api<ProofRow[]>(
+        'GET',
+        '/api/proofs' + (project ? `?research_id=${encodeURIComponent(project)}` : ''),
+      );
+    },
+    enabled: inWorkspace,
+  });
+export const useProof = (id: MaybeRefOrGetter<string>) =>
+  ofCard<ProofDetail>(id, keys.proof, (p) => `/api/proofs/${encodeURIComponent(p)}`);
+// The rounds with a run, newest first. Below the proof's key, so that whatever
+// refreshes the proof refreshes them.
+export const useProofRounds = (id: MaybeRefOrGetter<string>) =>
+  ofCard<{ items: ProofRound[] }>(
+    id,
+    (w, p) => [...keys.proof(w, p), 'runs'],
+    (p) => `/api/proofs/${encodeURIComponent(p)}/runs?limit=100`,
+  );
+export const useProofVersions = (enabled: MaybeRefOrGetter<boolean> = true) =>
+  list<ProofVersion>((w) => [...keys.proofs(w), 'versions'], '/api/proofs/versions', enabled);
 export const useRuntimes = () => list<Runtime>(keys.runtimes, '/api/runtimes');
 export const useMembers = () =>
   useQuery({

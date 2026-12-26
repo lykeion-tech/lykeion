@@ -363,7 +363,7 @@ A saved file with no label has not passed a check in that exact version.
 
 If the recheck accepts every cited check, Validation carries on as usual. If it rejects one, the study goes back to Experimentation, unless Validation has already sent it back for any reason: it does so only once per study, and then the owner decides. A check that could not be rechecked also goes to the owner. In both cases, the owner's redo runs Experimentation again, where the agents can fix the file or split it into smaller ones.
 
-**Read the statement.** Lean confirms the proof, not that the statement is what you meant. A checked file can still state the wrong thing.
+**Read the statement.** Lean confirms the proof, not that the statement is what you meant. A checked file can still state the wrong thing. To approve a statement first and have Lean check the proof against it, open the file in Files and choose **Turn into a proof**. See [proofs](/docs/proofs/).
 
 Ask for results as named theorems: Lean keeps nothing of an \`example\`, so it is not rechecked. Some sound files can't be rechecked yet, for example ones that define their own macros or derive many classes.
 
@@ -385,6 +385,8 @@ If creation is unavailable, check missing inputs, assignment, stage selection an
 Lykeion presents research in four stages: Grounding, Hypotheses, Experimentation and Validation. A study can cover a configured part of that sequence. Start by checking its scope and assignee; do not infer that every study will execute all four stages.
 
 For a literature review on its own, a dedicated review tool may suit you better: see [Elicit and Lykeion](/compare/elicit/), or [how to choose a research tool](/compare/).
+
+These are the stages of a study. A [proof](/docs/proofs/) has its own: Background, Statement, Proof and Recheck.
 
 ## Follow a study through its scope
 
@@ -432,6 +434,8 @@ Select an item in the Decisions sidebar. Use the type and date filters to narrow
 ## Answer a question
 
 Read the question and the consequences of each option before choosing. Some questions contain several prompts, including multiple-choice or text answers; complete the required prompts before submitting. For an instruction to redo a blocked study, add the requested guidance. Only an authorized person can submit a study decision; the screen explains when you cannot answer.
+
+Only the owner of a [proof](/docs/proofs/) can approve its statement, even when a workspace admin could answer for a study.
 
 A submitted answer is recorded with the decision. The study can then continue according to the chosen option; check its activity and current state rather than assuming a run has completed. An item may also have an expiry or a default, so inspect its details before waiting.
 
@@ -504,6 +508,101 @@ You are ready to use an output when you can locate it, trace its relevant eviden
 `,
   },
   {
+    slug: 'proofs',
+    title: 'Proofs',
+    description:
+      'Ask agents to prove a theorem, approve its exact statement, and read what Lean did and did not check.',
+    section: 'Research',
+    markdown: `# Proofs
+
+A proof in Lykeion starts from a theorem you want to settle. Agents write it as an exact statement in Lean, you approve that statement, and they try to prove or disprove it. Lean, a program that checks mathematical proofs, then checks their work.
+
+Two different things have to be right, and each has its own judge:
+
+- **Lean checks the proof.** It confirms that the proof really proves the statement you approved.
+- **You check the statement.** Lean can't tell whether the statement says what you meant. A correct proof of the wrong statement is still a proof of the wrong thing.
+
+A [study](/docs/studies/) answers a research question with evidence, and its stages end in review. A proof has one theorem as its result, stages of its own and no Jev review.
+
+## Start a proof
+
+1. Open **Proofs** in the sidebar and choose **New proof**.
+2. Choose **In words** and describe the theorem, or **In Lean** and paste a statement you already have. Say what kind of numbers or objects you mean, and any assumptions.
+3. Keep the built-in Proof Team as the assignee, or choose another Team or an agent whose stage is Proof. Teams and agents for the study stages can't work on proofs.
+4. Pick a project, attach files or change the Lean version if you need to. You don't write a title: the agents propose one with the statement, and you can rename it.
+5. Choose **Create proof**.
+
+A \`.lean\` file from a study can start a proof too. Open it in the study's Files and choose **Turn into a proof**. If the file has several theorems, keep the one to prove and what it uses.
+
+## Follow the stages
+
+- **Background:** agents look for what Mathlib, Lean's mathematics library, and the literature already have.
+- **Statement:** agents write the theorem in Lean, with the definitions it uses, an explanation in words and small examples. This stage ends when you approve.
+- **Proof:** agents work on the proof in steps. A finished step reads **Builds in Lean**. That comes from a quick check and is not the final word.
+- **Recheck:** no agent takes part. The machine starts again from the statement you approved and has Lean compare the finished proof with it.
+
+Agents get three rounds in the Proof stage. If the proof still isn't finished, you choose in [Decisions](/docs/decisions/): keep trying, change the statement, or end the proof as not settled. A workspace owner or admin can also answer this, but only you can change the statement. If a recheck rejects the proof, the reason goes back to the agents and that uses a round. A check that runs out of time says nothing against the proof.
+
+## Read the statement before you approve it
+
+When the statement is ready, its status is **Needs your approval**. The page shows each part in words beside the same part in Lean. An agent wrote the words, and only the Lean counts. Look for these things:
+
+- **Definitions.** Does each one mean what you mean by that word? Check the edges, such as 0, 1 and the empty set.
+- **"For every" and "there is".** Are they in the right order, and about the right objects?
+- **Assumptions.** Is one missing, or is there one you didn't ask for? If the assumptions can never all hold at once, the statement says nothing. The page tells you whether the agents gave an example against that. Lean checked the example, not the agents' claim about it.
+- **Examples.** Lean checked them. They test the definitions and don't prove the statement.
+- **Close theorems.** Mathlib already proves these. Is one of them what you wanted?
+
+If you don't read Lean, ask someone who does to look at it before you approve.
+
+Choose **Approve statement** if it says what you meant. That exact text becomes what the proof must show, and work on the proof starts. Otherwise choose **Ask for changes** and say what is wrong. You will be asked again about the new version.
+
+**Only the proof's owner can approve or change the statement.** Colleagues can read it, and so can workspace owners and admins, but they can't approve it for you. The one exception is an owner who has left the workspace: a workspace owner or admin can then decide, and becomes the proof's owner. If nobody answers for 7 days, the proof is parked. It is never approved by itself.
+
+You can choose **Change the statement** later, until the proof has ended. Work on the current statement stops, and you approve the new one before proof work starts again.
+
+## What each result means
+
+- **Proved:** Lean accepted a proof of exactly the statement you approved, with nothing left unfinished and only Lean's three standard axioms. It doesn't say that the statement is what you meant, or that the result is new.
+- **Disproved:** Lean accepted a proof that the approved statement, as written, is false. Often an assumption is missing. Read the statement again before you give up the idea behind it.
+- **Not settled:** the work was ended without a result. It doesn't say that the statement is false, or that it can't be proved.
+- **Stopped:** someone in the workspace stopped the proof before it had a result. It can't be started again. It says nothing about the statement.
+
+With **Proved** and **Disproved**, the steps that the final proof uses read **Checked by Lean**. The steps and their explanations are shown as an agent wrote them. The final theorem is the part that was compared with your statement.
+
+## Machines, disk space and time
+
+Proofs run on a macOS or Linux [machine](/docs/connect-machine/) that can run your agents and has an up-to-date Lykeion. If a proof shows **Update Lykeion on this machine**, do that first.
+
+The first proof on a machine sets up Lean and Mathlib. This needs 18 GB free, and then keeps about 12 GB on a Mac and 16 GB on Linux. It took 8 to 15 minutes in our tests; allow up to 30. Linux needs a few packages first: see [Set up Lean](/docs/connect-machine/#set-up-lean).
+
+A quick check may take up to 10 minutes and a recheck up to 60. Small proofs were rechecked in about a minute in our tests. A computer with 8 GB of memory can be much slower when a proof uses a lot of Mathlib.
+
+## Lean versions
+
+New proofs use Lean 4.37.1 with the matching Mathlib. The version menu also offers other versions from Lean 4.35.0 on, if one is already set up on a machine you can use. A proof keeps its version, and its recheck uses exactly that Lean and that Mathlib.
+
+## Repeat the check yourself
+
+When a proof is proved or disproved, choose **Download Lean files**. The download holds the approved statement, the solution, the settings of the comparison and a README with the commands to repeat the check without Lykeion.
+
+Follow that README on Linux, where the check runs the solution in a sandbox. On Windows use WSL 2, and on a Mac a Linux virtual machine. An agent wrote the solution, and Lean runs code from the files it builds or opens. Until you have read them, open the files in a plain text viewer, not in an editor with Lean. After the check, delete the folder, as the README explains.
+
+**Download summary** gives one page with the result, the statement and the versions.
+
+## Use a result in a study
+
+On a proved or disproved proof, choose **Use in a study** and pick the study. Lykeion attaches the Lean files and the summary to it, and agents can use them from their next run. The study's own checks and review still apply.
+
+## Limits
+
+- Everyone in the workspace can open a proof, but a proof can't be shared by a link.
+- Lykeion's phone app has no page for proofs. Use the desktop app or the web.
+- Autoresearch can't start proofs.
+- Lean can be right about a proof that its extra checker can't read. Lykeion then says that it could not be rechecked, and never shows it as proved.
+`,
+  },
+  {
     slug: 'agents',
     title: 'Agents',
     description:
@@ -554,7 +653,7 @@ A Team groups coordinated research roles around a stage. Inspect its members, in
 4. Read the available details, instructions, skills and review criteria.
 5. Check access before asking colleagues to use it.
 
-Built-in Teams are already available in a workspace and cannot be edited directly. Other Teams may need Add Team before use. If you need a variation, use the supported duplication flow and inspect the resulting configuration.
+There is a built-in Team for each study stage, and the **Proof Team**, which works on [proofs](/docs/proofs/) and not on studies. Built-in Teams are already available in a workspace and cannot be edited directly. Other Teams may need Add Team before use. If you need a variation, use the supported duplication flow and inspect the resulting configuration.
 
 ## Assign stage work
 
@@ -692,14 +791,14 @@ Open the detected computer and inspect its runtimes. Confirm the intended CLI is
 
 ## Set up Lean
 
-Studies that [check proofs with Lean](/docs/studies/#check-a-proof-with-lean) need Lean v4.35.0 or later. The agent sets it up for you; Linux also needs fuse2fs, e2fsprogs and util-linux installed first. The first time, this downloads Lean and Mathlib, its mathematics library, and can take up to 30 minutes. Later studies on the same machine reuse it, but each other version of Lean or Mathlib needs its own setup and space.
+[Proofs](/docs/proofs/), and studies that [check a proof with Lean](/docs/studies/#check-a-proof-with-lean), need Lean v4.35.0 or later. It is set up for you; Linux also needs fuse2fs, e2fsprogs and util-linux installed first. The first time, this downloads Lean and Mathlib, its mathematics library, and can take up to 30 minutes. Later work on the same machine reuses it, but each other version of Lean or Mathlib needs its own setup and space.
 
 The Mathlib version can be a version tag or a commit of Mathlib's main branch. Lykeion doesn't install commits that exist only in a pull request or another branch. Earlier versions of Lykeion didn't make this check. A Lean they installed still runs, but the agent has to set it up again, which takes the same time and space, before it can check proofs.
 
 - **Disk space:** setup needs 18 GB free. Once installed, Lean and Mathlib take about 12 GB on a Mac and 16 GB on Linux.
 - **Memory:** importing all of Mathlib is slow on a computer with 8 GB of memory. Ask the agent to import only the Mathlib modules the proof needs.
 
-If a study is waiting for a machine that can check Lean files, update Lykeion on its machine.
+If a study or a proof is waiting for a machine that can check Lean files, update Lykeion on its machine.
 
 ## Diagnose connection problems
 
@@ -862,7 +961,7 @@ Autoresearch runs a saved research runbook on a schedule or from a webhook. Use 
 
 ## Create a repeatable task
 
-1. Open Autoresearch and choose New autoresearch.
+1. Open **Settings**, choose **Autoresearch** under your workspace, then choose **New autoresearch**.
 2. Enter a clear name and a runbook with the goal, inputs, ordered steps and expected output. The agent reads this runbook on every run.
 3. Select the assignee and review its stage scope.
 4. Choose Create a study to put each run on the board, or Run only to report back without creating a study.

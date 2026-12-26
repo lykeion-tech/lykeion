@@ -25,6 +25,8 @@ import (
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/proof"
+	"lykeion/server/internal/records"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/toolroute"
 	"lykeion/server/pkg/agent"
@@ -94,7 +96,7 @@ type runtimeRef struct {
 
 // checksLean says whether the run may record Lean checks.
 func (c claimed) checksLean() bool {
-	return c.LeanCheck == agent.LeanCheckProtocol && c.AgentRun.BoardColumn == board.Experimentation
+	return c.Proof == nil && c.LeanCheck == agent.LeanCheckProtocol && c.AgentRun.BoardColumn == board.Experimentation
 }
 
 type claimed struct {
@@ -104,9 +106,13 @@ type claimed struct {
 	ReservedCommentIDs []uuid.UUID                `json:"reserved_comment_ids,omitempty"`
 	Coresearch         *service.ClaimedCoresearch `json:"coresearch,omitempty"`
 	// Rerun is what a rerun replays; set on a run of kind "rerun" only.
-	Rerun         *service.ClaimedRerun `json:"rerun,omitempty"`
-	PythonVersion string                `json:"python_version"`
-	AgentRun      struct {
+	Rerun *service.ClaimedRerun `json:"rerun,omitempty"`
+	// ProofRecheck is what a proof's rerun checks, in place of Rerun.
+	ProofRecheck  *service.ClaimedProofRecheck `json:"proof_recheck,omitempty"`
+	PythonVersion string                       `json:"python_version"`
+	// Proof is what a proof's run works on; nil for a study's.
+	Proof    *service.ClaimedProof `json:"proof,omitempty"`
+	AgentRun struct {
 		ID                uuid.UUID  `json:"id"`
 		WorkspaceID       uuid.UUID  `json:"workspace_id"`
 		ResponsibleUserID uuid.UUID  `json:"responsible_user_id"`
@@ -204,6 +210,8 @@ type daemon struct {
 	// setUpConda rebuilds a rerun's conda environment; nil means
 	// (*envs.Study).SetUpConda.
 	setUpConda func(*envs.Study, context.Context, string, []string, string) (string, error)
+	// ensureLean readies a proof's Lean; nil means (*envs.Bases).EnsureLeanPair.
+	ensureLean func(context.Context, envs.LeanPair) (envs.LeanPair, error)
 	// rerunDoor, when set, adjusts a rerun's door before it starts.
 	rerunDoor func(*Door)
 	// rebuildLimit is how long a rerun may take to rebuild one language's
@@ -456,16 +464,26 @@ func (d *daemon) heartbeat(ctx context.Context) {
 	d.mu.Lock()
 	models := d.models
 	d.mu.Unlock()
-	bases := map[string]string{}
+	bases, pairs := map[string]string{}, []proof.Version{}
 	if d.bases != nil {
 		bases = d.bases.States()
+		ready := d.bases.ReadyLeanPairs()
+		if ready == nil {
+			pairs = nil // not read yet, so the server keeps what it knows
+		}
+		for _, p := range ready {
+			pairs = append(pairs, proof.Version{LeanVersion: p.Toolchain, MathlibRevision: p.Revision, MathlibCommit: p.Commit, Ready: true})
+		}
 	}
 	bases["sandbox"] = "ready"
 	if err := d.sandboxStatus(); err != nil {
 		bases["sandbox"] = envs.Failed(err)
 	}
 	for i := 0; i < len(refs); i += 64 {
-		body := map[string]any{"runtimes": refs[i:min(i+64, len(refs))], "models": models}
+		body := map[string]any{"runtimes": refs[i:min(i+64, len(refs))], "models": models, "proofs": agent.ProofProtocol}
+		if pairs != nil {
+			body["lean_pairs"] = pairs
+		}
 		if metricsErr == nil {
 			body["metrics"] = metrics
 		}
@@ -519,7 +537,7 @@ func (d *daemon) claimTurns(ctx context.Context, currentRefs []runtimeRef, free 
 		if runtime.GOOS == "linux" {
 			body["guest_isolation"] = agent.GuestIsolationProtocol
 		}
-		if err := d.api.Do(ctx, "POST", "/api/daemon/agent-runs/claim?output_attestation="+agent.OutputAttestationProtocol+"&lean_check="+agent.LeanCheckProtocol, body, &got); err != nil {
+		if err := d.api.Do(ctx, "POST", "/api/daemon/agent-runs/claim?output_attestation="+agent.OutputAttestationProtocol+"&lean_check="+agent.LeanCheckProtocol+"&proofs="+agent.ProofProtocol, body, &got); err != nil {
 			slog.Warn("claim failed", "err", err)
 			var he *apiclient.HTTPError
 			if errors.As(err, &he) && he.Status == 404 {
@@ -678,7 +696,26 @@ func (d *daemon) send(ctx context.Context, r Report) error {
 		}
 		return d.api.Do(ctx, "POST", "/api/daemon/reruns/"+r.AgentRunID.String()+"/result", body, nil)
 	}
+	var refused *apiclient.HTTPError
+	recheck := r.Kind == "proof_recheck"
+	if recheck {
+		body := struct {
+			service.RuntimeRef
+			*records.ProofRecheck
+		}{service.RuntimeRef{WorkspaceID: r.WorkspaceID, RuntimeID: r.RuntimeID, Attempt: r.Attempt}, r.ProofRecheck}
+		err := d.api.Do(ctx, "POST", "/api/daemon/proof-rechecks/"+r.AgentRunID.String()+"/result", body, nil)
+		if !errors.As(err, &refused) || refused.Status != http.StatusConflict && refused.Status != http.StatusNotFound {
+			return err
+		}
+		// The proof went on without this result (409), or a sweep took the
+		// attempt from this machine (404), so the check is over: its attempt
+		// ends too, if it still runs.
+		r.Kind, r.FailureReason, r.Error = "fail", "agent_error", "the proof no longer waited for this recheck"
+	}
 	if err := d.api.Do(ctx, "POST", "/api/daemon/agent-runs/"+r.AgentRunID.String()+"/"+r.Kind, reportBody(r), nil); err != nil {
+		if recheck && errors.As(err, &refused) && refused.Status == http.StatusConflict {
+			return nil
+		}
 		return err
 	}
 	// Only once the server holds the failure: a pass reported before it

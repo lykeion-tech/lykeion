@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/apiclient"
+	"lykeion/server/internal/records"
 	"lykeion/server/pkg/agent"
 )
 
@@ -53,8 +54,10 @@ type Report struct {
 	EnvironmentFailures []string        `json:"environment_failures,omitempty"`
 	// Rerun is a rerun's result, posted in place of a completion: a report
 	// of kind "rerun" settles its run through the rerun's result route.
-	Rerun      *rerunResult `json:"rerun,omitempty"`
-	Rejections []time.Time  `json:"rejections,omitempty"`
+	Rerun *rerunResult `json:"rerun,omitempty"`
+	// ProofRecheck is the same for a report of kind "proof_recheck".
+	ProofRecheck *records.ProofRecheck `json:"proof_recheck,omitempty"`
+	Rejections   []time.Time           `json:"rejections,omitempty"`
 }
 type wireMsg struct {
 	Seq     int32           `json:"seq"`
@@ -168,7 +171,7 @@ func decodeReportFile(f *os.File) (Report, error) {
 		return r, errors.New("queue record changed while reading")
 	}
 	err = json.Unmarshal(b, &r)
-	if err == nil && (r.AgentRunID == uuid.Nil || r.Attempt <= 0 || (r.Kind != "complete" && r.Kind != "fail" && r.Kind != "messages" && (r.Kind != "rerun" || r.Rerun == nil))) {
+	if err == nil && (r.AgentRunID == uuid.Nil || r.Attempt <= 0 || (r.Kind != "complete" && r.Kind != "fail" && r.Kind != "messages" && (r.Kind != "rerun" || r.Rerun == nil) && (r.Kind != "proof_recheck" || r.ProofRecheck == nil))) {
 		err = errors.New("invalid queue record")
 	}
 	return r, err

@@ -195,6 +195,20 @@ func TestSetupStopsAtThirtyMinutes(t *testing.T) {
 		t.Fatalf("ready after timeout: %v", e)
 	}
 }
+func TestLeanInstallSaysItRanOutOfTime(t *testing.T) {
+	b, _ := fakeLeanBases(t)
+	old := setupLimit
+	setupLimit = 50 * time.Millisecond
+	defer func() { setupLimit = old }()
+	// What a command stopped at the limit gives.
+	b.Run = func(ctx context.Context, _ []string, _, _ string, _ ...string) ([]byte, error) {
+		<-ctx.Done()
+		return nil, errors.New("signal: killed")
+	}
+	if _, err := b.EnsureLean(context.Background(), checkLean, ""); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "signal: killed") {
+		t.Fatal(err)
+	}
+}
 func TestLockResolvedPythonCannotChangeTheVersion(t *testing.T) {
 	s, calls := condaStudy(t)
 	s.PythonVersion = "3.12"

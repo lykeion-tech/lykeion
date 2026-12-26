@@ -17,10 +17,12 @@ import { stages, coversStage, type Picked, type Range } from '../lib/studies';
 // by a Team or a Team set, and the built-in Teams work every stage nobody
 // picked a Team for; with oneAgent it may instead be worked by one agent alone.
 // An Autoresearch (agents) may name an agent, alone or beside its Teams.
-// Teams are the built-in ones and the ones the researcher has added.
+// A proof is worked by one Team or one agent of the proof stage, which take no
+// study. Teams are the built-in ones and the ones the researcher has added.
 const props = defineProps<{
   agents?: boolean;
   oneAgent?: boolean;
+  proof?: boolean;
   allowTodo?: boolean;
   singleStage?: boolean;
   lastSet?: Picked | null;
@@ -53,7 +55,9 @@ const setPick = ref<Picked | null>(null);
 const set = computed(() => !!assignee.value && toRaw(assignee.value) === toRaw(setPick.value));
 
 const addedTeams = computed(() =>
-  (store.data.value ?? []).filter((t) => t.added || t.source === 'shipped'),
+  (store.data.value ?? []).filter(
+    (t) => (t.stage === 'proof') === !!props.proof && (t.added || t.source === 'shipped'),
+  ),
 );
 const stageName = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : '');
 // The owner of the study or Autoresearch is the researcher, so a private agent
@@ -68,6 +72,7 @@ const assignableAgents = computed(() =>
           !a.archived_at &&
           (props.agents || a.built_in_key !== 'aristotle') &&
           !!a.stage &&
+          (a.stage === 'proof') === !!props.proof &&
           (a.visibility === 'workspace' || a.owner_id === me.data.value?.id) &&
           (!props.oneAgent ||
             assignee.value?.type === 'agent' ||
@@ -182,7 +187,7 @@ const stageLabel = computed(() => {
   return stageName(from) + (from === to ? '' : ' → ' + stageName(to));
 });
 const showTodo = computed(() => props.allowTodo && matchesQuery('To-do', query.value));
-defineExpose({ name, unstaged, teamColumns, set });
+defineExpose({ name, unstaged, teamColumns, set, closeMenu });
 
 const matchingTeams = computed(() =>
   addedTeams.value.filter((t) => matchesQuery(t.name, query.value)),
@@ -220,6 +225,12 @@ function closeMenu() {
   menu.value = '';
   query.value = '';
 }
+// Choosing or leaving a menu by keyboard returns to the pill that opened it.
+function focusPill() {
+  root.value
+    ?.querySelector<HTMLElement>(menu.value === 'stages' ? '.stages-pill' : '.assignee-pill')
+    ?.focus();
+}
 function assign(value: Picked | null, last = false, isSet = false) {
   stageChosen.value = false;
   if (builtIn.value !== undefined) builtIn.value = false;
@@ -238,6 +249,7 @@ function assign(value: Picked | null, last = false, isSet = false) {
           ? { from: range.value.from, to: range.value.from }
           : { from: 'grounding', to: 'validation' };
   emit('picked', last);
+  focusPill();
   closeMenu();
 }
 // The built-in Teams work each stage of the chosen range.
@@ -252,6 +264,7 @@ function toggleStage(stage: Column) {
       assignee.value = team ? { type: 'team', teams: { [stage]: team.id } } : null;
       range.value = { from: stage, to: stage };
     }
+    focusPill();
     closeMenu();
     return;
   }
@@ -299,6 +312,7 @@ function keysDown(event: KeyboardEvent) {
   if (event.key === 'Escape' && menu.value) {
     event.preventDefault();
     event.stopPropagation();
+    focusPill();
     closeMenu();
   }
 }
@@ -525,7 +539,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
         </button>
       </div>
     </div>
-    <div v-if="assignee || !agents" class="property-anchor">
+    <div v-if="!proof && (assignee || !agents)" class="property-anchor">
       <button
         type="button"
         class="property-pill stages-pill"

@@ -146,7 +146,7 @@ func checkStudyAgent(ctx context.Context, tx *store.Tx, ws, creator, id uuid.UUI
 	return checkAgentStage(a, from, to)
 }
 
-// checkAgentStage refuses an agent with no stage, or a scope beyond its stage.
+// checkAgentStage refuses an agent that takes no study, or a scope beyond its stage.
 func checkAgentStage(a db.Agent, from, to string) error {
 	if err := board.CheckAgentStage(a.Stage, from, to); err != nil {
 		return cardInputError(err.Error())
@@ -255,7 +255,7 @@ func checkAssigneeRefs(r *http.Request, tx *store.Tx, ws, user uuid.UUID, a *ass
 		return checkAssignee(r.Context(), tx, ws, user, a.Type, *a.ID)
 	}
 	for _, pack := range a.Teams {
-		if err := ensureTeam(r, tx, user, pack); err != nil {
+		if err := ensureTeam(r, tx, user, pack, "study"); err != nil {
 			return err
 		}
 	}
@@ -289,10 +289,10 @@ func checkAssignee(ctx context.Context, tx *store.Tx, ws, creator uuid.UUID, typ
 	return nil
 }
 
-// ensureTeam readies a Team for the person: a shipped Team gives them their
-// agents on the spot, an uploaded one must already be added.
-func ensureTeam(r *http.Request, tx *store.Tx, user, pack uuid.UUID) error {
-	err := team.Ensure(r.Context(), tx, user, pack)
+// ensureTeam readies a Team for the person to work a card of kind: a shipped
+// Team gives them their agents on the spot, an uploaded one must already be added.
+func ensureTeam(r *http.Request, tx *store.Tx, user, pack uuid.UUID, kind string) error {
+	err := team.Ensure(r.Context(), tx, user, pack, kind)
 	if errors.Is(err, team.ErrNotAdded) {
 		return cardInputError(err.Error())
 	}
@@ -371,7 +371,7 @@ func viewOf(r *http.Request, tx *store.Tx, c db.Card) (studyView, error) {
 		v.Teams[row.BoardColumn] = cardTeamView{PackID: row.PackID, Name: row.Name, Stage: row.Stage}
 	}
 	for _, col := range board.Stages {
-		if t, ok := v.Teams[col]; ok && t.Stage != "" && t.Stage != col {
+		if t, ok := v.Teams[col]; ok && t.Stage != "" && t.Stage != col && c.Kind != "proof" {
 			v.OffLabel = append(v.OffLabel, col)
 		}
 	}
@@ -421,6 +421,7 @@ type preparedCard struct {
 	from, to string
 	chosen   map[string]uuid.UUID
 	agent    *uuid.UUID
+	kind     string // "proof", or "" for a study
 }
 
 func prepareCard(in newCard) (preparedCard, error) {
@@ -450,7 +451,7 @@ func prepareCard(in newCard) (preparedCard, error) {
 	if err != nil {
 		return preparedCard{}, cardInputError(err.Error())
 	}
-	return preparedCard{in, from, to, chosen, agent}, nil
+	return preparedCard{newCard: in, from: from, to: to, chosen: chosen, agent: agent}, nil
 }
 
 func lockCardCreation(r *http.Request, tx *store.Tx) error {
@@ -464,11 +465,14 @@ func (in preparedCard) checkAssignment(r *http.Request, tx *store.Tx, user uuid.
 	ws, agent := tx.WS, in.agent
 	if in.ResearchID != nil {
 		if _, err := tx.Q.GetResearch(r.Context(), db.GetResearchParams{WorkspaceID: ws, ID: *in.ResearchID}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
+			if errors.Is(err, pgx.ErrNoRows) && in.kind != "proof" {
 				return nil, cardInputError("research is not in this workspace")
 			}
 			return nil, err
 		}
+	}
+	if in.kind == "proof" {
+		return in.checkProver(r, tx, user)
 	}
 	// Every column has a Team, or the study its agent, from the start, so
 	// the study starts at once.
@@ -483,10 +487,47 @@ func (in preparedCard) checkAssignment(r *http.Request, tx *store.Tx, user uuid.
 			return nil, err
 		}
 		for _, col := range board.Stages[board.StageIndex(in.from) : board.StageIndex(in.to)+1] {
-			if err := ensureTeam(r, tx, user, teams[col]); err != nil {
+			if err := ensureTeam(r, tx, user, teams[col], "study"); err != nil {
 				return nil, err
 			}
 		}
+	}
+	return teams, nil
+}
+
+// checkProver is checkAssignment for a proof: one proof agent, or one proof
+// Team for every stage an agent works. The recheck, the last, has none.
+func (in preparedCard) checkProver(r *http.Request, tx *store.Tx, user uuid.UUID) (map[string]uuid.UUID, error) {
+	if in.agent != nil {
+		if err := checkAssignee(r.Context(), tx, tx.WS, user, "agent", *in.agent); err != nil {
+			return nil, err
+		}
+		a, err := tx.Q.GetAgent(r.Context(), db.GetAgentParams{WorkspaceID: tx.WS, ID: *in.agent})
+		if err != nil {
+			return nil, err
+		}
+		if err := board.CheckWorker("proof", "agent", a.Stage); err != nil {
+			return nil, cardInputError(err.Error())
+		}
+		return nil, nil
+	}
+	pack, ok := in.chosen[board.Proof]
+	if !ok {
+		p, err := tx.Q.BuiltInStageTeam(r.Context(), db.BuiltInStageTeamParams{WorkspaceID: tx.WS, Stage: board.Proof})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, team.NoBuiltInError{Stage: board.Proof}
+		}
+		if err != nil {
+			return nil, err
+		}
+		pack = p.ID
+	}
+	if err := ensureTeam(r, tx, user, pack, "proof"); err != nil {
+		return nil, err
+	}
+	teams := map[string]uuid.UUID{}
+	for _, col := range []string{board.Grounding, board.Hypotheses, board.Experimentation} {
+		teams[col] = pack
 	}
 	return teams, nil
 }
@@ -514,7 +555,7 @@ func (h *H) createCardTx(r *http.Request, tx *store.Tx, user uuid.UUID, in prepa
 		WorkspaceID: ws, Title: in.Title, Question: in.Question, OwnerID: user, ResearchID: in.ResearchID,
 		Deadline: in.Deadline, ScopeFrom: from, ScopeTo: to, BoardColumn: from,
 		AssigneeType: &assignee, AssigneeID: agent, Round: 1,
-		StudyCli: in.StudyCLI, AuditorCli: in.AuditorCLI,
+		StudyCli: in.StudyCLI, AuditorCli: in.AuditorCLI, Kind: in.kind,
 	}
 	if in.Machine != nil {
 		params.Machine, err = h.machineFor(r.Context(), tx, user, *in.Machine)
@@ -522,14 +563,16 @@ func (h *H) createCardTx(r *http.Request, tx *store.Tx, user uuid.UUID, in prepa
 			return err
 		}
 	}
-	// No card may ask what an active card asks. The workspace lock makes two
-	// identical cards created at once see each other.
-	d, err := tx.Q.ActiveDuplicate(r.Context(), db.ActiveDuplicateParams{WorkspaceID: ws, Title: in.Title, Question: in.Question})
-	switch {
-	case err == nil:
-		return duplicateStudy{d}
-	case !errors.Is(err, pgx.ErrNoRows):
-		return err
+	// No study may ask what an active study asks. The workspace lock makes two
+	// identical studies created at once see each other.
+	if in.kind != "proof" {
+		d, err := tx.Q.ActiveDuplicate(r.Context(), db.ActiveDuplicateParams{WorkspaceID: ws, Title: in.Title, Question: in.Question})
+		switch {
+		case err == nil:
+			return duplicateStudy{d}
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
 	}
 	n, err := tx.Q.NextCardNumber(r.Context(), ws)
 	if err != nil {
@@ -641,6 +684,9 @@ func (h *H) setCardTeams(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if err := refuseProof(c, "A proof keeps its Team."); err != nil {
+			return err
+		}
 		if c.OwnerID != user {
 			return forbidden("only the study's owner changes its Teams")
 		}
@@ -655,7 +701,7 @@ func (h *H) setCardTeams(w http.ResponseWriter, r *http.Request) {
 			if c.Ending != "" || i <= board.StageIndex(c.BoardColumn) {
 				return errTeamStarted
 			}
-			if err := ensureTeam(r, tx, c.OwnerID, pack); err != nil {
+			if err := ensureTeam(r, tx, c.OwnerID, pack, c.Kind); err != nil {
 				return err
 			}
 			if err := tx.Q.SetCardTeam(r.Context(), db.SetCardTeamParams{WorkspaceID: ws, CardID: id, BoardColumn: col, PackID: pack}); err != nil {
@@ -996,7 +1042,7 @@ func (h *H) listComments(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if !slices.Contains(fact.Links, labmemory.Ref{Kind: "study", ID: id}) {
+			if !slices.ContainsFunc(fact.Links, func(l labmemory.Ref) bool { return l.ID == id }) {
 				return nil
 			}
 			var comment db.Comment
@@ -1277,7 +1323,7 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 		v.MachineLabel = *v.Machine
 	}
 	if !allowedAny {
-		v.MachineNotice = "This study's machine is no longer shared with you; choose another."
+		v.MachineNotice = "This " + v.Kind + "'s machine is no longer shared with you; choose another."
 		return nil
 	}
 	needed := map[string]bool{}
@@ -1308,7 +1354,7 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 	}
 	for _, p := range agent.Providers {
 		if needed[p.Key] && !available[p.Key] {
-			v.MachineNotice = "This study's machine has no " + p.Name + " shared with you; choose another."
+			v.MachineNotice = "This " + v.Kind + "'s machine has no " + p.Name + " shared with you; choose another."
 			break
 		}
 	}
@@ -1333,7 +1379,7 @@ func (h *H) setCardMachine(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if c.OwnerID != user {
-			return forbidden("only the study's owner changes its machine")
+			return forbidden("only the " + c.Kind + "'s owner changes its machine")
 		}
 		var in struct {
 			Machine *string `json:"machine"`

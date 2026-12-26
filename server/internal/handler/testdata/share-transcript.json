@@ -194,6 +194,8 @@
     {"tool": "Bash", "input": {"command": "/usr/bin/python3.11 x.py"}, "want": "Run a Python script"},
     {"tool": "Bash", "input": {"command": "lyk run cancel"}, "want": "Manage research runs"},
     {"tool": "Bash", "input": {"command": "lyk status"}, "want": "Use the Lykeion CLI"},
-    {"tool": "check_lean", "input": {"path": "secret.lean"}, "want": "Check a Lean file"}
+    {"tool": "check_lean", "input": {"path": "secret.lean"}, "want": "Check a Lean file"},
+    {"tool": "mcp__lyk_door__check_statement", "input": {"statement": "secret.lean"}, "want": "Check a Lean statement"},
+    {"tool": "check_proof", "input": {"solution": "secret.lean"}, "want": "Check a Lean proof"}
   ]
 }

@@ -116,15 +116,15 @@ const displayDomain = computed(() =>
 const availability = computed(() =>
   builtIn.value ? 'Built in' : added.value ? 'Added' : 'Not added',
 );
-const people = computed(() =>
-  manifest.value
-    ? [
-        { member: manifest.value.leader, role: 'Leader' },
-        ...manifest.value.members.map((member) => ({ member, role: 'Member' })),
-        { member: manifest.value.auditor, role: 'Auditor' },
-      ]
-    : [],
-);
+const cards = computed(() => {
+  if (!manifest.value) return [];
+  const { leader, auditor, members } = manifest.value;
+  return [
+    { member: leader, role: 'Leader', key: 'leader' },
+    ...(auditor.name ? [{ member: auditor, role: 'Auditor', key: 'auditor' }] : []),
+    ...members.map((member, index) => ({ member, role: 'Member', key: `member:${index}` })),
+  ];
+});
 const selectedPerson = ref('leader');
 const selected = computed(() => {
   if (!manifest.value) return null;
@@ -142,7 +142,7 @@ const harnesses = computed(() => {
     const harness = name && detail.data.value?.my_agents?.[name]?.harness;
     return harness ? backendLabel(harness) : '';
   }
-  const clis = people.value.flatMap(({ member }) =>
+  const clis = cards.value.flatMap(({ member }) =>
     member.agent.models
       ? Object.keys(member.agent.models)
       : member.agent.harness
@@ -151,19 +151,6 @@ const harnesses = computed(() => {
   );
   return [...new Set(clis)].map(backendLabel).join(' / ');
 });
-const cards = computed(() =>
-  manifest.value
-    ? [
-        { member: manifest.value.leader, role: 'Leader', key: 'leader' },
-        { member: manifest.value.auditor, role: 'Auditor', key: 'auditor' },
-        ...manifest.value.members.map((member, index) => ({
-          member,
-          role: 'Member',
-          key: `member:${index}`,
-        })),
-      ]
-    : [],
-);
 const cardsQuery = useCards();
 const workspace = useWorkspace();
 const search = ref('');
@@ -344,17 +331,21 @@ function tabKey(event: KeyboardEvent, index: number) {
               <p class="agent-meta">
                 <span><Icon name="network" :size="13" />{{ stage(manifest.stage) }}</span
                 ><span v-if="harnesses"><Icon name="monitor" :size="13" />{{ harnesses }}</span
-                ><span><Icon name="bot" :size="13" />{{ people.length }} agents</span>
+                ><span><Icon name="bot" :size="13" />{{ cards.length }} agents</span>
               </p>
             </div>
             <div class="agent-actions">
               <button v-if="canEditTeam" class="button" :disabled="busy" @click="deleteTeam">
                 <Icon name="trash" :size="14" />Delete Team
               </button>
-              <button v-if="added || builtIn" class="button primary" @click="newStudy">
+              <button
+                v-if="(added || builtIn) && manifest.stage !== 'proof'"
+                class="button primary"
+                @click="newStudy"
+              >
                 <Icon name="plus" :size="14" />New study</button
               ><button
-                v-else
+                v-else-if="!added && !builtIn"
                 class="button primary"
                 :disabled="busy || !store.isSuccess.value"
                 @click="add"
@@ -402,7 +393,7 @@ function tabKey(event: KeyboardEvent, index: number) {
         <div class="team-canvas-column">
           <div class="team-canvas">
             <div class="canvas-heading">
-              <strong>Team</strong><span>{{ people.length }} agents</span>
+              <strong>Team</strong><span>{{ cards.length }} agents</span>
             </div>
             <div class="canvas-layout">
               <button

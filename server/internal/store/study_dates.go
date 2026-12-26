@@ -38,7 +38,7 @@ func (t *Tx) StudyWritesReport(ctx context.Context, id uuid.UUID) (bool, error) 
 }
 
 func (t *Tx) StudyStartDates(ctx context.Context) (map[uuid.UUID]time.Time, error) {
-	rows, err := t.raw.Query(ctx, `SELECT id, start_date FROM card WHERE workspace_id=$1 AND start_date IS NOT NULL`, t.WS)
+	rows, err := t.raw.Query(ctx, `SELECT id, start_date FROM card WHERE workspace_id=$1 AND kind='study' AND start_date IS NOT NULL`, t.WS)
 	if err != nil {
 		return nil, err
 	}

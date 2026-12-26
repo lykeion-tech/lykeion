@@ -101,6 +101,42 @@ func (b *Bases) leanAt(toolchain, commit string) (LeanPair, bool) {
 	return LeanPair{}, false
 }
 
+// HasLean reports whether a pair of toolchain at commit is installed.
+func (b *Bases) HasLean(toolchain, commit string) bool {
+	_, ok := b.leanAt(toolchain, commit)
+	return ok
+}
+
+// ReadyLeanPairs lists the installed pairs that can check proofs, as last
+// read, and is nil until then. Reading them may mount each one, so a call only
+// starts the next read.
+func (b *Bases) ReadyLeanPairs() []LeanPair {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.readingLean {
+		b.readingLean = true
+		go func() {
+			pairs := b.readLeanPairs()
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.leanPairs, b.readingLean = pairs, false
+		}()
+	}
+	return b.leanPairs
+}
+
+func (b *Bases) readLeanPairs() []LeanPair {
+	root := filepath.Join(b.Dir, "lean")
+	entries, _ := os.ReadDir(root)
+	out := []LeanPair{}
+	for _, e := range entries {
+		if p, err := b.LeanPairAt(filepath.Join(root, e.Name())); err == nil && p.Checks() {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // EnsureLeanPair gives a ready pair at exactly want's commit: any installed
 // one, else one installed under want's revision or, when that has moved, by
 // the commit itself. The pair keeps want's revision, so that its package list

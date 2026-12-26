@@ -11,6 +11,7 @@ const evidenceSources = computed(() => {
   for (const item of props.message.evidence) {
     if (item.ref.startsWith('study:') && item.study_id) studies.set(item.study_id, item);
   }
+  const proofs = new Map(props.message.evidence.filter((item) => item.ref.startsWith('proof:')).map((item) => [item.proof_id, item]));
   const surfaces = new Map<string, LabRef>();
   for (const item of props.message.evidence) {
     const kind = item.ref.split(':')[0];
@@ -21,8 +22,10 @@ const evidenceSources = computed(() => {
             study_id: item.study_id,
             title: 'Study',
           })
-        : item;
-    if (!['workspace', 'decision', 'study', 'proposal'].includes(surface.ref.split(':')[0]!)) continue;
+        : (kind === 'record' || kind === 'comment') && item.proof_id
+          ? (proofs.get(item.proof_id) ?? { ref: 'proof:' + item.proof_id, proof_id: item.proof_id, title: 'Proof' })
+          : item;
+    if (!['workspace', 'decision', 'study', 'proof', 'proposal'].includes(surface.ref.split(':')[0]!)) continue;
     const path = sourcePath(surface);
     if (path) surfaces.set(path, surface);
   }

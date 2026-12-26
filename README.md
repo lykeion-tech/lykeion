@@ -82,7 +82,7 @@ _Give every stage the right researchers, and every researcher the right tools._
 </table>
 
 - **[Agents](https://app.lykeion.tech/docs/agents/) →** Reusable research roles, each with instructions, a stage, capabilities and a machine to run on.
-- **[Teams](https://app.lykeion.tech/docs/teams/) →** A leader and members for one stage. Four stage Teams ship with Lykeion; duplicate one to make it your own.
+- **[Teams](https://app.lykeion.tech/docs/teams/) →** A leader and members for one stage. Four stage Teams and a Proof Team ship with Lykeion; duplicate one to make it your own.
 - **[Skills](https://app.lykeion.tech/docs/skills/) →** Turn a research method, such as a literature screening procedure, into instructions every agent can reuse.
 - **[Connectors](https://app.lykeion.tech/docs/connectors/) →** Give agents access to scientific databases and tools, with credentials sealed on the server.
 
@@ -93,7 +93,8 @@ _It starts as a question. It ends as cited evidence, tested hypotheses and a rep
 ![Aristotle’s agent details, role and capabilities in the lab](apps/web/public/demo-use-cases/05-aristotle.webp)
 
 - **[Start a study](https://app.lykeion.tech/docs/studies/) →** Write the question, its boundaries and the output you want, then assign it to an agent or a Team.
-- **[Autoresearch](https://app.lykeion.tech/docs/autoresearch/) →** Run a saved research runbook on a schedule or from a webhook, such as a weekly literature watch.
+- **[Proofs](https://app.lykeion.tech/docs/proofs/) →** State a theorem and approve its exact form in Lean. Agents try to prove or disprove it, and Lean checks the proof against what you approved.
+- **[Autoresearch](https://app.lykeion.tech/docs/autoresearch/) →** Run a saved research runbook on a schedule or from a webhook, such as a weekly literature watch. Set it up in Settings.
 - **[Ask Aristotle](https://app.lykeion.tech/docs/aristotle/) →** Lykeion's research coordinator answers questions about your workspace and shows the evidence behind each answer.
 - **[Coresearch](https://app.lykeion.tech/docs/coresearch/) →** Shared projects with an Experiment mode (files, notebook kernels and recorded runs) and a Cowrite mode, where people and agents edit a LaTeX paper together.
 
@@ -211,6 +212,7 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
 | Set up agents and Teams       | [Agents](https://app.lykeion.tech/docs/agents/) · [Teams](https://app.lykeion.tech/docs/teams/) · [Skills](https://app.lykeion.tech/docs/skills/) · [Connectors](https://app.lykeion.tech/docs/connectors/) |
 | Connect my computers          | [Connect a machine](https://app.lykeion.tech/docs/connect-machine/)                                                                                                                                         |
 | Work with colleagues          | [Workspaces](https://app.lykeion.tech/docs/workspaces/) · [Members and roles](https://app.lykeion.tech/docs/members-and-roles/) · [Coresearch](https://app.lykeion.tech/docs/coresearch/)                   |
+| Prove a theorem with Lean     | [Proofs](https://app.lykeion.tech/docs/proofs/)                                                                                                                                                             |
 | Automate recurring research   | [Autoresearch](https://app.lykeion.tech/docs/autoresearch/)                                                                                                                                                 |
 | Work out why a study is stuck | [Runs](https://app.lykeion.tech/docs/runs/) · [Troubleshooting](https://app.lykeion.tech/docs/troubleshooting/)                                                                                             |
 
@@ -256,7 +258,7 @@ Windows can't run agents yet, because the daemon has no Windows sandbox. Install
 | `server/cmd/server`            | The HTTP, WebSocket and MCP server (chi, PostgreSQL 17 with row-level security per workspace, Redis 8)              |
 | `server/cmd/lyk`               | The `lyk` CLI, used by people and agents: sign-in, workspaces, the board, the daemon, outputs, Teams and Coresearch |
 | `server/cmd/migrate`           | Applies the embedded SQL migrations in `server/migrations`                                                          |
-| `server/internal/pack/shipped` | The four built-in stage Teams                                                                                       |
+| `server/internal/pack/shipped` | The built-in Teams: one for each study stage, and the Proof Team                                                    |
 | `apps/dashboard/`              | The Vue 3 + Vite + TypeScript dashboard                                                                             |
 | `apps/web/`                    | The landing page, which links signed-in visitors into the dashboard                                                 |
 | `apps/desktop/`                | The Electron shell around the dashboard, which also manages the local daemon                                        |

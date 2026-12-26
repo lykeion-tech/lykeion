@@ -76,7 +76,9 @@ it('shows the server upgrade message for a queued frozen comparison', () => {
     'Waiting for a daemon with output attestation. Upgrade if the daemon does not support frozen comparisons.';
   const run = { status: 'queued', runtime_id: null, requires_output_attestation: true, waiting };
   expect(composerAvailability('working', [run], [])).toBe(waiting);
-  expect(composerAvailability('working', [{ ...run, requires_output_attestation: false }], [])).toBe('');
+  expect(
+    composerAvailability('working', [{ ...run, requires_output_attestation: false }], []),
+  ).toBe('');
 });
 
 it('shows why a queued Lean check waits', () => {
@@ -95,10 +97,12 @@ it('reports an agent reply while it is pending, failed or answered', () => {
     ...(waiting ? { waiting } : {}),
   });
   expect(deliveryLine(null, { working: false, reply: reply('queued') })).toBe('Agent is replying…');
-  expect(deliveryLine(null, { working: false, reply: reply('running') })).toBe('Agent is replying…');
-  expect(deliveryLine(null, { working: false, reply: reply('queued', 'Agent runtime is offline') })).toBe(
-    'Pending · Agent runtime is offline',
+  expect(deliveryLine(null, { working: false, reply: reply('running') })).toBe(
+    'Agent is replying…',
   );
+  expect(
+    deliveryLine(null, { working: false, reply: reply('queued', 'Agent runtime is offline') }),
+  ).toBe('Pending · Agent runtime is offline');
   expect(deliveryLine(null, { working: false, reply: reply('failed') })).toBe(
     'The agent could not reply',
   );
@@ -129,4 +133,13 @@ it('explains an unanswered comment by who sent it', () => {
   expect(deliveryLine(null, { working: false, fromOwner: true, files: true })).toBe(
     'Saved · files are pending delivery in an eligible run',
   );
+});
+
+it('says what becomes of a comment on a study and on a proof', () => {
+  expect(deliveryLine(null, { working: false, noun: 'study' })).toContain('study owner');
+  expect(deliveryLine(null, { working: false, noun: 'proof' })).toBe('Comment saved');
+  for (const noun of ['study', 'proof'] as const)
+    expect(deliveryLine(null, { working: false, fromOwner: true, noun })).toBe(
+      `Comment saved · no agent has worked on this ${noun} yet`,
+    );
 });

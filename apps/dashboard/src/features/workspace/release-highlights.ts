@@ -13,6 +13,14 @@ type Highlight = {
 const releases: Record<string, readonly Highlight[]> = {
   '0.2.10': [
     {
+      title: 'Prove theorems with Lean',
+      description:
+        'Open Proofs and state a theorem in words or in Lean. Agents write the exact statement, you approve it, and they try to prove or disprove it. Lean checks the result against the statement you approved. Autoresearch is now in Settings.',
+      icon: 'sigma',
+      color: 'violet',
+      details: ['Infinitely many primes', 'You approve the statement', 'Lean checks the proof'],
+    },
+    {
       title: 'Check proofs with Lean',
       description:
         'In Experimentation, an agent can check a Lean 4 file, with Mathlib if it needs it. Validation rechecks the files your results cite, and Files shows what Lean confirmed. Lean checks the proof; read the statement to see that it says what you meant.',

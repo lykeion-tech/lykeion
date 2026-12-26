@@ -141,14 +141,14 @@ var (
 // and the network's fault from the agent's. Runtime access denial is recorded
 // only by the server.
 var FailureReasons = []string{"runtime_offline", "timeout", "provider_network", "context_exhausted", "agent_error", "runtime_access_denied", "coresearch_access_revoked",
-	agent.ReasonProviderQuota, agent.ReasonSignIn, agent.ReasonCLIMissing, agent.ReasonCLITooOld, agent.ReasonDoor, agent.ReasonCLIBroken, agent.ReasonSandbox, agent.ReasonFenceBreach, agent.ReasonHandInInvalid, agent.ReasonLabContextChanged}
+	agent.ReasonProviderQuota, agent.ReasonSignIn, agent.ReasonCLIMissing, agent.ReasonCLITooOld, agent.ReasonDoor, agent.ReasonCLIBroken, agent.ReasonSandbox, agent.ReasonFenceBreach, agent.ReasonLeanSetup, agent.ReasonHandInInvalid, agent.ReasonLabContextChanged}
 
 // Infra reports whether a reason is the machine's or its tooling's fault
 // rather than the agent's, so the run is not held against the agent.
 func Infra(reason string) bool {
 	switch reason {
 	case "runtime_offline", "timeout", "provider_network", agent.ReasonProviderQuota, agent.ReasonSignIn, agent.ReasonCLIMissing, agent.ReasonCLITooOld,
-		agent.ReasonDoor, agent.ReasonCLIBroken, agent.ReasonSandbox, agent.ReasonFenceBreach:
+		agent.ReasonDoor, agent.ReasonCLIBroken, agent.ReasonSandbox, agent.ReasonFenceBreach, agent.ReasonLeanSetup:
 		return true
 	}
 	return false
@@ -241,6 +241,40 @@ type ClaimedRerun struct {
 	ScopedOutputs bool                `json:"scoped_outputs,omitempty"`
 }
 
+// ClaimedProof is what a proof's run works on: its exact Lean and Mathlib, the
+// approved statement and examples, or the latest checked ones before that, and
+// the latest solution checked against the approved statement.
+type ClaimedProof struct {
+	LeanVersion     string `json:"lean_version"`
+	MathlibRevision string `json:"mathlib_revision"`
+	MathlibCommit   string `json:"mathlib_commit"`
+	Statement       string `json:"statement"`
+	Examples        string `json:"examples"`
+	Solution        string `json:"solution"`
+	// Messages are Lean's, from the latest check of what the stage works on.
+	Messages string `json:"messages"`
+}
+
+// claimedProof is nil for a study's run.
+func claimedProof(ctx context.Context, tx *store.Tx, t db.AgentRun) (*ClaimedProof, error) {
+	if t.CardID == nil || t.Kind != "role" {
+		return nil, nil
+	}
+	w, err := tx.Q.ProofWork(ctx, db.ProofWorkParams{WorkspaceID: tx.WS, CardID: *t.CardID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	messages := w.StatementMessages
+	if t.BoardColumn == "experimentation" {
+		messages = w.SolutionMessages
+	}
+	return &ClaimedProof{LeanVersion: w.LeanVersion, MathlibRevision: w.MathlibRevision, MathlibCommit: w.MathlibCommit,
+		Statement: w.Statement, Examples: w.Examples, Solution: w.Solution, Messages: messages}, nil
+}
+
 type Claimed struct {
 	OutputAttestation  string             `json:"output_attestation,omitempty"`
 	LeanCheck          string             `json:"lean_check,omitempty"`
@@ -249,8 +283,11 @@ type Claimed struct {
 	Coresearch         *ClaimedCoresearch `json:"coresearch,omitempty"`
 	Rerun              *ClaimedRerun      `json:"rerun,omitempty"`
 	PythonVersion      string             `json:"python_version,omitempty"`
-	AgentRun           db.AgentRun        `json:"agent_run"`
-	Token              string             `json:"token"`
+	Proof              *ClaimedProof      `json:"proof,omitempty"`
+	// ProofRecheck is a proof's rerun, which has no Rerun.
+	ProofRecheck *ClaimedProofRecheck `json:"proof_recheck,omitempty"`
+	AgentRun     db.AgentRun          `json:"agent_run"`
+	Token        string               `json:"token"`
 	// CallToken records the run's connector calls. The daemon keeps it from
 	// the agent, so only the door can write a call record.
 	CallToken string            `json:"call_token"`
@@ -690,8 +727,12 @@ func unboundCause(agent uuid.UUID) string { return "unbound:" + agent.String() }
 // waitForLaboratoryMachine tells the laboratory agent's owner, once while it
 // stays unbound, that the studies it works wait for a machine.
 func waitForLaboratoryMachine(ctx context.Context, tx *store.Tx, a db.Agent) error {
+	work := "studies"
+	if a.Stage == "proof" {
+		work = "proofs"
+	}
 	return tx.Q.UpsertLaboratoryWait(ctx, db.UpsertLaboratoryWaitParams{WorkspaceID: tx.WS, UserID: a.OwnerID, Cause: unboundCause(a.ID),
-		Text: fmt.Sprintf("%s isn't bound to a machine, so the studies it works are waiting. Choose its machine in Agents.", a.Name)})
+		Text: fmt.Sprintf("%s isn't bound to a machine, so the %s it works are waiting. Choose its machine in Agents.", a.Name, work)})
 }
 
 // Runtime batches commit atomically: a later invalid reference cannot hide an
@@ -736,6 +777,10 @@ func (s *AgentRuns) runtimeBatch(ctx context.Context, user uuid.UUID, refs []Run
 type RuntimeTelemetry struct {
 	Metrics json.RawMessage
 	Models  map[string]json.RawMessage
+	// Proofs says the daemon works proofs; LeanPairs are the []proof.Version
+	// ready on its machine, or nil when it hasn't read them yet.
+	Proofs    bool
+	LeanPairs json.RawMessage
 }
 
 func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []RuntimeRef, bases map[string]string, telemetry ...RuntimeTelemetry) (int, error) {
@@ -745,6 +790,11 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 		if states, err = json.Marshal(bases); err != nil {
 			return 0, err
 		}
+	}
+	// A heartbeat that says nothing of proofs comes from a daemon that works none.
+	proofs, pairs := false, json.RawMessage("[]")
+	if len(telemetry) > 0 && telemetry[0].Proofs {
+		proofs, pairs = true, telemetry[0].LeanPairs
 	}
 	n := 0
 	err := s.runtimeBatch(ctx, user, refs, func(tx *store.Tx, refs []RuntimeRef) error {
@@ -769,6 +819,16 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 				}
 				if e = tx.Q.SetRuntimeCompute(ctx, db.SetRuntimeComputeParams{WorkspaceID: ref.WorkspaceID, ID: ref.RuntimeID, OwnerID: user, Metrics: telemetry[0].Metrics, Models: telemetry[0].Models[rt.Harness]}); e != nil {
 					return e
+				}
+			}
+			moved, err := tx.Q.SetRuntimeProofs(ctx, db.SetRuntimeProofsParams{Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
+			if err != nil {
+				return err
+			}
+			if moved > 0 && !changed[ref.WorkspaceID] {
+				changed[ref.WorkspaceID] = true
+				if err := tx.Emit(ctx, "runtime.updated", nil, store.User(user), map[string]any{"action": "proofs"}); err != nil {
+					return err
 				}
 			}
 			n += int(k)
@@ -876,6 +936,7 @@ type ClaimOptions struct {
 	GuestIsolation    string
 	OutputAttestation string
 	LeanCheck         string
+	Proofs            string
 }
 
 // Claim fills up to slots agent runs across the caller's runtimes, one run per
@@ -888,6 +949,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 	guestIsolation := len(options) > 0 && options[0].GuestIsolation == agent.GuestIsolationProtocol
 	outputAttestation := len(options) > 0 && options[0].OutputAttestation == agent.OutputAttestationProtocol
 	leanCheck := len(options) > 0 && options[0].LeanCheck == agent.LeanCheckProtocol
+	proofs := len(options) > 0 && options[0].Proofs == agent.ProofProtocol
 	var out []Claimed
 	var refused []db.AgentRun
 	teams := map[uuid.UUID]TeamClaim{}
@@ -966,7 +1028,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					if !coresearchOnly && runtime.MaxConcurrent != nil && active >= int(*runtime.MaxConcurrent) {
 						return nil
 					}
-					claim, err := tx.Q.ClaimAgentRun(ctx, db.ClaimAgentRunParams{RuntimeID: &ref.RuntimeID, WorkspaceID: ref.WorkspaceID, GuestIsolation: guestIsolation, CoresearchOnly: coresearchOnly, OutputAttestation: outputAttestation, LeanCheck: leanCheck})
+					claim, err := tx.Q.ClaimAgentRun(ctx, db.ClaimAgentRunParams{RuntimeID: &ref.RuntimeID, WorkspaceID: ref.WorkspaceID, GuestIsolation: guestIsolation, CoresearchOnly: coresearchOnly, OutputAttestation: outputAttestation, LeanCheck: leanCheck, Proofs: proofs})
 					if errors.Is(err, pgx.ErrNoRows) {
 						return nil
 					}
@@ -1000,6 +1062,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						denied = t.RequesterID == nil || *t.RequesterID != current.OwnerID || t.ResponsibleUserID != current.OwnerID
 					}
 					var accessErr error
+					kind := "study"
 					var core *ClaimedCoresearch
 					if t.Kind == "coresearch" {
 						denied = true
@@ -1042,6 +1105,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						if err != nil {
 							return err
 						}
+						kind = card.Kind
 						changed := (card.Machine == nil) != (claim.ClaimedMachine == nil) || (card.Machine != nil && claim.ClaimedMachine != nil && *card.Machine != *claim.ClaimedMachine)
 						if changed {
 							if err := tx.Q.RequeueAgentRun(ctx, db.RequeueAgentRunParams{WorkspaceID: ref.WorkspaceID, ID: t.ID}); err != nil {
@@ -1067,7 +1131,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						}
 					}
 					if denied {
-						accessErr = errors.New("This machine is no longer shared with you; choose another for this study.")
+						accessErr = errors.New("This machine is no longer shared with you; choose another for this " + kind + ".")
 						if t.Kind == "coresearch" {
 							accessErr = errors.New("coresearch_access_revoked")
 						}
@@ -1088,6 +1152,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					if accessErr != nil {
 						err = accessErr
 					}
+					var recheck *ClaimedProofRecheck
 					var conns []pack.Connector
 					var team *TeamClaim
 					var workspace []WorkspaceConnectorClaim
@@ -1109,8 +1174,18 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 					// whole claim batch: the existing refusal path persists its
 					// visible failure and continues looking for other work.
 					if err == nil && t.CardID != nil {
-						if _, e := tx.Q.LockCard(ctx, db.LockCardParams{WorkspaceID: tx.WS, ID: *t.CardID}); e != nil {
+						card, e := tx.Q.LockCard(ctx, db.LockCardParams{WorkspaceID: tx.WS, ID: *t.CardID})
+						if e != nil {
 							return e
+						}
+						if t.Kind == "rerun" && card.Kind == "proof" {
+							work, _, e := ProofToRecheck(ctx, tx, card, t)
+							if errors.Is(e, ErrConflict) {
+								err = errors.New("the proof no longer waits for this recheck")
+							} else if e != nil {
+								return e
+							}
+							recheck = &work
 						}
 						if e := tx.Q.BindCommentReservations(ctx, db.BindCommentReservationsParams{WorkspaceID: tx.WS, AgentRunID: t.ID, Attempt: t.Attempt}); e != nil {
 							return e
@@ -1232,7 +1307,7 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						}
 					}
 					var rerun *ClaimedRerun
-					if t.Kind == "rerun" {
+					if t.Kind == "rerun" && recheck == nil {
 						st, err := StandingExperimentation(ctx, tx, *t.CardID)
 						if err != nil {
 							return err
@@ -1279,7 +1354,11 @@ func (s *AgentRuns) Claim(ctx context.Context, user uuid.UUID, refs []RuntimeRef
 						return err
 					}
 					t.Prompt = launch.Prompt
-					c = &Claimed{HasCommentSnapshot: launch.HasSnapshot, ReservedCommentIDs: launch.CommentIDs, Coresearch: core, Rerun: rerun, PythonVersion: python, AgentRun: t, Token: plain, CallToken: callPlain, MCPURL: mcpURL, MCP: mcp, Connectors: conns, WorkspaceConnectors: workspace, Attachments: files, Services: services}
+					proof, err := claimedProof(ctx, tx, t)
+					if err != nil {
+						return err
+					}
+					c = &Claimed{Proof: proof, ProofRecheck: recheck, HasCommentSnapshot: launch.HasSnapshot, ReservedCommentIDs: launch.CommentIDs, Coresearch: core, Rerun: rerun, PythonVersion: python, AgentRun: t, Token: plain, CallToken: callPlain, MCPURL: mcpURL, MCP: mcp, Connectors: conns, WorkspaceConnectors: workspace, Attachments: files, Services: services}
 					if outputAttestation {
 						c.OutputAttestation = agent.OutputAttestationProtocol
 					}
@@ -1643,6 +1722,12 @@ func messageStorage(content json.RawMessage) (projection, original json.RawMessa
 		}
 	}
 	return projection, original
+}
+
+// StorableJSON is content with a replacement character for each NUL.
+func StorableJSON(content json.RawMessage) json.RawMessage {
+	projection, _ := messageStorage(content)
+	return projection
 }
 
 func (s *AgentRuns) Messages(ctx context.Context, user uuid.UUID, ref RuntimeRef, run uuid.UUID, ms []Message) error {

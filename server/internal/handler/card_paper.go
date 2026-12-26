@@ -157,6 +157,9 @@ func (h *H) loadStudyPaper(w http.ResponseWriter, r *http.Request, ws, card uuid
 		if err != nil {
 			return err
 		}
+		if err := refuseProof(card, "A proof has no report to draft a paper from."); err != nil {
+			return err
+		}
 		has, err := report.Has(r.Context(), tx, card)
 		if err != nil || !has {
 			noReport = true
@@ -169,8 +172,7 @@ func (h *H) loadStudyPaper(w http.ResponseWriter, r *http.Request, ws, card uuid
 		recs, rep = input.Records, report.Build(input)
 		return nil
 	})
-	if err != nil {
-		fail(w, r, err)
+	if !answer(w, r, err) {
 		return studyPaper{}, false
 	}
 	if noReport {

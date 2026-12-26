@@ -344,6 +344,34 @@ async function mountPicker(agents = false, lastSet: Picked | null = null, oneAge
 }
 
 describe('AssignPicker', () => {
+  it('returns to the Stages pill once one stage is chosen', async () => {
+    const focused: string[] = [];
+    const range = ref<Range>({ from: 'grounding', to: 'grounding' });
+    const p = await mount(AssignPicker, () => ({
+      modelValue: null,
+      range: range.value,
+      'onUpdate:range': (value: Range) => (range.value = value),
+      oneAgent: true,
+      singleStage: true,
+    }));
+    try {
+      const root = p.nodes().find((n) => n.props.class?.toString().includes('assign'))!;
+      expect(root).toBeTruthy();
+      root.querySelector = ((selector: string) => ({
+        focus: () => focused.push(selector),
+      })) as never;
+      const pill = p.nodes().find((n) => n.props.class?.toString().includes('stages-pill'))!;
+      (pill.props.onClick as () => void)();
+      await nextTick();
+      focused.length = 0;
+      await p.click(/^Hypotheses/);
+      expect(range.value).toEqual({ from: 'hypotheses', to: 'hypotheses' });
+      expect(focused).toEqual(['.stages-pill']);
+    } finally {
+      p.unmount();
+    }
+  });
+
   it('shows saved Agent and Team icons in the picker', async () => {
     const assignee = ref<Picked | null>(null);
     const range = ref<Range>({ from: 'grounding', to: 'validation' });
@@ -719,6 +747,95 @@ describe('Teams table', () => {
       expect(cells.join(' ')).not.toContain('General-purpose');
     } finally {
       t.unmount();
+    }
+  });
+});
+
+describe('a Team of the proof stage', () => {
+  const proofManifest = {
+    ...manifest('Proof Team', 'proof'),
+    auditor: { name: '', role: '', agent: { instructions: '' } },
+  };
+  const seed = (c: QueryClient) => {
+    const teams = [
+      { ...storeTeam('p', 'Proof Team', 'proof', 'shipped'), manifest: proofManifest },
+      storeTeam('g', 'Grounding Team', 'grounding', 'shipped'),
+    ];
+    c.setQueryData(keys.teams('w', '', ''), teams);
+    c.setQueryData(keys.team('w', 'p'), {
+      id: 'p',
+      uploaded_by: null,
+      visibility: 'workspace',
+      manifest: proofManifest,
+    });
+  };
+
+  it('shows its members, no auditor and no New study', async () => {
+    const t = await mount(TeamDetail, () => ({ id: 'p' }), '/teams/p', seed);
+    try {
+      const cards = t.nodes().filter((n) => n.props.class === 'canvas-agent');
+      expect(cards).toHaveLength(2);
+      expect(t.text()).toContain('2 agents');
+      expect(t.text()).not.toContain('Auditor');
+      expect(t.button(/^New study$/)).toBeUndefined();
+      expect(t.button(/^Add Team$/)).toBeUndefined();
+    } finally {
+      t.unmount();
+    }
+  });
+
+  it('is not offered to a study', async () => {
+    const t = await mount(
+      AssignPicker,
+      () => ({ modelValue: null, range: { from: 'grounding', to: 'validation' } }),
+      '/',
+      seed,
+    );
+    try {
+      (t.nodes().find((n) => /assignee-pill/.test(String(n.props.class)))!.props.onClick as () => void)();
+      await nextTick();
+      expect(t.text()).toContain('Grounding Team');
+      expect(t.text()).not.toContain('Proof Team');
+    } finally {
+      t.unmount();
+    }
+  });
+
+  it('has agents that never draft a study', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('[]', { status: 200 })),
+    );
+    for (const [stage, name] of [
+      ['proof', 'Agent'],
+      ['grounding', 'Algebra agent'],
+    ]) {
+      const t = await mount(
+        CreateStudy,
+        () => ({ assignee: { type: 'agent', id: 'x' } }),
+        '/',
+        (c) => {
+          seedStudy(c);
+          c.setQueryData(keys.agents('w'), [
+            {
+              id: 'x',
+              name: 'Algebra agent',
+              visibility: 'workspace',
+              owner_id: 'u1',
+              stage,
+              archived_at: null,
+            },
+          ]);
+        },
+      );
+      try {
+        await t.click(/^Switch to Agent$/);
+        expect(t.nodes().some((n) => n.props['aria-label'] === `Created by agent: ${name}`)).toBe(
+          true,
+        );
+      } finally {
+        t.unmount();
+      }
     }
   });
 });

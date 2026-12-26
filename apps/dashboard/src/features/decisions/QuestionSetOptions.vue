@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { api, ApiError } from '../../api/client';
 import { keys } from '../../api/keys';
+import { whoAnswers } from '../../lib/studies';
 import type { DecisionItem, DecisionQuestion, DecisionQuestionAnswer } from '../../api/types';
 
 const props = defineProps<{ item: DecisionItem }>();
@@ -87,7 +88,7 @@ function refresh() {
 <template>
   <div class="question-set">
     <p v-if="item.status === 'open' && !item.can_answer" class="permission-note">
-      Only the study owner or a workspace owner or admin can answer this decision.
+      {{ whoAnswers(item) }}
     </p>
     <section
       v-for="(q, index) in questions"

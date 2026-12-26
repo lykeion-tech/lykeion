@@ -23,7 +23,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: absoluteUrl('/guides/'), lastModified: guidesIndex.modified },
     ...Object.entries(guides).map(([slug, item]) => ({ url: absoluteUrl(`/guides/${slug}/`), lastModified: item.modified })),
   ];
-  // The 4 plugin index pages and the 216 detail pages all carry the date the catalog was last updated.
+  // The 4 plugin index pages and the 217 detail pages all carry the date the catalog was last updated.
   const pluginPages = [
     ...tabs.map(tab => ({ url: absoluteUrl(tab.path), lastModified: updatedAt })),
     ...tabs.flatMap(tab => listings(tab.id).map(item => ({ url: absoluteUrl(item.path), lastModified: updatedAt }))),
