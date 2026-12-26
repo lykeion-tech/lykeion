@@ -311,9 +311,8 @@ async function submit() {
       await versions.refetch();
       if (versionNews.value || versionGone.value) return;
     } else if (status === 404) {
-      const goneBefore = projectGone.value;
       await Promise.all([teams.refetch(), agents.refetch(), projects.refetch()]);
-      if (assigneeGone.value || (projectGone.value && !goneBefore)) return;
+      if (assigneeGone.value) return;
     }
     error.value =
       status === 404

@@ -346,6 +346,19 @@ describe('a choice that is gone', () => {
     expect(t.create().props.disabled).toBe(true);
   });
 
+  it('hides no other cause of a 404 behind a project that is gone too', async () => {
+    const t = await open({ lean: 'theorem y : True', sourceStudyId: 'c' });
+    await t.click('Project: No project');
+    await t.click(/^Number theory$/);
+    served = { '/api/researches': [] };
+    refuse = () => Response.json({ error: 'not found' }, { status: 404 });
+    await t.submit();
+    expect(t.text()).toContain('The project you chose is no longer available.');
+    expect(t.text()).toContain(
+      'The assignee, project, study or a file is no longer available. Choose them again.',
+    );
+  });
+
   it('still says what a 404 means when the project was already gone', async () => {
     const t = await open({ projectId: 'gone', lean: 'theorem y : True', sourceStudyId: 'c' });
     expect(t.text()).toContain('The project you chose is no longer available.');

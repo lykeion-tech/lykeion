@@ -50,8 +50,9 @@ describe('event to query map', () => {
       has(type, keys.proof('w1', 'c1'));
       expect(invalidationsFor('w2', ev(type))).toEqual([]);
     }
-    // An event that names no proof may be about any of them.
-    for (const type of ['runtime.updated', 'inbox.created']) {
+    // An event that names no proof may be about any of them. A member's role, or
+    // their leaving, decides who may approve.
+    for (const type of ['runtime.updated', 'inbox.created', 'member.role_changed']) {
       has(type, keys.proofs('w1'), null);
       has(type, ['ws', 'w1', 'proof'], null);
     }

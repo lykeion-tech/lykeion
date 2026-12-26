@@ -99,13 +99,22 @@ const canProve = computed(() => {
   return selectedLean.value && (versions.isSuccess.value || (!!e && !old));
 });
 const proofText = ref<string>();
-const tooLong = ref(false);
+const refusal = ref('');
 async function turnIntoProof() {
   const visit = generation;
-  const text = await blob.value?.text();
+  const bytes = await blob.value?.arrayBuffer();
   if (generation !== visit) return;
-  tooLong.value = text === undefined || new Blob([JSON.stringify(text)]).size > proofLimit;
-  if (!tooLong.value) proofText.value = text;
+  let text = '\0'; // what a proof can't hold, like bytes that aren't UTF-8
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    // refused below
+  }
+  if (!bytes || new Blob([JSON.stringify(text)]).size > proofLimit)
+    refusal.value = 'This file is too long to turn into a proof.';
+  else if (text.includes('\0'))
+    refusal.value = "This file isn't UTF-8 text, so it can't be turned into a proof.";
+  else proofText.value = text;
 }
 let generation = 0;
 let request: AbortController | undefined;
@@ -138,7 +147,7 @@ async function open(entry: Entry) {
   blob.value = undefined;
   error.value = '';
   exceedsLimit.value = false;
-  tooLong.value = false;
+  refusal.value = '';
   if (entry.size === undefined || entry.size > previewLimit) {
     loading.value = false;
     return;
@@ -205,9 +214,7 @@ function download() {
       >
         Turn into a proof
       </button>
-      <p v-if="tooLong" role="alert">
-        This file is too long to turn into a proof. The limit is 1 MB.
-      </p>
+      <p v-if="refusal" role="alert">{{ refusal }}</p>
       <p v-if="loading" role="status">Loading file…</p>
       <p v-else-if="error" role="alert">
         {{ error }} <button type="button" @click="open(selected)">Retry</button>

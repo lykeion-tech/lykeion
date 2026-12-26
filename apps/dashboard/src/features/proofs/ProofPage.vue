@@ -53,6 +53,16 @@ const runs = useRuns(() => props.id);
 const active = computed(() =>
   runs.data.value?.filter((r) => ['dispatched', 'running'].includes(r.status)).at(-1),
 );
+// After a person stops the lead, only a new message restarts its stage (the
+// server's followUp). A run that lost its machine names a reason, and waits for one.
+const stopped = computed(() => {
+  const lead = runs.data.value?.filter((r) => ['leader', 'agent'].includes(r.role)).at(-1);
+  return (
+    lead?.status === 'cancelled' &&
+    !lead.cancel_reason &&
+    lead.board_column === proof.data.value?.stage
+  );
+});
 // Setup comes before an agent says anything, so nothing is read after that.
 const messages = useRunMessages(active, () => !!active.value && !active.value.latest_text);
 const setup = computed(() => {
@@ -67,6 +77,8 @@ function situation(p: ProofDetail): string {
     if (setup.value) return setup.value;
     if (!active.value && runs.data.value?.some((r) => r.status === 'queued'))
       return 'Queued. Work starts when a machine takes it.';
+    if (!active.value && p.status !== 'rechecking' && stopped.value)
+      return 'Its last run was stopped. Send a message in Activity to go on.';
     if (!active.value && p.status !== 'rechecking')
       return runs.data.value ? 'No agent is working on this proof right now.' : '';
   }

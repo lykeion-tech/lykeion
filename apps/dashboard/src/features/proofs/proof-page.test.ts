@@ -3,6 +3,7 @@ import { h, nextTick } from 'vue';
 import { all, textOf } from '../../../../../tests/daemon-tree';
 import {
   agentRun,
+  approval,
   asks,
   check,
   decision,
@@ -88,6 +89,34 @@ describe('a proof on its way', () => {
       expect(t.text()).toContain('No agent is working on this proof right now.'),
     );
     expect(t.text()).not.toMatch(/working on the proof|looking for|is writing/);
+  });
+
+  const quiet = 'No agent is working on this proof right now.';
+  const stopped = 'Its last run was stopped. Send a message in Activity to go on.';
+  it.each([
+    ['a lead', {}, stopped],
+    ['an agent alone', { role: 'agent' }, stopped],
+    // A message restarts neither of these.
+    ['a lead that lost its machine', { cancel_reason: 'runtime_access_revoked' }, quiet],
+    ['a member of the Team', { role: 'member' }, quiet],
+    ['a lead of an earlier stage', { board_column: 'hypotheses' }, quiet],
+  ])('says how to go on after %s was stopped', async (_, extra, says) => {
+    const run = {
+      ...agentRun('cancelled'),
+      ...{ role: 'leader', board_column: 'experimentation', cancel_reason: null },
+      ...extra,
+    };
+    const t = await mount(proving, { replies: { 'GET /api/cards/p1/runs': () => [run] } });
+    await vi.waitFor(() => expect(t.text()).toContain(says));
+    expect(t.text()).not.toContain(says === stopped ? quiet : stopped);
+  });
+
+  it('never leaves out who approved', async () => {
+    const t = await mount(
+      { ...proving, approval: { ...approval!, approved_by_name: '' } },
+      { me: 'ben' },
+    );
+    expect(notes(t)).toContain('Approved by its owner');
   });
 
   it('shows each step, and the goals exactly as sent', async () => {

@@ -207,7 +207,7 @@ export function statementRows(proof: ProofDetail, me: string): Row[] {
     approval &&
     (approval.approved_by === me
       ? 'You approved this statement'
-      : `Approved by ${approval.approved_by_name}`);
+      : `Approved by ${approver(proof, me)}`);
   // The words are the check's, so a check of another text explains nothing.
   const entries = !approval || approval.check === check?.key ? (check?.entries ?? []) : [];
   if (!entries.length) return [{ words: '', lean: text, note: by || undefined }];

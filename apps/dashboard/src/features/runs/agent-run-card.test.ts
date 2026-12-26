@@ -456,6 +456,18 @@ it.each([
   await vi.waitFor(() => expect(textOf(root)).toContain(line));
 });
 
+// Stopping a recheck would only queue it again.
+it.each([
+  ['study', 'rerun', true],
+  ['proof', 'role', true],
+  ['proof', 'rerun', false],
+])('lets a person stop a %s’s %s run: %s', async (card, kind, may) => {
+  const { root, client } = setup({ kind, answer: '', status: 'running' });
+  client.setQueryData(keys.card('w', 'c'), { id: 'c', kind: card });
+  await nextTick();
+  expect(all(root).some((n) => n.props.title === 'Stop run')).toBe(may);
+});
+
 it('does not treat a truncated interim excerpt as the final answer', async () => {
   const { root } = setup({
     answer: '',

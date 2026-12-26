@@ -188,6 +188,7 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
         ['ws', ws, 'skill'],
         keys.workspaceMCP(ws),
         ['ws', ws, 'mcp-server'],
+        ...proofs,
       ];
     case 'invitation':
       return [keys.invitations(ws), keys.members(ws), keys.plan(ws)];

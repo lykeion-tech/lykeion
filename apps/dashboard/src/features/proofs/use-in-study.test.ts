@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, nextTick } from 'vue';
 import { all, textOf } from '../../../../../tests/daemon-tree';
 import { mount, type Page, proving, recheck } from '../../../../../tests/proof-page';
 import { workspaceId } from '../../api/session';
+import { notice } from '../../state/notice';
+
+beforeEach(() => (notice.value = ''));
 
 vi.mock('../runs/HighlightedSource.vue', () => ({
   default: { props: ['code'], render: (c: { code: string }) => h('pre', c.code) },
@@ -160,6 +163,42 @@ describe('Use in a study', () => {
     release();
     await pending;
     expect(sent(t)).not.toContain(link);
+  });
+});
+
+describe('a window that is gone', () => {
+  // The page shows another proof, so nothing of this one is on it.
+  async function leaveDuring(step: string, reply: () => unknown = () => Response.json({ id: 'f' })) {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const t = await result('proved', {
+      [step]: () => held.then(reply),
+      'GET /api/proofs/p2': refused(404, 'not found'),
+    });
+    await choose(t);
+    const pending = attach(t);
+    await vi.waitFor(() => expect(sent(t)).toContain(step));
+    t.id.value = 'p2';
+    await vi.waitFor(() => expect(open(t)).toBe(false));
+    release();
+    await pending;
+    return t;
+  }
+
+  it('links nothing after the uploads', async () => {
+    const t = await leaveDuring('POST /api/attachments');
+    expect(sent(t)).not.toContain(link);
+    expect(notice.value).toBe('');
+  });
+
+  it.each([
+    ['attached', () => Response.json({}), 'Attached to SMI-7 Primes in arithmetic progressions.'],
+    ['refused', refused(400, 'Too many files'), 'The files weren’t attached: Too many files'],
+    ['unknown', refused(503, 'x'), 'Couldn’t tell whether the files were attached. Check the files of SMI-7 before you try again.'],
+    ['gone', refused(404, 'x'), 'The files weren’t attached: SMI-7 is no longer available.'],
+  ])('says how a request already sent ended: %s', async (_, reply, says) => {
+    await leaveDuring(link, reply);
+    expect(notice.value).toBe(says);
   });
 });
 

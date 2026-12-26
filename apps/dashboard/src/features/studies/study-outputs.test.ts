@@ -318,9 +318,9 @@ async function openLean(
   versions: () => Response,
   {
     text = lean,
-    size = text.length,
+    size = 100,
     name = 'a.lean',
-  }: { text?: string; size?: number; name?: string } = {},
+  }: { text?: BodyInit; size?: number; name?: string } = {},
 ) {
   const asked: string[] = [];
   vi.stubGlobal(
@@ -372,11 +372,12 @@ it('offers no proof from another file, or with a server that has none', async ()
 });
 
 it('says that a file is too long before opening anything', async () => {
-  const long = 'This file is too long to turn into a proof. The limit is 1 MB.';
+  const long = 'This file is too long to turn into a proof.';
   // Quotes and line breaks take two bytes each on their way to the server.
   const t = await openLean(() => Response.json([]), { text: '"\n'.repeat(270_000) });
   await t.press();
   expect(textOf(t.root)).toContain(long);
+  expect(textOf(t.root)).not.toContain('1 MB');
   expect(t.started()).toBeUndefined();
   t.dispose();
   const huge = await openLean(() => Response.json([]), { size: 9 * 1024 * 1024 });
@@ -384,4 +385,17 @@ it('says that a file is too long before opening anything', async () => {
   expect(textOf(huge.root)).toContain(long);
   expect(huge.asked.some((url) => url.includes('/attachments/'))).toBe(false);
   huge.dispose();
+});
+
+it.each([
+  ['Latin-1', Uint8Array.of(0x2d, 0x2d, 0x20, 0xe9)],
+  ['a NUL', 'theorem a\0 : True'],
+])('refuses a file with %s rather than change it', async (_, text) => {
+  const t = await openLean(() => Response.json([]), { text });
+  await t.press();
+  expect(textOf(t.root)).toContain(
+    "This file isn't UTF-8 text, so it can't be turned into a proof.",
+  );
+  expect(t.started()).toBeUndefined();
+  t.dispose();
 });

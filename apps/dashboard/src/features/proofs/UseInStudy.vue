@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { api, ApiError } from '../../api/client';
 import { keys } from '../../api/keys';
@@ -8,6 +8,7 @@ import { workspaceId } from '../../api/session';
 import type { ProofDetail } from '../../api/types';
 import { matchesWords } from '../../lib/search';
 import { studyDisplayTitle, studyNumber } from '../../lib/studies';
+import { notify } from '../../state/notice';
 import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
 
@@ -18,6 +19,8 @@ const cards = useCards();
 const workspace = useWorkspace();
 const home = workspaceId.value;
 watch(workspaceId, () => emit('close'), { flush: 'sync' });
+let gone = false;
+onUnmounted(() => (gone = true));
 
 const search = ref('');
 const picked = ref('');
@@ -59,7 +62,7 @@ async function attach() {
       copy('lean.zip', `${name}.zip`),
       copy('summary.md', `${name}-summary.md`),
     ]);
-    if (workspaceId.value !== home) return;
+    if (gone || workspaceId.value !== home) return;
     // One request attaches both files or neither. The server deletes uploads
     // that no study takes.
     linking = true;
@@ -67,15 +70,19 @@ async function attach() {
       workspace: home,
     });
     void client.invalidateQueries({ queryKey: keys.card(home, to.id) });
-    emit('attached', to);
+    if (gone) notify(`Attached to ${to.name}.`);
+    else emit('attached', to);
   } catch (e) {
     const status = e instanceof ApiError ? e.status : 0;
     if (linking && status === 404) {
-      error.value = 'This study is no longer available. Choose another.';
+      error.value = gone
+        ? `The files weren’t attached: ${to.number} is no longer available.`
+        : 'This study is no longer available. Choose another.';
       void cards.refetch();
     } else if (linking && (!status || status >= 500))
       error.value = `Couldn’t tell whether the files were attached. Check the files of ${to.number} before you try again.`;
     else error.value = `The files weren’t attached: ${(e as Error).message}`;
+    if (gone && linking) notify(error.value);
   } finally {
     busy.value = false;
   }

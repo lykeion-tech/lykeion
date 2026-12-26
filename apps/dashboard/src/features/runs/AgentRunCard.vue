@@ -45,7 +45,8 @@ const stopping = ref(false);
 const stopError = ref('');
 const studyCard = useCard(() => props.studyId);
 const noun = computed(() => (studyCard.data.value?.kind === 'proof' ? 'proof' : 'study'));
-// A proof's recheck is a rerun too, whose verdict the proof's page shows.
+// A proof's recheck is a rerun too, whose verdict the proof's page shows. Stopped,
+// it would only be queued again.
 const isRecheck = computed(() => props.run.kind === 'rerun' && noun.value === 'proof');
 const isRerun = computed(() => props.run.kind === 'rerun' && !isRecheck.value);
 const reruns = useKindRecords(() => props.studyId, 'rerun', isRerun);
@@ -283,7 +284,7 @@ const lastActive = computed(
         >
           <FileText :size="15" /></button
         ><button
-          v-if="stoppable"
+          v-if="stoppable && !isRecheck"
           type="button"
           class="header-action stop-run"
           :aria-label="`Stop ${name} run`"

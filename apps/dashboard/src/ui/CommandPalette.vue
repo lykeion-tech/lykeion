@@ -22,8 +22,8 @@ const entries = computed(() =>
     :entries="entries"
     :loading="studies.isPending.value || researches.isPending.value"
     :failure="studies.error.value || researches.error.value"
-    label="Search Researches and Studies"
-    list-label="Researches and Studies"
+    label="Search Researches, Studies and Settings"
+    list-label="Researches, Studies and Settings"
     @close="emit('close')"
   />
 </template>
