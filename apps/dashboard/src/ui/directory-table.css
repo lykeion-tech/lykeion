@@ -103,3 +103,34 @@
   padding-left: 0;
   padding-right: 0;
 }
+.directory-data-table .directory-delete {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.modal.directory-delete-modal {
+  width: 420px;
+}
+.directory-delete-dialog {
+  padding: 24px;
+}
+.directory-delete-dialog h2 {
+  margin-bottom: 12px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.directory-delete-dialog p:not(.inline-error) {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.directory-delete-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.directory-delete-dialog .danger {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}

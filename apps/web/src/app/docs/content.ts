@@ -568,6 +568,8 @@ You can choose **Change the statement** later, until the proof has ended. Work o
 - **Not settled:** the work was ended without a result. It doesn't say that the statement is false, or that it can't be proved.
 - **Stopped:** someone in the workspace stopped the proof before it had a result. It can't be started again. It says nothing about the statement.
 
+To remove a proof from the list, choose the bin beside it in **Proofs** and confirm. Anyone in the workspace can do this. It stops any work on the proof and deletes its statement, steps, files, runs and messages. Files already added to a study are kept. It can't be undone.
+
 With **Proved** and **Disproved**, the steps that the final proof uses read **Checked by Lean**. The steps and their explanations are shown as an agent wrote them. The final theorem is the part that was compared with your statement.
 
 ## Machines, disk space and time
