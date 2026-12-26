@@ -157,10 +157,10 @@ type View struct {
 	Refused         *Refused        `json:"refused"`        // a newer version, which doesn't build
 	Goals           []string        `json:"goals"`          // what is left to prove, over all steps
 	Recheck         *Recheck        `json:"recheck"`
-	OpenDecision    json.RawMessage `json:"open_decision"` // as GET /api/decisions lists it
-	History         []Approval      `json:"history"`       // every approved statement, oldest first
+	OpenDecision    json.RawMessage `json:"open_decision"`   // as GET /api/decisions lists it
+	History         []Approval      `json:"history"`         // every approved statement, oldest first
 	SolutionSHA256  string          `json:"solution_sha256"` // of the version whose steps are shown, or ""
-	Solution        string          `json:"-"`             // the text the recheck accepted, once proved or disproved
+	Solution        string          `json:"-"`               // the text the recheck accepted, once proved or disproved
 }
 
 // Check is a statement and its examples as a machine checked them.

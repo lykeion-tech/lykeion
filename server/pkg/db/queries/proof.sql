@@ -151,11 +151,11 @@ ORDER BY i.card_id, i.cause IS NOT DISTINCT FROM 'statement_approval' DESC, i.cr
 -- history once another replaces it. A proof can have hundreds of large checks,
 -- so only those shown are read: the latest of a statement; of the solutions to
 -- the approved one, the latest and the latest that builds; and the one that the
--- accepted recheck names. solution is in order, so each LIMIT stops at its first
--- match: another ORDER BY there would unpack every body.
+-- accepted recheck names. solution is already in order, so PostgreSQL 17 needs no
+-- sort for each ORDER BY, and each LIMIT stops at its first match.
 -- name: ProofRecords :many
 WITH solution AS MATERIALIZED (
-  SELECT r.id, r.body FROM record r
+  SELECT r.id, r.created_at, r.body FROM record r
   WHERE r.workspace_id = @workspace_id AND r.card_id = @card_id AND r.kind = 'proof_check' AND r.superseded_at IS NULL AND r.board_column = 'experimentation'
   ORDER BY r.created_at DESC, r.id DESC
 ), named AS (
@@ -168,10 +168,13 @@ SELECT * FROM record WHERE record.workspace_id = @workspace_id AND record.card_i
   AND (kind = 'proof_approval' OR superseded_at IS NULL AND (kind = 'proof_recheck' OR id IN (
     (SELECT s.id FROM record s WHERE s.workspace_id = @workspace_id AND s.card_id = @card_id AND s.kind = 'proof_check' AND s.superseded_at IS NULL
       AND s.board_column IN ('grounding', 'hypotheses') ORDER BY s.created_at DESC, s.id DESC LIMIT 1)
-    UNION ALL (SELECT l.id FROM solution l WHERE l.body->>'statement_sha256' = (SELECT n.statement_sha256 FROM named n) LIMIT 1)
+    UNION ALL (SELECT l.id FROM solution l WHERE l.body->>'statement_sha256' = (SELECT n.statement_sha256 FROM named n)
+      ORDER BY l.created_at DESC, l.id DESC LIMIT 1)
     UNION ALL (SELECT b.id FROM solution b WHERE b.body->>'statement_sha256' = (SELECT n.statement_sha256 FROM named n)
-      AND (b.body->'accepted' = 'true' OR jsonb_typeof(b.body->'steps') = 'array') LIMIT 1)
+      AND (b.body->'accepted' = 'true' OR jsonb_typeof(b.body->'steps') = 'array')
+      ORDER BY b.created_at DESC, b.id DESC LIMIT 1)
     UNION ALL (SELECT x.id FROM solution x WHERE (SELECT n.rechecked FROM named n) IS NOT NULL
       AND x.body->>'statement_sha256' = (SELECT n.statement_sha256 FROM named n)
-      AND encode(sha256(convert_to(x.body->>'solution', 'UTF8')), 'hex') = (SELECT n.rechecked FROM named n) LIMIT 1))))
+      AND encode(sha256(convert_to(x.body->>'solution', 'UTF8')), 'hex') = (SELECT n.rechecked FROM named n)
+      ORDER BY x.created_at DESC, x.id DESC LIMIT 1))))
 ORDER BY created_at, id;
