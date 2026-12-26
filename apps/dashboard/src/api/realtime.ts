@@ -269,23 +269,32 @@ export function useRealtimeSync(
   let shown = '';
   const pending = new Map<string, QueryKey>();
 
-  // A fetch that a refresh started. Cancelling or restarting it on every later
-  // event, when events come faster than the read returns, means no read ever
-  // finishes: a first load stays on its loading state, and a loaded query keeps
-  // its old data while whoever awaits its refresh is answered with that data.
-  const restarted = new WeakSet<Query>();
-  // Queries whose read is under way and must be read once more after it.
-  const again = new WeakSet<Query>();
+  // A fetch that a refresh started, by its promise. Cancelling or restarting it
+  // on every later event, when events come faster than the read returns, means
+  // no read ever finishes: a first load stays on its loading state, and a loaded
+  // query keeps its old data while whoever awaits its refresh is answered with
+  // that data. Keyed by the promise, so the mark ends with that fetch.
+  const restarted = new WeakSet<Promise<unknown>>();
+  // Queries whose read is under way and must be read once more after it, with
+  // the check of the socket that last asked for that.
+  const again = new WeakMap<Query, { current: () => boolean }>();
 
   function readAgainAfter(query: Query, current: () => boolean) {
-    if (again.has(query)) return;
-    again.add(query);
-    void Promise.resolve(query.promise)
+    const waiting = again.get(query);
+    // A later socket, after a reconnect, replaces the check of the one before.
+    if (waiting) {
+      waiting.current = current;
+      return;
+    }
+    const asked = { current };
+    again.set(query, asked);
+    const fetch = query.promise;
+    void Promise.resolve(fetch)
       .catch(() => undefined)
       .then(() => {
         again.delete(query);
-        restarted.delete(query);
-        if (current()) void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+        if (asked.current())
+          void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
       });
   }
 
@@ -298,16 +307,17 @@ export function useRealtimeSync(
     // again: it finishes, and the query is read once more after it.
     const held = new Set<Query>();
     const cancel: Query[] = [];
+    const refreshed = new Set<Query>();
     for (const queryKey of list)
       for (const query of client.getQueryCache().findAll({ queryKey })) {
+        refreshed.add(query);
         if (query.state.fetchStatus !== 'fetching') continue;
-        if (restarted.has(query)) {
+        if (query.promise && restarted.has(query.promise)) {
           held.add(query);
           readAgainAfter(query, current);
           continue;
         }
         if (query.state.data === undefined) cancel.push(query);
-        restarted.add(query);
       }
     await Promise.all(cancel.map((query) => query.cancel()));
     if (!current()) return;
@@ -315,6 +325,13 @@ export function useRealtimeSync(
       void client.invalidateQueries(
         held.size ? { queryKey, predicate: (query) => !held.has(query) } : { queryKey },
       );
+    // A cancelled first load starts its new read a microtask later.
+    await Promise.resolve();
+    if (!current()) return;
+    // Mark the reads this refresh started, once it is sure to have started them.
+    for (const query of refreshed)
+      if (!held.has(query) && query.state.fetchStatus === 'fetching' && query.promise)
+        restarted.add(query.promise);
   }
 
   function schedule(list: QueryKey[], current: () => boolean) {
