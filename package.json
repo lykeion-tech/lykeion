@@ -50,12 +50,12 @@
     "electron-updater": "6.8.11",
     "emojibase-data": "^17.0.0",
     "lottie-web": "^5.13.0",
-    "markdown-it": "15.1.0",
+    "markdown-it": "15.2.1",
     "openchemlib": "9.25.2",
     "pdfjs-dist": "6.3.289",
     "shiki": "4.3.1",
     "three": "0.186.1",
-    "vue": "3.5.43",
+    "vue": "3.5.48",
     "vue-router": "^4.6.4"
   },
   "devDependencies": {
@@ -121,6 +121,7 @@
     "publish": null
   },
   "overrides": {
+    "semver@7": "^7.8.6",
     "tar": "^8.1.5",
     "@electron/asar": "^4.3.4",
     "@electron/universal": "^3.0.6",
