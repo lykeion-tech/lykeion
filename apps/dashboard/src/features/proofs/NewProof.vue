@@ -13,7 +13,7 @@ import {
   useWorkspace,
 } from '../../api/queries';
 import { workspaceId } from '../../api/session';
-import type { ProofDetail, ProofVersion } from '../../api/types';
+import type { ProofDetail, ProofRow, ProofVersion } from '../../api/types';
 import { formatSize, useAttachments } from '../../lib/attachments';
 import { fitPropertyMenu } from '../../lib/fit-popup';
 import type { Picked, Range } from '../../lib/studies';
@@ -261,6 +261,38 @@ async function pick(event: Event) {
   await files.add(picked);
 }
 
+// The list a new proof joins is read again after it is created, but that read
+// can still answer without it. The created proof is put into every cached list
+// it belongs to, so it shows at once.
+function showCreated(created: ProofDetail) {
+  if (!created?.id) return;
+  const steps = Array.isArray(created.steps) ? created.steps : [];
+  const row: ProofRow = {
+    id: created.id,
+    number: created.number,
+    title: created.title,
+    status: created.status,
+    waiting: created.waiting ?? '',
+    owner_id: created.owner_id,
+    owner_name: created.owner_name,
+    assignee: created.assignee,
+    research_id: created.research_id,
+    steps: { done: steps.filter((s) => s.done).length, total: steps.length },
+    updated_at: created.updated_at,
+    may_approve: created.may_approve,
+  };
+  client.setQueriesData<ProofRow[]>(
+    {
+      queryKey: [...keys.proofs(home), 'list'],
+      predicate: (query) => {
+        const project = query.queryKey[4];
+        return project === '' || project === row.research_id;
+      },
+    },
+    (rows) => (!rows || rows.some((p) => p.id === row.id) ? rows : [row, ...rows]),
+  );
+}
+
 const busy = ref(false);
 const error = ref('');
 const blocked = computed(
@@ -280,7 +312,7 @@ async function submit() {
   error.value = '';
   versionNews.value = '';
   try {
-    await api<ProofDetail>(
+    const created = await api<ProofDetail>(
       'POST',
       '/api/proofs',
       {
@@ -299,7 +331,8 @@ async function submit() {
     );
     stopSaving();
     if (draftKey) writeJSON(draftKey, null);
-    void client.invalidateQueries({ queryKey: keys.proofs(home) });
+    await client.invalidateQueries({ queryKey: keys.proofs(home) });
+    showCreated(created);
     if (workspaceId.value !== home) return;
     notify('Proof created.');
     emit('close');

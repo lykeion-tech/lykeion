@@ -251,9 +251,44 @@ async function closeRename() {
 async function stop() {
   if (held.value) return;
   if (!confirm(`Stop ${number.value}? A stopped proof can’t be started again.`)) return;
+  const own = visit;
+  const home = workspaceId.value;
+  const id = props.id;
+  busy.value = true;
   error.value = '';
-  error.value =
-    (await send('POST', `/api/cards/${props.id}/stop`, { reason: stopReason('') })) || error.value;
+  let stopped = false;
+  try {
+    const card = await api<{ state?: string }>(
+      'POST',
+      `/api/cards/${id}/stop`,
+      { reason: stopReason('') },
+      undefined,
+      { workspace: home },
+    );
+    stopped = card?.state === 'stopped';
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+  // The runs say whether the last run was cancelled, which decides the page's
+  // words, so they are read again with the proof.
+  await Promise.all(
+    [
+      keys.proof(home, id),
+      keys.proofs(home),
+      keys.card(home, id),
+      keys.runs(home, id),
+      keys.decisionsAll(home),
+      keys.decisionCount(home),
+    ].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
+  // A stopped proof can't go on, so the page says Stopped even when the read
+  // that follows still answers with the proof as it was.
+  if (stopped)
+    client.setQueryData<ProofDetail>(keys.proof(home, id), (p) =>
+      p && p.status !== 'stopped' ? { ...p, status: 'stopped', stage: 'done' } : p,
+    );
+  if (own !== visit) return;
+  busy.value = false;
 }
 
 type Asked = { item: DecisionItem; sha?: string };

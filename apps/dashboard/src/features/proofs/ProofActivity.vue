@@ -200,6 +200,7 @@ async function remove(comment: string) {
           :author-id="me.data.value?.id"
           :cancelling-comment="removing"
           :replies="(comments.data.value ?? []).filter((c) => c.reply_run_id === entry.run.id)"
+          :reply-composer="false"
           @cancel-comment="remove"
         />
         <article v-else-if="entry.kind === 'comment'" class="activity-comment">

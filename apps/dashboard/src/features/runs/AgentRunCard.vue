@@ -25,7 +25,8 @@ const RecordedMarkdown = lazyRecordedMarkdown();
 import { runLabel, timeAgo } from '../../lib/studies';
 import { agentDisplayName, agentNameWithoutCli } from '../../lib/agent-name';
 
-const props = defineProps<{
+const props = withDefaults(
+  defineProps<{
   run: AgentRun;
   agent?: AgentDefinition | null;
   study: string;
@@ -36,7 +37,11 @@ const props = defineProps<{
   authorInitial?: string;
   authorId?: string;
   cancellingComment?: string;
-}>();
+  // A proof's Activity has its own comment box, so it hides this one.
+  replyComposer?: boolean;
+}>(),
+  { replyComposer: true },
+);
 const emit = defineEmits<{ cancelComment: [id: string]; openOutput: [key: string] }>();
 const active = computed(() => ['dispatched', 'running'].includes(props.run.status));
 const stoppable = computed(() => ['queued', 'dispatched', 'running'].includes(props.run.status));
@@ -419,7 +424,7 @@ const lastActive = computed(
           </button>
         </div>
       </div>
-      <form class="reply-composer" :aria-label="`Reply to ${name}`" @submit.prevent="sendReply">
+      <form v-if="replyComposer" class="reply-composer" :aria-label="`Reply to ${name}`" @submit.prevent="sendReply">
         <span class="avatar reply-avatar" aria-hidden="true">{{ authorInitial || '?' }}</span>
         <textarea
           :value="reply"
