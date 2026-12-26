@@ -13,6 +13,6 @@ const cards: Record<string, string[]> = {
   '0.2.7': ['Plugins for your research apps', 'Manage billing in Settings'],
   '0.2.8': ['Share a chat', 'Findings first'],
   '0.2.9': ['Performance improvements and UI refinements'],
-  '0.2.10': ['Check proofs with Lean'],
+  '0.2.10': ['Prove theorems with Lean', 'Check proofs with Lean'],
 };
 export const releaseCards = cards[version];
