@@ -28,13 +28,12 @@ const cases = [
 ];
 
 
-const directoryFraming = { scale: '1.62', transformOrigin: '51% 19%' };
 const photos = [
   ['01-board.webp', 'Study board showing a demo research question'],
   ['02-study.webp', 'Study activity with the Grounding Team’s research findings', { scale: '1.98', transformOrigin: '57% 25%' }],
-  ['03-agents.webp', 'List of agents in the demo workspace', directoryFraming],
-  ['04-teams.webp', 'Research teams in the demo workspace', directoryFraming],
-  ['05-aristotle.webp', 'Aristotle’s agent detail page', { scale: '1.6', transformOrigin: '46% 20%' }],
+  ['03-agents.webp', 'List of agents in the demo workspace'],
+  ['04-teams.webp', 'Research teams in the demo workspace'],
+  ['05-aristotle.webp', 'Aristotle’s agent detail page'],
   ['06-lab.webp', 'The Lykeion lab and its connected rooms'],
 ] as const;
 const roleVideos = [
