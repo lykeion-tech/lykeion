@@ -115,13 +115,13 @@ it('checks runtime availability on the Machines page after choosing an agent or 
   expect(getArticle('connect-machine')!.description).not.toMatch(/^Build/);
 });
 
-it('labels the actual output example as simulated and awaiting scoring', () => {
+it('labels the actual output example as simulated and awaiting approval', () => {
   const evidence = getArticle('evidence-and-results')!.markdown;
   expect(evidence).toContain('/docs/experiment-outputs-detail.jpg');
   expect(evidence).toContain('](/docs/experiment-outputs.jpg)');
   expect(evidence).toContain('DISC-2');
   expect(evidence).toContain('explicitly simulated data');
-  expect(evidence).toContain('still waiting for unavailable scoring');
+  expect(evidence).toContain('still waiting for its owner\'s approval');
 });
 
 it('replaces the Projects guide with Jev and links Decisions to review', () => {

@@ -136,7 +136,7 @@ Use [runs](/docs/runs/) to distinguish queued work, active execution and an ende
 
 A finished run means that execution attempt ended. It does not by itself mean that the whole study is Done. A study may have more configured stages or required review outstanding. Read its stage, activity and Review surface together before treating the result as complete.
 
-The demonstration study used for these guides produced real Grounding hand-ins but waited for scoring. Its screenshots show that intermediate state, rather than a successful end-to-end validation.
+The demonstration study used for these guides ran without a TypeSafe key, so its owner approves each stage. The screenshots show stages still in progress or waiting for that approval, rather than a successful end-to-end validation.
 
 ## Verify one handoff yourself
 
@@ -176,9 +176,9 @@ This capture shows the setup form, before submitting another workspace. Existing
 
 Install the desktop app from the [download page](/download/) for your own computer, or follow its prebuilt CLI instructions for a remote macOS / Linux machine. Install and sign in to a supported agent CLI there (see [connect a machine](/docs/connect-machine/) for the list); Linux also needs bubblewrap. For the CLI, sign in to Lykeion, choose your workspace and start the daemon. Then open the Machines page to check runtime availability. See [connect a machine](/docs/connect-machine/) for the steps; the source-build dialog is an alternative. Keep credentials in the terminal flow; do not paste them into a study.
 
-[![Actual Claude Code and Codex runtime rows marked Online](/docs/machine-runtimes-detail.jpg)](/docs/machine-runtimes.jpg)
+[![Actual Claude Code runtime row marked Online](/docs/machine-runtimes-detail.jpg)](/docs/machine-runtimes.jpg)
 
-Both demonstration runtimes show Online under Health. Open the image for the full runtime view.
+The demonstration runtime shows Online under Health. Open the image for the full runtime view.
 
 Check that the desired runtime is online and usable. A machine's presence in the list does not establish that every CLI on it is authenticated or healthy.
 
@@ -196,25 +196,25 @@ Use [studies](/docs/studies/) for assignment details and [Teams](/docs/teams/) f
 
 Open the study from its board card. Read Activity, expand agent cards and look for a hand-in, a running attempt or an explicit blocker. Check Review before assuming the stage has passed.
 
-[![DISC-1 Grounding card waiting for unavailable scoring](/docs/study-board-detail.jpg)](/docs/study-board.jpg)
+[![DISC-1 Grounding card marked Working](/docs/study-board-detail.jpg)](/docs/study-board.jpg)
 
-The demonstration produced real hand-ins, but scoring was unavailable. This is a blocked intermediate state; it does not verify later stages. If you see the same condition, resolve the reported service issue rather than treating the study as Done.
+**Working** means agents are running in that stage. It is an intermediate state; it does not verify the stage or later ones. If a card says it is waiting, open the study to see what it needs rather than treating it as Done.
 
 ## 5. Review results
 
-When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies and older studies without a report do not show it. The local demonstration studies are waiting for scoring, so they do not yet have a finished report. Report access is described from the implementation; it was not verified live for these studies.
+When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies and older studies without a report do not show it. The local demonstration studies are unfinished, so they do not yet have a report. Report access is described from the implementation; it was not verified live for these studies.
 
 Read the hand-in and follow its source references. Compare the answer with your requested scope. Open Files for produced artifacts, Notebook for recorded computations and Review for available checks and their explanations. These surfaces can be empty when that kind of record has not been produced.
 
-[![Searcher Grounding Team hand-in identity and Assignment heading](/docs/study-progress-detail.jpg)](/docs/study-progress.jpg)
+[![Searcher Grounding Team hand-in identity and opening lines](/docs/study-progress-detail.jpg)](/docs/study-progress.jpg)
 
-This detail identifies the Searcher hand-in. Open the image for the full study screenshot and its assignment and findings.
+This detail identifies the Searcher hand-in. Open the image for the full study screenshot and its findings.
 
 This is a hand-in to inspect, not a passed validation. Record what the evidence supports, what remains unresolved and whether another stage is needed. See [evidence and results](/docs/evidence-and-results/).
 
 ## Finish the exercise
 
-You should now be able to find your workspace, identify the execution machine, reopen the study and inspect a hand-in or explain its blocker. A full study is complete only when every configured stage and required review finishes. The pictured demonstration is waiting for scoring after its Grounding hand-ins. Read the actual state of your study before continuing to later stages. Use [troubleshooting](/docs/troubleshooting/) when your observed state differs.
+You should now be able to find your workspace, identify the execution machine, reopen the study and inspect a hand-in or explain its blocker. A full study is complete only when every configured stage and required review finishes. The pictured demonstration is still in Grounding. Read the actual state of your study before continuing to later stages. Use [troubleshooting](/docs/troubleshooting/) when your observed state differs.
 `,
   },
   {
@@ -413,7 +413,7 @@ If the study continues to Validation, Experimentation must register a bound meas
 
 ## Check evidence before continuing
 
-Compare the study's outputs with its question and scope. Use [evidence and results](/docs/evidence-and-results/) to inspect files, notebook records and review. The demonstration study in these guides has Grounding hand-ins and is waiting for scoring.
+Compare the study's outputs with its question and scope. Use [evidence and results](/docs/evidence-and-results/) to inspect files, notebook records and review. The demonstration study in these guides has Grounding hand-ins that its owner has not approved yet.
 
 If you need to choose a stage-specific assignee, read [Teams](/docs/teams/) and [studies](/docs/studies/). Check the chosen stage against the question and the deliverable you need.
 `,
@@ -470,11 +470,11 @@ Validation restores helper files and inputs saved under \`outputs/\` by the run 
 
 For a failed Validation replay, open **Full log** on the rerun card in Activity to see the exit status of each script or Lean check and any recorded standard error.
 
-[![Searcher Grounding Team hand-in identity and Assignment heading](/docs/study-progress-detail.jpg)](/docs/study-progress.jpg)
+[![Searcher Grounding Team hand-in identity and opening lines](/docs/study-progress-detail.jpg)](/docs/study-progress.jpg)
 
-The detail identifies the hand-in. Open the image for the full assignment and findings in the actual study screenshot.
+The detail identifies the hand-in. Open the image for the findings in the actual study screenshot.
 
-The example shows a Searcher hand-in. Grounding scoring was unavailable, so this capture is not a passed review or a validated finding.
+The example shows a Searcher hand-in. Grounding was still running, so this capture is not a passed review or a validated finding.
 
 ## Share a chat
 
@@ -484,15 +484,15 @@ The reader sees a frozen copy as of the moment you shared it: messages, hand-ins
 
 ## Open a final report
 
-When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies and older studies without a report do not show it. The local demonstration studies are waiting for scoring, so they do not yet have a finished report. Report access is described from the implementation; it was not verified live for these studies.
+When the study has a final report, select **Go to the report** in Activity to open its final hand-in and evidence graph. The action appears only for a finished study with a stored report; unfinished or stopped studies and older studies without a report do not show it. The local demonstration studies are unfinished, so they do not yet have a report. Report access is described from the implementation; it was not verified live for these studies.
 
 ## Inspect recorded output files
 
 The DISC-2 demonstration study runs a sampling simulation using explicitly simulated data. Its Files surface contains recorded outputs, including a plot and a CSV. Open a file to inspect it and compare it with the study's stated method and inputs.
 
-[![DISC-2 Files surface with a simulated-data plot and CSV output](/docs/experiment-outputs-detail.jpg)](/docs/experiment-outputs.jpg)
+[![DISC-2 Files surface with a simulated-data plot and results file](/docs/experiment-outputs-detail.jpg)](/docs/experiment-outputs.jpg)
 
-This detail is from the actual study; open the image for the full dashboard view. The files show what was produced from simulated data. DISC-2 is still waiting for unavailable scoring, so the presence of these files does not mean its review gate passed or that the result is a validated finding.
+This detail is from the actual study; open the image for the full dashboard view. The files show what was produced from simulated data. DISC-2 is still waiting for its owner's approval, so the presence of these files does not mean its review gate passed or that the result is a validated finding.
 
 ## Check before reusing a result
 
@@ -837,7 +837,7 @@ Read status and transcript together. A quiet transcript is not enough to establi
 
 Check the selected machine and its relevant CLI runtime. It must be available, healthy and authenticated for the requested work. Verify the account and access when using shared execution. An agent profile can remain visible while its runtime is offline. See [connect a machine](/docs/connect-machine/).
 
-If the study is waiting for review or scoring, inspect that specific status rather than repeatedly changing its assignee. The demonstration study produced Grounding hand-ins but could not pass its unavailable scoring service.
+If the study is waiting for review or scoring, inspect that specific status rather than repeatedly changing its assignee.
 
 ## Respond to failure
 
@@ -888,7 +888,7 @@ Open Settings and Connectors. Read its enabled state and explanation, then inspe
 
 ## Review is waiting
 
-Inspect Review and the current stage status. An agent may have handed in its work while a required scoring or review service remains unavailable. In the demonstration study, Grounding hand-ins existed but scoring did not complete. This did not verify later stages or justify marking the study Done.
+Inspect Review and the current stage status. An agent may have handed in its work while a required scoring or review service remains unavailable. A hand-in alone does not verify later stages or justify marking the study Done.
 
 ## Material appears missing
 

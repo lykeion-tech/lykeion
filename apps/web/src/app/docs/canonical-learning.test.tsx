@@ -79,7 +79,7 @@ describe('final report instructions', () => {
   for (const slug of ['complete-tutorial', 'evidence-and-results']) {
     it(`explains conditional report access in ${slug}`, () => {
       const markdown = getArticle(slug)!.markdown;
-      for (const text of ['Go to the report', 'evidence graph', 'stopped', 'waiting for scoring'])
+      for (const text of ['Go to the report', 'evidence graph', 'stopped', 'demonstration studies are unfinished'])
         expect(markdown).toContain(text);
     });
   }
