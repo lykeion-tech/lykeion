@@ -53,7 +53,8 @@ describe('a proof on its way', () => {
 
   it('shows the latest draft, and why Lean refused it', async () => {
     const t = await mount({ status: 'statement', stage: 'hypotheses', check });
-    expect(t.text()).toContain('Latest draft, not approved.');
+    expect(t.text()).not.toContain('Latest draft');
+    expect(t.text()).not.toContain('Only the Lean counts');
     expect(t.text()).toContain('Applies to what follows');
     await vi.waitFor(() => expect(t.text()).toContain('You approve it before proof work starts.'));
     const refused = { ...check!, accepted: false, entries: [], messages: 'unknown identifier' };

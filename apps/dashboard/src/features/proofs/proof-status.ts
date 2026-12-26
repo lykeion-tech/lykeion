@@ -117,14 +117,7 @@ const declares = ['def', 'abbrev', 'structure', 'inductive', 'instance', 'theore
 export type RowGroup = { title?: string; about?: string; rows: Row[] };
 
 export function rowGroups(proof: ProofDetail, me: string, working: boolean): RowGroup[] {
-  const rows = statementRows(proof, me);
-  const written = !!(proof.approval ?? proof.check);
-  const worded = written && rows.some((r) => r.words && !r.context);
-  const statement: RowGroup = {
-    title: written ? 'Statement' : undefined,
-    about: worded ? 'An agent wrote these words. Only the Lean counts.' : undefined,
-    rows,
-  };
+  const statement: RowGroup = { rows: statementRows(proof, me) };
   if (proof.status === 'approval') return [statement, ...evidence(proof)];
   const steps = stepRows(proof, working);
   if (settled(proof))

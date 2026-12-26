@@ -421,12 +421,18 @@ async function togglePane(open: boolean) {
           >
             Change the statement
           </button>
-          <button v-if="!ended" type="button" class="button compact" :disabled="held" @click="stop">
+          <button
+            v-if="!ended"
+            type="button"
+            class="button compact proof-stop"
+            :disabled="held"
+            @click="stop"
+          >
             Stop
           </button>
           <button
             type="button"
-            class="button compact"
+            class="button primary compact"
             :aria-expanded="pane"
             @click="togglePane(!pane)"
           >
@@ -487,9 +493,6 @@ async function togglePane(open: boolean) {
               <pre>{{ draft.messages }}</pre>
             </details>
           </template>
-          <p v-else-if="draft && proof.data.value.status !== 'approval'" class="proof-aside">
-            Latest draft, not approved.
-          </p>
           <template v-if="recheckSays">
             <p>{{ recheckSays }}</p>
             <details v-if="recheckRaw">
@@ -640,13 +643,16 @@ async function togglePane(open: boolean) {
   gap: 6px;
   margin-left: auto;
 }
+.proof-stop {
+  color: var(--danger-text);
+}
 .proof-progress {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px 16px;
-  padding: 6px 20px 12px;
+  padding: 16px 20px;
   border-bottom: 1px solid var(--border);
 }
 .proof-scroll {

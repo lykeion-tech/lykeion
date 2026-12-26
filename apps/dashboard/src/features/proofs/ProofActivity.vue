@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { api } from '../../api/client';
 import { keys } from '../../api/keys';
@@ -109,6 +109,7 @@ const line = (c: Comment) =>
     noun: 'proof',
   });
 
+const list = ref<HTMLElement>();
 const text = ref('');
 const files = useAttachments(uploadAttachment, 'proof');
 const busy = ref(false);
@@ -148,6 +149,8 @@ async function send() {
     files.clear();
     if (text.value === body) text.value = '';
     await client.invalidateQueries({ queryKey: keys.comments(home, id) });
+    await nextTick();
+    list.value?.scrollTo?.({ top: list.value.scrollHeight });
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -172,7 +175,7 @@ async function remove(comment: string) {
 </script>
 <template>
   <div class="proof-activity">
-    <div class="activity-list">
+    <div ref="list" class="activity-list">
       <template v-for="read in reads" :key="read.label">
         <p v-if="read.query.error.value" class="inline-error" role="alert">
           {{ read.query.error.value.message }}
@@ -210,30 +213,30 @@ async function remove(comment: string) {
           <small v-if="line(entry.comment)">{{ line(entry.comment) }}</small>
         </article>
       </template>
-      <form v-if="!['stopped', 'not_settled'].includes(proof.status)" @submit.prevent="send">
-        <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
-        <textarea
-          v-model="text"
-          rows="2"
-          placeholder="Leave a comment…"
-          aria-label="Comment"
-          @keydown.meta.enter.prevent="send"
-          @keydown.ctrl.enter.prevent="send"
-        />
-        <footer>
-          <CommentFilePicker
-            :items="files.items.value"
-            :error="files.error.value"
-            :disabled="busy"
-            @pick="files.add"
-            @remove="files.remove"
-          />
-          <button class="round-send" type="submit" aria-label="Send" :disabled="unsendable">
-            <Icon name="up" :size="16" />
-          </button>
-        </footer>
-      </form>
     </div>
+    <form v-if="!['stopped', 'not_settled'].includes(proof.status)" @submit.prevent="send">
+      <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
+      <textarea
+        v-model="text"
+        rows="2"
+        placeholder="Leave a comment…"
+        aria-label="Comment"
+        @keydown.meta.enter.prevent="send"
+        @keydown.ctrl.enter.prevent="send"
+      />
+      <footer>
+        <CommentFilePicker
+          :items="files.items.value"
+          :error="files.error.value"
+          :disabled="busy"
+          @pick="files.add"
+          @remove="files.remove"
+        />
+        <button class="round-send" type="submit" aria-label="Send" :disabled="unsendable">
+          <Icon name="up" :size="16" />
+        </button>
+      </footer>
+    </form>
   </div>
 </template>
 <style scoped>
@@ -248,9 +251,12 @@ async function remove(comment: string) {
 .activity-list {
   flex: 1;
   min-height: 0;
-  /* Room for Aristotle's button below the last line. */
-  padding: 16px 16px 80px;
+  padding: 16px;
   overflow: auto;
+}
+/* Room for Aristotle's button below the last line, or below the comment box. */
+.activity-list:last-child {
+  padding-bottom: 80px;
 }
 .activity-list h3 {
   margin: 20px 0 8px;
@@ -281,7 +287,8 @@ async function remove(comment: string) {
   margin-top: 4px;
 }
 form {
-  margin: 16px 0 0;
+  flex: none;
+  margin: 0 16px 80px;
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
