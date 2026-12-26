@@ -53,8 +53,8 @@ describe('a proof on its way', () => {
 
   it('shows the latest draft, and why Lean refused it', async () => {
     const t = await mount({ status: 'statement', stage: 'hypotheses', check });
-    expect(t.text()).toContain('Latest draft, not approved.');
-    expect(t.text()).toContain('Applies to what follows');
+    expect(t.text()).not.toContain('Latest draft');
+    expect(t.text()).not.toContain('Only the Lean counts');
     await vi.waitFor(() => expect(t.text()).toContain('You approve it before proof work starts.'));
     const refused = { ...check!, accepted: false, entries: [], messages: 'unknown identifier' };
     const u = await mount(
@@ -154,7 +154,7 @@ describe('a proof on its way', () => {
     expect(notes(t).slice(-2)).toEqual(['Not finished', 'Waiting for the step above']);
   });
 
-  it('says what applies to what follows, and nothing of a line that ends it', async () => {
+  it('has no words for a line that only sets context', async () => {
     const entries = [
       { kind: 'namespace', name: '', words: '', lean: 'namespace A' },
       { kind: 'end', name: '', words: '', lean: 'end A' },
@@ -164,7 +164,8 @@ describe('a proof on its way', () => {
       stage: 'hypotheses',
       check: { ...check!, entries },
     });
-    expect(t.text().split('Applies to what follows')).toHaveLength(2);
+    expect(t.text()).toContain('namespace A');
+    expect(t.text()).not.toContain('Applies to what follows');
     expect(t.text()).not.toContain('No explanation yet');
   });
 

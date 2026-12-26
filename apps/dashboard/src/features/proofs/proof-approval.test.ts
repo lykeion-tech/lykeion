@@ -50,9 +50,9 @@ describe('what a person approves', () => {
           .trim(),
       ),
     ).toEqual([
-      'Applies to what followsopen Nat',
+      'open Nat',
       'Prime means…def IsPrime',
-      'Applies to what followsvariable (n : ℕ)',
+      'variable (n : ℕ)',
       'Primes go on.def Statement',
       '2 is prime.theorem two',
       'Nat.exists_infinite_primes∀ n, ∃ p',

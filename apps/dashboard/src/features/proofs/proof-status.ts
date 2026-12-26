@@ -104,7 +104,7 @@ export function recheckNotice(proof: ProofDetail): string {
   return `The last recheck rejected ${older ? 'an earlier version' : 'the proof'}. ${rejections[recheck.reason] ?? 'Lean’s checkers didn’t accept it.'}`;
 }
 
-// context marks a line such as open or variable: its words say what it does here.
+// context marks a line such as open or variable, which has no words.
 export type Row = {
   words: string;
   lean: string;
@@ -117,36 +117,10 @@ const declares = ['def', 'abbrev', 'structure', 'inductive', 'instance', 'theore
 export type RowGroup = { title?: string; about?: string; rows: Row[] };
 
 export function rowGroups(proof: ProofDetail, me: string, working: boolean): RowGroup[] {
-  const rows = statementRows(proof, me);
-  const written = !!(proof.approval ?? proof.check);
-  const worded = written && rows.some((r) => r.words && !r.context);
-  const statement: RowGroup = {
-    title: written ? 'Statement' : undefined,
-    about: worded ? 'An agent wrote these words. Only the Lean counts.' : undefined,
-    rows,
-  };
+  const statement: RowGroup = { rows: statementRows(proof, me) };
   if (proof.status === 'approval') return [statement, ...evidence(proof)];
   const steps = stepRows(proof, working);
-  if (settled(proof))
-    return [statement, { title: 'Steps', about: usedSteps(proof, me), rows: steps }];
-  if (!steps.length) return [statement];
-  const over = ['not_settled', 'stopped'].includes(proof.status);
-  const about = `An agent wrote these steps.${over ? ' They don’t settle the statement.' : ''}`;
-  return [statement, { title: 'Steps', about, rows: steps }];
-}
-
-function usedSteps(proof: ProofDetail, me: string): string {
-  const all = proof.steps.length;
-  const used = proof.steps.filter((s) => s.used).length;
-  const rest = all - used;
-  let counts = '';
-  if (all && !used)
-    counts = 'The final proof uses none of the agent’s steps. They are in the Lean files. ';
-  else if (rest)
-    counts = `The final proof uses ${used} of the ${all} steps. The other ${rest === 1 ? 'step is' : `${rest} are`} in the Lean files. `;
-  else if (all)
-    counts = `The final proof uses ${all === 1 ? 'the one step below' : `all ${all} steps`}. `;
-  return `${counts}The final theorem was compared with the statement ${approver(proof, me)} approved. The steps are shown as the agent wrote them.`;
+  return steps.length ? [statement, { rows: steps }] : [statement];
 }
 
 // What a statement brings to its approval besides itself.
@@ -187,9 +161,8 @@ function evidence({ check }: ProofDetail): RowGroup[] {
 function entryRows(entries: ProofEntry[], note?: (e: ProofEntry) => string | undefined): Row[] {
   return entries.map((e) => {
     const context = !declares.includes(e.kind);
-    // An end closes what came before it.
-    const words = !context ? e.words : e.kind === 'end' ? '' : 'Applies to what follows';
-    return { words, lean: e.lean, context, note: context ? undefined : note?.(e) };
+    if (context) return { words: '', lean: e.lean, context };
+    return { words: e.words, lean: e.lean, note: note?.(e) };
   });
 }
 

@@ -251,9 +251,46 @@ async function closeRename() {
 async function stop() {
   if (held.value) return;
   if (!confirm(`Stop ${number.value}? A stopped proof can’t be started again.`)) return;
+  const own = visit;
+  const home = workspaceId.value;
+  const id = props.id;
+  busy.value = true;
   error.value = '';
-  error.value =
-    (await send('POST', `/api/cards/${props.id}/stop`, { reason: stopReason('') })) || error.value;
+  let stopped = false;
+  let failure = '';
+  try {
+    const card = await api<{ state?: string }>(
+      'POST',
+      `/api/cards/${id}/stop`,
+      { reason: stopReason('') },
+      undefined,
+      { workspace: home },
+    );
+    stopped = card?.state === 'stopped';
+  } catch (e) {
+    failure = (e as Error).message;
+  }
+  // The runs say whether the last run was cancelled, which decides the page's
+  // words, so they are read again with the proof.
+  await Promise.all(
+    [
+      keys.proof(home, id),
+      keys.proofs(home),
+      keys.card(home, id),
+      keys.runs(home, id),
+      keys.decisionsAll(home),
+      keys.decisionCount(home),
+    ].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
+  // A stopped proof can't go on, so the page says Stopped even when the read
+  // that follows still answers with the proof as it was.
+  if (stopped)
+    client.setQueryData<ProofDetail>(keys.proof(home, id), (p) =>
+      p && p.status !== 'stopped' ? { ...p, status: 'stopped', stage: 'done' } : p,
+    );
+  if (own !== visit) return;
+  if (failure) error.value = failure;
+  busy.value = false;
 }
 
 type Asked = { item: DecisionItem; sha?: string };
@@ -386,12 +423,18 @@ async function togglePane(open: boolean) {
           >
             Change the statement
           </button>
-          <button v-if="!ended" type="button" class="button compact" :disabled="held" @click="stop">
+          <button
+            v-if="!ended"
+            type="button"
+            class="button compact proof-stop"
+            :disabled="held"
+            @click="stop"
+          >
             Stop
           </button>
           <button
             type="button"
-            class="button compact"
+            class="button primary compact"
             :aria-expanded="pane"
             @click="togglePane(!pane)"
           >
@@ -452,9 +495,6 @@ async function togglePane(open: boolean) {
               <pre>{{ draft.messages }}</pre>
             </details>
           </template>
-          <p v-else-if="draft && proof.data.value.status !== 'approval'" class="proof-aside">
-            Latest draft, not approved.
-          </p>
           <template v-if="recheckSays">
             <p>{{ recheckSays }}</p>
             <details v-if="recheckRaw">
@@ -605,13 +645,16 @@ async function togglePane(open: boolean) {
   gap: 6px;
   margin-left: auto;
 }
+.proof-stop {
+  color: var(--danger-text);
+}
 .proof-progress {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px 16px;
-  padding: 6px 20px 12px;
+  padding: 16px 20px;
   border-bottom: 1px solid var(--border);
 }
 .proof-scroll {
