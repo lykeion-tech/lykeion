@@ -97,7 +97,7 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', outside));
           type="button"
           role="menuitem"
           class="flex min-h-[28px] min-h-[26px] w-full items-center gap-2 rounded-md py-1 pl-2 pr-1.5 text-left hover:bg-surface-2"
-          :class="{ 'text-danger': item === 'Delete' }"
+          :class="{ 'file-menu-danger': item === 'Delete' }"
           @click="select(item)"
         >
           <svg
@@ -110,7 +110,7 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', outside));
             stroke-linecap="round"
             stroke-linejoin="round"
             class="shrink-0"
-            :class="item === 'Delete' ? 'text-danger' : 'text-fg-subtle'"
+            :class="{ 'text-fg-subtle': item !== 'Delete' }"
             aria-hidden="true"
           >
             <path
@@ -130,7 +130,7 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', outside));
               d="M4 7h16 M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2 M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7 M10 11v6M14 11v6"
             /></svg
           ><span class="flex min-w-0 flex-1 flex-col"
-            ><span class="type-small" :class="item === 'Delete' ? 'text-danger' : 'text-fg'">{{
+            ><span class="type-small" :class="{ 'text-fg': item !== 'Delete' }">{{
               item
             }}</span></span
           >
@@ -139,3 +139,10 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', outside));
     </div>
   </div>
 </template>
+<style scoped>
+/* The Cowrite sidebar greys every button and span inside it. */
+.file-menu-danger,
+.file-menu-danger span {
+  color: var(--danger-text) !important;
+}
+</style>

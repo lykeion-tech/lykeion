@@ -391,7 +391,10 @@ test('To-do shares proposals in the right boards and preserves edits across revi
     await todo.getByRole('button', { name: 'Actions for Colleague proposal' }).click();
     const colleagueActions = page.getByRole('menu', { name: 'To-do actions' });
     await expect(colleagueActions.getByRole('menuitem', { name: 'Add to project' })).toBeVisible();
-    await expect(colleagueActions.getByRole('menuitem', { name: 'Delete', exact: true })).toBeVisible();
+    await expect(colleagueActions.getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCSS(
+      'color',
+      'rgb(208, 30, 64)',
+    );
     await page.keyboard.press('Escape');
     await todo.getByText('Colleague proposal').click();
     await expect(dialog.getByLabel('Description')).toBeDisabled();
