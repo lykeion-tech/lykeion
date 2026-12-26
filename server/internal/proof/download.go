@@ -170,7 +170,7 @@ func Summary(v View) string {
 	case records.Disproved:
 		b.WriteString("Lean's comparator accepted a proof that the statement below is false.\n\n")
 	default:
-		b.WriteString("The owner ended this proof without a result. The statement is neither proved nor disproved, and no solution passed the final check.\n\n")
+		b.WriteString("This proof was ended without a result. The statement is neither proved nor disproved, and no solution passed the final check.\n\n")
 	}
 	b.WriteString("## Statement\n\n")
 	if a := v.Approval; a == nil {
@@ -193,7 +193,7 @@ func Summary(v View) string {
 	}
 	b.WriteString("## Check\n\n")
 	if v.Status != records.NotSettled && v.Recheck != nil {
-		fmt.Fprintf(&b, "The final theorem was compared with the statement you approved. The steps are shown as the agent wrote them. They are in Solution.lean, among the proof's Lean files.\n\n"+
+		fmt.Fprintf(&b, "The final theorem was compared with the approved statement. The steps are shown as the agent wrote them. They are in Solution.lean, among the proof's Lean files.\n\n"+
 			"Checked on %s (UTC). The proof rests on no axioms but propext, Quot.sound and Classical.choice.\n\n", v.Recheck.At.UTC().Format("2 January 2006, 15:04"))
 	}
 	fmt.Fprintf(&b, "- Lean: %s\n- Mathlib: %s, commit %s\n- Mathlib's source: %s/tree/%s\n", v.LeanVersion, v.MathlibRevision, v.MathlibCommit, mathlibRepository, v.MathlibCommit)

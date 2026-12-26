@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -127,6 +128,21 @@ func (l *proofLab) stuck(t *testing.T) (db.Card, db.InboxItem) {
 		l.round(t, c.ID, solutionCheck(""))
 	}
 	return c, l.stop(t, c.ID, "proof_stuck", stuckOptions...)
+}
+
+// An admin may answer for an owner, but not change the statement.
+func TestAStuckProofSaysWhoMayChangeItsStatement(t *testing.T) {
+	l := newProofLab(t)
+	_, it := l.stuck(t)
+	var options []service.Option
+	if err := json.Unmarshal(it.Options, &options); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range options {
+		if says := strings.HasSuffix(o.Consequence, " Only the proof's owner can choose this."); says != (o.ID == "redo") {
+			t.Errorf("%s: %s", o.ID, o.Consequence)
+		}
+	}
 }
 
 func TestThreeRoundsThenAsk(t *testing.T) {
@@ -677,6 +693,117 @@ func TestAResultShowsTheRecheckedSteps(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// page is the proof as its owner reads it, and how many proof_check records it took.
+func (l *proofLab) page(t *testing.T, card uuid.UUID) (v proof.View, checks int) {
+	t.Helper()
+	l.in(t, func(tx *store.Tx) error {
+		row, open, err := proof.Current(t.Context(), tx, card)
+		if err != nil {
+			return err
+		}
+		if v, err = proof.Load(t.Context(), tx, row, open, l.owner); err != nil {
+			return err
+		}
+		recs, err := tx.Q.ProofRecords(t.Context(), db.ProofRecordsParams{WorkspaceID: l.ws, CardID: card})
+		for _, r := range recs {
+			if r.Kind == "proof_check" {
+				checks++
+			}
+		}
+		return err
+	})
+	return v, checks
+}
+
+// A page reads the few checks it shows, however many there are.
+func TestAPageReadsOnlyTheChecksItShows(t *testing.T) {
+	l := newProofLab(t)
+	c, item, asked := l.asked(t)
+	lead := l.latestRun(t, c.ID, "leader")
+	version := func(n int, builds bool) records.ProofCheck {
+		k := solutionCheck("")
+		k.Solution = fmt.Sprintf("%s-- %d\n", solved, n)
+		k.Steps[0].Name = fmt.Sprint(n)
+		if !builds {
+			k.Accepted, k.Steps, k.Messages = false, nil, fmt.Sprint("error ", n)
+		}
+		return k
+	}
+
+	// A newer check is the one shown, though the Decision names another.
+	newer := l.check(t, lead, primes("Again."))
+	if v, n := l.page(t, c.ID); v.Check == nil || v.Check.Key != newer || v.Check.Assumptions != "" || n != 1 {
+		t.Fatalf("the newer statement: %+v, %d checks", v.Check, n)
+	}
+	l.manualExec(t, "DELETE FROM record WHERE card_id = $1 AND key = $2", c.ID, newer)
+	if v, _ := l.page(t, c.ID); v.Check == nil || v.Check.Key != asked || v.Check.Assumptions != "none" {
+		t.Fatalf("the statement asked about: %+v", v.Check)
+	}
+	if err := l.e.Decide(t.Context(), l.ws, item, l.owner, "approve", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	lead = l.latestRun(t, c.ID, "leader")
+	for n := range 20 {
+		l.check(t, lead, version(n, true))
+	}
+	v, n := l.page(t, c.ID)
+	if v.Check == nil || v.Check.Key != asked || len(v.Steps) != 2 || v.Steps[0].Name != "19" || v.Refused != nil || n != 2 {
+		t.Fatalf("the newest builds: %+v, %d checks", v, n)
+	}
+	for n := range 20 {
+		l.check(t, lead, version(20+n, false))
+	}
+	v, n = l.page(t, c.ID)
+	if len(v.Steps) != 2 || v.Steps[0].Name != "19" || v.Refused == nil || v.Refused.Messages != "error 39" || n != 3 {
+		t.Fatalf("the newest doesn't build: %+v, %d checks", v, n)
+	}
+	// One that is accepted builds, though an old daemon listed no steps.
+	stepless := version(40, true)
+	stepless.Steps = nil
+	l.check(t, lead, stepless)
+	if v, n = l.page(t, c.ID); len(v.Steps) != 0 || v.Refused != nil || v.SolutionSHA256 != records.StatementSHA256(stepless.Solution) || n != 2 {
+		t.Fatalf("accepted with no steps: %+v, %d checks", v, n)
+	}
+
+	l.round(t, c.ID, solutionCheck(records.Proved))
+	l.verdict(t, says("accepted"))
+	for n := range 20 {
+		l.check(t, lead, version(50+n, n < 10))
+	}
+	v, n = l.page(t, c.ID)
+	if v.Solution != solved || v.SolutionSHA256 != records.StatementSHA256(solved) || len(v.Steps) != 2 || v.Steps[0].Name != "a" || v.Refused != nil || n != 4 {
+		t.Fatalf("a check after the result: %+v, %d checks", v, n)
+	}
+	files, err := proof.Project(l.row(t, c.ID), v.Solution)
+	if err != nil || files["Solution.lean"] != solved {
+		t.Fatalf("the download: %q, %v", files["Solution.lean"], err)
+	}
+}
+
+// Work on an older statement is no work on the one approved since.
+func TestAChangedStatementLeavesOlderSolutionsOut(t *testing.T) {
+	l := newProofLab(t)
+	c := l.proving(t)
+	l.check(t, l.latestRun(t, c.ID, "leader"), solutionCheck(""))
+	if v, n := l.page(t, c.ID); len(v.Steps) != 2 || n != 2 {
+		t.Fatalf("%+v, %d checks", v, n)
+	}
+	if err := l.e.ChangeStatement(t.Context(), l.ws, c.ID, l.owner, "About odd primes."); err != nil {
+		t.Fatal(err)
+	}
+	if v, n := l.page(t, c.ID); v.Approval != nil || len(v.Steps) != 0 || len(v.History) != 1 || n != 1 {
+		t.Fatalf("while it changes: %+v, %d checks", v, n)
+	}
+	item, check := l.state(t, c.ID, "Odd ones.")
+	if err := l.e.Decide(t.Context(), l.ws, item, l.owner, "approve", ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, n := l.page(t, c.ID); v.Approval == nil || v.Check.Key != check || len(v.Steps) != 0 || v.SolutionSHA256 != "" || len(v.History) != 2 || n != 1 {
+		t.Fatalf("once it changed: %+v, %d checks", v, n)
+	}
 }
 
 // A result and a change of the statement at once: whichever is second is refused.

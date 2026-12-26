@@ -134,7 +134,7 @@ func TestProofDownload(t *testing.T) {
 		}
 		label := map[string]string{"proved": "Proved", "disproved": "Disproved"}[result]
 		for _, want := range []string{"# Proof #1: " + label + "\n", "\n    Primes go on.\n", "\n    def Statement : Prop := True\n", proof.Default.LeanVersion, proof.Default.MathlibCommit,
-			"The final theorem was compared with the statement you approved. The steps are shown as the agent wrote them."} {
+			"The final theorem was compared with the approved statement. The steps are shown as the agent wrote them."} {
 			if !strings.Contains(string(b), want) {
 				t.Errorf("summary has no %q:\n%s", want, b)
 			}
@@ -169,7 +169,7 @@ func TestDownloadNeedsAResult(t *testing.T) {
 	l.s.mustUpdate(t, `UPDATE proof SET result = 'not_settled' WHERE card_id = $1`, l.card)
 	want("not settled", 409, 200)
 	_, _, b := l.download(t, l.jwt, l.ws, "summary.md")
-	if s := string(b); !strings.HasPrefix(s, "# Proof #1: Not settled\n") || !strings.Contains(s, "neither proved nor disproved") || strings.Contains(s, "was compared") {
+	if s := string(b); !strings.HasPrefix(s, "# Proof #1: Not settled\n") || !strings.Contains(s, "This proof was ended without a result. The statement is neither proved nor disproved") || strings.Contains(s, "was compared") {
 		t.Errorf("summary:\n%s", s)
 	}
 	study := l.s.idleCard(t, l.jwt, l.ws, "A study")

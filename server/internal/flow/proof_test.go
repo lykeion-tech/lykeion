@@ -785,3 +785,37 @@ func TestAProofWithNoLeadForAMessageAsksItsOwner(t *testing.T) {
 		t.Fatalf("%d Decisions", n)
 	}
 }
+
+// The proof's page promises this once a person stopped the last run.
+func TestAMessageRestartsAProofWhoseRunWasStopped(t *testing.T) {
+	for _, column := range []string{board.Grounding, board.Hypotheses, board.Experimentation} {
+		l := newProofLab(t)
+		var c db.Card
+		switch column {
+		case board.Grounding:
+			c = l.proof(t, nil)
+		case board.Hypotheses:
+			c = l.proof(t, nil)
+			ref, run := l.start(t, c.ID)
+			l.accepted(t, ref, run, foundNothing)
+		case board.Experimentation:
+			c = l.proving(t)
+		}
+		_, run := l.start(t, c.ID)
+		if run.BoardColumn != column {
+			t.Fatalf("a run of %s, want %s", run.BoardColumn, column)
+		}
+		if err := l.e.AgentRuns.Cancel(t.Context(), l.ws, l.owner, run.ID); err != nil {
+			t.Fatal(err)
+		}
+		l.tick(t)
+		if q := l.runs(t, c.ID); len(q) != 0 {
+			t.Fatalf("%s restarted by itself: %+v", column, q)
+		}
+		l.composer(t, c, "Go on.", nil)
+		l.tick(t)
+		if q := l.runs(t, c.ID); len(q) != 1 || q[0].Column != column || !strings.Contains(q[0].Prompt, "Go on.") {
+			t.Fatalf("%s after a message: %+v", column, q)
+		}
+	}
+}

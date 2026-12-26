@@ -148,8 +148,30 @@ WHERE i.workspace_id = @workspace_id AND (sqlc.narg(card_id)::uuid IS NULL OR i.
 ORDER BY i.card_id, i.cause IS NOT DISTINCT FROM 'statement_approval' DESC, i.created_at DESC, i.id DESC;
 
 -- The records a proof's page shows, oldest first. An approval stays in the
--- history once another replaces it.
+-- history once another replaces it. A proof can have hundreds of large checks,
+-- so only those shown are read: the latest of a statement; of the solutions to
+-- the approved one, the latest and the latest that builds; and the one that the
+-- accepted recheck names. solution is in order, so each LIMIT stops at its first
+-- match: another ORDER BY there would unpack every body.
 -- name: ProofRecords :many
-SELECT * FROM record WHERE workspace_id = @workspace_id AND card_id = @card_id
-  AND (kind = 'proof_approval' OR kind IN ('proof_check', 'proof_recheck') AND superseded_at IS NULL)
+WITH solution AS MATERIALIZED (
+  SELECT r.id, r.body FROM record r
+  WHERE r.workspace_id = @workspace_id AND r.card_id = @card_id AND r.kind = 'proof_check' AND r.superseded_at IS NULL AND r.board_column = 'experimentation'
+  ORDER BY r.created_at DESC, r.id DESC
+), named AS (
+  SELECT p.statement_sha256, (SELECT a.body->>'solution_sha256' FROM record a
+    WHERE a.workspace_id = p.workspace_id AND a.card_id = p.card_id AND a.kind = 'proof_recheck' AND a.superseded_at IS NULL
+      AND a.body->>'verdict' = 'accepted' ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS rechecked
+  FROM proof p WHERE p.workspace_id = @workspace_id AND p.card_id = @card_id
+)
+SELECT * FROM record WHERE record.workspace_id = @workspace_id AND record.card_id = @card_id
+  AND (kind = 'proof_approval' OR superseded_at IS NULL AND (kind = 'proof_recheck' OR id IN (
+    (SELECT s.id FROM record s WHERE s.workspace_id = @workspace_id AND s.card_id = @card_id AND s.kind = 'proof_check' AND s.superseded_at IS NULL
+      AND s.board_column IN ('grounding', 'hypotheses') ORDER BY s.created_at DESC, s.id DESC LIMIT 1)
+    UNION ALL (SELECT l.id FROM solution l WHERE l.body->>'statement_sha256' = (SELECT n.statement_sha256 FROM named n) LIMIT 1)
+    UNION ALL (SELECT b.id FROM solution b WHERE b.body->>'statement_sha256' = (SELECT n.statement_sha256 FROM named n)
+      AND (b.body->'accepted' = 'true' OR jsonb_typeof(b.body->'steps') = 'array') LIMIT 1)
+    UNION ALL (SELECT x.id FROM solution x WHERE (SELECT n.rechecked FROM named n) IS NOT NULL
+      AND x.body->>'statement_sha256' = (SELECT n.statement_sha256 FROM named n)
+      AND encode(sha256(convert_to(x.body->>'solution', 'UTF8')), 'hex') = (SELECT n.rechecked FROM named n) LIMIT 1))))
 ORDER BY created_at, id;

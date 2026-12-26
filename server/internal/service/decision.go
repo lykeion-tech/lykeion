@@ -72,7 +72,7 @@ func HoldForApproval(ctx context.Context, tx *store.Tx, c db.Card, text, check, 
 func HoldForRounds(ctx context.Context, tx *store.Tx, c db.Card, text string, now time.Time) error {
 	return hold(ctx, tx, c, "needs_decision", "proof_stuck", text, []Option{
 		{"try_again", "Keep trying", "Agents get three more rounds, starting from the last file."},
-		{"redo", "Change the statement", "The Statement stage runs again with your note, and the approval no longer holds."},
+		{"redo", "Change the statement", "The Statement stage runs again with your note, and the approval no longer holds. Only the proof's owner can choose this."},
 		proofOption(optClose),
 	}, nil, nil, now)
 }

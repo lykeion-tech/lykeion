@@ -49,7 +49,7 @@ func Challenge(result string) (string, bool) {
 const ComparatorConfig = `{"challenge_module":"Challenge","solution_module":"Solution","theorem_names":["Lykeion.result"],"permitted_axioms":["propext","Quot.sound","Classical.choice"]}
 `
 
-// NotSettled is the result of a proof its owner ended without one.
+// NotSettled is the result of a proof that was ended without one.
 const NotSettled = "not_settled"
 
 // MathlibMatch is a Mathlib theorem close to a statement.
@@ -60,10 +60,10 @@ type MathlibMatch struct {
 
 // ProofStep is a commented theorem of a solution.
 type ProofStep struct {
-	// Key identifies the theorem: a recheck lists the Key of each step that the
-	// final theorem uses, to be compared as plain strings. It is Lean's exact
-	// name, private prefix included, with \ before a dot inside a part. Name is
-	// for display only: two steps can share one.
+	// Key is the theorem's exact name in Lean, private prefix included, with \
+	// before a dot or a \ inside a part and \# before a number. A step is used
+	// when an entry of a recheck's Used equals its Key. Name is for display only:
+	// two steps can share one.
 	Key    string   `json:"key"`
 	Name   string   `json:"name"`
 	Doc    string   `json:"doc"`
