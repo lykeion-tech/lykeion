@@ -4791,6 +4791,11 @@
     background: color-mix(in srgb, var(--accent) 28%, transparent);
   }
 }
+/* CodeMirror's own rule for a focused selection outranks the one above and is
+   pale lilac, which hides the light text of the dark palettes. */
+:root[data-theme='dark'] .coresearch .manuscript-editor .cm-focused .cm-selectionBackground {
+  background: color-mix(in srgb, var(--accent) 45%, var(--canvas));
+}
 .coresearch.manuscript-editor .cm-error-gutter,
 .coresearch .manuscript-editor .cm-error-gutter {
   width: 14px;
@@ -5152,15 +5157,22 @@
 }
 .coresearch.home-chat-body,
 .coresearch .home-chat-body {
-  display: flex;
   min-height: 0;
   flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  align-items: stretch;
   overflow-y: auto;
   padding: 0 10px 8px;
   user-select: text;
+}
+.coresearch .home-chat-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: stretch;
+}
+/* The edited-files cards follow the transcript; what the agent is doing now
+   stays below them, where the drawer rests. */
+.coresearch .home-chat-column > :nth-last-child(1 of .run-line[role='status']) {
+  order: 1;
 }
 .coresearch.merge-changes,
 .coresearch .merge-changes {
@@ -5297,8 +5309,17 @@
   padding: 0 16px 14px;
   user-select: text;
 }
+.coresearch.merge-modal-file-head,
+.coresearch .merge-modal-file-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
 .coresearch.merge-modal-path,
 .coresearch .merge-modal-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 10px 0 6px;
   color: var(--ink-muted);
   font-family: var(--font-mono);
@@ -5340,6 +5361,7 @@
 }
 .coresearch.merge-hunk .cm-scroller,
 .coresearch .merge-hunk .cm-scroller {
+  padding-bottom: 0;
   font-family: inherit;
   font-family: var(--font-mono);
   font-size: var(--type-meta);
@@ -5375,6 +5397,7 @@
 .coresearch.merge-hunk-verdicts,
 .coresearch .merge-hunk-verdicts {
   display: flex;
+  flex-shrink: 0;
   gap: 8px;
 }
 .coresearch.merge-hunk-undo,
@@ -5402,6 +5425,10 @@
 .coresearch.merge-hunk-keep,
 .coresearch .merge-hunk-keep {
   color: var(--accent);
+}
+.coresearch .merge-hunk-verdicts button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .coresearch.merge-hunk-settled,
 .coresearch .merge-hunk-settled {

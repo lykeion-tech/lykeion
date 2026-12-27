@@ -52,8 +52,14 @@ test('the study opens with its description and identifiable runs, keeping the qu
   await main
     .getByRole('textbox', { name: 'Comment' })
     .fill('Prefer human islet data over mouse models.');
+  // Low enough that the activity overflows: sending brings the message into view.
+  await page.setViewportSize({ width: 1512, height: 520 });
+  await main.locator('.transcript-scroll').evaluate((el) => (el.scrollTop = 0));
   await main.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(main.locator('.bubble.mine', { hasText: 'Prefer human islet data' })).toBeVisible();
+  await expect(
+    main.locator('.bubble.mine', { hasText: 'Prefer human islet data' }),
+  ).toBeInViewport();
+  await page.setViewportSize({ width: 1512, height: 982 });
   await expect(main.getByRole('textbox', { name: 'Comment' })).toHaveValue('');
 
   const meta = page.getByRole('complementary', { name: 'Right pane' });

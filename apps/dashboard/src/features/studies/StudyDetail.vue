@@ -469,6 +469,7 @@ function runtime(runtimeId: string | null) {
 }
 const time = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const transcriptScroll = ref<HTMLElement>();
 // Each continuation belongs to its captured visit.
 async function send() {
   const text = comment.value.trim();
@@ -500,7 +501,12 @@ async function send() {
       comment.value = '';
     }
     await client.invalidateQueries({ queryKey: ['ws', scope.workspace, 'card', scope.id] });
-    if (scope.current()) await client.invalidateQueries({ queryKey: keys.cards(scope.workspace) });
+    if (!scope.current()) return;
+    await nextTick();
+    // The message and the agent's Working… line under it, which can be out of view.
+    const sent = transcriptScroll.value?.querySelectorAll?.('.activity-comment');
+    sent?.[sent.length - 1]?.scrollIntoView({ block: 'nearest' });
+    await client.invalidateQueries({ queryKey: keys.cards(scope.workspace) });
   } catch (e) {
     if (scope.current()) error.value = (e as Error).message;
   } finally {
@@ -618,7 +624,7 @@ function pin() {
         </div>
       </header>
       <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
-      <div v-if="c" class="transcript-scroll">
+      <div v-if="c" ref="transcriptScroll" class="transcript-scroll">
         <div class="transcript-content study-content">
           <h1 class="study-title">{{ studyDisplayTitle(c.title) }}</h1>
           <section class="study-description" aria-label="Study description">

@@ -1,7 +1,9 @@
 import { expect, test } from './test';
 import { installAristotleFixture } from './aristotle-fixture';
 
-test('opens the Coresearch sidebar on a narrow screen and lets the user dismiss it', async ({ page }) => {
+test('opens the Coresearch sidebar on a narrow screen and lets the user dismiss it', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installAristotleFixture(page);
   await page.goto('/#/coresearch');
@@ -738,4 +740,61 @@ test('quote chips survive a failed send and go out with the retry', async ({ pag
   await expect(page.locator('.composer-quote')).toHaveCount(0);
   const turn = fixture.requests.slice(before).find((r) => r.path.endsWith('/turns'));
   expect(turn?.body.body).toBe('> The effect is large.\n\nQuestion: How many subjects?');
+});
+
+test('sending a message in a long conversation shows the spinner at once', async ({ page }) => {
+  await installAristotleFixture(page, true);
+  const conversation = {
+    id: 'accepted',
+    project_id: 'private-project',
+    chat_id: 'accepted-chat',
+    agent_id: 'aristotle',
+    owner_id: 'me',
+    workspace_id: 'lab',
+    is_welcome: false,
+    title: 'Long conversation',
+    preview: '',
+    mode: 'experiment',
+    snapshot_harness: 'claude',
+    snapshot_model: '',
+  };
+  await page.route('**/api/coresearch/conversations', (r) => r.fulfill({ json: [conversation] }));
+  const messages: Record<string, unknown>[] = Array.from({ length: 6 }, (_, i) => [
+    { id: `t${i}`, kind: 'turn', body: `Question ${i}` },
+    { id: `a${i}`, kind: 'reply', body: `Long answer ${i}. `.repeat(60) },
+  ])
+    .flat()
+    .map((m, i) => ({
+      ...m,
+      chat_id: 'accepted-chat',
+      agent_run_id: `run${Math.floor(i / 2)}`,
+      status: 'completed',
+      created_at: `2026-10-28T10:${10 + i}:00Z`,
+    }));
+  await page.route('**/chats/accepted-chat/messages', (r) => r.fulfill({ json: messages }));
+  let accept = () => {};
+  const accepted = new Promise<void>((resolve) => (accept = resolve));
+  await page.route('**/conversations/accepted/turns', async (r) => {
+    await accepted;
+    messages.push({
+      id: 'new',
+      chat_id: 'accepted-chat',
+      kind: 'turn',
+      body: 'Hello agent',
+      agent_run_id: 'new-run',
+      status: 'running',
+      created_at: '2026-10-28T11:00:00Z',
+    });
+    await r.fulfill({ status: 201, json: { conversation, run: { id: 'new-run' } } });
+  });
+  await page.goto('/#/coresearch/conversations/accepted');
+  const box = page.getByRole('textbox', { name: 'Message the agent' });
+  await box.fill('Hello agent');
+  await box.press('Enter');
+  const status = page.locator('.run-status:has(.run-status-spinner)');
+  await expect(status).toHaveText('Sending…');
+  await expect(status).toBeInViewport({ ratio: 1 });
+  accept();
+  await expect(status).toHaveText('Working…');
+  await expect(status).toBeInViewport({ ratio: 1 });
 });
