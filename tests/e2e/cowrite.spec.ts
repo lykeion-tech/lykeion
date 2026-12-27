@@ -167,6 +167,127 @@ test('Outline follows the actual cursor and completions read other paper files',
   await page.keyboard.press('Control+Space');
   await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('test');
 });
+test('the file outline folds, nests its subsections and resizes by its grip', async ({ page }) => {
+  const f = await cowriteFixture(page);
+  f.docs.get('main')!.text = Array.from(
+    { length: 12 },
+    (_, i) =>
+      `\\section{Section ${i + 1}}\n\\subsection{Part ${i + 1}}\n\\subsubsection{Detail ${i + 1}}\n`,
+  ).join('');
+  await page.goto('/#/coresearch/p/chat');
+  const outline = page.getByRole('region', { name: 'File outline' });
+  const grip = page.getByRole('separator', { name: 'Resize the file outline' });
+  const row = (name: string) => outline.getByRole('button', { name, exact: true });
+  await expect(row('Detail 1')).toBeVisible();
+  const height = async () => (await outline.boundingBox())!.height;
+  const before = await height();
+  const at = (await grip.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2, at.y - 80, { steps: 4 });
+  await page.mouse.up();
+  expect(await height()).toBeGreaterThan(before + 60);
+  const dragged = await height();
+  await grip.press('ArrowDown');
+  expect(await height()).toBeLessThan(dragged);
+  const kept = await height();
+  await row('Subsections of Section 2').click();
+  await expect(row('Part 2')).toHaveCount(0);
+  await expect(row('Part 1')).toBeVisible();
+  // The outline scrolls on its own; the files stay put.
+  await row('Detail 12').scrollIntoViewIfNeeded();
+  await expect(page.getByRole('button', { name: 'main.tex', exact: true })).toBeInViewport();
+  await outline.getByRole('button', { name: 'File outline' }).click();
+  await expect(row('Section 1')).toHaveCount(0);
+  await page.reload();
+  await expect(outline).toBeVisible();
+  await expect(row('Section 1')).toHaveCount(0);
+  await outline.getByRole('button', { name: 'File outline' }).click();
+  expect(Math.abs((await height()) - kept)).toBeLessThan(2);
+});
+test('a folder in the file list folds and opens again', async ({ page }) => {
+  await cowriteFixture(page);
+  await page.route('**/api/coresearch/projects/p/files', (route) =>
+    route.fulfill({
+      json: ['main.tex', 'Bibliografia/refs.bib', 'Images/figure.svg'].map((path, i) => ({
+        id: ['main', 'bib', 'figure'][i],
+        path,
+        has_doc: i < 2,
+        head: { n: 1, size: 30, file_id: path },
+      })),
+    }),
+  );
+  await page.goto('/#/coresearch/p/chat');
+  const folder = page.getByRole('button', { name: 'Bibliografia', exact: true });
+  const file = page.getByRole('button', { name: 'refs.bib', exact: true });
+  await expect(file).toBeVisible();
+  await folder.press('Enter');
+  await expect(file).toHaveCount(0);
+  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'figure.svg', exact: true })).toBeVisible();
+  await folder.press('Enter');
+  await expect(file).toBeVisible();
+});
+test('New folder makes a folder that keeps, nests and takes files', async ({ page }) => {
+  await cowriteFixture(page);
+  const paths = ['main.tex'];
+  await page.route('**/api/coresearch/projects/p/files', async (route) => {
+    if (route.request().method() === 'POST')
+      paths.push(/name="path"\r\n\r\n([^\r]+)/.exec(route.request().postData() ?? '')![1]!);
+    await route.fulfill({
+      json: paths.map((path) => ({
+        id: path === 'main.tex' ? 'main' : path,
+        path,
+        has_doc: path === 'main.tex',
+        head: { n: 1, size: 0, file_id: path },
+      })),
+    });
+  });
+  await page.goto('/#/coresearch/p/chat');
+  const files = page.locator('.ms-files');
+  const folder = (name: string) => files.getByRole('button', { name, exact: true });
+  const name = async (value: string) => {
+    const input = page.getByRole('textbox', { name: 'New folder', exact: true });
+    await expect(input).toBeFocused();
+    await input.fill(value);
+    await input.press('Enter');
+  };
+  const choose = async (menu: string, item: string) => {
+    await page.getByRole('button', { name: menu, exact: true }).click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+  };
+  await choose('Add a file', 'New folder');
+  await name('figures');
+  await expect(folder('figures')).toBeVisible();
+  await page.reload();
+  await expect(folder('figures')).toBeVisible();
+  await expect(files).not.toContainText('gitkeep');
+
+  await folder('figures').hover();
+  await choose('More — figures', 'New folder');
+  await name('raw');
+  await expect(folder('raw')).toBeVisible();
+  expect((await folder('raw').boundingBox())!.x).toBeGreaterThan(
+    (await folder('figures').boundingBox())!.x,
+  );
+
+  await folder('raw').hover();
+  const chooser = page.waitForEvent('filechooser');
+  await choose('More — figures/raw', 'Upload');
+  await (
+    await chooser
+  ).setFiles({ name: 'plot.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  await expect(folder('plot.svg')).toBeVisible();
+  expect(paths).toContain('figures/raw/plot.svg');
+
+  await folder('figures').click();
+  await expect(folder('raw')).toHaveCount(0);
+  await expect(folder('plot.svg')).toHaveCount(0);
+
+  await choose('Add a file', 'New folder');
+  await name('main.tex');
+  await expect(page.getByText('A file is already named main.tex')).toBeVisible();
+});
 test('command suggestions use the dark theme and the editor font', async ({ page }) => {
   await cowriteFixture(page);
   await page.addInitScript(() =>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isFolderMark } from './cowrite/lib/manuscript';
 import { computed, ref } from 'vue';
 import type { FileRow } from './types';
 import ExperimentFileCard from './ExperimentFileCard.vue';
@@ -12,9 +13,10 @@ const props = defineProps<{
 defineEmits<{ open: [file: FileRow] }>();
 const search = ref(''),
   list = ref(false);
+const listed = computed(() => props.files.filter((f) => !isFolderMark(f.path)));
 const filtered = computed(() => {
   const q = search.value.trim().toLocaleLowerCase();
-  return q ? props.files.filter((f) => f.path.toLocaleLowerCase().includes(q)) : props.files;
+  return q ? listed.value.filter((f) => f.path.toLocaleLowerCase().includes(q)) : listed.value;
 });
 </script>
 <template>
@@ -29,13 +31,13 @@ const filtered = computed(() => {
       </button>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="!files.length && loading">Loading files…</p>
-    <div v-else-if="!files.length && !error" class="experiment-empty">
+    <p v-if="!listed.length && loading">Loading files…</p>
+    <div v-else-if="!listed.length && !error" class="experiment-empty">
       <Icon name="file" :size="30" />
       <h2>No files yet</h2>
       <p>Saved files are kept here.</p>
     </div>
-    <p v-else-if="!files.length">Files could not be read.</p>
+    <p v-else-if="!listed.length">Files could not be read.</p>
     <p v-else-if="!filtered.length">No files match.</p>
     <div v-else class="experiment-gallery-items" :class="{ 'is-list': list }">
       <ExperimentFileCard

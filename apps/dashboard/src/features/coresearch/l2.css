@@ -3923,74 +3923,154 @@
   flex-direction: column;
   padding-bottom: 6px;
 }
-.coresearch.ms-outline,
-.coresearch .ms-outline {
+/* The files scroll above the outline, which keeps its own share of the panel. */
+.coresearch #tsb-panel-files {
   display: flex;
   flex-direction: column;
-  padding-bottom: 8px;
+  padding-bottom: 0;
+  overflow: hidden;
 }
-.coresearch.ms-files + .ms-outline,
-.coresearch .ms-files + .ms-outline {
-  margin-top: calc(14px + 3cm);
+.coresearch #tsb-panel-files > .ms-files {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
 }
-.coresearch.ms-outline-row,
+.coresearch .ms-folder {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.coresearch .ms-folder-row {
+  margin-left: calc(2px + (var(--ms-depth) - 1) * 16px);
+}
+.coresearch .ms-folder-row:hover .art-menu-trigger {
+  opacity: 1;
+}
+.coresearch .ms-folder.is-active {
+  background: var(--surface-2);
+}
+.coresearch .ms-folder > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coresearch .ms-folder-file {
+  margin-left: calc(var(--ms-depth) * 16px);
+}
+.coresearch .ms-outline {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.coresearch .ms-outline--shut {
+  border-top: 1px solid var(--hairline);
+}
+.coresearch .ms-outline-grip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 12px;
+  border-radius: 4px;
+  cursor: row-resize;
+  touch-action: none;
+  background: linear-gradient(var(--hairline-strong), var(--hairline-strong)) center / 100% 1px
+    no-repeat;
+}
+.coresearch .ms-outline-grip::before,
+.coresearch .ms-outline-grip::after {
+  content: '';
+  order: 1;
+  width: 3px;
+}
+.coresearch .ms-outline-grip::before {
+  order: -1;
+}
+.coresearch .ms-outline-grip i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-tertiary);
+  box-shadow: 0 0 0 3px var(--sidebar);
+}
+.coresearch .ms-outline-grip:hover i,
+.coresearch .ms-outline-grip:focus-visible i {
+  background: var(--ink);
+}
+.coresearch .ms-outline-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  text-align: left;
+  cursor: pointer;
+}
+.coresearch .ms-outline-head:hover {
+  background: var(--surface-2);
+}
+.coresearch .ms-outline-list {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0 2px;
+  padding: 0 0 12px;
+  overflow-y: auto;
+}
+.coresearch .ms-outline-line {
+  position: relative;
+  padding-left: 22px;
+}
+.coresearch .ms-outline-toggle {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.coresearch .ms-outline-toggle:hover {
+  background: var(--surface-2);
+}
+/* The guide runs down from the middle of the parent's chevron. */
+.coresearch .ms-outline-children {
+  margin-left: 10px;
+  padding-left: 6px;
+  border-left: 1px solid var(--hairline-strong);
+}
 .coresearch .ms-outline-row {
   display: block;
-  margin: 0 2px;
-  padding: 3px 8px;
-  border: none;
+  width: 100%;
+  padding: 3px 6px;
   border-radius: 6px;
-  background: transparent;
   color: var(--ink-subtle);
   font-size: var(--type-body);
   font-weight: 400;
   line-height: 1.5;
-  letter-spacing: 0;
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
-  user-select: text;
 }
-.coresearch.ms-outline-row:hover,
-.coresearch .ms-outline-row:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-.coresearch.ms-outline-row.is-current,
+.coresearch .ms-outline-row:hover,
 .coresearch .ms-outline-row.is-current {
   background: var(--surface-2);
   color: var(--ink);
-}
-.coresearch.ms-outline-row[data-level='0'],
-.coresearch .ms-outline-row[data-level='0'] {
-  padding-left: 8px;
-  font-size: var(--type-body);
-  font-weight: 600;
-  line-height: 1.45;
-  letter-spacing: 0;
-  color: var(--ink);
-}
-.coresearch.ms-outline-row[data-level='1'],
-.coresearch .ms-outline-row[data-level='1'] {
-  padding-left: 8px;
-  font-size: var(--type-body);
-  font-weight: 600;
-  line-height: 1.45;
-  letter-spacing: 0;
-}
-.coresearch.ms-outline-row[data-level='2'],
-.coresearch .ms-outline-row[data-level='2'] {
-  padding-left: 14px;
-}
-.coresearch.ms-outline-row[data-level='3'],
-.coresearch .ms-outline-row[data-level='3'] {
-  padding-left: 26px;
-}
-.coresearch.ms-outline-row[data-level='4'],
-.coresearch .ms-outline-row[data-level='4'] {
-  padding-left: 38px;
 }
 .coresearch.ms-pane,
 .coresearch .ms-pane {

@@ -1684,7 +1684,8 @@ onUnmounted(() => {
   :is(
     .tsb-project-name,
     .tsb-members-title,
-    .ms-outline > div,
+    .ms-outline-head,
+    .ms-folder.is-active > span,
     .tsb-switch-tab[aria-selected='true'],
     .tsb-file-open[aria-current] .tsb-file-name,
     .tsb-chat-open[aria-current] .tsb-chat-title,

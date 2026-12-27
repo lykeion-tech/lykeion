@@ -25,6 +25,7 @@ const emit = defineEmits<{
   search: [];
   newChat: [];
   newFile: [];
+  newFolder: [];
   upload: [];
   members: [];
   openChat: [string];
@@ -99,7 +100,13 @@ const row = 'flex h-8 items-center gap-2.5 mx-0.5 rounded-lg px-2 type-body';
           v-if="tab === 'files'"
           label="Add a file"
           adding
-          @select="$event === 'New file' ? emit('newFile') : emit('upload')"
+          @select="
+            $event === 'New file'
+              ? emit('newFile')
+              : $event === 'New folder'
+                ? emit('newFolder')
+                : emit('upload')
+          "
         /><button
           v-else
           type="button"

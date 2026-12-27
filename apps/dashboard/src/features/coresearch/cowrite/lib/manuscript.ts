@@ -97,15 +97,50 @@ export function labelsOf(files: { path: string; text: string }[]): string[] {
 
 const SECTIONING: Record<string, OutlineEntry["level"]> = { part: 0, chapter: 1, section: 2, subsection: 3, subsubsection: 4 };
 
+/** The text from `from`, just inside an open brace, to the brace that closes it. */
+function braced(line: string, from: number): string | undefined {
+  let depth = 1;
+  for (let i = from; i < line.length; i++) {
+    if (line[i] === "\\") i++;
+    else if (line[i] === "{") depth++;
+    else if (line[i] === "}" && --depth === 0) return line.slice(from, i);
+  }
+  return undefined;
+}
+
 /** The sectioning commands with their 1-based lines; a `%`-commented one is not a section. */
 export function outlineOf(text: string): OutlineEntry[] {
   const out: OutlineEntry[] = [];
   text.split("\n").forEach((raw, i) => {
     const line = raw.replace(/(^|[^\\])%.*$/, "$1");
-    for (const m of line.matchAll(/\\(part|chapter|section|subsection|subsubsection)\*?(?:\[[^\]]*\])?\{([^}]*)\}/g))
-      out.push({ level: SECTIONING[m[1]!]!, title: m[2]!, line: i + 1 });
+    for (const m of line.matchAll(/\\(part|chapter|section|subsection|subsubsection)\*?(?:\[[^\]]*\])?\{/g)) {
+      const title = braced(line, m.index + m[0].length);
+      if (title !== undefined) out.push({ level: SECTIONING[m[1]!]!, title, line: i + 1 });
+    }
   });
   return out;
+}
+
+export interface OutlineNode extends OutlineEntry {
+  /** Its place under its parent and its title, so typing above a heading does not change it. */
+  key: string;
+  children: OutlineNode[];
+}
+
+/** Nests each heading under the nearest earlier one of a higher level. */
+export function outlineTree(entries: OutlineEntry[]): OutlineNode[] {
+  const top: OutlineNode[] = [];
+  const parents: OutlineNode[] = [];
+  for (const entry of entries) {
+    while (parents.length && parents.at(-1)!.level >= entry.level) parents.pop();
+    const parent = parents.at(-1);
+    const siblings = parent?.children ?? top;
+    const nth = siblings.filter((s) => s.title === entry.title).length;
+    const node = { ...entry, key: `${parent?.key ?? ""}\n${nth}:${entry.title}`, children: [] };
+    siblings.push(node);
+    parents.push(node);
+  }
+  return top;
 }
 
 /** The file kinds a `(` on the log's stack may be opening. `bbl` is one of
@@ -295,4 +330,7 @@ export function proofreadPrompt(file: string, line: number, quote: string): stri
     "Fix grammar, spelling and clarity; keep the meaning, the notation and the citations; change nothing outside it."
   );
 }
-
+// The server only knows files, so an empty folder is an empty hidden file inside it. Each
+// gets its own name because the server never gives a removed path back.
+export const folderMark = (folder: string) => `${folder}/.gitkeep-${Date.now().toString(36)}`;
+export const isFolderMark = (path: string) => /\/\.gitkeep(-\w+)?$/.test(path);
