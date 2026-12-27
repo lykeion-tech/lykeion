@@ -453,9 +453,6 @@ const iconSrc = (icon: string) => `${import.meta.env.BASE_URL}${icon.replace(/^\
 </template>
 <style scoped src="../integration-settings.css"></style>
 <style scoped>
-.plugin {
-  max-width: 760px;
-}
 .back {
   display: inline-flex;
   align-items: center;

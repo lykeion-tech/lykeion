@@ -29,6 +29,17 @@ test('Plugins is the first item under Connections and lists the 13 research apps
   await expect(page.locator('.settings-heading p, .settings-heading .scope-badge')).toHaveCount(0);
 });
 
+test('a plugin page is as wide as the list', async ({ page }) => {
+  await stubPlugins(page, []);
+  await page.goto('/#/settings/plugins');
+  const list = (await page.locator('.plugins').boundingBox())!;
+  await page.getByRole('link', { name: 'Connect Notion' }).click();
+  const detail = page.locator('.plugin[data-app="notion"]');
+  await expect(detail).toBeVisible();
+  const box = (await detail.boundingBox())!;
+  expect([box.x, box.width]).toEqual([list.x, list.width]);
+});
+
 test('search and category are kept in the address', async ({ page }) => {
   await stubPlugins(page, []);
   await page.goto('/#/settings/plugins');
