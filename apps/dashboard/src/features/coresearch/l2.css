@@ -4806,11 +4806,16 @@
   font-variant-numeric: tabular-nums;
   cursor: default;
 }
+/* Centred on --x, but always 8px inside the window: percentages here are the
+   bar's own size. A bar that sets --y is kept inside top and bottom too. */
 .coresearch.ms-sel,
 .coresearch .ms-sel {
   position: fixed;
   z-index: 80;
-  transform: translateX(-50%);
+  top: var(--y);
+  left: var(--x);
+  transform: translateX(clamp(8px - var(--x), -50%, 100vw - 100% - 8px - var(--x)));
+  translate: 0 clamp(8px - var(--y), 0px, 100vh - 100% - 8px - var(--y));
 }
 .coresearch.ms-sel-tools,
 .coresearch .ms-sel-tools {
@@ -4825,6 +4830,9 @@
 }
 .coresearch.ms-sel-tool,
 .coresearch .ms-sel-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 26px;
   padding: 0 9px;
   border: none;
@@ -4911,11 +4919,6 @@
   letter-spacing: 0;
   user-select: text;
 }
-.coresearch .reply-quote .ms-sel-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
 .coresearch .reply-quote-editor {
   width: min(340px, calc(100vw - 16px));
   display: flex;
@@ -4935,12 +4938,12 @@
   color: var(--ink);
   font-size: var(--type-small);
   font-weight: 500;
+  white-space: nowrap;
 }
 .coresearch .reply-quote-passage {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ink-muted);
   font-weight: 400;
 }
@@ -7030,6 +7033,7 @@
 .coresearch.pdf-link,
 .coresearch .pdf-link {
   position: absolute;
+  cursor: pointer;
 }
 .coresearch.pdf-marker,
 .coresearch .pdf-marker {

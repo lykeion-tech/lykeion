@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import Icon from '../../ui/Icon.vue';
+import QuoteEditor, { quotePlace } from './QuoteEditor.vue';
 import type { ReplyQuote } from './aristotle';
 // Selecting text inside an agent reply offers to challenge it or ask about it.
 // The comment is written here; saving turns it into a chip in the composer.
@@ -16,21 +17,12 @@ const target = ref<{
   kind = ref<ReplyQuote['kind']>(),
   comment = ref(''),
   box = ref<HTMLElement>(),
-  field = ref<HTMLTextAreaElement>(),
   root = ref<HTMLElement>();
-// The bar sits above the passage; the comment box opens below it so the
-// passage stays readable, or above it when there is no room below. It is kept
-// inside the window at narrow widths.
-// The box is about 170px tall; the margin leaves room for a longer comment.
-const editorRoom = 200;
 const place = computed(() => {
-  const at = target.value!;
-  if (!kind.value) return { top: `${Math.max(8, at.top - 48)}px`, left: `${at.left}px` };
-  const half = Math.min(170, window.innerWidth / 2 - 8);
-  const left = `${Math.min(Math.max(at.left, half + 8), window.innerWidth - half - 8)}px`;
-  return at.bottom + 8 + editorRoom <= window.innerHeight
-    ? { top: `${at.bottom + 8}px`, left }
-    : { bottom: `${window.innerHeight - Math.max(at.top, editorRoom) + 8}px`, left, top: 'auto' };
+  const { top, bottom, left: x } = target.value!;
+  return kind.value
+    ? quotePlace({ top, bottom, x })
+    : { '--x': `${x}px`, top: `${Math.max(8, top - 48)}px` };
 });
 const labels = { challenge: 'Challenge', ask: 'Ask' } as const;
 function reply(node: Node | null) {
@@ -73,21 +65,11 @@ const later = () => setTimeout(check);
 function keyup(e: KeyboardEvent) {
   if (e.key !== 'Escape') later();
 }
-async function choose(next: ReplyQuote['kind']) {
-  kind.value = next;
-  await nextTick();
-  field.value?.focus();
-}
-function save(send = false) {
+function save(send: boolean) {
   if (!target.value || !kind.value) return;
   emit('quote', { kind: kind.value, passage: target.value.text, comment: comment.value }, send);
   window.getSelection()?.removeAllRanges();
   reset();
-}
-function fieldKey(e: KeyboardEvent) {
-  if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
-  e.preventDefault();
-  save((e.metaKey || e.ctrlKey) && props.canSend);
 }
 // A press outside closes the bar, but never throws away a typed comment.
 function close(e: Event) {
@@ -136,40 +118,21 @@ onBeforeUnmount(() => target.value && listen(false));
     data-testid="reply-quote"
   >
     <div v-if="!kind" class="ms-sel-tools" role="toolbar" aria-label="Quote the passage">
-      <button type="button" class="ms-sel-tool" @click="choose('challenge')">
+      <button type="button" class="ms-sel-tool" @click="kind = 'challenge'">
         <Icon name="challenge" :size="14" />Challenge</button
-      ><button type="button" class="ms-sel-tool" @click="choose('ask')">
+      ><button type="button" class="ms-sel-tool" @click="kind = 'ask'">
         <Icon name="ask" :size="14" />Ask
       </button>
     </div>
-    <div v-else class="reply-quote-editor" role="dialog" :aria-label="labels[kind]">
-      <div class="reply-quote-kind">
-        <Icon :name="kind" :size="14" />{{ labels[kind] }}
-        <span class="reply-quote-passage">“{{ target.text }}”</span>
-      </div>
-      <textarea
-        ref="field"
-        v-model="comment"
-        class="reply-quote-field"
-        rows="3"
-        aria-label="Comment"
-        placeholder="Add an optional comment…"
-        @keydown="fieldKey"
-      />
-      <div class="reply-quote-actions">
-        <button type="button" class="reply-quote-btn" @click="reset()">Cancel</button
-        ><button type="button" class="reply-quote-btn reply-quote-btn--primary" @click="save()">
-          Save <kbd>↵</kbd></button
-        ><button
-          type="button"
-          class="reply-quote-btn"
-          :disabled="!canSend"
-          :title="canSend ? undefined : 'Wait for the run to finish'"
-          @click="save(true)"
-        >
-          Send <kbd>⌘↵</kbd>
-        </button>
-      </div>
-    </div>
+    <QuoteEditor
+      v-else
+      v-model="comment"
+      :icon="kind"
+      :label="labels[kind]"
+      :passage="target.text"
+      :can-send="canSend"
+      @cancel="reset"
+      @save="save"
+    />
   </div>
 </template>

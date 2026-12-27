@@ -9,7 +9,7 @@ export interface PdfView {
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
-import { loadPdfjs } from './lib/pdf-render';
+import { loadPdfjs, type PdfPlace } from './lib/pdf-render';
 import { PX_PER_PT, fitScale, keepCentre, nextZoom } from './lib/pdf-zoom';
 import PdfSheet from './PdfSheet.vue';
 const intersectionSupported = typeof IntersectionObserver !== 'undefined';
@@ -65,6 +65,10 @@ function goToPage(n: number) {
     box = stage.value;
   if (sheet && box)
     box.scrollTop += sheet.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
+}
+function scrollTo(at: PdfPlace) {
+  goToPage(at.page);
+  target.value = at.y === undefined ? undefined : { page: page.value, y: at.y };
 }
 let centre = { x: 0.5, y: 0 };
 function scrolled() {
@@ -218,10 +222,7 @@ defineExpose({
   goToPage,
   setZoom: (z: number | 'fit') => (zoom.value = z === 'fit' ? z : Math.max(0.5, Math.min(4, z))),
   zoomBy: (steps: -1 | 1) => (zoom.value = nextZoom(shownZoom.value, steps)),
-  scrollTo: (at: { page: number; y: number }) => {
-    goToPage(at.page);
-    target.value = { page: page.value, y: at.y };
-  },
+  scrollTo,
   visiblePoint: () => {
     const at = middle(),
       size = at && sizes.value[at.page - 1];
@@ -245,6 +246,7 @@ defineExpose({
           :near="!intersectionSupported || near.has(i + 1)"
           @drawn="(n, height) => drawn.set(n, height)"
           @failure="failed"
+          @go="scrollTo"
           ><div
             v-if="target?.page === i + 1 && drawn.has(i + 1)"
             ref="marker"

@@ -1,5 +1,9 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { cowriteFixture } from './cowrite-editor-fixture';
+const sendNote = (page: Page, name: string) =>
+  page.getByRole('dialog', { name }).getByRole('button', { name: /Send/ }).click();
+
 test('real shared editor rebases, flushes file navigation, draws decisions and cursors', async ({
   page,
 }) => {
@@ -83,6 +87,7 @@ test('owner selection flush pins current UTF-16 range, and controlled composer c
     1,
   );
   await page.getByRole('button', { name: 'Proofread', exact: true }).click();
+  await sendNote(page, 'Proofread');
   await expect.poll(() => f.writes.filter((w) => w.path.endsWith('/chat/turns')).length).toBe(1);
   const sent = f.writes.find((w) => w.path.endsWith('/chat/turns'))!.body;
   expect(sent.selection).toEqual({
@@ -169,6 +174,7 @@ test('selection AI actions queue behind a running turn and leave the draft alone
   await select();
   await expect(page.getByRole('button', { name: 'Edit with AI', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Proofread', exact: true }).click();
+  await sendNote(page, 'Proofread');
   const turns = () => f.writes.filter((w) => w.path.endsWith('/chat/turns'));
   await expect.poll(() => turns().length).toBe(1);
   expect(turns()[0]!.body).toMatchObject({ queue: true });
@@ -177,8 +183,32 @@ test('selection AI actions queue behind a running turn and leave the draft alone
   f.rejectTurns(true);
   await select();
   await page.getByRole('button', { name: 'Proofread', exact: true }).click();
+  await sendNote(page, 'Proofread');
   await expect(page.getByRole('alert').filter({ hasText: 'turn unavailable' })).toBeVisible();
   await expect(field).toHaveValue('my own draft');
+  // The refused note waits in the composer.
+  await expect(page.locator('.composer-quote')).toHaveCount(1);
+});
+
+test('a selection box stays open while the conversation scrolls and closes with the text', async ({
+  page,
+}) => {
+  await cowriteFixture(page);
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toContainText('Introduction');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await editor.dispatchEvent('mouseup');
+  await page.getByRole('button', { name: 'Proofread', exact: true }).click();
+  const box = page.getByRole('dialog', { name: 'Proofread' });
+  await expect(box).toBeVisible();
+  await page.getByRole('textbox', { name: 'Message the agent' }).dispatchEvent('scroll');
+  // Vue drops a closed box on the next frame.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(box).toBeVisible();
+  await page.locator('.cm-scroller').dispatchEvent('scroll');
+  await expect(box).toHaveCount(0);
 });
 
 test('failed selection acceptance retries the identical pinned selection and request', async ({
@@ -193,12 +223,69 @@ test('failed selection acceptance retries the identical pinned selection and req
   await page.keyboard.press('ControlOrMeta+A');
   await editor.dispatchEvent('mouseup');
   await page.getByRole('button', { name: 'Proofread', exact: true }).click();
+  await sendNote(page, 'Proofread');
   await expect(page.getByRole('alert').filter({ hasText: 'turn unavailable' })).toBeVisible();
   const first = f.writes.find((w) => w.path.endsWith('/chat/turns'))!.body;
   f.rejectTurns(false);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => f.writes.filter((w) => w.path.endsWith('/chat/turns')).length).toBe(2);
   expect(f.writes.filter((w) => w.path.endsWith('/chat/turns'))[1]!.body).toEqual(first);
+});
+test('saved Proofread and Edit with AI notes from two files go to the agent in one message', async ({
+  page,
+}) => {
+  const f = await cowriteFixture(page);
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toContainText('Introduction');
+  const select = async () => {
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+A');
+    await editor.dispatchEvent('mouseup');
+  };
+  const turns = () => f.writes.filter((w) => w.path.endsWith('/chat/turns'));
+  const bar = page.getByRole('toolbar', { name: 'Ask about the passage' });
+  await select();
+  for (const name of ['Proofread', 'Comment', 'Edit with AI'])
+    await expect(bar.getByRole('button', { name, exact: true }).locator('svg')).toBeVisible();
+  await bar.getByRole('button', { name: 'Edit with AI', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit with AI' });
+  const comment = edit.getByRole('textbox', { name: 'Comment' });
+  await expect(comment).toBeFocused();
+  // An edit needs an instruction; a typed one outlives a click elsewhere.
+  await expect(edit.getByRole('button', { name: /Save/ })).toBeDisabled();
+  await comment.fill('Shorten it.');
+  await editor.click({ position: { x: 5, y: 5 } });
+  await expect(comment).toHaveValue('Shorten it.');
+  await edit.getByRole('button', { name: /Save/ }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(page.locator('.composer-quote')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'intro.tex', exact: true }).click();
+  await expect(page).toHaveURL(/file=intro.tex/);
+  await expect(editor).not.toContainText('Introduction');
+  await select();
+  await bar.getByRole('button', { name: 'Proofread', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Proofread' }).getByRole('textbox').press('Enter');
+  await expect(page.locator('.composer-quote')).toHaveCount(2);
+  await select();
+  await bar.getByRole('button', { name: 'Proofread', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByTestId('ms-sel')).toHaveCount(0);
+  await expect(page.locator('.composer-quote')).toHaveCount(2);
+  expect(turns()).toHaveLength(0);
+
+  await page.getByRole('textbox', { name: 'Message the agent' }).fill('Keep my voice.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => turns().length).toBe(1);
+  const { body, selection } = turns()[0]!.body;
+  expect(body).toContain('2 notes on the paper.');
+  expect(body).toMatch(/intro\.tex:1 — on "[\s\S]+" — proofread: /);
+  expect(body).toMatch(/main\.tex:1 — on "[\s\S]+" — edit: Shorten it\./);
+  expect(body.endsWith('Keep my voice.')).toBe(true);
+  // One range cannot stand for two passages.
+  expect(selection).toBeUndefined();
+  await expect(page.locator('.composer-quote')).toHaveCount(0);
 });
 test('two actual EditorViews converge with concurrent Unicode edits and CRLF', async ({
   page,
