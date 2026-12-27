@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type TransactionSpec } from "@codemirror/state";
 import { CompletionContext, type Completion, type CompletionResult } from "@codemirror/autocomplete";
 import type { ReferenceRow } from "@lykeion/api";
 import { latexCompletions } from "./latex-completion";
@@ -107,21 +107,12 @@ it("offers the command snippets after a backslash, and puts the cursor where the
   const doc = "\\sec";
   const result = completeAt(doc, doc.length);
   expect(result?.from).toBe(0);
-  expect(labels(result)).toEqual([
-    "\\section{}",
-    "\\subsection{}",
-    "\\cite{}",
-    "\\ref{}",
-    "\\label{}",
-    "\\begin{figure}",
-    "\\begin{table}",
-    "\\begin{itemize}",
-    "\\begin{equation}",
-    "\\begin{tikzcd}",
-  ]);
+  expect(labels(result)).toEqual(
+    expect.arrayContaining(["\\section{}", "\\cite{}", "\\begin{figure}", "\\begin{tikzcd}", "\\textbf{}", "\\frac{}{}"]),
+  );
 
   const dispatched: { changes: { insert: string }; selection: { anchor: number } }[] = [];
-  const view = { dispatch: (spec: never) => dispatched.push(spec) };
+  const view = { state: EditorState.create({ doc }), dispatch: (spec: never) => dispatched.push(spec) };
   const section = option(result, "\\section{}")!;
   (section.apply as (v: unknown, c: Completion, from: number, to: number) => void)(view, section, 0, doc.length);
   expect(dispatched[0]?.changes.insert).toBe("\\section{}");
@@ -136,4 +127,55 @@ it("offers the command snippets after a backslash, and puts the cursor where the
   expect(dispatched[1]!.changes.insert.slice(0, dispatched[1]!.selection.anchor)).toMatch(
     /\\includegraphics\[width=0\.9\\linewidth\]\{$/,
   );
+});
+
+/** The text left by picking `label` at the end of `before`, with `|` at the cursor. */
+function pick(before: string, label: string, after = ""): string {
+  let state = EditorState.create({ doc: before + after });
+  const result = completeAt(before + after, before.length)!;
+  const picked = option(result, label);
+  expect(picked, label).toBeDefined();
+  const view = {
+    get state() {
+      return state;
+    },
+    dispatch: (spec: TransactionSpec) => (state = state.update(spec).state),
+  };
+  (picked!.apply as (v: unknown, c: Completion, from: number, to: number) => void)(view, picked!, result.from, before.length);
+  const at = state.selection.main.head;
+  return `${state.sliceDoc(0, at)}|${state.sliceDoc(at)}`;
+}
+
+it("covers everyday LaTeX, without offering anything twice", () => {
+  const all = labels(completeAt("\\", 1));
+  expect(all.length).toBeGreaterThan(500);
+  expect(all.filter((label, i) => all.indexOf(label) !== i)).toEqual([]);
+  for (const label of ["\\alpha", "\\leq", "\\Huge", "\\chapter{}", "\\footnote{}", "\\begin{align}", "\\begin{enumerate}", "\\mathbb{}"])
+    expect(all).toContain(label);
+  expect(option(completeAt("\\", 1), "\\alpha")?.detail).toBe("α");
+  expect(option(completeAt("\\", 1), "\\toprule")?.detail).toBe("booktabs");
+});
+
+it("leaves the cursor in the first argument, or after a command that takes none", () => {
+  expect(pick("\\fr", "\\frac{}{}")).toBe("\\frac{|}{}");
+  expect(pick("\\ri", "\\rightarrow")).toBe("\\rightarrow|");
+  expect(pick("\\le", "\\left(\\right)")).toBe("\\left(|\\right)");
+  expect(pick("\\le", "\\left\\{\\right\\}")).toBe("\\left\\{|\\right\\}");
+  expect(pick("\\be", "\\begin{tabular}")).toBe("\\begin{tabular}{|}\n\\end{tabular}\n");
+});
+
+it("completes an environment's name, and only the name where one is already written", () => {
+  expect(pick("\\begin{al", "\\begin{align*}")).toBe("\\begin{align*}\n|\n\\end{align*}\n");
+  expect(pick("\\begin{al", "\\begin{align}", "}\nx\n")).toBe("\\begin{align|}\nx\n");
+});
+
+it("offers the commands the file defines, with their arguments", () => {
+  const doc = "\\newcommand{\\pair}[2]{(#1,#2)}\n\\def\\half{1/2}\n% \\newcommand{\\gone}{}\n\\DeclareMathOperator*{\\argmax}{arg\\,max}\n\\renewcommand{\\alpha}{a}\n\\";
+  const result = completeAt(doc, doc.length);
+  expect(result!.options.filter((o) => o.detail === "this file").map((o) => o.label)).toEqual(["\\pair{}{}", "\\half", "\\argmax"]);
+});
+
+it("offers labels for cleveref and page references, and after a comma", () => {
+  for (const doc of ["\\cref{", "\\pageref{", "\\Cref{eq:rate, fi"]) expect(labels(completeAt(doc, doc.length))).toEqual(["eq:rate", "fig:one"]);
+  expect(completeAt("\\cref{eq:rate,fi", 16)?.from).toBe("\\cref{eq:rate,".length);
 });

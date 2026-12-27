@@ -454,6 +454,8 @@ onMounted(async () => {
         close: 'Close search',
       }),
       autocompletion({
+        // The bare backslash lists every command; the default stops at 100.
+        maxRenderedOptions: 1000,
         icons: false,
         override: [
           latexCompletions({

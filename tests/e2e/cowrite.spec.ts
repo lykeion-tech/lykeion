@@ -206,6 +206,28 @@ test('a cursor saved before the paper got shorter does not raise an error while 
   await expect(page.locator('.cm-ySelectionInfo')).toHaveText('Grace');
   await expect(page.locator('.tab-strip-error')).toHaveCount(0);
 });
+test('a backslash suggests the wider LaTeX vocabulary, and typing narrows it', async ({ page }) => {
+  await cowriteFixture(page);
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('\\');
+  const options = page.locator('.cm-tooltip-autocomplete li');
+  await expect.poll(() => options.count()).toBeGreaterThan(500);
+  await expect(options.first()).toContainText('\\begin{align}');
+  await page.keyboard.type('alp');
+  await expect(options.first()).toContainText('\\alpha');
+  await expect(options.first()).toContainText('α');
+  await page.waitForTimeout(150); // CodeMirror ignores Enter just after the list changes.
+  await page.keyboard.press('Enter');
+  await expect(editor).toContainText('\\alpha');
+  await page.keyboard.type(' \\begin{enum');
+  await expect(options.first()).toContainText('\\begin{enumerate}');
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Enter');
+  await expect(editor).toContainText('\\end{enumerate}');
+});
 test('the error banner stays while saving fails and clears once it recovers', async ({ page }) => {
   const f = await cowriteFixture(page);
   await page.goto('/#/coresearch/p/chat');
