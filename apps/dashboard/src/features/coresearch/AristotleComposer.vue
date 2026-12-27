@@ -9,6 +9,8 @@ import type { RuntimeModel, SkillSummary } from '../../api/types';
 import type { SessionMode } from './types';
 import { connectorLabel, type ComposerAttachment, type ReplyQuote } from './aristotle';
 import Icon from '../../ui/Icon.vue';
+import UploadRows from './UploadRows.vue';
+import type { UploadRow } from './uploads';
 import ComposerPlusMenu from './cowrite/ComposerPlusMenu.vue';
 import ComposerModeStrip from './cowrite/ComposerModeStrip.vue';
 import ModelSwitcher from './cowrite/ModelSwitcher.vue';
@@ -27,6 +29,7 @@ const props = withDefaults(
     cli?: string;
     clis?: string[];
     attachments?: ComposerAttachment[];
+    uploads?: UploadRow[];
     quotes?: ReplyQuote[];
     initialCapabilities?: { skills: string[]; connectors: string[] };
   }>(),
@@ -36,6 +39,7 @@ const props = withDefaults(
     models: () => [],
     selectedModel: '',
     attachments: () => [],
+    uploads: () => [],
     quotes: () => [],
   },
 );
@@ -49,6 +53,8 @@ const emit = defineEmits<{
   'update:cli': [string];
   files: [File[]];
   remove: [string];
+  'retry-upload': [number];
+  'dismiss-upload': [number];
   'remove-quote': [number];
   manage: [string];
   capabilities: [{ skills: string[]; connectors: string[] }];
@@ -267,6 +273,11 @@ const inline = (text?: string) =>
           </button></span
         >
       </div>
+      <UploadRows
+        :rows="uploads"
+        @retry="emit('retry-upload', $event)"
+        @dismiss="emit('dismiss-upload', $event)"
+      />
       <div v-if="quotes.length" class="composer-attachments">
         <span
           v-for="(quote, index) in quotes"

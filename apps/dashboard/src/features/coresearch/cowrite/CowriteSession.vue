@@ -2,7 +2,7 @@
 import { computed, ref, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQueries, useQueryClient } from '@tanstack/vue-query';
-import { api, ApiError } from '../../../api/client';
+import { api, ApiError, uploadForm } from '../../../api/client';
 import { useMe, useMembers, useRuntimes } from '../../../api/queries';
 import { workspaceId } from '../../../api/session';
 import { guardResourceDrafts } from '../../../state/resource-draft';
@@ -34,6 +34,8 @@ import AristotleComposer from '../AristotleComposer.vue';
 import CowriteRightPane from './CowriteRightPane.vue';
 import FilesPane from '../FilesPane.vue';
 import MembersDialog from '../MembersDialog.vue';
+import UploadRows from '../UploadRows.vue';
+import { useUploads } from '../uploads';
 import CowriteSidebar from './CowriteSidebar.vue';
 import ManuscriptFiles from './ManuscriptFiles.vue';
 import Outline from './Outline.vue';
@@ -154,6 +156,8 @@ const composerCapabilities = ref({ skills: [] as string[], connectors: [] as str
 const draft = ref(''),
   busy = ref(false),
   attachments = ref<ComposerAttachment[]>([]);
+const fileUploads = useUploads(),
+  chatUploads = useUploads();
 let pending: AcceptanceRequest | null = null;
 type PinnedSelection = { file_id: string; version: number; from: number; to: number };
 // A selection action's failed request, adopted by the empty composer so Send
@@ -219,6 +223,7 @@ watch(
     pending = null;
     selectedRequest = undefined;
     attachments.value = [];
+    chatUploads.clear();
     const held = takeComposerContinuation(
       aristotle.scope.value,
       route.fullPath,
@@ -273,31 +278,63 @@ async function newChat() {
     report(e);
   }
 }
-async function uploadFile(blob: File, path = blob.name) {
+const headOf = (path: string) => files.data.value?.find((f) => f.path === path)?.head;
+function fileForm(blob: File, path: string, base: number) {
   const form = new FormData();
   form.set('path', path);
-  form.set('base', String(files.data.value?.find((f) => f.path === path)?.head.n ?? 0));
+  form.set('base', String(base));
   form.set('file', blob);
-  await api('POST', `${projectPath(props.project.id)}/files`, form);
-  await invalidate();
+  return form;
 }
 async function newFile(path: string) {
   try {
-    await uploadFile(new File([''], path, { type: 'text/plain' }), path);
+    const blob = new File([''], path, { type: 'text/plain' });
+    await api(
+      'POST',
+      `${projectPath(props.project.id)}/files`,
+      fileForm(blob, path, headOf(path)?.n ?? 0),
+    );
+    await invalidate();
     await openFile(path);
   } catch (e) {
     report(e);
   }
 }
+// A lost connection can hide a save that went through, so a retry looks for these
+// bytes first. It keeps the first base: a version someone else saved is refused.
+async function alreadySaved(blob: File, base: number) {
+  await files.refetch();
+  const head = headOf(blob.name);
+  if (!head || head.n <= base || head.size !== blob.size || !globalThis.crypto?.subtle)
+    return false;
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return (
+    head.sha256 ===
+    Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+  );
+}
 async function upload(e: Event) {
-  for (const blob of Array.from((e.target as HTMLInputElement).files ?? [])) {
-    try {
-      await uploadFile(blob);
-    } catch (err) {
-      error.value = `${blob.name}: ${err instanceof Error ? err.message : String(err)}`;
-    }
-  }
-  (e.target as HTMLInputElement).value = '';
+  const input = e.target as HTMLInputElement,
+    chosen = Array.from(input.files ?? []);
+  input.value = '';
+  await fileUploads.start(
+    chosen.map((blob) => {
+      let base: number | undefined;
+      return {
+        name: blob.name,
+        send: async (onProgress) => {
+          if (base !== undefined && (await alreadySaved(blob, base))) return;
+          base ??= headOf(blob.name)?.n ?? 0;
+          await uploadForm(
+            `${projectPath(props.project.id)}/files`,
+            fileForm(blob, blob.name, base),
+            onProgress,
+          );
+          await invalidate();
+        },
+      };
+    }),
+  );
 }
 async function rename(from: string, to: string) {
   try {
@@ -325,7 +362,12 @@ async function remove(path: string) {
 // The composer cannot send while another turn is being accepted or is running.
 const turnBlocked = computed(
   () =>
-    !owner.value || busy.value || !!activeRun.value || !!props.project.archived_at || !chat.value,
+    !owner.value ||
+    busy.value ||
+    chatUploads.busy.value ||
+    !!activeRun.value ||
+    !!props.project.archived_at ||
+    !chat.value,
 );
 async function send(capabilities?: { skills: string[]; connectors: string[] }) {
   const body = draft.value;
@@ -444,22 +486,24 @@ async function comment(_target: SelectionTarget, body: string, mentions: string[
   }
 }
 async function attach(blobs: File[]) {
-  if (busy.value) return;
-  busy.value = true;
-  try {
-    for (const blob of blobs) {
-      try {
+  if (busy.value || chatUploads.busy.value) return;
+  const id = chat.value?.id;
+  await chatUploads.start(
+    blobs.map((blob) => ({
+      name: blob.name,
+      send: async (onProgress) => {
         const form = new FormData();
         form.set('file', blob);
-        const result = await api<{ upload_id: string }>('POST', '/api/coresearch/uploads', form);
-        attachments.value.push({ upload_id: result.upload_id, name: blob.name });
-      } catch (e) {
-        error.value = `${blob.name}: ${e instanceof Error ? e.message : String(e)}`;
-      }
-    }
-  } finally {
-    busy.value = false;
-  }
+        const result = await uploadForm<{ upload_id: string }>(
+          '/api/coresearch/uploads',
+          form,
+          onProgress,
+        );
+        if (chat.value?.id === id)
+          attachments.value.push({ upload_id: result.upload_id, name: blob.name });
+      },
+    })),
+  );
 }
 async function stop() {
   if (!owner.value || !activeRun.value || !chat.value) return;
@@ -771,6 +815,11 @@ watch(
         <p v-if="error || syncError" class="tab-strip-error" role="alert">
           {{ error || syncError }}
         </p>
+        <UploadRows
+          :rows="fileUploads.rows.value"
+          @retry="fileUploads.retry"
+          @dismiss="fileUploads.dismiss"
+        />
         <p v-if="missing" class="tab-strip-error" role="alert">This file is no longer available.</p>
         <div class="task-main-body">
           <div class="manuscript-pane">
@@ -833,7 +882,7 @@ watch(
                     v-if="owner"
                     v-model="draft"
                     mode="cowrite"
-                    :busy="busy"
+                    :busy="busy || chatUploads.busy.value"
                     :blocker="project.archived_at ? 'Project is archived' : undefined"
                     :active-run="activeRun"
                     :selected-model="model"
@@ -841,11 +890,14 @@ watch(
                     :cli="model && chat.cli !== 'codex' ? undefined : chat.cli"
                     :clis="model && chat.cli !== 'codex' ? undefined : [chat.cli]"
                     :attachments="attachments"
+                    :uploads="chatUploads.rows.value"
                     :initial-capabilities="composerCapabilities"
                     @capabilities="composerCapabilities = $event"
                     @send="send($event)"
                     @stop="stop"
                     @files="attach"
+                    @retry-upload="chatUploads.retry"
+                    @dismiss-upload="chatUploads.dismiss"
                     @remove="attachments = attachments.filter((f) => f.upload_id !== $event)"
                     @manage="manage" /><ChatComposer
                     v-else
