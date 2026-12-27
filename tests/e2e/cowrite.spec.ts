@@ -219,13 +219,12 @@ test('a backslash suggests the wider LaTeX vocabulary, and typing narrows it', a
   await page.keyboard.type('alp');
   await expect(options.first()).toContainText('\\alpha');
   await expect(options.first()).toContainText('α');
-  await page.waitForTimeout(150); // CodeMirror ignores Enter just after the list changes.
-  await page.keyboard.press('Enter');
+  // A click, since CodeMirror ignores Enter for a moment after the list changes.
+  await options.first().click();
   await expect(editor).toContainText('\\alpha');
   await page.keyboard.type(' \\begin{enum');
   await expect(options.first()).toContainText('\\begin{enumerate}');
-  await page.waitForTimeout(150);
-  await page.keyboard.press('Enter');
+  await options.first().click();
   await expect(editor).toContainText('\\end{enumerate}');
 });
 test('the error banner stays while saving fails and clears once it recovers', async ({ page }) => {

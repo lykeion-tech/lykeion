@@ -88,11 +88,13 @@ const PACKAGED: Record<string, string[]> = {
   booktabs: words(String.raw`\toprule \midrule \bottomrule \cmidrule{} \addlinespace`),
   multirow: words(String.raw`\multirow{}{}{}`),
   xcolor: words(String.raw`
-    \textcolor{}{} \color{} \colorbox{}{} \fcolorbox{}{}{} \definecolor{}{}{} \pagecolor{} \rowcolor{}
+    \textcolor{}{} \color{} \colorbox{}{} \fcolorbox{}{}{} \definecolor{}{}{} \pagecolor{}
   `),
+  colortbl: words(String.raw`\rowcolor{} \columncolor{} \cellcolor{}`),
   caption: words(String.raw`\captionsetup{} \captionof{}{} \caption*{}`),
   subcaption: words(String.raw`\subcaption{} \subcaptionbox{}{} \subref{}`),
-  siunitx: words(String.raw`\SI{}{} \si{} \num{} \qty{}{} \unit{} \ang{} \sisetup{}`),
+  siunitx: words(String.raw`\SI{}{} \si{} \num{} \ang{} \sisetup{}`),
+  'siunitx v3': words(String.raw`\qty{}{} \unit{}`),
   setspace: words(String.raw`\singlespacing \onehalfspacing \doublespacing \setstretch{}`),
   geometry: words(String.raw`\geometry{}`),
   enumitem: words(String.raw`\setlist{}`),

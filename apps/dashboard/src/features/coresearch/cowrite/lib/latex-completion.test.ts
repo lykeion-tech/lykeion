@@ -167,15 +167,20 @@ it("leaves the cursor in the first argument, or after a command that takes none"
 it("completes an environment's name, and only the name where one is already written", () => {
   expect(pick("\\begin{al", "\\begin{align*}")).toBe("\\begin{align*}\n|\n\\end{align*}\n");
   expect(pick("\\begin{al", "\\begin{align}", "}\nx\n")).toBe("\\begin{align|}\nx\n");
+  // Another command's braces: the whole environment goes in, over what was typed.
+  expect(pick("\\textbf{\\be", "\\begin{align}", "}")).toBe("\\textbf{\\begin{align}\n|\n\\end{align}\n}");
+  expect(pick("\\emph{\\enumer", "\\begin{enumerate}", "}")).toBe("\\emph{\\begin{enumerate}\n\\item |\n\\end{enumerate}\n}");
 });
 
 it("offers the commands the file defines, with their arguments", () => {
-  const doc = "\\newcommand{\\pair}[2]{(#1,#2)}\n\\def\\half{1/2}\n% \\newcommand{\\gone}{}\n\\DeclareMathOperator*{\\argmax}{arg\\,max}\n\\renewcommand{\\alpha}{a}\n\\";
+  const doc = "\\newcommand{\\pair}[2]{(#1,#2)}\n\\def\\half{1/2}\n\\def\\inner#1#2{<#1,#2>}\n\\newcommand{\\norm}[2][2]{|#2|_#1}\n% \\newcommand{\\gone}{}\n\\DeclareMathOperator*{\\argmax}{arg\\,max}\n\\renewcommand{\\alpha}{a}\n\\";
   const result = completeAt(doc, doc.length);
-  expect(result!.options.filter((o) => o.detail === "this file").map((o) => o.label)).toEqual(["\\pair{}{}", "\\half", "\\argmax"]);
+  expect(result!.options.filter((o) => o.detail === "this file").map((o) => o.label)).toEqual(["\\pair{}{}", "\\half", "\\inner{}{}", "\\norm{}", "\\argmax"]);
 });
 
-it("offers labels for cleveref and page references, and after a comma", () => {
+it("offers labels for cleveref and page references, and after a comma for cleveref alone", () => {
   for (const doc of ["\\cref{", "\\pageref{", "\\Cref{eq:rate, fi"]) expect(labels(completeAt(doc, doc.length))).toEqual(["eq:rate", "fig:one"]);
+  // `\ref{a,b}` is one label with a comma in it, so nothing new starts there.
+  expect(completeAt("\\ref{eq:rate,fi", 15)?.from).toBe("\\ref{".length);
   expect(completeAt("\\cref{eq:rate,fi", 16)?.from).toBe("\\cref{eq:rate,".length);
 });

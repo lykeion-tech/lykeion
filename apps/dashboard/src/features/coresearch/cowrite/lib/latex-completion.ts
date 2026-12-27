@@ -22,7 +22,9 @@ import { citeCommandAt, type ReferenceRow } from "@lykeion/api";
 import { LATEX_COMMANDS, LATEX_ENVIRONMENTS } from "./latex-commands";
 
 /** The `\ref` family, as the argument a label completes inside. */
-const REF_AT = /\\(?:ref|eqref|autoref|pageref|nameref|subref|cref|Cref)\*?\{(?:[^},]*,\s*)*([^},]*)$/;
+const REF_AT = /\\(?:ref|eqref|autoref|pageref|nameref|subref)\*?\{([^}]*)$/;
+/** cleveref's own, which alone take several labels between commas. */
+const CREF_AT = /\\[cC]ref\*?\{(?:[^},]*,\s*)*([^},]*)$/;
 
 /** Where a snippet leaves the cursor. */
 const CARET = "\u2038";
@@ -49,10 +51,13 @@ function snippet(label: string, text: string, extra: Partial<Completion> = {}): 
     type: "keyword",
     ...extra,
     apply: (view, _completion, from, to) => {
-      // Inside the braces of an environment that is already written, only its name changes.
-      const name = /^\\begin(\{[^}]+)\}$/.exec(label)?.[1];
-      if (name && view.state.sliceDoc(to, to + 1) === "}") {
-        const anchor = from + "\\begin".length;
+      // Inside the braces of an environment that is already written, only its name
+      // changes. The braces are its own only when `\begin{` was typed: `\be` in
+      // `\textbf{\be}` also has one after it.
+      const name = /^\\begin\{([^}]+)\}$/.exec(label)?.[1];
+      const typed = "\\begin{";
+      if (name && view.state.sliceDoc(from, to).startsWith(typed) && view.state.sliceDoc(to, to + 1) === "}") {
+        const anchor = from + typed.length;
         view.dispatch({
           changes: { from: anchor, to, insert: name },
           selection: { anchor: anchor + name.length },
@@ -113,15 +118,17 @@ const COMMANDS: Completion[] = [
 const KNOWN = new Set(COMMANDS.map((c) => /^\\[A-Za-z]+/.exec(c.label)![0]));
 
 const DEFINITION =
-  /\\(?:(?:re)?newcommand|providecommand|DeclareMathOperator)\*?\s*\{?(\\[A-Za-z]+)\}?\s*(?:\[(\d)\])?|\\def\s*(\\[A-Za-z]+)/g;
+  /\\(?:(?:re)?newcommand|providecommand|DeclareMathOperator)\*?\s*\{?(\\[A-Za-z]+)\}?\s*(?:\[(\d)\]\s*(\[)?)?|\\def\s*(\\[A-Za-z]+)((?:\s*#\d)*)/g;
 
-/** The commands the open file defines for itself, with the arguments they take. */
+/** The commands the open file defines for itself, with the arguments they must be given:
+ *  a first argument with a default is optional. */
 function ownCommands(text: string): Completion[] {
   const own = new Map<string, Completion>();
-  for (const [, name, count, def] of text.replace(/(^|[^\\])%.*$/gm, "$1").matchAll(DEFINITION)) {
+  for (const [, name, count, optional, def, params] of text.replace(/(^|[^\\])%.*$/gm, "$1").matchAll(DEFINITION)) {
     const command = name ?? def!;
     if (KNOWN.has(command) || own.has(command)) continue;
-    const label = command + "{}".repeat(Number(count ?? 0));
+    const args = def ? params!.split("#").length - 1 : Number(count ?? 0) - (optional ? 1 : 0);
+    const label = command + "{}".repeat(Math.max(0, args));
     own.set(command, snippet(label, withCaret(label), { detail: "this file", boost: COMMON }));
   }
   return [...own.values()];
@@ -201,7 +208,8 @@ function citeOptions(opts: LatexCompletionSources): Completion[] {
  * reads a cite argument by.
  */
 function refCommandAt(line: string, pos: number): { from: number } | undefined {
-  const match = REF_AT.exec(line.slice(0, pos));
+  const before = line.slice(0, pos);
+  const match = REF_AT.exec(before) ?? CREF_AT.exec(before);
   if (match === null) return undefined;
   return { from: pos - match[1]!.length };
 }
