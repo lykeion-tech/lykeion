@@ -46,6 +46,8 @@ import ChatAgentAvatar from './ChatAgentAvatar.vue';
 import ShareMenu from '../share/ShareMenu.vue';
 import Icon from '../../ui/Icon.vue';
 import ChatTranscript from './ChatTranscript.vue';
+import RunStatus from '../runs/RunStatus.vue';
+import { useFollowLatest } from './follow-latest';
 import ReplyQuoteToolbar from './ReplyQuoteToolbar.vue';
 import type { TranscriptFile } from './transcript-files';
 import AristotleComposer from './AristotleComposer.vue';
@@ -245,6 +247,9 @@ const activeRun = computed(
     messages.data.value?.find((m) => m.kind === 'turn' && isActiveTurn(m.status))?.agent_run_id ??
     undefined,
 );
+const stream = ref<HTMLElement>(),
+  column = ref<HTMLElement>();
+const { atBottom, scrollBottom, trackScroll } = useFollowLatest(stream, column, false);
 const availableClis = computed(() => ownOnlineClis(runtimes.data.value ?? [], me.data.value?.id));
 const selectedCli = ref<string>();
 const harness = computed(
@@ -305,6 +310,15 @@ const draft = ref(''),
   quotes = ref<ReplyQuote[]>([]),
   busy = ref(false),
   error = ref('');
+// A message being sent or answered is followed; any other conversation opens where it did.
+watch(
+  () => [conversation.value?.id, activeRun.value ?? busy.value] as const,
+  ([id, working], old) => {
+    if (working) void scrollBottom();
+    else if (id !== old?.[0]) atBottom.value = false;
+  },
+  { immediate: true },
+);
 let pending: AcceptanceRequest | null = null;
 let viewGeneration = 0;
 onUnmounted(() => {
@@ -612,7 +626,7 @@ async function stop() {
           Loading agent…
         </div>
         <template v-else
-          ><div class="aristotle-scroll">
+          ><div ref="stream" class="aristotle-scroll" @scroll="trackScroll">
             <div v-if="isDraft" class="aristotle-start">
               <ChatAgentAvatar :agent="agent" />
               <h1>Chat with {{ agentNameWithoutCli(agent.name, agent.harness) }}</h1>
@@ -744,7 +758,7 @@ async function stop() {
                 </button>
               </div>
             </div>
-            <div v-else-if="conversation" class="aristotle-transcript">
+            <div v-else-if="conversation" ref="column" class="aristotle-transcript">
               <ReplyQuoteToolbar
                 :enabled="conversation.mode !== 'cowrite'"
                 :can-send="
@@ -758,6 +772,9 @@ async function stop() {
                   :messages="messages.data.value ?? []"
                   @open-file="openTranscriptFile"
               /></ReplyQuoteToolbar>
+              <div v-if="busy && !activeRun" class="run-line" role="status">
+                <RunStatus working text="Sending…" />
+              </div>
             </div>
             <AristotleComposer
               v-if="isDraft"

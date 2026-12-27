@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue';
+import { ref, watch } from 'vue';
+import { useFollowLatest } from '../follow-latest';
 const props = defineProps<{ projectId: string; open: boolean }>();
 const emit = defineEmits<{ toggle: []; open: [] }>();
 const clamp = (v: number) => Math.min(70, Math.max(25, v));
@@ -14,7 +15,9 @@ const stored = () => {
 };
 const share = ref(stored()),
   box = ref<HTMLElement>(),
-  body = ref<HTMLElement>();
+  body = ref<HTMLElement>(),
+  column = ref<HTMLElement>();
+const { scrollBottom, trackScroll } = useFollowLatest(body, column);
 let drag: { id: number; y: number; share: number; height: number; raw: number } | undefined;
 watch(
   () => props.projectId,
@@ -83,11 +86,6 @@ function cancel() {
 function fromField(e: Event) {
   if (!props.open && e.target instanceof HTMLTextAreaElement) emit('open');
 }
-function scrollBottom() {
-  void nextTick(() => {
-    if (body.value) body.value.scrollTop = body.value.scrollHeight;
-  });
-}
 defineExpose({ scrollBottom });
 </script>
 <template>
@@ -137,7 +135,9 @@ defineExpose({ scrollBottom });
         </svg>
       </button>
     </div>
-    <div v-if="open" ref="body" class="home-chat-body"><slot /></div>
+    <div v-if="open" ref="body" class="home-chat-body" @scroll="trackScroll">
+      <div ref="column" class="home-chat-column"><slot /></div>
+    </div>
     <div class="home-chat-composer" @pointerdown.capture="fromField" @focusin.capture="fromField">
       <slot name="composer" />
     </div>

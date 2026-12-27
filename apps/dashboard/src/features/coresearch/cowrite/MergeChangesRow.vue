@@ -17,8 +17,8 @@ export interface Proposal {
   id: string;
   files: { path: string; hunks: ProposalHunk[] }[];
 }
-const props = defineProps<{ proposal: Proposal }>();
-const emit = defineEmits<{ settle: [string, 'keep' | 'undo'] }>();
+const props = defineProps<{ proposal: Proposal; settling?: boolean }>();
+const emit = defineEmits<{ settle: [string[], 'keep' | 'undo'] }>();
 // One word per state of a hunk, shared by the row's counts and the modal.
 const HUNK_STATE: Record<Change['status'], { count: string; verdict: string }> = {
   pending: { count: 'pending', verdict: 'Pending' },
@@ -45,6 +45,8 @@ function tally(file: Proposal['files'][number]) {
     ).join(' · '),
   };
 }
+const pendingIds = (file: Proposal['files'][number]) =>
+  file.hunks.filter((h) => h.status === 'pending').map((h) => h.id);
 const open = ref(false),
   opener = ref<HTMLButtonElement>(),
   card = ref<HTMLElement>();
@@ -124,7 +126,28 @@ watch(open, async (now, was) => {
         </div>
         <div class="merge-modal-body">
           <section v-for="file in proposal.files" :key="file.path" class="merge-modal-file">
-            <h3 class="merge-modal-path">{{ file.path }}</h3>
+            <div class="merge-modal-file-head">
+              <h3 class="merge-modal-path">{{ file.path }}</h3>
+              <div v-if="pendingIds(file).length" class="merge-hunk-verdicts">
+                <button
+                  type="button"
+                  class="merge-hunk-undo"
+                  :aria-label="`Undo all in ${file.path}`"
+                  :disabled="settling"
+                  @click="emit('settle', pendingIds(file), 'undo')"
+                >
+                  Undo all</button
+                ><button
+                  type="button"
+                  class="merge-hunk-keep"
+                  :aria-label="`Keep all in ${file.path}`"
+                  :disabled="settling"
+                  @click="emit('settle', pendingIds(file), 'keep')"
+                >
+                  Keep all
+                </button>
+              </div>
+            </div>
             <div
               v-for="hunk in file.hunks"
               :key="hunk.id"
@@ -146,13 +169,15 @@ watch(open, async (now, was) => {
                 <button
                   type="button"
                   class="merge-hunk-undo"
-                  @click="emit('settle', hunk.id, 'undo')"
+                  :disabled="settling"
+                  @click="emit('settle', [hunk.id], 'undo')"
                 >
                   Undo</button
                 ><button
                   type="button"
                   class="merge-hunk-keep"
-                  @click="emit('settle', hunk.id, 'keep')"
+                  :disabled="settling"
+                  @click="emit('settle', [hunk.id], 'keep')"
                 >
                   Keep
                 </button>

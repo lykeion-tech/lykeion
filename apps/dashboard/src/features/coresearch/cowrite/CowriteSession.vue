@@ -42,6 +42,7 @@ import Outline from './Outline.vue';
 import Editor from './Editor.vue';
 import HomeChatDrawer from './HomeChatDrawer.vue';
 import SelectionToolbar, { type SelectionTarget } from './SelectionToolbar.vue';
+import RunStatus from '../../runs/RunStatus.vue';
 import MergeChangesRow, { type Proposal } from './MergeChangesRow.vue';
 import TurnRail from '../TurnRail.vue';
 import RailRow from '../RailRow.vue';
@@ -409,6 +410,7 @@ async function send(capabilities?: { skills: string[]; connectors: string[] }, n
     body = compileManuscriptNotes(sent, notesOnly ? '' : draft.value);
   if (!body) return;
   busy.value = true;
+  void drawer.value?.scrollBottom();
   error.value = '';
   const workspace = workspaceId.value,
     project = props.project.id,
@@ -670,17 +672,29 @@ const proposals = computed(() => {
     .filter((p) => p.files.some((f) => f.hunks.some((h) => h.status === 'pending')))
     .sort((a, b) => a.at.localeCompare(b.at));
 });
-async function settleHunk(id: string, verdict: 'keep' | 'undo') {
+const settling = ref(false);
+async function settleHunks(ids: string[], verdict: 'keep' | 'undo') {
+  if (settling.value) return;
+  settling.value = true;
+  const workspace = workspaceId.value,
+    path = `${projectPath(props.project.id)}/changes`;
   try {
     await editor.value?.flush();
-    await api(
-      'POST',
-      `${projectPath(props.project.id)}/changes/${encodeURIComponent(id)}/${verdict}`,
-    );
-    await invalidate();
-    await editor.value?.refresh();
+    try {
+      // One at a time: each undo moves the text the next one applies to.
+      for (const id of ids)
+        await api('POST', `${path}/${encodeURIComponent(id)}/${verdict}`, undefined, undefined, {
+          workspace,
+        });
+    } finally {
+      // A failure partway still leaves the earlier ones decided.
+      await invalidate();
+      await editor.value?.refresh();
+    }
   } catch (e) {
     report(e);
+  } finally {
+    settling.value = false;
   }
 }
 const latestBuild = computed(() => [...(builds.data.value ?? [])].sort((a, b) => b.seq - a.seq)[0]);
@@ -907,8 +921,13 @@ watch(
                   ><RailRow marker="ok"
                     ><MergeChangesRow
                       :proposal="proposal"
-                      @settle="settleHunk" /></RailRow></TurnRail
-                ><template #composer
+                      :settling="settling"
+                      @settle="settleHunks" /></RailRow
+                ></TurnRail>
+                <div v-if="busy && !activeRun" class="run-line" role="status">
+                  <RunStatus working text="Sending…" />
+                </div>
+                <template #composer
                   ><AristotleComposer
                     v-if="owner"
                     ref="composer"

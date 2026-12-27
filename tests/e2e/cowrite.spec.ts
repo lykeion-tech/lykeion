@@ -348,6 +348,44 @@ test('command suggestions use the dark theme and the editor font', async ({ page
   await expect(popup.locator('li').nth(1)).toHaveCSS('color', 'rgb(211, 99, 105)');
   await expect(popup.locator('li').nth(1)).toHaveCSS('font-family', /JetBrains Mono/);
 });
+for (const theme of ['midnight', 'dawn', 'pale'])
+  test(`selected text in the paper stays readable in ${theme}`, async ({ page }) => {
+    await cowriteFixture(page);
+    await page.addInitScript(
+      (id) => localStorage.setItem('lykeion.preferences', JSON.stringify({ theme: id })),
+      theme,
+    );
+    await page.goto('/#/coresearch/p/chat');
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+A');
+    await expect(page.locator('.cm-focused .cm-selectionBackground').first()).toBeVisible();
+    const contrast = await page.evaluate(() => {
+      const luminance = (color: string) => {
+        const context = document.createElement('canvas').getContext('2d')!;
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((v) => {
+          const c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const ratio = (a: string, b: string) => {
+        const [x, y] = [luminance(a), luminance(b)];
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+      };
+      const style = (selector: string, pseudo?: string) =>
+        getComputedStyle(document.querySelector(selector)!, pseudo);
+      const selected = style('.cm-selectionBackground').backgroundColor;
+      return {
+        text: ratio(style('.cm-tex-command', '::selection').color, selected),
+        paper: ratio(style('.manuscript-editor .cm-editor').backgroundColor, selected),
+      };
+    });
+    // Readable at AAA, and still told apart from the paper around it.
+    expect(contrast.text).toBeGreaterThanOrEqual(7);
+    expect(contrast.paper).toBeGreaterThanOrEqual(1.3);
+  });
 test('a cursor saved before the paper got shorter does not raise an error while typing', async ({
   page,
 }) => {
@@ -613,6 +651,69 @@ test('the drawer card summarises the pending proposal and reviews its hunks', as
   await expect(dialog).toBeHidden();
   await expect(card).toBeHidden();
 });
+test('sending a message shows the spinner at once, below the edited files', async ({ page }) => {
+  await cowriteFixture(page);
+  const messages: Record<string, unknown>[] = Array.from({ length: 6 }, (_, i) => [
+    { id: `t${i}`, kind: 'turn', body: `Question ${i}` },
+    { id: `a${i}`, kind: 'reply', body: `Long answer ${i}. `.repeat(60) },
+  ])
+    .flat()
+    .map((m, i) => ({
+      ...m,
+      chat_id: 'chat',
+      agent_run_id: `run${Math.floor(i / 2)}`,
+      status: 'completed',
+      created_at: `2026-10-28T10:${10 + i}:00Z`,
+    }));
+  await page.route('**/chats/chat/messages', (r) => r.fulfill({ json: messages }));
+  let accept = () => {};
+  const accepted = new Promise<void>((resolve) => (accept = resolve));
+  await page.route('**/chats/chat/turns', async (r) => {
+    await accepted;
+    messages.push({
+      id: 'new',
+      chat_id: 'chat',
+      kind: 'turn',
+      body: 'Hello agent',
+      agent_run_id: 'new-run',
+      status: 'running',
+      created_at: '2026-10-28T11:00:00Z',
+    });
+    await r.fulfill({ status: 201, json: { id: 'new-run' } });
+  });
+  await page.goto('/#/coresearch/p/chat');
+  const box = page.getByRole('textbox', { name: 'Message the agent' });
+  await box.fill('Hello agent');
+  await box.press('Enter');
+  const status = page.locator('.run-status:has(.run-status-spinner)');
+  await expect(status).toHaveText('Sending…');
+  await expect(status).toBeInViewport({ ratio: 1 });
+  accept();
+  await expect(status).toHaveText('Working…');
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('merge-changes')).toBeAttached();
+});
+for (const [name, verdict] of [
+  ['Undo all', 'undo'],
+  ['Keep all', 'keep'],
+] as const)
+  test(`${name} settles every pending hunk of its file and no other`, async ({ page }) => {
+    const f = await cowriteFixture(page);
+    const [first] = f.changes;
+    f.changes.push(
+      { ...first, id: 'second', from_pos: 34, to_pos: 36 },
+      { ...first, id: 'elsewhere', file_id: 'intro', from_pos: 0, to_pos: 4 },
+    );
+    await page.goto('/#/coresearch/p/chat');
+    await page.getByTestId('merge-changes').getByRole('button', { name: 'Review' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Review changes' });
+    await dialog.getByRole('button', { name: `${name} in main.tex` }).click();
+    await expect(dialog.getByRole('button', { name: `${name} in main.tex` })).toBeHidden();
+    await expect(dialog.getByRole('button', { name: `${name} in intro.tex` })).toBeEnabled();
+    expect(f.writes.map((w) => w.path).filter((p) => p.includes('/changes/'))).toEqual(
+      ['pending', 'second'].map((id) => `/api/coresearch/projects/p/changes/${id}/${verdict}`),
+    );
+  });
 test('the session rail carries the rail buttons and the session title tab, and the navigation the workspace switcher', async ({
   page,
 }) => {
@@ -674,7 +775,9 @@ test('a manuscript upload whose connection drops can be retried without saving i
   await expect(uploads).toHaveCount(0);
   expect(posts).toBe(2);
 });
-test('a retry that cannot compare bytes says the newer version may be this upload', async ({ page }) => {
+test('a retry that cannot compare bytes says the newer version may be this upload', async ({
+  page,
+}) => {
   await cowriteFixture(page);
   await page.addInitScript(() => Object.defineProperty(crypto, 'subtle', { value: undefined }));
   const bytes = Buffer.from('%PDF-1.4 saved');

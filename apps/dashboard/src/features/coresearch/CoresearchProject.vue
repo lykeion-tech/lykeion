@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useMe } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import { guardResourceDrafts } from '../../state/resource-draft';
@@ -18,6 +18,7 @@ import ChatComposer from './ChatComposer.vue';
 import SurfacePane from '../../ui/SurfacePane.vue';
 import Icon from '../../ui/Icon.vue';
 import { useElementWidth } from './element-width.ts';
+import { useFollowLatest } from './follow-latest';
 import NotebookPane from './NotebookPane.vue';
 import ComputePane from './ComputePane.vue';
 import FilesPane from './FilesPane.vue';
@@ -52,7 +53,8 @@ const activePane = ref<string | null>(null),
   activeFile = ref<FileRow>(),
   activeFileVersion = ref<number>();
 const stream = ref<HTMLElement>(),
-  atBottom = ref(true);
+  column = ref<HTMLElement>();
+const { atBottom, scrollBottom, trackScroll } = useFollowLatest(stream, column);
 watch(
   () => [workspaceId.value, props.projectId],
   () => {
@@ -64,10 +66,7 @@ watch(
 );
 watch(
   () => chat.value?.id,
-  () => {
-    atBottom.value = true;
-    void scrollBottom();
-  },
+  () => void scrollBottom(),
 );
 watch(
   () => messages.data.value,
@@ -76,22 +75,6 @@ watch(
   },
   { deep: true },
 );
-async function scrollBottom() {
-  await nextTick();
-  if (stream.value) stream.value.scrollTop = stream.value.scrollHeight;
-}
-watch(stream, (el, _old, onCleanup) => {
-  if (typeof ResizeObserver === 'undefined' || !el?.firstElementChild) return;
-  const observer = new ResizeObserver(() => {
-    if (atBottom.value) void scrollBottom();
-  });
-  observer.observe(el.firstElementChild);
-  onCleanup(() => observer.disconnect());
-});
-function trackScroll() {
-  const el = stream.value;
-  if (el) atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-}
 async function discardFile() {
   return guardResourceDrafts();
 }
@@ -173,7 +156,7 @@ async function openTranscriptFile(item: TranscriptFile) {
                   data-testid="conv-stream"
                   @scroll="trackScroll"
                 >
-                  <div class="conv-column">
+                  <div ref="column" class="conv-column">
                     <p v-if="messages.error.value" role="alert" class="type-body text-fg-subtle">
                       {{ messages.error.value.message }}
                     </p>
@@ -222,10 +205,7 @@ async function openTranscriptFile(item: TranscriptFile) {
                         messages.isPending.value ||
                         !!messages.error.value
                       "
-                      @sent="
-                        atBottom = true;
-                        scrollBottom();
-                      "
+                      @sent="scrollBottom"
                     ></ChatComposer>
                   </div>
                 </div>
