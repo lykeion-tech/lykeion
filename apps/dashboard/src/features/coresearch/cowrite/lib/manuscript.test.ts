@@ -47,6 +47,10 @@ describe("bibKeysOf / citeCommandAt / labelsOf / outlineOf", () => {
   });
   it("keeps a title's nested braces whole", () => {
     expect(outlineOf("\\section{{\\Huge Terms \\textbf{and} Definitions}}")[0]!.title).toBe("{\\Huge Terms \\textbf{and} Definitions}");
+    const deep = "{\\Huge \\textbf{a \\emph{b \\textsc{c}}}}";
+    expect(outlineOf(`\\section{${deep}} \\label{sec:a}`)[0]!.title).toBe(deep);
+    expect(outlineOf("\\section{The \\{ sign}\\subsection{Next}").map((e) => e.title)).toEqual(["The \\{ sign", "Next"]);
+    expect(outlineOf("\\section{Still typing")).toEqual([]);
   });
   it("nests headings under the nearest higher one, with keys that survive edits above", () => {
     const tex = "\\subsection{Stray}\n\\section{A}\n\\subsubsection{Deep}\n\\subsection{B}\n\\subsection{B}\n\\section{C}";
