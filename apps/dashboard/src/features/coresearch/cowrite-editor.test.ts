@@ -25,7 +25,7 @@ function mount(component: Component, props: Record<string, unknown> = {}) {
 }
 const click = (root: ReturnType<typeof node>, label: string) => {
   const button = all(root).find(
-    (n) => n.tag === 'button' && (n.props['aria-label'] === label || textOf(n) === label),
+    (n) => n.tag === 'button' && (n.props['aria-label'] === label || textOf(n).trim() === label),
   );
   expect(button, label).toBeTruthy();
   (button!.props.onClick as (e: object) => void)({});
@@ -56,6 +56,24 @@ it('puts main.tex first, groups folders and opens the selected file', async () =
   expect(textOf(root)).toContain('Remove file?');
   expect(all(root).some((n) => n.tag === 'button' && textOf(n).trim() === 'Remove')).toBe(true);
 });
+it('folds a folder and marks it while it hides the open file', async () => {
+  const root = mount(ManuscriptFiles, {
+    files: [
+      { id: 'm', path: 'main.tex' },
+      { id: 's', path: 'sections/intro.tex' },
+    ],
+    activePath: 'sections/intro.tex',
+  });
+  const folder = () => all(root).find((n) => n.props.title === 'sections')!;
+  expect(folder().props['aria-expanded']).toBe(true);
+  await click(root, 'sections');
+  expect(textOf(root)).not.toContain('intro.tex');
+  expect(textOf(root)).toContain('main.tex');
+  expect(folder().props['aria-expanded']).toBe(false);
+  expect(folder().props.class).toContain('is-active');
+  await click(root, 'sections');
+  expect(textOf(root)).toContain('intro.tex');
+});
 it('hides Outline for refs.bib and jumps to the exact section line', async () => {
   const jump = vi.fn();
   const root = mount(Outline, {
@@ -63,10 +81,26 @@ it('hides Outline for refs.bib and jumps to the exact section line', async () =>
     at: 2,
     onJump: jump,
   });
-  expect(textOf(root)).toContain('Outline');
+  expect(textOf(root)).toContain('File outline');
   await click(root, 'Evidence');
   expect(jump).toHaveBeenCalledWith(3);
   expect(textOf(mount(Outline, { entries: outlineOf('@article{key,title={Evidence}}') }))).toBe('');
+});
+it('folds a section and the whole outline, marking the folded section that holds the cursor', async () => {
+  const root = mount(Outline, {
+    entries: outlineOf('\\section{Methods}\n\\subsection{Sample}\n\\section{Results}'),
+    at: 2,
+  });
+  const marked = () =>
+    all(root).filter((n) => n.props['aria-current'] === 'true').map((n) => textOf(n).trim());
+  expect(marked()).toEqual(['Sample']);
+  await click(root, 'Subsections of Methods');
+  expect(textOf(root)).not.toContain('Sample');
+  expect(marked()).toEqual(['Methods']);
+  await click(root, 'File outline');
+  expect(textOf(root).trim()).toBe('File outline');
+  await click(root, 'File outline');
+  expect(textOf(root)).toContain('Results');
 });
 it('renders only Compute before Files and Chats, and the Add a file menu', async () => {
   const root = mount(CowriteSidebar, { name: 'Paper', chats: [], tab: 'files' });

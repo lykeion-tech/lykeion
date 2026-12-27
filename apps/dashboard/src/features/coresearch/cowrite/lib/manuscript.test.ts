@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bibKeysOf, citeCommandAt, compileManuscriptNotes, forwardSearch, labelsOf, outlineOf, parseSynctex, inverseSearch, pdfPointsToSynctex, synctexToPdfPoints, parseTexLog, proofreadPrompt } from "./manuscript";
+import { bibKeysOf, citeCommandAt, compileManuscriptNotes, forwardSearch, labelsOf, outlineOf, outlineTree, parseSynctex, inverseSearch, pdfPointsToSynctex, synctexToPdfPoints, parseTexLog, proofreadPrompt } from "./manuscript";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "__fixtures__", "manuscript", name), "utf8");
 
@@ -44,6 +44,17 @@ describe("bibKeysOf / citeCommandAt / labelsOf / outlineOf", () => {
       { level: 3, title: "Sub", line: 4 },
       { level: 1, title: "Ch", line: 5 },
     ]);
+  });
+  it("keeps a title's nested braces whole", () => {
+    expect(outlineOf("\\section{{\\Huge Terms \\textbf{and} Definitions}}")[0]!.title).toBe("{\\Huge Terms \\textbf{and} Definitions}");
+  });
+  it("nests headings under the nearest higher one, with keys that survive edits above", () => {
+    const tex = "\\subsection{Stray}\n\\section{A}\n\\subsubsection{Deep}\n\\subsection{B}\n\\subsection{B}\n\\section{C}";
+    const shape = (nodes: ReturnType<typeof outlineTree>): unknown => nodes.map((n) => [n.title, shape(n.children)]);
+    const tree = outlineTree(outlineOf(tex));
+    expect(shape(tree)).toEqual([["Stray", []], ["A", [["Deep", []], ["B", []], ["B", []]]], ["C", []]]);
+    expect(tree[1]!.children[1]!.key).not.toBe(tree[1]!.children[2]!.key);
+    expect(outlineTree(outlineOf(`\n\n${tex}`)).map((n) => n.key)).toEqual(tree.map((n) => n.key));
   });
 });
 

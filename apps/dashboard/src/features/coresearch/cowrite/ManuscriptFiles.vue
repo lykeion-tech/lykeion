@@ -4,6 +4,7 @@ import type { FileRow } from '../types';
 import CoresearchModal from '../CoresearchModal.vue';
 import InlineRename from './InlineRename.vue';
 import FileMenu from './FileMenu.vue';
+import Icon from '../../../ui/Icon.vue';
 const props = defineProps<{
   files: FileRow[];
   activePath?: string;
@@ -19,7 +20,13 @@ const emit = defineEmits<{
 const naming = ref<string | null>(null),
   removing = ref<string | null>(null),
   busy = ref(false),
-  error = ref('');
+  error = ref(''),
+  closed = ref(new Set<string>());
+function toggleFolder(folder: string) {
+  const next = new Set(closed.value);
+  if (!next.delete(folder)) next.add(folder);
+  closed.value = next;
+}
 const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 const groups = computed(() =>
   [
@@ -70,19 +77,27 @@ async function confirmRemove() {
     </div>
     <template v-for="group in groups" :key="group.folder"
       ><div :class="group.folder ? 'tsb-files-group' : undefined">
-        <div
+        <button
           v-if="group.folder"
-          class="mt-2 px-2.5 pb-[3px] pt-1.5 type-label truncate text-fg-tertiary"
+          type="button"
+          class="ms-folder type-label"
+          :class="{
+            'is-active':
+              closed.has(group.folder) && group.files.some((file) => file.path === activePath),
+          }"
+          :aria-expanded="!closed.has(group.folder)"
           :title="group.folder"
+          @click="toggleFolder(group.folder)"
         >
-          {{ group.folder }}
-        </div>
+          <Icon :name="closed.has(group.folder) ? 'right' : 'down'" :size="14" aria-hidden="true" />
+          <span>{{ group.folder }}</span>
+        </button>
         <div
-          v-for="file in group.files"
+          v-for="file in closed.has(group.folder) ? [] : group.files"
           :key="file.id"
           data-testid="manuscript-file"
           class="tsb-file"
-          :class="{ 'is-active': file.path === activePath }"
+          :class="{ 'is-active': file.path === activePath, 'ms-folder-file': group.folder }"
         >
           <InlineRename
             v-if="naming === file.path"

@@ -102,10 +102,32 @@ export function outlineOf(text: string): OutlineEntry[] {
   const out: OutlineEntry[] = [];
   text.split("\n").forEach((raw, i) => {
     const line = raw.replace(/(^|[^\\])%.*$/, "$1");
-    for (const m of line.matchAll(/\\(part|chapter|section|subsection|subsubsection)\*?(?:\[[^\]]*\])?\{([^}]*)\}/g))
+    for (const m of line.matchAll(/\\(part|chapter|section|subsection|subsubsection)\*?(?:\[[^\]]*\])?\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}/g))
       out.push({ level: SECTIONING[m[1]!]!, title: m[2]!, line: i + 1 });
   });
   return out;
+}
+
+export interface OutlineNode extends OutlineEntry {
+  /** Its place under its parent and its title, so typing above a heading does not change it. */
+  key: string;
+  children: OutlineNode[];
+}
+
+/** Nests each heading under the nearest earlier one of a higher level. */
+export function outlineTree(entries: OutlineEntry[]): OutlineNode[] {
+  const top: OutlineNode[] = [];
+  const parents: OutlineNode[] = [];
+  for (const entry of entries) {
+    while (parents.length && parents.at(-1)!.level >= entry.level) parents.pop();
+    const parent = parents.at(-1);
+    const siblings = parent?.children ?? top;
+    const nth = siblings.filter((s) => s.title === entry.title).length;
+    const node = { ...entry, key: `${parent?.key ?? ""}\n${nth}:${entry.title}`, children: [] };
+    siblings.push(node);
+    parents.push(node);
+  }
+  return top;
 }
 
 /** The file kinds a `(` on the log's stack may be opening. `bbl` is one of
