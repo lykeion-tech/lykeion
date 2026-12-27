@@ -159,6 +159,7 @@ class Upload {
   upload: { onprogress?: (e: unknown) => void } = {};
   onload?: () => void;
   onerror?: () => void;
+  onabort?: () => void;
   status = 0;
   statusText = '';
   responseText = '';
@@ -640,5 +641,22 @@ describe('Cowrite composer', () => {
     Upload.sent[1]!.answer({ upload_id: 'second-try' });
     await m.settle();
     expect(m.label('Remove paper.pdf')).toBeDefined();
+  });
+  it('frees the composer and the files behind when the browser cancels an upload', async () => {
+    stubUploads();
+    const m = await mount();
+    await m.edit('Read these');
+    (m.label('Files').props.onChange as (e: unknown) => void)({
+      target: { files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')], value: '' },
+    });
+    await m.settle();
+    Upload.sent[0]!.onabort!();
+    await m.settle();
+    expect(m.label('Retry uploading a.pdf')).toBeDefined();
+    expect(Upload.sent).toHaveLength(2);
+    Upload.sent[1]!.answer({ upload_id: 'b' });
+    await m.settle();
+    expect(m.label('Remove b.pdf')).toBeDefined();
+    expect(m.label('Send').props.disabled).toBe(false);
   });
 });

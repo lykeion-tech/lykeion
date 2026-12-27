@@ -305,8 +305,11 @@ async function newFile(path: string) {
 async function alreadySaved(blob: File, base: number) {
   await files.refetch();
   const head = headOf(blob.name);
-  if (!head || head.n <= base || head.size !== blob.size || !globalThis.crypto?.subtle)
-    return false;
+  if (!head || head.n <= base || head.size !== blob.size) return false;
+  // Browsers only hash on a secure origin. Without it, resending would be refused as a
+  // conflict with what may be this very upload.
+  if (!globalThis.crypto?.subtle)
+    throw new ApiError(409, 'The project already has a newer version, which may be this upload');
   const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
   return (
     head.sha256 ===
@@ -315,7 +318,8 @@ async function alreadySaved(blob: File, base: number) {
 }
 async function upload(e: Event) {
   const input = e.target as HTMLInputElement,
-    chosen = Array.from(input.files ?? []);
+    chosen = Array.from(input.files ?? []),
+    workspace = workspaceId.value;
   input.value = '';
   await fileUploads.start(
     chosen.map((blob) => {
@@ -329,6 +333,7 @@ async function upload(e: Event) {
             `${projectPath(props.project.id)}/files`,
             fileForm(blob, blob.name, base),
             onProgress,
+            workspace,
           );
           await invalidate();
         },
@@ -487,7 +492,8 @@ async function comment(_target: SelectionTarget, body: string, mentions: string[
 }
 async function attach(blobs: File[]) {
   if (busy.value || chatUploads.busy.value) return;
-  const id = chat.value?.id;
+  const id = chat.value?.id,
+    workspace = workspaceId.value;
   await chatUploads.start(
     blobs.map((blob) => ({
       name: blob.name,
@@ -498,6 +504,7 @@ async function attach(blobs: File[]) {
           '/api/coresearch/uploads',
           form,
           onProgress,
+          workspace,
         );
         if (chat.value?.id === id)
           attachments.value.push({ upload_id: result.upload_id, name: blob.name });

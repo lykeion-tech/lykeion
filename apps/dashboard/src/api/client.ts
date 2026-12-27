@@ -271,7 +271,11 @@ export function uploadForm<T>(
     xhr.withCredentials = true;
     if (workspace) xhr.setRequestHeader('X-Workspace-ID', workspace);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onerror = () => reject(new Error('Connection lost while uploading'));
+    // A cancelled or timed-out request fires its own event, never `error`.
+    xhr.onerror =
+      xhr.onabort =
+      xhr.ontimeout =
+        () => reject(new Error('Connection lost while uploading'));
     xhr.onload = () => {
       let body: Record<string, unknown> = {};
       try {

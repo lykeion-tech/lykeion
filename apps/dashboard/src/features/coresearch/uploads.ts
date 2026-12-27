@@ -13,9 +13,12 @@ export interface UploadJob {
   send: (onProgress: (fraction: number) => void) => Promise<void>;
 }
 
-// Sending the same bytes again only helps when the server never judged them.
+// Sending the same bytes again only helps when the server never judged them, and an
+// upload stopped by an account change must not be sent as someone else.
 const retryable = (e: unknown) =>
-  !(e instanceof ApiError) || e.status === 408 || e.status === 429 || e.status >= 500;
+  e instanceof ApiError
+    ? e.status === 408 || e.status === 429 || e.status >= 500
+    : !(e instanceof DOMException && e.name === 'AbortError');
 
 // Files being uploaded, one at a time. A finished file leaves the list; a failed
 // one stays until it is retried or dismissed. Clearing drops the files not yet sent.
