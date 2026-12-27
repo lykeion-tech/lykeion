@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from './test';
 import { cowriteFixture } from './cowrite-editor-fixture';
 import { installAristotleFixture } from './aristotle-fixture';
@@ -407,4 +408,66 @@ test('the session rail carries the rail buttons and the session title tab, and t
   await page.keyboard.press('Escape');
   await page.locator('.sidebar-brand:visible [aria-current=page]').click();
   await expect(rail.getByRole('tab', { name: 'Files' })).toBeVisible();
+});
+test('a manuscript upload whose connection drops can be retried without saving it twice', async ({
+  page,
+}) => {
+  await cowriteFixture(page);
+  const bytes = Buffer.from('%PDF-1.4 dropped');
+  const files: unknown[] = [];
+  let posts = 0;
+  await page.route('**/api/coresearch/projects/p/files', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: files });
+    posts++;
+    if (posts === 2)
+      files.push({
+        id: 'paper',
+        path: 'paper.pdf',
+        head: {
+          n: 1,
+          size: bytes.length,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      });
+    return route.abort('connectionreset');
+  });
+  await page.goto('/#/coresearch/p/chat');
+  await page
+    .getByLabel('Upload manuscript files')
+    .setInputFiles({ name: 'paper.pdf', mimeType: 'application/pdf', buffer: bytes });
+  const uploads = page.getByRole('list', { name: 'File uploads' });
+  await expect(uploads.getByRole('alert')).toHaveText(
+    'paper.pdf — Connection lost while uploading',
+  );
+  const retry = uploads.getByRole('button', { name: 'Retry uploading paper.pdf' });
+  await retry.click();
+  await expect.poll(() => posts).toBe(2);
+  await expect(retry).toBeVisible();
+  // The second try was saved before its reply was lost: Retry finds it and sends nothing.
+  await retry.click();
+  await expect(uploads).toHaveCount(0);
+  expect(posts).toBe(2);
+});
+test('a retry that cannot compare bytes says the newer version may be this upload', async ({ page }) => {
+  await cowriteFixture(page);
+  await page.addInitScript(() => Object.defineProperty(crypto, 'subtle', { value: undefined }));
+  const bytes = Buffer.from('%PDF-1.4 saved');
+  const files: unknown[] = [];
+  let posts = 0;
+  await page.route('**/api/coresearch/projects/p/files', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: files });
+    posts++;
+    files.push({ id: 'paper', path: 'paper.pdf', head: { n: 1, size: bytes.length, sha256: 'x' } });
+    return route.abort('connectionreset');
+  });
+  await page.goto('/#/coresearch/p/chat');
+  await page
+    .getByLabel('Upload manuscript files')
+    .setInputFiles({ name: 'paper.pdf', mimeType: 'application/pdf', buffer: bytes });
+  const uploads = page.getByRole('list', { name: 'File uploads' });
+  await uploads.getByRole('button', { name: 'Retry uploading paper.pdf' }).click();
+  await expect(uploads.getByRole('alert')).toContainText('may be this upload');
+  await expect(uploads.getByRole('button', { name: 'Retry uploading paper.pdf' })).toHaveCount(0);
+  expect(posts).toBe(1);
 });

@@ -252,3 +252,54 @@ async function request<T = void>(
     if (authReservation) desktop?.releaseAuth?.(authReservation);
   }
 }
+
+// Posts one form with upload progress, which fetch does not report. Headers and
+// refusals match api(); a request that got no answer rejects with a plain Error.
+export function uploadForm<T>(
+  path: string,
+  form: FormData,
+  onProgress: (fraction: number) => void,
+  workspace = workspaceId.value,
+): Promise<T> {
+  if (verifying.value)
+    return Promise.reject(new DOMException('Verifying your account.', 'AbortError'));
+  const epoch = authenticationEpoch();
+  const generation = authenticationDataGeneration();
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path);
+    xhr.withCredentials = true;
+    if (workspace) xhr.setRequestHeader('X-Workspace-ID', workspace);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    // A cancelled or timed-out request fires its own event, never `error`.
+    xhr.onerror =
+      xhr.onabort =
+      xhr.ontimeout =
+        () => reject(new Error('Connection lost while uploading'));
+    xhr.onload = () => {
+      let body: Record<string, unknown> = {};
+      try {
+        const data: unknown = JSON.parse(xhr.responseText);
+        if (data && typeof data === 'object') body = data as Record<string, unknown>;
+      } catch {
+        // A non-JSON reply falls through to the status text.
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (generation === authenticationDataGeneration()) resolve(body as T);
+        else
+          reject(
+            new DOMException('The account changed while this request was pending.', 'AbortError'),
+          );
+        return;
+      }
+      if (xhr.status === 402) planRefusals.value++;
+      if (xhr.status === 401) authenticationLost(epoch);
+      const message =
+        typeof body.error === 'string'
+          ? body.error
+          : xhr.statusText || `Request failed (${xhr.status})`;
+      reject(new ApiError(xhr.status, message, body, epoch));
+    };
+    xhr.send(form);
+  });
+}

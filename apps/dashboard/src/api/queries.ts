@@ -1,6 +1,6 @@
 import { computed, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
-import { api, ApiError } from './client';
+import { api, ApiError, uploadForm } from './client';
 import { keys } from './keys';
 import { workspaceId as ws } from './session';
 import type {
@@ -525,32 +525,12 @@ export const useAnalytics = (
     refetchInterval: 30_000,
   });
 };
-// Uploads one file for a study that does not exist yet. fetch reports no upload
-// progress, so this one request goes through XMLHttpRequest with the headers
-// api() sends.
+// Uploads one file for a study that does not exist yet.
 export function uploadAttachment(
   file: File,
   onProgress: (fraction: number) => void,
 ): Promise<{ id: string; name: string; size_bytes: number }> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/attachments');
-    xhr.withCredentials = true;
-    if (ws.value) xhr.setRequestHeader('X-Workspace-ID', ws.value);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onerror = () => reject(new Error('The upload failed'));
-    xhr.onload = () => {
-      let body: { error?: string } = {};
-      try {
-        body = JSON.parse(xhr.responseText);
-      } catch {
-        // A non-JSON reply falls through to the status text.
-      }
-      if (xhr.status >= 200 && xhr.status < 300) resolve(body as never);
-      else reject(new Error(body.error || xhr.statusText || `Request failed (${xhr.status})`));
-    };
-    const form = new FormData();
-    form.append('file', file);
-    xhr.send(form);
-  });
+  const form = new FormData();
+  form.append('file', file);
+  return uploadForm('/api/attachments', form, onProgress);
 }

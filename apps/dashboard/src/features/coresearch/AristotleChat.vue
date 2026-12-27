@@ -22,7 +22,7 @@ import {
 import { readText, writeText } from '../../storage';
 import { workspaceId } from '../../api/session';
 import { useAgents, useMe, useRuntimes } from '../../api/queries';
-import { api } from '../../api/client';
+import { api, uploadForm } from '../../api/client';
 import { guardResourceDrafts } from '../../state/resource-draft';
 import type { FileRow, SessionMode } from './types';
 import type { AgentDefinition } from '../../api/types';
@@ -49,6 +49,7 @@ import ChatTranscript from './ChatTranscript.vue';
 import ReplyQuoteToolbar from './ReplyQuoteToolbar.vue';
 import type { TranscriptFile } from './transcript-files';
 import AristotleComposer from './AristotleComposer.vue';
+import { useUploads } from './uploads';
 import './l2.css';
 const route = useRoute(),
   router = useRouter(),
@@ -292,7 +293,8 @@ const effectiveModel = computed(() =>
     : (conversation.value?.snapshot_model ?? ''),
 );
 const attachments = ref<ComposerAttachment[]>([]),
-  uploading = ref(false);
+  uploads = useUploads(),
+  uploading = uploads.busy;
 const blocker = computed(() =>
   availableClis.value.some((cli) => cli === harness.value)
     ? undefined
@@ -334,7 +336,7 @@ watch(
     selectedAgentId.value = '';
     agentPickerOpen.value = false;
     attachments.value = [];
-    uploading.value = false;
+    uploads.clear();
     if (route.path.startsWith('/coresearch') && state.member.value && workspaceId.value) {
       const held = takeComposerContinuation(state.scope.value, route.fullPath, historyPosition());
       if (held) {
@@ -515,31 +517,23 @@ async function uploadFiles(chosen: File[]) {
     scope === state.scope.value &&
     path === route.path &&
     generation === viewGeneration;
-  uploading.value = true;
   error.value = '';
-  const refused: string[] = [];
-  try {
-    for (const file of chosen) {
-      if (!current()) return;
-      try {
+  await uploads.start(
+    chosen.map((file) => ({
+      name: file.name,
+      send: async (onProgress) => {
         const form = new FormData();
         form.append('file', file, file.name);
-        const result = await api<{ upload_id: string }>(
-          'POST',
+        const result = await uploadForm<{ upload_id: string }>(
           '/api/coresearch/uploads',
           form,
-          undefined,
-          { workspace: ws },
+          onProgress,
+          ws,
         );
         if (current()) attachments.value.push({ upload_id: result.upload_id, name: file.name });
-      } catch (e) {
-        refused.push(`${file.name} — ${(e as Error).message}`);
-      }
-    }
-    if (current()) error.value = refused.join('; ');
-  } finally {
-    if (current()) uploading.value = false;
-  }
+      },
+    })),
+  );
 }
 async function stop() {
   const c = conversation.value,
@@ -776,6 +770,7 @@ async function stop() {
               :models="models"
               :draft="isDraft"
               :attachments="attachments"
+              :uploads="uploads.rows.value"
               :initial-capabilities="composerCapabilities"
               :busy="busy || uploading"
               :blocker="historyUnavailable ? 'Load conversation history before sending.' : blocker"
@@ -787,6 +782,8 @@ async function stop() {
               @update:cli="chooseCli"
               @update:selected-model="selectedModel = $event"
               @files="uploadFiles"
+              @retry-upload="uploads.retry"
+              @dismiss-upload="uploads.dismiss"
               @manage="manageComposer"
               @remove="attachments = attachments.filter((file) => file.upload_id !== $event)"
             />
@@ -803,6 +800,7 @@ async function stop() {
             :models="models"
             :draft="startsSession"
             :attachments="attachments"
+            :uploads="uploads.rows.value"
             :initial-capabilities="composerCapabilities"
             :busy="busy || uploading"
             :blocker="historyUnavailable ? 'Load conversation history before sending.' : blocker"
@@ -815,6 +813,8 @@ async function stop() {
             @update:cli="chooseCli"
             @update:selected-model="selectedModel = $event"
             @files="uploadFiles"
+            @retry-upload="uploads.retry"
+            @dismiss-upload="uploads.dismiss"
             @manage="manageComposer"
             @remove="attachments = attachments.filter((file) => file.upload_id !== $event)"
             @remove-quote="quotes = quotes.filter((_, i) => i !== $event)"

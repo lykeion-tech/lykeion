@@ -153,6 +153,39 @@ async function mount({
   };
   return { root, router, client, settle, label, click, edit };
 }
+// Uploads report progress, so they go through XMLHttpRequest instead of fetch.
+class Upload {
+  static sent: Upload[] = [];
+  upload: { onprogress?: (e: unknown) => void } = {};
+  onload?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+  status = 0;
+  statusText = '';
+  responseText = '';
+  url = '';
+  headers: Record<string, string> = {};
+  form!: FormData;
+  open(_method: string, url: string) {
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value;
+  }
+  send(form: FormData) {
+    this.form = form;
+    Upload.sent.push(this);
+  }
+  answer(body: unknown, status = 201) {
+    this.status = status;
+    this.responseText = JSON.stringify(body);
+    this.onload!();
+  }
+}
+const stubUploads = () => {
+  Upload.sent = [];
+  vi.stubGlobal('XMLHttpRequest', Upload);
+};
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 describe('Cowrite composer', () => {
   const held = () => ({
@@ -533,13 +566,9 @@ describe('Cowrite composer', () => {
     expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual(first);
   });
   it('uploads files before accepting a turn, blocks while uploading and retains a refused attachment', async () => {
-    let finishUpload!: (response: Response) => void;
-    const fetch = vi.fn((url, _init) =>
-      String(url).endsWith('/uploads')
-        ? new Promise<Response>((resolve) => {
-            finishUpload = resolve;
-          })
-        : Promise.resolve(response({ error: 'figures/notes.tex already exists' }, 409)),
+    stubUploads();
+    const fetch = vi.fn((_url, _init) =>
+      Promise.resolve(response({ error: 'figures/notes.tex already exists' }, 409)),
     );
     vi.stubGlobal('fetch', fetch);
     const m = await mount();
@@ -549,18 +578,24 @@ describe('Cowrite composer', () => {
       target: { files: [file], value: 'notes.tex' },
     });
     await m.settle();
-    expect(fetch.mock.calls).toHaveLength(1);
-    expect(fetch.mock.calls[0]![0]).toBe('/api/coresearch/uploads');
-    expect((fetch.mock.calls[0]![1].body as FormData).get('file')).toBeInstanceOf(File);
+    expect(Upload.sent).toHaveLength(1);
+    const sent = Upload.sent[0]!;
+    expect(sent.url).toBe('/api/coresearch/uploads');
+    expect(sent.headers['X-Workspace-ID']).toBe('lab');
+    expect(sent.form.get('file')).toBeInstanceOf(File);
+    sent.upload.onprogress!({ lengthComputable: true, loaded: 42, total: 100 });
+    await m.settle();
+    expect(m.label('Uploading notes.tex').props.value).toBe(0.42);
+    expect(textOf(m.root)).toContain('42%');
     expect(m.label('Send').props.disabled).toBe(true);
     await m.click('Send');
-    expect(fetch.mock.calls).toHaveLength(1);
-    finishUpload(response({ upload_id: 'upload-1' }, 201));
+    expect(fetch).not.toHaveBeenCalled();
+    sent.answer({ upload_id: 'upload-1' });
     await m.settle();
     await m.settle();
     expect(m.label('Send').props.disabled).toBe(false);
     await m.click('Send');
-    expect(JSON.parse(fetch.mock.calls[1]![1].body).attachments).toEqual([
+    expect(JSON.parse(fetch.mock.calls[0]![1].body).attachments).toEqual([
       { upload_id: 'upload-1', name: 'notes.tex' },
     ]);
     expect(textOf(m.root)).toContain('figures/notes.tex already exists');
@@ -568,11 +603,7 @@ describe('Cowrite composer', () => {
     expect(m.router.currentRoute.value.path).toBe('/coresearch/new');
   });
   it('names a refused upload and keeps uploading the other selected files', async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(response({ error: 'Text files can be at most 1 MiB' }, 413))
-      .mockResolvedValueOnce(response({ upload_id: 'small-upload' }, 201));
-    vi.stubGlobal('fetch', fetch);
+    stubUploads();
     const m = await mount();
     (m.label('Files').props.onChange as (e: unknown) => void)({
       target: {
@@ -581,9 +612,51 @@ describe('Cowrite composer', () => {
       },
     });
     await m.settle();
+    Upload.sent[0]!.answer({ error: 'Text files can be at most 1 MiB' }, 413);
+    await m.settle();
+    Upload.sent[1]!.answer({ upload_id: 'small-upload' });
     await m.settle();
     expect(textOf(m.root)).toContain('large.tex — Text files can be at most 1 MiB');
     expect(m.label('Remove small.tex')).toBeDefined();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(m.label('Retry uploading large.tex')).toBeUndefined();
+    await m.click('Dismiss large.tex');
+    expect(textOf(m.root)).not.toContain('large.tex');
+    expect(Upload.sent).toHaveLength(2);
+  });
+  it('retries an upload whose connection was lost', async () => {
+    stubUploads();
+    const m = await mount();
+    (m.label('Files').props.onChange as (e: unknown) => void)({
+      target: { files: [new File(['pdf'], 'paper.pdf')], value: '' },
+    });
+    await m.settle();
+    Upload.sent[0]!.onerror!();
+    await m.settle();
+    expect(textOf(m.root)).toContain('paper.pdf — Connection lost while uploading');
+    await m.click('Retry uploading paper.pdf');
+    await m.settle();
+    expect(textOf(m.root)).not.toContain('Connection lost');
+    expect(Upload.sent).toHaveLength(2);
+    expect((Upload.sent[1]!.form.get('file') as File).name).toBe('paper.pdf');
+    Upload.sent[1]!.answer({ upload_id: 'second-try' });
+    await m.settle();
+    expect(m.label('Remove paper.pdf')).toBeDefined();
+  });
+  it('frees the composer and the files behind when the browser cancels an upload', async () => {
+    stubUploads();
+    const m = await mount();
+    await m.edit('Read these');
+    (m.label('Files').props.onChange as (e: unknown) => void)({
+      target: { files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')], value: '' },
+    });
+    await m.settle();
+    Upload.sent[0]!.onabort!();
+    await m.settle();
+    expect(m.label('Retry uploading a.pdf')).toBeDefined();
+    expect(Upload.sent).toHaveLength(2);
+    Upload.sent[1]!.answer({ upload_id: 'b' });
+    await m.settle();
+    expect(m.label('Remove b.pdf')).toBeDefined();
+    expect(m.label('Send').props.disabled).toBe(false);
   });
 });
