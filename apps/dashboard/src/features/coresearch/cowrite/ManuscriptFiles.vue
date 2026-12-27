@@ -5,20 +5,25 @@ import CoresearchModal from '../CoresearchModal.vue';
 import InlineRename from './InlineRename.vue';
 import FileMenu from './FileMenu.vue';
 import Icon from '../../../ui/Icon.vue';
+import { isFolderMark } from './lib/manuscript';
 const props = defineProps<{
   files: FileRow[];
   activePath?: string;
-  namingNew?: boolean;
+  // Set while a new file or folder at the top level is being named.
+  namingNew?: 'New file' | 'New folder';
   remove?: (path: string) => Promise<void>;
 }>();
 const emit = defineEmits<{
   open: [string];
   newFile: [string];
+  newFolder: [string];
+  upload: [string];
   namingNewDone: [];
   rename: [string, string];
 }>();
 const naming = ref<string | null>(null),
   removing = ref<string | null>(null),
+  removingFolder = ref(false),
   busy = ref(false),
   error = ref(''),
   closed = ref(new Set<string>());
@@ -28,32 +33,85 @@ function toggleFolder(folder: string) {
   closed.value = next;
 }
 const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+const nameOf = (path: string) => path.split('/').at(-1);
+const within = (path: string, folder: string) => path.startsWith(`${folder}/`);
+const shown = computed(() => props.files.filter((f) => !isFolderMark(f.path)));
+// Every folder a path goes through, each parent right before what it holds.
+const folders = computed(() => {
+  const all = new Set<string>();
+  for (const f of props.files)
+    for (let at = folderOf(f.path); at; at = folderOf(at)) all.add(at);
+  const key = (path: string) => path.replaceAll('/', '\0');
+  return [...all].sort((a, b) => (key(a) < key(b) ? -1 : 1));
+});
 const groups = computed(() =>
-  [
-    '',
-    ...new Set(
-      props.files
-        .map((f) => folderOf(f.path))
-        .filter(Boolean)
-        .sort(),
-    ),
-  ].map((folder) => ({
-    folder,
-    files: props.files
-      .filter((f) => folderOf(f.path) === folder)
-      .sort(
-        (a, b) =>
-          Number(b.path === 'main.tex') - Number(a.path === 'main.tex') ||
-          a.path.localeCompare(b.path),
-      ),
-  })),
+  ['', ...folders.value.filter((f) => ![...closed.value].some((shut) => within(f, shut)))].map(
+    (folder) => ({
+      folder,
+      depth: folder ? folder.split('/').length : 0,
+      open: !closed.value.has(folder),
+      empty:
+        !shown.value.some((f) => within(f.path, folder)) &&
+        !folders.value.some((f) => within(f, folder)),
+      files: shown.value
+        .filter((f) => folderOf(f.path) === folder)
+        .sort(
+          (a, b) =>
+            Number(b.path === 'main.tex') - Number(a.path === 'main.tex') ||
+            a.path.localeCompare(b.path),
+        ),
+    }),
+  ),
 );
+const adding = ref<{ kind: 'New file' | 'New folder'; folder: string }>();
+const fresh = computed(() =>
+  props.namingNew ? { kind: props.namingNew, folder: '' } : adding.value,
+);
+function reveal(folder: string) {
+  closed.value = new Set(
+    [...closed.value].filter((shut) => shut !== folder && !within(folder, shut)),
+  );
+}
+function doneNaming() {
+  adding.value = undefined;
+  emit('namingNewDone');
+}
+function create(name: string) {
+  const { kind, folder } = fresh.value!;
+  doneNaming();
+  if (kind === 'New file') return emit('newFile', folder ? `${folder}/${name}` : name);
+  const path = [...folder.split('/'), ...name.split('/')]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('/');
+  if (!path) return;
+  reveal(path);
+  if (!folders.value.includes(path)) emit('newFolder', path);
+}
+function askRemove(path: string, folder = false) {
+  removingFolder.value = folder;
+  removing.value = path;
+}
+function folderAction(item: string, folder: string) {
+  if (item === 'Delete') askRemove(folder, true);
+  else {
+    reveal(folder);
+    if (item === 'Upload') emit('upload', folder);
+    else adding.value = { kind: item as 'New file' | 'New folder', folder };
+  }
+}
 async function confirmRemove() {
   if (busy.value || !removing.value) return;
   busy.value = true;
   error.value = '';
   try {
-    await props.remove?.(removing.value);
+    // An empty folder is only its hidden files; one somebody has just filled keeps the rest.
+    const paths = removingFolder.value
+      ? props.files
+          .map((f) => f.path)
+          .filter((path) => isFolderMark(path) && folderOf(path) === removing.value)
+      : [removing.value];
+    for (const path of paths) await props.remove?.(path);
     removing.value = null;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -64,36 +122,48 @@ async function confirmRemove() {
 </script>
 <template>
   <div class="ms-files">
-    <div v-if="namingNew" class="tsb-file">
-      <InlineRename
-        title=""
-        label="New file"
-        @commit="
-          emit('namingNewDone');
-          emit('newFile', $event);
-        "
-        @cancel="emit('namingNewDone')"
-      />
-    </div>
     <template v-for="group in groups" :key="group.folder"
-      ><div :class="group.folder ? 'tsb-files-group' : undefined">
-        <button
-          v-if="group.folder"
-          type="button"
-          class="ms-folder type-label"
-          :class="{
-            'is-active':
-              closed.has(group.folder) && group.files.some((file) => file.path === activePath),
-          }"
-          :aria-expanded="!closed.has(group.folder)"
-          :title="group.folder"
-          @click="toggleFolder(group.folder)"
-        >
-          <Icon :name="closed.has(group.folder) ? 'right' : 'down'" :size="14" aria-hidden="true" />
-          <span>{{ group.folder }}</span>
-        </button>
+      ><div
+        :class="group.folder ? 'tsb-files-group' : undefined"
+        :style="{ '--ms-depth': group.depth }"
+      >
+        <div v-if="group.folder" class="tsb-file ms-folder-row">
+          <button
+            type="button"
+            class="ms-folder type-label"
+            :class="{
+              'is-active': !group.open && !!activePath && within(activePath, group.folder),
+            }"
+            :aria-expanded="group.open"
+            :title="group.folder"
+            @click="toggleFolder(group.folder)"
+          >
+            <Icon :name="group.open ? 'down' : 'right'" :size="14" aria-hidden="true" />
+            <span>{{ nameOf(group.folder) }}</span>
+          </button>
+          <div class="tsb-file-actions">
+            <FileMenu
+              :label="`More — ${group.folder}`"
+              :items="['New file', 'New folder', 'Upload', ...(group.empty ? ['Delete'] : [])]"
+              @select="folderAction($event, group.folder)"
+            />
+          </div>
+        </div>
         <div
-          v-for="file in closed.has(group.folder) ? [] : group.files"
+          v-if="fresh?.folder === group.folder"
+          class="tsb-file"
+          :class="{ 'ms-folder-file': group.folder }"
+        >
+          <InlineRename
+            :key="fresh.kind"
+            title=""
+            :label="fresh.kind"
+            @commit="create"
+            @cancel="doneNaming"
+          />
+        </div>
+        <div
+          v-for="file in group.open ? group.files : []"
           :key="file.id"
           data-testid="manuscript-file"
           class="tsb-file"
@@ -151,21 +221,21 @@ async function confirmRemove() {
                       (/\.(md|pdf|txt)$/i.test(file.path) ? 'M8.5 13h7M8.5 16.5h5' : '')
                     "
                   /></svg></span
-              ><span class="tsb-file-name">{{ file.path.split('/').at(-1) }}</span>
+              ><span class="tsb-file-name">{{ nameOf(file.path) }}</span>
             </button>
             <div v-if="file.path !== 'main.tex'" class="tsb-file-actions">
               <FileMenu
                 :label="`More — ${file.path}`"
-                @select="$event === 'Rename' ? (naming = file.path) : (removing = file.path)"
+                @select="$event === 'Rename' ? (naming = file.path) : askRemove(file.path)"
               /></div
           ></template>
         </div></div></template
-    ><CoresearchModal v-if="removing !== null" label="Remove file" @close="removing = null"
+    ><CoresearchModal v-if="removing !== null" :label="removingFolder ? 'Remove folder' : 'Remove file'" @close="removing = null"
       ><div
         class="w-full max-w-[460px] overflow-hidden rounded-xl border border-line bg-surface shadow-2xl"
       >
         <div class="flex items-center justify-between px-5 pb-3 pt-4">
-          <h2 class="type-heading text-fg">Remove file?</h2>
+          <h2 class="type-heading text-fg">{{ removingFolder ? 'Remove folder?' : 'Remove file?' }}</h2>
           <button
             type="button"
             aria-label="Close"
@@ -176,7 +246,10 @@ async function confirmRemove() {
           </button>
         </div>
         <div class="space-y-3 px-5 pb-1">
-          <p class="type-small text-fg-subtle">
+          <p v-if="removingFolder" class="type-small text-fg-subtle">
+            Remove the empty folder <strong>{{ removing }}</strong>?
+          </p>
+          <p v-else class="type-small text-fg-subtle">
             Remove <strong>{{ removing }}</strong> from this paper? Any version saved before now
             still holds it; nothing else does.
           </p>

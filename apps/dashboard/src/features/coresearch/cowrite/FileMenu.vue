@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
-defineProps<{ label: string; adding?: boolean }>();
+import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
+const props = defineProps<{ label: string; adding?: boolean; items?: string[] }>();
+const choices = computed(
+  () =>
+    props.items ?? (props.adding ? ['New file', 'New folder', 'Upload'] : ['Rename', 'Delete']),
+);
 const emit = defineEmits<{ select: [string] }>();
 const open = ref(false),
   trigger = ref<HTMLElement>(),
@@ -89,10 +93,8 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', outside));
       :style="position"
       @keydown="key"
     >
-      <template
-        v-for="(item, i) in adding ? ['New file', 'Upload'] : ['Rename', 'Delete']"
-        :key="item"
-        ><div v-if="!adding && i === 1" class="mx-[5px] my-1 h-px bg-line" />
+      <template v-for="item in choices" :key="item"
+        ><div v-if="item === 'Delete'" class="mx-[5px] my-1 h-px bg-line" />
         <button
           type="button"
           role="menuitem"
@@ -116,6 +118,10 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', outside));
             <path
               v-if="item === 'New file'"
               d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5"
+            />
+            <path
+              v-else-if="item === 'New folder'"
+              d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 10.5v5M9.5 13h5"
             />
             <path
               v-else-if="item === 'Upload'"

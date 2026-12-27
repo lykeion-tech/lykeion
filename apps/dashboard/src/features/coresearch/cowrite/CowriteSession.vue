@@ -44,6 +44,7 @@ import MergeChangesRow, { type Proposal } from './MergeChangesRow.vue';
 import TurnRail from '../TurnRail.vue';
 import RailRow from '../RailRow.vue';
 import {
+  folderMark,
   outlineOf,
   proofreadPrompt,
   compileManuscriptNotes,
@@ -122,7 +123,7 @@ const fileID = ref(''),
   error = ref(''),
   syncError = ref(''),
   tab = ref<'files' | 'chats'>('files'),
-  namingNew = ref(false),
+  namingNew = ref<'New file' | 'New folder'>(),
   membersOpen = ref(false),
   compiling = ref(false),
   refusedAfter = ref<number | null>(null),
@@ -321,6 +322,33 @@ async function remove(path: string) {
     await router.replace(pathFor('main.tex'));
   }
   await invalidate();
+}
+async function newFolder(folder: string) {
+  try {
+    if (files.data.value?.some((f) => `${folder}/`.startsWith(`${f.path}/`)))
+      throw new Error(`A file is already named ${folder}`);
+    const form = new FormData();
+    form.set('path', folderMark(folder));
+    form.set('base', '0');
+    form.set('file', new File([''], '.gitkeep', { type: 'text/plain' }));
+    await api('POST', `${projectPath(props.project.id)}/files`, form);
+    await invalidate();
+  } catch (e) {
+    report(e);
+  }
+}
+let uploadFolder = '';
+function chooseUploads(folder = '') {
+  uploadFolder = folder;
+  uploadInput.value?.click();
+}
+// An upload is saved under its file's name, so the folder goes into the name.
+function putInFolder() {
+  if (!uploadFolder || !uploadInput.value) return;
+  const moved = new DataTransfer();
+  for (const f of Array.from(uploadInput.value.files ?? []))
+    moved.items.add(new File([f], `${uploadFolder}/${f.name}`, { type: f.type }));
+  uploadInput.value.files = moved.files;
 }
 // The composer cannot send while another turn is being accepted or is running.
 const turnBlocked = computed(
@@ -726,8 +754,9 @@ watch(
         :members="people"
         @search="editor?.search()"
         @new-chat="newChat"
-        @new-file="namingNew = true"
-        @upload="uploadInput?.click()"
+        @new-file="namingNew = 'New file'"
+        @new-folder="namingNew = 'New folder'"
+        @upload="chooseUploads()"
         @members="membersOpen = true"
         @open-chat="openChat"
         ><p v-if="files.error.value" class="tsb-files-error" role="alert">
@@ -740,7 +769,9 @@ watch(
           :remove="remove"
           @open="openFile"
           @new-file="newFile"
-          @naming-new-done="namingNew = false"
+          @new-folder="newFolder"
+          @upload="chooseUploads"
+          @naming-new-done="namingNew = undefined"
           @rename="rename" /><Outline
           :entries="outline"
           :at="line"
@@ -754,7 +785,10 @@ watch(
       multiple
       hidden
       aria-label="Upload manuscript files"
-      @change="upload"
+      @change="
+        putInFolder();
+        upload($event);
+      "
     />
     <div class="task-columns" data-pane-mode="split" style="--task-utility-width: 50%">
       <div class="task-main" data-column="paper">

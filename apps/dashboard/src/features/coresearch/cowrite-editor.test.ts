@@ -74,6 +74,34 @@ it('folds a folder and marks it while it hides the open file', async () => {
   await click(root, 'sections');
   expect(textOf(root)).toContain('intro.tex');
 });
+it('nests folders, shows an empty one without its hidden file, and removes it', async () => {
+  const remove = vi.fn(async () => {});
+  const root = mount(ManuscriptFiles, {
+    files: [
+      { id: 'm', path: 'main.tex' },
+      { id: 'r', path: 'data/raw/a.csv' },
+      { id: 'k', path: 'data/raw/old/.gitkeep-x1' },
+      { id: 'o', path: 'data-old/b.csv' },
+    ],
+    remove,
+  });
+  const folders = () =>
+    all(root)
+      .filter((n) => String(n.props.class).includes('ms-folder '))
+      .map((n) => n.props.title);
+  expect(folders()).toEqual(['data', 'data/raw', 'data/raw/old', 'data-old']);
+  expect(textOf(root)).not.toContain('gitkeep');
+  await click(root, 'More — data');
+  expect(textOf(root)).not.toContain('Delete');
+  await click(root, 'More — data');
+  await click(root, 'More — data/raw/old');
+  await click(root, 'Delete');
+  expect(textOf(root)).toContain('Remove folder?');
+  await click(root, 'Remove');
+  expect(remove.mock.calls).toEqual([['data/raw/old/.gitkeep-x1']]);
+  await click(root, 'data');
+  expect(folders()).toEqual(['data', 'data-old']);
+});
 it('hides Outline for refs.bib and jumps to the exact section line', async () => {
   const jump = vi.fn();
   const root = mount(Outline, {
@@ -108,6 +136,7 @@ it('renders only Compute before Files and Chats, and the Add a file menu', async
   expect(textOf(root).indexOf('Compute')).toBeLessThan(textOf(root).indexOf('Files'));
   await click(root, 'Add a file');
   expect(textOf(root)).toContain('New file');
+  expect(textOf(root)).toContain('New folder');
   expect(textOf(root)).toContain('Upload');
   expect(textOf(root)).not.toContain("Research's Files");
 });

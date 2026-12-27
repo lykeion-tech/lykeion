@@ -227,6 +227,66 @@ test('a folder in the file list folds and opens again', async ({ page }) => {
   await folder.press('Enter');
   await expect(file).toBeVisible();
 });
+test('New folder makes a folder that keeps, nests and takes files', async ({ page }) => {
+  await cowriteFixture(page);
+  const paths = ['main.tex'];
+  await page.route('**/api/coresearch/projects/p/files', async (route) => {
+    if (route.request().method() === 'POST')
+      paths.push(/name="path"\r\n\r\n([^\r]+)/.exec(route.request().postData() ?? '')![1]!);
+    await route.fulfill({
+      json: paths.map((path) => ({
+        id: path === 'main.tex' ? 'main' : path,
+        path,
+        has_doc: path === 'main.tex',
+        head: { n: 1, size: 0, file_id: path },
+      })),
+    });
+  });
+  await page.goto('/#/coresearch/p/chat');
+  const files = page.locator('.ms-files');
+  const folder = (name: string) => files.getByRole('button', { name, exact: true });
+  const name = async (value: string) => {
+    const input = page.getByRole('textbox', { name: 'New folder', exact: true });
+    await expect(input).toBeFocused();
+    await input.fill(value);
+    await input.press('Enter');
+  };
+  const choose = async (menu: string, item: string) => {
+    await page.getByRole('button', { name: menu, exact: true }).click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+  };
+  await choose('Add a file', 'New folder');
+  await name('figures');
+  await expect(folder('figures')).toBeVisible();
+  await page.reload();
+  await expect(folder('figures')).toBeVisible();
+  await expect(files).not.toContainText('gitkeep');
+
+  await folder('figures').hover();
+  await choose('More — figures', 'New folder');
+  await name('raw');
+  await expect(folder('raw')).toBeVisible();
+  expect((await folder('raw').boundingBox())!.x).toBeGreaterThan(
+    (await folder('figures').boundingBox())!.x,
+  );
+
+  await folder('raw').hover();
+  const chooser = page.waitForEvent('filechooser');
+  await choose('More — figures/raw', 'Upload');
+  await (
+    await chooser
+  ).setFiles({ name: 'plot.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  await expect(folder('plot.svg')).toBeVisible();
+  expect(paths).toContain('figures/raw/plot.svg');
+
+  await folder('figures').click();
+  await expect(folder('raw')).toHaveCount(0);
+  await expect(folder('plot.svg')).toHaveCount(0);
+
+  await choose('Add a file', 'New folder');
+  await name('main.tex');
+  await expect(page.getByText('A file is already named main.tex')).toBeVisible();
+});
 test('command suggestions use the dark theme and the editor font', async ({ page }) => {
   await cowriteFixture(page);
   await page.addInitScript(() =>

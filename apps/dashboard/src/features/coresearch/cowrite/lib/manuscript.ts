@@ -330,4 +330,7 @@ export function proofreadPrompt(file: string, line: number, quote: string): stri
     "Fix grammar, spelling and clarity; keep the meaning, the notation and the citations; change nothing outside it."
   );
 }
-
+// The server only knows files, so an empty folder is an empty hidden file inside it. Each
+// gets its own name because the server never gives a removed path back.
+export const folderMark = (folder: string) => `${folder}/.gitkeep-${Date.now().toString(36)}`;
+export const isFolderMark = (path: string) => /\/\.gitkeep(-\w+)?$/.test(path);
