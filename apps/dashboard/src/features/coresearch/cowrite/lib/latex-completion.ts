@@ -5,7 +5,7 @@
  * cursor rather than by three separate extensions asking the same question:
  * a `\cite`-family argument completes cite keys, a `\ref`-family argument
  * completes the paper's labels, and a bare backslash anywhere else offers
- * the commands a paper is written with.
+ * the commands a paper is written with, together with the ones it defines.
  *
  * The cite keys come from two places at once. The paper's own `.bib` is the
  * first group, and the Library — the Research's references — is the second:
@@ -19,15 +19,19 @@
  */
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from "@codemirror/autocomplete";
 import { citeCommandAt, type ReferenceRow } from "@lykeion/api";
+import { LATEX_COMMANDS, LATEX_ENVIRONMENTS } from "./latex-commands";
 
 /** The `\ref` family, as the argument a label completes inside. */
-const REF_AT = /\\(?:ref|eqref|autoref)\*?\{([^}]*)$/;
+const REF_AT = /\\(?:ref|eqref|autoref|pageref|nameref|subref)\*?\{([^}]*)$/;
+/** cleveref's own, which alone take several labels between commas. */
+const CREF_AT = /\\[cC]ref\*?\{(?:[^},]*,\s*)*([^},]*)$/;
 
 /** Where a snippet leaves the cursor. */
 const CARET = "\u2038";
 
-/** A command being typed: the backslash and whatever letters follow it. */
-const COMMAND_AT = /\\[A-Za-z]*$/;
+/** A command being typed: the backslash and whatever letters follow it, or a
+ *  `\begin{` and the environment's name so far. */
+const COMMAND_AT = /\\(?:begin\{[A-Za-z]*|[A-Za-z]*)\*?$/;
 
 /** The key being typed, as far as it may run before it is another key or the
  *  end of the argument — what keeps a completion open while it is typed. */
@@ -39,13 +43,27 @@ const KEY_VALID = /^[^{},\s]*$/;
  * hold, so nothing a snippet really writes can be mistaken for it; a snippet
  * without one leaves the cursor at the end.
  */
-function snippet(label: string, text: string): Completion {
+function snippet(label: string, text: string, extra: Partial<Completion> = {}): Completion {
   const caret = text.indexOf(CARET);
   const insert = caret === -1 ? text : text.replace(CARET, "");
   return {
     label,
     type: "keyword",
+    ...extra,
     apply: (view, _completion, from, to) => {
+      // Inside the braces of an environment that is already written, only its name
+      // changes. The braces are its own only when `\begin{` was typed: `\be` in
+      // `\textbf{\be}` also has one after it.
+      const name = /^\\begin\{([^}]+)\}$/.exec(label)?.[1];
+      const typed = "\\begin{";
+      if (name && view.state.sliceDoc(from, to).startsWith(typed) && view.state.sliceDoc(to, to + 1) === "}") {
+        const anchor = from + typed.length;
+        view.dispatch({
+          changes: { from: anchor, to, insert: name },
+          selection: { anchor: anchor + name.length },
+        });
+        return;
+      }
       view.dispatch({
         changes: { from, to, insert },
         selection: { anchor: from + (caret === -1 ? insert.length : caret) },
@@ -54,25 +72,67 @@ function snippet(label: string, text: string): Completion {
   };
 }
 
-/** What a paper is written with, in the order a writer reaches for them. */
-const COMMANDS: Completion[] = [
-  snippet("\\section{}", "\\section{\u2038}"),
-  snippet("\\subsection{}", "\\subsection{\u2038}"),
-  snippet("\\cite{}", "\\cite{\u2038}"),
-  snippet("\\ref{}", "\\ref{\u2038}"),
-  snippet("\\label{}", "\\label{\u2038}"),
+/** Puts the cursor in the first empty argument, or between two delimiters. */
+function withCaret(text: string): string {
+  const at = /\{\}|\[\]|\|\|/.exec(text)?.index;
+  if (at !== undefined) return text.slice(0, at + 1) + CARET + text.slice(at + 1);
+  return text.replace(/^(\\left.*)(\\right\W)/, `$1${CARET}$2`);
+}
+
+const COMMON = 50;
+
+/** The floats and the numbered equation come with the caption and label they need. */
+const FULL_ENVIRONMENTS: Completion[] = [
   snippet(
     "\\begin{figure}",
     "\\begin{figure}[t]\n\\centering\n\\includegraphics[width=0.9\\linewidth]{\u2038}\n\\caption{}\n\\label{fig:}\n\\end{figure}\n",
+    { boost: COMMON },
   ),
   snippet(
     "\\begin{table}",
     "\\begin{table}[t]\n\\centering\n\\begin{tabular}{\u2038}\n\\end{tabular}\n\\caption{}\n\\label{tab:}\n\\end{table}\n",
+    { boost: COMMON },
   ),
-  snippet("\\begin{itemize}", "\\begin{itemize}\n\\item \u2038\n\\end{itemize}\n"),
-  snippet("\\begin{equation}", "\\begin{equation}\n\u2038\n\\label{eq:}\n\\end{equation}\n"),
-  snippet("\\begin{tikzcd}", "\\begin{tikzcd}\n\u2038\n\\end{tikzcd}\n"),
+  snippet("\\begin{equation}", "\\begin{equation}\n\u2038\n\\label{eq:}\n\\end{equation}\n", { boost: COMMON }),
 ];
+
+const COMMANDS: Completion[] = [
+  ...LATEX_COMMANDS.map((c) =>
+    snippet(c.text, withCaret(c.text), {
+      detail: [c.symbol, c.package].filter(Boolean).join("  ") || undefined,
+      // `\alpha` ahead of the counter format `\alph{}`, and the like.
+      boost: c.common ? COMMON : c.symbol ? 1 : 0,
+    }),
+  ),
+  ...FULL_ENVIRONMENTS,
+  ...LATEX_ENVIRONMENTS.map((e) => {
+    const open = e.open ?? "\n";
+    // An argument still to be written closes after the cursor.
+    const close = open.endsWith("{") ? "}" : "";
+    return snippet(`\\begin{${e.name}}`, `\\begin{${e.name}}${open}${CARET}${close}\n\\end{${e.name}}\n`, {
+      detail: e.package,
+      boost: e.common ? COMMON : 0,
+    });
+  }),
+];
+const KNOWN = new Set(COMMANDS.map((c) => /^\\[A-Za-z]+/.exec(c.label)![0]));
+
+const DEFINITION =
+  /\\(?:(?:re)?newcommand|providecommand|DeclareMathOperator)\*?\s*\{?(\\[A-Za-z]+)\}?\s*(?:\[(\d)\]\s*(\[)?)?|\\def\s*(\\[A-Za-z]+)((?:\s*#\d)*)/g;
+
+/** The commands the open file defines for itself, with the arguments they must be given:
+ *  a first argument with a default is optional. */
+function ownCommands(text: string): Completion[] {
+  const own = new Map<string, Completion>();
+  for (const [, name, count, optional, def, params] of text.replace(/(^|[^\\])%.*$/gm, "$1").matchAll(DEFINITION)) {
+    const command = name ?? def!;
+    if (KNOWN.has(command) || own.has(command)) continue;
+    const args = def ? params!.split("#").length - 1 : Number(count ?? 0) - (optional ? 1 : 0);
+    const label = command + "{}".repeat(Math.max(0, args));
+    own.set(command, snippet(label, withCaret(label), { detail: "this file", boost: COMMON }));
+  }
+  return [...own.values()];
+}
 
 export interface LatexCompletionSources {
   /** The keys of the paper's own `.bib` files, each with its title. */
@@ -107,7 +167,9 @@ export function latexCompletions(opts: LatexCompletionSources): CompletionSource
 
     const command = context.matchBefore(COMMAND_AT);
     if (command === null) return null;
-    return { from: command.from, options: COMMANDS, validFor: COMMAND_AT };
+    // Read once per command: `validFor` keeps this list while the name is typed.
+    const own = ownCommands(context.state.doc.toString());
+    return { from: command.from, options: own.length ? [...own, ...COMMANDS] : COMMANDS, validFor: COMMAND_AT };
   };
 }
 
@@ -146,7 +208,8 @@ function citeOptions(opts: LatexCompletionSources): Completion[] {
  * reads a cite argument by.
  */
 function refCommandAt(line: string, pos: number): { from: number } | undefined {
-  const match = REF_AT.exec(line.slice(0, pos));
+  const before = line.slice(0, pos);
+  const match = REF_AT.exec(before) ?? CREF_AT.exec(before);
   if (match === null) return undefined;
   return { from: pos - match[1]!.length };
 }
