@@ -279,11 +279,14 @@ export function studyActivity(
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
+// When a run joins the activity: once a machine has taken it, though its agent
+// starts only after the machine is ready. A queued run has nobody working on it.
 export function runActivityAt(run: AgentRun): string | null {
   return (
     run.first_started_at ??
     run.started_at ??
     (run.legacy_unverified_started ? run.completed_at : null) ??
+    (run.status === 'dispatched' ? run.dispatched_at : null) ??
     null
   );
 }

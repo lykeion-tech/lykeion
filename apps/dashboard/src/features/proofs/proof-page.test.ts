@@ -536,6 +536,8 @@ describe('activity', () => {
       'Proof, round 2 · Failed · 1m 1s',
     ]);
     expect(t.text()).toContain('Use Euclid');
+    // Only the button says it: the pane it opens has no title of its own.
+    expect(t.text().match(/Activity/g)).toHaveLength(1);
     (t.find('textarea')[0]!.props['onUpdate:modelValue'] as (v: string) => void)('Thanks');
     await nextTick();
     await (t.find('form')[0]!.props.onSubmit as (e: unknown) => unknown)({ preventDefault() {} });
