@@ -2,15 +2,17 @@ import { createHash } from 'node:crypto';
 import { expect, test } from './test';
 import { cowriteFixture } from './cowrite-editor-fixture';
 import { installAristotleFixture } from './aristotle-fixture';
-function pdf() {
-  const objects = [
+const stream = (content: string) =>
+  `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+function pdf(
+  objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-  ];
-  const content = 'BT /F1 18 Tf 50 700 Td (A real Cowrite PDF) Tj ET';
-  objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    stream('BT /F1 18 Tf 50 700 Td (A real Cowrite PDF) Tj ET'),
+  ],
+) {
   let s = '%PDF-1.4\n';
   const offsets = [0];
   objects.forEach((o, i) => {
@@ -18,10 +20,10 @@ function pdf() {
     s += `${i + 1} 0 obj\n${o}\nendobj\n`;
   });
   const start = Buffer.byteLength(s);
-  s += `xref\n0 6\n0000000000 65535 f \n${offsets
+  s += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets
     .slice(1)
     .map((n) => String(n).padStart(10, '0') + ' 00000 n \n')
-    .join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;
+    .join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;
   return Buffer.from(s);
 }
 test('Cowrite file previews have a rounded panel and a download header without tabs', async ({
@@ -150,6 +152,47 @@ test('Cowrite edits, keeps an agent hunk, compiles actual PDF bytes and opens Ve
   ).toBe(true);
   await page.getByRole('button', { name: 'Close panel' }).click();
   await expect(page.locator('.pdf-text-layer')).toContainText('A real Cowrite PDF');
+});
+test('A citation in the compiled PDF scrolls to its reference and a web link opens a new tab', async ({
+  page,
+}) => {
+  await cowriteFixture(page);
+  const build = {
+    id: 'build1',
+    seq: 1,
+    status: 'ok',
+    sources: [{ file_id: 'main', path: 'main.tex', n: 1, sha256: 'sha', size: 30 }],
+    has_pdf: true,
+    has_log: false,
+    has_synctex: false,
+    pages: 3,
+    created_at: '2026-10-28T10:00:00Z',
+  };
+  const sheet = '/Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]';
+  await page.route('**/api/coresearch/projects/p/builds', (r) => r.fulfill({ json: [build] }));
+  await page.route('**/api/coresearch/projects/p/builds/1.pdf', (r) =>
+    r.fulfill({
+      contentType: 'application/pdf',
+      body: pdf([
+        '<< /Type /Catalog /Pages 2 0 R /Names << /Dests << /Names [(cite.a) [5 0 R /XYZ 72 392 0]] >> >> >>',
+        '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
+        `<< ${sheet} /Annots [
+          << /Type /Annot /Subtype /Link /Rect [60 700 160 740] /A << /S /GoTo /D (cite.a) >> >>
+          << /Type /Annot /Subtype /Link /Rect [60 640 160 680] /A << /S /URI /URI (https://example.org/paper) >> >>
+        ] >>`,
+        `<< ${sheet} >>`,
+        `<< ${sheet} >>`,
+      ]),
+    }),
+  );
+  await page.goto('/#/coresearch/p/chat');
+  const web = page.locator('a.pdf-link');
+  await expect(web).toHaveAttribute('href', 'https://example.org/paper');
+  await expect(web).toHaveAttribute('target', '_blank');
+  await page.getByRole('button', { name: 'Go to page 3', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Page, of 3' })).toHaveValue('03');
+  await expect(page.locator('.pdf-page[data-page="3"] .pdf-marker')).toBeInViewport();
+  expect(page.context().pages()).toHaveLength(1);
 });
 test('Outline follows the actual cursor and completions read other paper files', async ({
   page,
@@ -441,6 +484,46 @@ test('the selection toolbar opens for every new selection made by double-click',
     for (const name of ['Proofread', 'Comment', 'Edit with AI'])
       await expect(bar.getByRole('button', { name, exact: true })).toBeVisible();
   }
+});
+test('the selection toolbar stays whole beside a window edge', async ({ page }) => {
+  const f = await cowriteFixture(page);
+  // More lines than the editor shows, each with a word at the text's left edge.
+  f.docs.get('main')!.text = 'homes for creativity\n'.repeat(60);
+  await page.goto('/#/coresearch/p/chat');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toContainText('homes');
+  await page.getByRole('button', { name: 'Toggle left sidebar' }).click();
+  await page.getByRole('button', { name: 'Collapse the conversation' }).click();
+  const word = page.locator('.cm-line', { hasText: 'homes' }).nth(2);
+  const bar = page.getByTestId('ms-sel');
+  const inside = async () => {
+    const at = (await bar.boundingBox({ timeout: 1000 }))!;
+    const { width, height } = page.viewportSize()!;
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.y).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(width);
+    expect(at.y + at.height).toBeLessThanOrEqual(height);
+  };
+  const selectionTop = () =>
+    page.evaluate(() => window.getSelection()!.getRangeAt(0).getBoundingClientRect().top);
+  // Scrolling or resizing closes the bar, and the layout may still be settling.
+  await expect(async () => {
+    await word.dblclick({ position: { x: 20, y: 8 } });
+    await inside();
+  }).toPass();
+  await bar.getByRole('button', { name: 'Edit with AI', exact: true }).click();
+  await inside();
+  // A passage that starts above what is scrolled into view.
+  await word.click();
+  await expect(bar).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+End');
+  await expect(word).not.toBeInViewport();
+  await page.keyboard.press('ControlOrMeta+A');
+  await expect.poll(selectionTop).toBeLessThan(0);
+  await expect(async () => {
+    await editor.dispatchEvent('mouseup');
+    await inside();
+  }).toPass();
 });
 test('the session pill names the model by the label its runtime reported', async ({ page }) => {
   await cowriteFixture(page);

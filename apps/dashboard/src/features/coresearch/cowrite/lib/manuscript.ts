@@ -44,8 +44,14 @@ export interface OutlineEntry {
 export interface ManuscriptNote {
   id: string;
   anchor: { path: string; quote: string; from: string; to: string; line: number };
-  kind: "comment" | "edit";
+  kind: "comment" | "edit" | "proofread";
   text: string;
+}
+
+/** A Proofread or Edit with AI saved in the composer, with the exact range it was made on. */
+export interface PaperNote extends ManuscriptNote {
+  kind: "edit" | "proofread";
+  selection: { file_id: string; version: number; from: number; to: number };
 }
 
 export const CITE_COMMANDS = ["cite", "citep", "citet", "citealp", "citealt", "citeauthor", "citeyear", "parencite", "textcite", "autocite", "footcite", "nocite"] as const;
@@ -302,10 +308,14 @@ export const MANUSCRIPT_LABELS: { id: string; text: string; sentence: string }[]
   { id: "move", text: "move elsewhere", sentence: "This belongs in another section; move it where it fits and leave a sentence behind if one is needed." },
 ];
 
+/** Proofread fixes grammar, spelling and clarity in place, nothing else. */
+const PROOFREAD_RULE =
+  "fix grammar, spelling and clarity; keep the meaning, the notation and the citations; change nothing outside it.";
+
 /**
  * The text a send carries when notes are pinned: the plan's `compileReason`
  * in the paper's voice — numbered, in file-and-line order, a comment as
- * itself and an edit as `edit: …`, the free text last. Notes alone, free text
+ * itself, an edit as `edit: …` and a proofread as its rule, the free text last. Notes alone, free text
  * alone, or both; nothing at all is the empty string, which a caller refuses.
  */
 export function compileManuscriptNotes(notes: ManuscriptNote[], freeText: string): string {
@@ -317,19 +327,13 @@ export function compileManuscriptNotes(notes: ManuscriptNote[], freeText: string
   const lines: string[] = [`${ordered.length} ${ordered.length === 1 ? "note" : "notes"} on the paper.`, ""];
   ordered.forEach((note, i) => {
     const head = `${i + 1}. ${note.anchor.path}:${note.anchor.line} — on "${note.anchor.quote}"`;
-    lines.push(note.kind === "edit" ? `${head} — edit: ${note.text}` : `${head} — ${note.text}`);
+    const said = note.kind === "proofread" ? `${PROOFREAD_RULE} ${note.text}`.trimEnd() : note.text;
+    lines.push(`${head} — ${note.kind === "comment" ? "" : `${note.kind}: `}${said}`);
   });
   if (free !== "") lines.push("", free);
   return lines.join("\n");
 }
 
-/** The selection toolbar's Proofread: fixes grammar, spelling and clarity in place, nothing else. */
-export function proofreadPrompt(file: string, line: number, quote: string): string {
-  return (
-    `Proofread this passage of \`${file}\` (line ${line}): "${quote}". ` +
-    "Fix grammar, spelling and clarity; keep the meaning, the notation and the citations; change nothing outside it."
-  );
-}
 // The server only knows files, so an empty folder is an empty hidden file inside it. Each
 // gets its own name because the server never gives a removed path back.
 export const folderMark = (folder: string) => `${folder}/.gitkeep-${Date.now().toString(36)}`;

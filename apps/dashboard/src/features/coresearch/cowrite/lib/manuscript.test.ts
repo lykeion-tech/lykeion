@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bibKeysOf, citeCommandAt, compileManuscriptNotes, forwardSearch, labelsOf, outlineOf, outlineTree, parseSynctex, inverseSearch, pdfPointsToSynctex, synctexToPdfPoints, parseTexLog, proofreadPrompt } from "./manuscript";
+import { bibKeysOf, citeCommandAt, compileManuscriptNotes, forwardSearch, labelsOf, outlineOf, outlineTree, parseSynctex, inverseSearch, pdfPointsToSynctex, synctexToPdfPoints, parseTexLog } from "./manuscript";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "__fixtures__", "manuscript", name), "utf8");
 
@@ -202,8 +202,11 @@ describe("forwardSearch on a whole Tectonic file", () => {
 });
 
 describe("the prompts", () => {
-  it("the proofread prompt names the file and the line", () => {
-    expect(proofreadPrompt("main.tex", 41, "teh cat")).toContain('`main.tex` (line 41): "teh cat"');
+  it("a proofread names the file, the line and its limits, then what was added", () => {
+    const note = { id: "a", anchor: { path: "main.tex", quote: "teh cat", from: "", to: "", line: 41 }, kind: "proofread" as const };
+    const text = compileManuscriptNotes([{ ...note, text: "" }], "");
+    expect(text).toMatch(/^1 note on the paper\.\n\n1\. main\.tex:41 — on "teh cat" — proofread: fix grammar.*change nothing outside it\.$/);
+    expect(compileManuscriptNotes([{ ...note, text: "British spelling." }], "")).toBe(`${text} British spelling.`);
   });
   it("compiles notes in file-and-line order, comment and edit each in their own shape, free text last", () => {
     const text = compileManuscriptNotes(

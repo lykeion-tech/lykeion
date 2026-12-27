@@ -331,7 +331,7 @@ describe('stages and blocks', () => {
 });
 
 describe('records and transcript', () => {
-  it('shows only runs with proven starts or retained legacy history in start order', () => {
+  it('shows runs a machine has taken or retained legacy history, never a queued one, in start order', () => {
     const run = (id: string, extra: object) =>
       ({
         id,
@@ -346,12 +346,17 @@ describe('records and transcript', () => {
         run('queued', {}),
         run('retried', { first_started_at: '2026-11-01T10:02:00Z' }),
         run('running', { started_at: '2026-11-01T10:01:00Z', status: 'running' }),
+        run('preparing', { dispatched_at: '2026-11-01T10:05:00Z', status: 'dispatched' }),
         run('legacy', {
           status: 'completed',
           legacy_unverified_started: true,
           completed_at: '2026-11-01T10:03:00Z',
         }),
-        run('never-started-failure', { status: 'failed', completed_at: '2026-11-01T10:04:00Z' }),
+        run('never-started-failure', {
+          status: 'failed',
+          dispatched_at: '2026-11-01T10:03:30Z',
+          completed_at: '2026-11-01T10:04:00Z',
+        }),
       ],
       [],
     );
@@ -359,6 +364,7 @@ describe('records and transcript', () => {
       'running',
       'retried',
       'legacy',
+      'preparing',
     ]);
   });
 

@@ -48,8 +48,8 @@ import RailRow from '../RailRow.vue';
 import {
   folderMark,
   outlineOf,
-  proofreadPrompt,
   compileManuscriptNotes,
+  type PaperNote,
   bibKeysOf,
   labelsOf,
   parseTexLog,
@@ -132,6 +132,8 @@ const fileID = ref(''),
   drawerOpen = ref(true);
 const editor = ref<InstanceType<typeof Editor>>(),
   drawer = ref<InstanceType<typeof HomeChatDrawer>>(),
+  toolbar = ref<InstanceType<typeof SelectionToolbar>>(),
+  composer = ref<InstanceType<typeof AristotleComposer>>(),
   uploadInput = ref<HTMLInputElement>();
 const file = computed(() => files.data.value?.find((f) => f.id === fileID.value) ?? heldFile.value);
 const missing = computed(
@@ -160,10 +162,14 @@ const draft = ref(''),
 const fileUploads = useUploads(),
   chatUploads = useUploads();
 let pending: AcceptanceRequest | null = null;
-type PinnedSelection = { file_id: string; version: number; from: number; to: number };
-// A selection action's failed request, adopted by the empty composer so Send
-// retries it unchanged.
-let selectedRequest: { body: string; selection: PinnedSelection; queue?: boolean } | undefined;
+// Proofread and Edit with AI notes waiting for the next message, from any file.
+const notes = ref<PaperNote[]>([]);
+const quotes = computed(() =>
+  notes.value.map((n) => ({ kind: n.kind, passage: n.anchor.quote, comment: n.text })),
+);
+let noting = false;
+// The passage an open selection box is about, whatever is selected meanwhile.
+let pinned: ReturnType<InstanceType<typeof Editor>['selection']> | undefined;
 const pathFor = (path: string, chatID = chat.value?.id ?? '') =>
   router.resolve({
     path: `/coresearch/${props.project.id}/${chatID}`,
@@ -222,7 +228,7 @@ watch(
     draft.value = '';
     composerCapabilities.value = { skills: [], connectors: [] };
     pending = null;
-    selectedRequest = undefined;
+    notes.value = [];
     attachments.value = [];
     chatUploads.clear();
     const held = takeComposerContinuation(
@@ -235,15 +241,7 @@ watch(
       attachments.value = held.attachments;
       composerCapabilities.value = held.capabilities ?? { skills: [], connectors: [] };
       pending = held.pending;
-      if (pending?.payload) {
-        const options = JSON.parse(pending.payload);
-        if (options.selection)
-          selectedRequest = {
-            body: held.body,
-            selection: options.selection,
-            ...(options.queue ? { queue: true } : {}),
-          };
-      }
+      notes.value = held.notes ?? [];
     }
   },
   { immediate: true },
@@ -402,12 +400,14 @@ const turnBlocked = computed(
     !!props.project.archived_at ||
     !chat.value,
 );
-async function send(capabilities?: { skills: string[]; connectors: string[] }) {
-  const body = draft.value;
-  if (turnBlocked.value || !body.trim() || !chat.value) return;
-  if (selectedRequest?.body !== body) selectedRequest = undefined;
-  const selectionValue = selectedRequest?.selection,
-    queue = selectedRequest?.queue;
+// Sends the saved notes with what is typed. A selection box's Send leaves the
+// owner's draft alone and may wait behind a running turn.
+async function send(capabilities?: { skills: string[]; connectors: string[] }, notesOnly = false) {
+  if (!chat.value || (notesOnly ? busy.value : turnBlocked.value)) return;
+  // Chips stay until the turn is accepted, so a failed send can be retried.
+  const sent = notes.value,
+    body = compileManuscriptNotes(sent, notesOnly ? '' : draft.value);
+  if (!body) return;
   busy.value = true;
   error.value = '';
   const workspace = workspaceId.value,
@@ -419,9 +419,10 @@ async function send(capabilities?: { skills: string[]; connectors: string[] }) {
       ...(capabilities && (capabilities.skills.length || capabilities.connectors.length)
         ? { capabilities: wireCapabilities(capabilities) }
         : {}),
-      ...(attachments.value.length ? { attachments: attachments.value } : {}),
-      ...(selectionValue ? { selection: selectionValue } : {}),
-      ...(queue ? { queue: true } : {}),
+      ...(!notesOnly && attachments.value.length ? { attachments: attachments.value } : {}),
+      // A turn pins one range at most; several notes go by file, line and quote.
+      ...(sent.length === 1 ? { selection: sent[0]!.selection } : {}),
+      ...(sent.length ? { queue: true } : {}),
     };
     pending = acceptanceRequest(pending, body, id, JSON.stringify(options));
     await api(
@@ -431,10 +432,12 @@ async function send(capabilities?: { skills: string[]; connectors: string[] }) {
       undefined,
       { workspace },
     );
-    draft.value = '';
-    attachments.value = [];
+    if (!notesOnly) {
+      draft.value = '';
+      attachments.value = [];
+    }
     pending = null;
-    selectedRequest = undefined;
+    notes.value = notes.value.filter((n) => !sent.includes(n));
     drawerOpen.value = true;
     await invalidate();
     drawer.value?.scrollBottom();
@@ -444,66 +447,50 @@ async function send(capabilities?: { skills: string[]; connectors: string[] }) {
     busy.value = false;
   }
 }
-// A selection action sends its own turn, queued behind any running one, and
-// leaves the owner's draft alone.
-async function selectionAction(kind: 'proofread' | 'edit', instruction = '') {
-  if (!owner.value || !!props.project.archived_at || !chat.value) return;
-  drawerOpen.value = true;
-  const id = chat.value.id,
-    workspace = workspaceId.value;
-  let body = '',
-    options: { selection: PinnedSelection; queue: true } | undefined,
-    request: AcceptanceRequest | undefined;
+function pin() {
+  pinned = editor.value?.selection();
+  pinned?.catch(() => {}); // Reported when the box is submitted.
+}
+async function pinnedPassage(target: SelectionTarget) {
+  const held = pinned;
+  pinned = undefined;
+  const at = await (held ?? editor.value!.selection());
+  if (at.quote !== target.quote) throw new Error('The passage changed. Select it again.');
+  return at;
+}
+async function note(target: SelectionTarget, kind: PaperNote['kind'], said: string, now: boolean) {
+  const id = chat.value?.id;
+  if (!owner.value || !!props.project.archived_at || !id || noting) return;
+  noting = true;
   try {
-    const at = await editor.value!.selection();
-    body =
-      kind === 'proofread'
-        ? proofreadPrompt(at.path, at.line, at.quote)
-        : compileManuscriptNotes(
-            [
-              {
-                id: 'now',
-                anchor: { path: at.path, line: at.line, quote: at.quote, from: '', to: '' },
-                kind: 'edit',
-                text: instruction,
-              },
-            ],
-            '',
-          );
-    options = {
-      selection: { file_id: at.file_id, version: at.version, from: at.from, to: at.to },
-      queue: true,
-    };
-    error.value = '';
-    await editor.value?.flush();
-    request = acceptanceRequest(null, body, id, JSON.stringify(options));
-    await api(
-      'POST',
-      `${chatPath(props.project.id, id)}/turns`,
-      { body, request_id: request.request_id, ...options },
-      undefined,
-      { workspace },
-    );
-    await invalidate();
-    drawer.value?.scrollBottom();
+    const { path, line, quote, file_id, version, from, to } = await pinnedPassage(target);
+    if (chat.value?.id !== id) return;
+    notes.value = [
+      ...notes.value,
+      {
+        id: crypto.randomUUID(),
+        anchor: { path, line, quote, from: '', to: '' },
+        kind,
+        text: said,
+        selection: { file_id, version, from, to },
+      },
+    ];
+    selection.value = undefined;
+    drawerOpen.value = true;
+    if (now) await send(undefined, true);
+    else {
+      await nextTick();
+      composer.value?.focusEnd();
+    }
   } catch (e) {
     report(e);
-    if (
-      request &&
-      options &&
-      !draft.value.trim() &&
-      !attachments.value.length &&
-      chat.value?.id === id
-    ) {
-      draft.value = body;
-      pending = request;
-      selectedRequest = { body, ...options };
-    }
+  } finally {
+    noting = false;
   }
 }
-async function comment(_target: SelectionTarget, body: string, mentions: string[]) {
+async function comment(target: SelectionTarget, body: string, mentions: string[]) {
   try {
-    const at = await editor.value!.selection();
+    const at = await pinnedPassage(target);
     await api('POST', `${docPath(props.project.id, at.file_id)}/comments`, {
       base: at.version,
       from: at.from,
@@ -565,6 +552,7 @@ async function manage(page: string) {
     model: model.value,
     attachments: attachments.value,
     capabilities: composerCapabilities.value,
+    notes: notes.value,
     pending,
   });
   await router.push(`/settings?tab=${page}`);
@@ -879,7 +867,7 @@ watch(
                 @cursor="line = $event"
                 @ready="openedJournals.add(file.id)"
                 @text="text = $event"
-                @selection="selection = $event"
+                @selection="toolbar?.typed() || (selection = $event)"
                 @error="error = $event"
                 @sync-error="syncError = $event"
                 @build="build"
@@ -894,11 +882,13 @@ watch(
               </p>
               <SelectionToolbar
                 v-if="selection && !missing"
+                ref="toolbar"
                 :target="selection"
                 :owner="owner && !project.archived_at"
                 :people="people"
-                @proofread="selectionAction('proofread')"
-                @edit="(_target, instruction) => selectionAction('edit', instruction)"
+                :can-send="!busy"
+                @open="pin"
+                @note="note"
                 @comment="comment"
                 @close="selection = undefined"
               /><HomeChatDrawer
@@ -921,6 +911,7 @@ watch(
                 ><template #composer
                   ><AristotleComposer
                     v-if="owner"
+                    ref="composer"
                     v-model="draft"
                     mode="cowrite"
                     :busy="busy || chatUploads.busy.value"
@@ -932,6 +923,7 @@ watch(
                     :clis="model && chat.cli !== 'codex' ? undefined : [chat.cli]"
                     :attachments="attachments"
                     :uploads="chatUploads.rows.value"
+                    :quotes="quotes"
                     :initial-capabilities="composerCapabilities"
                     @capabilities="composerCapabilities = $event"
                     @send="send($event)"
@@ -940,6 +932,7 @@ watch(
                     @retry-upload="chatUploads.retry"
                     @dismiss-upload="chatUploads.dismiss"
                     @remove="attachments = attachments.filter((f) => f.upload_id !== $event)"
+                    @remove-quote="notes = notes.filter((_, i) => i !== $event)"
                     @manage="manage" /><ChatComposer
                     v-else
                     :project-id="project.id"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue';
 import type { PDFDocumentProxy, TextLayer } from 'pdfjs-dist';
-import { loadPdfjs, pageLinks, rasterWidth, type PageLink } from './lib/pdf-render';
+import { loadPdfjs, pageLinks, rasterWidth, type PageLink, type PdfPlace } from './lib/pdf-render';
 const props = defineProps<{
   n: number;
   path: string;
@@ -10,7 +10,11 @@ const props = defineProps<{
   size: { width: number; height: number };
   near: boolean;
 }>();
-const emit = defineEmits<{ drawn: [n: number, height: number]; failure: [err: unknown] }>();
+const emit = defineEmits<{
+  drawn: [n: number, height: number];
+  failure: [err: unknown];
+  go: [to: PdfPlace];
+}>();
 const canvas = ref<HTMLCanvasElement>(),
   text = ref<HTMLElement>(),
   links = ref<PageLink[]>([]);
@@ -91,19 +95,23 @@ watchEffect((onCleanup) => {
   >
     <canvas ref="canvas" class="pdf-canvas" :aria-label="`Page ${n} of ${path}`" />
     <div ref="text" class="pdf-text-layer" />
-    <slot /><a
+    <slot /><component
+      :is="link.to ? 'button' : 'a'"
       v-for="(link, i) in links"
       :key="i"
       class="pdf-link"
-      :href="link.href"
-      target="_blank"
-      rel="noopener noreferrer"
+      v-bind="
+        link.to
+          ? { type: 'button', 'aria-label': `Go to page ${link.to.page}` }
+          : { href: link.href, target: '_blank', rel: 'noopener noreferrer' }
+      "
       :style="{
         left: `${link.left * 100}%`,
         top: `${link.top * 100}%`,
         width: `${link.width * 100}%`,
         height: `${link.height * 100}%`,
       }"
+      @click="link.to && emit('go', link.to)"
     />
   </div>
 </template>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
-import { MANUSCRIPT_LABELS } from './lib/manuscript';
+import Icon from '../../../ui/Icon.vue';
+import QuoteEditor, { quotePlace } from '../QuoteEditor.vue';
+import { MANUSCRIPT_LABELS, type PaperNote } from './lib/manuscript';
 export interface SelectionTarget {
   rect: { top: number; left: number; width: number; height: number };
   from: number;
@@ -13,22 +15,26 @@ const props = withDefaults(
   defineProps<{
     target: SelectionTarget;
     owner: boolean;
+    canSend?: boolean;
     people?: { id: string; name: string }[];
   }>(),
   { people: () => [] },
 );
 const emit = defineEmits<{
-  proofread: [SelectionTarget];
-  edit: [SelectionTarget, string];
+  // A box opened: the passage it is about is the one selected now.
+  open: [];
+  // Stays open until its owner closes it, so a refused note keeps its words.
+  note: [SelectionTarget, PaperNote['kind'], string, boolean];
   comment: [SelectionTarget, string, string[]];
   close: [];
 }>();
-const mode = ref<'tools' | 'comment' | 'edit'>('tools'),
+const mode = ref<'tools' | 'comment' | PaperNote['kind']>('tools'),
   text = ref(''),
   caret = ref(0),
   holdsFocus = ref(false),
   box = ref<HTMLElement>(),
   field = ref<HTMLInputElement>();
+const labels = { proofread: 'Proofread', edit: 'Edit with AI' } as const;
 const mentioned = new Map<string, string>();
 const atQuery = computed(() =>
   mode.value === 'comment'
@@ -51,19 +57,12 @@ async function pick(person: { id: string; name: string }) {
   field.value?.setSelectionRange(before.length, before.length);
   caret.value = before.length;
 }
-function proofread() {
-  if (!props.owner) return;
-  emit('proofread', props.target);
-  emit('close');
-}
 function submit() {
   const said = text.value.trim();
   if (!said) return;
-  if (mode.value === 'comment')
-    emit('comment', props.target, said, [
-      ...new Set([...mentioned].filter(([name]) => said.includes(`@${name}`)).map(([, id]) => id)),
-    ]);
-  else if (props.owner) emit('edit', props.target, said);
+  emit('comment', props.target, said, [
+    ...new Set([...mentioned].filter(([name]) => said.includes(`@${name}`)).map(([, id]) => id)),
+  ]);
   emit('close');
 }
 function key(e: KeyboardEvent) {
@@ -79,7 +78,7 @@ function barKey(e: KeyboardEvent) {
   if (mode.value !== 'tools' || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'p' && props.owner) {
     e.preventDefault();
-    proofread();
+    mode.value = 'proofread';
   } else if (e.key === 'c') {
     e.preventDefault();
     mode.value = 'comment';
@@ -88,23 +87,32 @@ function barKey(e: KeyboardEvent) {
     mode.value = 'edit';
   }
 }
-const gone = () => emit('close');
+// Words already typed are never thrown away by a press, a scroll or a resize.
+const typed = () => mode.value !== 'tools' && !!text.value.trim();
+defineExpose({ typed });
+const gone = () => typed() || emit('close');
 const outside = (e: Event) => {
   if (!box.value?.contains(e.target as Node)) gone();
 };
+// Only the paper moving takes the passage away, not the conversation scrolling.
+const scrolled = (e: Event) => {
+  if ((e.target as Element).querySelector('.cm-content')) gone();
+};
 watch(mode, async () => {
+  if (mode.value === 'tools') return;
+  emit('open');
   await nextTick();
-  if (mode.value !== 'tools') field.value?.focus();
+  field.value?.focus();
 });
 onMounted(() => {
   box.value?.showPopover?.();
-  window.addEventListener('scroll', outside, true);
+  window.addEventListener('scroll', scrolled, true);
   window.addEventListener('resize', gone);
   window.addEventListener('keydown', key);
   window.addEventListener('pointerdown', outside);
 });
 onBeforeUnmount(() => {
-  window.removeEventListener('scroll', outside, true);
+  window.removeEventListener('scroll', scrolled, true);
   window.removeEventListener('resize', gone);
   window.removeEventListener('keydown', key);
   window.removeEventListener('pointerdown', outside);
@@ -112,6 +120,13 @@ onBeforeUnmount(() => {
 const quote = computed(() =>
   props.target.quote.length > 60 ? `${props.target.quote.slice(0, 60)}…` : props.target.quote,
 );
+const place = computed(() => {
+  const { top, left, width, height } = props.target.rect;
+  const x = left + width / 2;
+  return mode.value === 'edit' || mode.value === 'proofread'
+    ? quotePlace({ top, bottom: top + height, x })
+    : { '--x': `${x}px`, '--y': `${top - 48}px` };
+});
 const hint = (name: string, key: string) => (holdsFocus.value ? `${name} (${key})` : name);
 </script>
 <template>
@@ -124,10 +139,7 @@ const hint = (name: string, key: string) => (holdsFocus.value ? `${name} (${key}
     popover="manual"
     class="ms-sel"
     :class="`ms-sel--${mode}`"
-    :style="{
-      top: `${target.rect.top - 48}px`,
-      left: `${target.rect.left + target.rect.width / 2}px`,
-    }"
+    :style="place"
     data-testid="ms-sel"
     @keydown="barKey"
     @focusin="holdsFocus = true"
@@ -144,16 +156,16 @@ const hint = (name: string, key: string) => (holdsFocus.value ? `${name} (${key}
         type="button"
         class="ms-sel-tool"
         :title="hint('Proofread', 'p')"
-        @click="proofread"
+        @click="mode = 'proofread'"
       >
-        Proofread</button
+        <Icon name="proofread" :size="14" />Proofread</button
       ><button
         type="button"
         class="ms-sel-tool"
         :title="hint('Comment', 'c')"
         @click="mode = 'comment'"
       >
-        Comment</button
+        <Icon name="chat" :size="14" />Comment</button
       ><button
         v-if="owner"
         type="button"
@@ -161,12 +173,23 @@ const hint = (name: string, key: string) => (holdsFocus.value ? `${name} (${key}
         :title="hint('Edit with AI', 'e')"
         @click="mode = 'edit'"
       >
-        Edit with AI
+        <Icon name="edit" :size="14" />Edit with AI
       </button>
     </div>
+    <QuoteEditor
+      v-else-if="mode !== 'comment'"
+      v-model="text"
+      :icon="mode"
+      :label="labels[mode]"
+      :passage="target.quote"
+      :can-send="!!canSend"
+      :required="mode === 'edit' ? 'What should change?' : undefined"
+      @cancel="emit('close')"
+      @save="emit('note', target, mode, text.trim(), $event)"
+    />
     <div v-else class="ms-sel-editor">
       <div class="ms-sel-quote">“{{ quote }}”</div>
-      <div v-if="mode === 'comment'" class="ms-sel-chips">
+      <div class="ms-sel-chips">
         <button
           v-for="label in MANUSCRIPT_LABELS"
           :key="label.id"
@@ -182,8 +205,8 @@ const hint = (name: string, key: string) => (holdsFocus.value ? `${name} (${key}
         v-model="text"
         class="ms-sel-field"
         type="text"
-        :aria-label="mode === 'comment' ? 'Comment on the passage' : 'Edit this passage with AI'"
-        :placeholder="mode === 'comment' ? 'What about it?' : 'What should change?'"
+        aria-label="Comment on the passage"
+        placeholder="What about it?"
         @input="caret = ($event.target as HTMLInputElement).selectionStart ?? text.length"
         @select="caret = ($event.target as HTMLInputElement).selectionStart ?? 0"
         @keydown.enter.exact.prevent="

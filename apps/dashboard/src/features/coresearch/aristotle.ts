@@ -1,3 +1,4 @@
+import type { PaperNote } from './cowrite/lib/manuscript';
 import { computed, ref, watch } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { isNavigationFailure, NavigationFailureType, type Router } from 'vue-router';
@@ -118,6 +119,7 @@ export interface ComposerContinuation {
   model: string | null;
   attachments: ComposerAttachment[];
   capabilities?: ComposerCapabilities;
+  notes?: PaperNote[];
   pending: AcceptanceRequest | null;
 }
 let continuation: ComposerContinuation | null = null;

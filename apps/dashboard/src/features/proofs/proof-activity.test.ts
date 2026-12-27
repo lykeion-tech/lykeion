@@ -50,7 +50,11 @@ async function mount(component: object, props: object, status: string) {
   vi.stubGlobal('ShadowRoot', class {});
   vi.stubGlobal('fetch', async (path: string) => {
     if (path === '/api/cards/p1/runs')
-      return Response.json([run(status === 'stopped' ? 'cancelled' : 'running')]);
+      return Response.json([
+        status === 'preparing'
+          ? { ...run('dispatched'), started_at: null, dispatched_at: '2026-12-25T10:00:00Z' }
+          : run(status === 'stopped' ? 'cancelled' : 'running'),
+      ]);
     if (path.startsWith('/api/proofs/p1/runs')) return Response.json({ items: [] });
     if (path === '/api/cards/p1') return Response.json({ id: 'p1', kind: 'proof' });
     return Response.json([]);
@@ -99,6 +103,14 @@ describe('the comment boxes in a proof’s Activity', () => {
     await vi.waitFor(() => expect(t.text()).toContain('Background'));
     await new Promise((r) => setTimeout(r, 50));
     expect(t.composers()).toHaveLength(0);
+  });
+});
+
+describe('the spinner in a proof’s Activity', () => {
+  it.each(['preparing', 'background'])('turns while an agent works (%s)', async (status) => {
+    const t = await mount(ProofActivity, { proof: proof('background') }, status);
+    await vi.waitFor(() => expect(t.text()).toContain('Working…'));
+    expect(all(t.root).filter((n) => n.props.class === 'run-status-spinner')).toHaveLength(1);
   });
 });
 

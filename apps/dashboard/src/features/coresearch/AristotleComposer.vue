@@ -7,7 +7,7 @@ import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import type { RuntimeModel, SkillSummary } from '../../api/types';
 import type { SessionMode } from './types';
-import { connectorLabel, type ComposerAttachment, type ReplyQuote } from './aristotle';
+import { connectorLabel, type ComposerAttachment } from './aristotle';
 import Icon from '../../ui/Icon.vue';
 import UploadRows from './UploadRows.vue';
 import type { UploadRow } from './uploads';
@@ -30,7 +30,7 @@ const props = withDefaults(
     clis?: string[];
     attachments?: ComposerAttachment[];
     uploads?: UploadRow[];
-    quotes?: ReplyQuote[];
+    quotes?: { kind: string; passage: string; comment: string }[];
     initialCapabilities?: { skills: string[]; connectors: string[] };
   }>(),
   {

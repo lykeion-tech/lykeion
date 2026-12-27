@@ -76,6 +76,7 @@ import {
   MessageSquareWarning,
   MessageCircleQuestionMark,
   Sigma,
+  SpellCheck,
 } from '@lucide/vue';
 const props = withDefaults(defineProps<{ name: string; size?: number }>(), { size: 16 });
 // Lucide copy's back square with two eyes in the front one: a team of agents.
@@ -177,6 +178,7 @@ const icons: Record<string, unknown> = {
   challenge: MessageSquareWarning,
   ask: MessageCircleQuestionMark,
   sigma: Sigma,
+  proofread: SpellCheck,
 };
 const component = computed(() => icons[props.name] ?? Circle);
 </script>

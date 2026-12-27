@@ -538,6 +538,7 @@ async function togglePane(open: boolean) {
       :focused="paneFocused"
       :surfaces="[{ id: 'activity', label: 'Activity', icon: 'chart' }]"
       single
+      hide-title
       width-key="lykeion.proof-activity-width"
       @update:open="togglePane"
       @update:focused="paneFocused = $event"
