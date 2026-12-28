@@ -138,6 +138,12 @@ const fingerprint = computed(() =>
     outer: point(spoke.angle, chart.value.outer),
   })),
 );
+// A blocked or escalated study is held on its current column, not being worked on.
+const held = computed(() => {
+  const c = card.data.value;
+  return !!c && !c.ending && (c.state === 'blocked' || c.flag === 'escalated');
+});
+const heldHere = computed(() => held.value && card.data.value?.board_column === shown.value);
 const tiles = computed(() =>
   columns.value.map((c) => ({
     column: c.column,
@@ -355,10 +361,22 @@ const unlinkedObjections = computed(() =>
     <template v-else-if="newest || !approvals.length">
       <div class="fingerprint-panel">
         <p v-if="!newest" class="review-empty">
-          Jev reviews each column when its agents finish. Nothing to review yet.
+          <template v-if="held">{{
+            card.data.value?.hold_text ||
+            columnName(card.data.value?.board_column ?? shown) + ' is blocked. Nothing was reviewed.'
+          }}</template>
+          <template v-else
+            >Jev reviews each column when its agents finish. Nothing to review yet.</template
+          >
         </p>
         <p v-else-if="!attempt" class="review-empty">
-          {{ card.data.value?.board_column === shown ? 'being worked on' : 'not reached' }}
+          {{
+            card.data.value?.board_column === shown
+              ? heldHere
+                ? 'blocked'
+                : 'being worked on'
+              : 'not reached'
+          }}
         </p>
         <p v-else-if="!checks.length" class="review-empty">
           <template v-if="shown === 'validation' && validation?.mode === 'runs'">
@@ -487,7 +505,9 @@ const unlinkedObjections = computed(() =>
               tile.state === 'reviewed'
                 ? `${tile.statusSummary ?? `${tile.pass} of ${tile.total} items pass`} · try ${tile.tryN}`
                 : tile.state === 'working'
-                  ? 'being worked on'
+                  ? held && card.data.value?.board_column === tile.column
+                    ? 'blocked'
+                    : 'being worked on'
                   : 'not reached'
             }}</small>
           </button>

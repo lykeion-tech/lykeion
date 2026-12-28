@@ -750,3 +750,44 @@ it('shows structured server checks beside the declared measurement', async () =>
   expect(textOf(root)).toContain('Legacy value');
   expect(textOf(root)).toContain('warning only');
 });
+
+it('says a blocked study is blocked instead of being worked on or waiting for review', async () => {
+  const { root, client } = setup(
+    columns().map((column) => ({ ...column, attempts: [] })),
+    'grounding',
+    { scores: [], outcomes: [] },
+  );
+  client.setQueryData(keys.card('w', 'c'), {
+    id: 'c',
+    board_column: 'grounding',
+    state: 'blocked',
+    flag: 'escalated',
+    ending: '',
+    hold_text: "Jev didn't review this work because you haven't saved a TypeSafe key",
+  });
+  await nextTick();
+  const text = textOf(root);
+  expect(text).toContain("Jev didn't review this work because you haven't saved a TypeSafe key");
+  expect(text).not.toContain('Nothing to review yet.');
+  const tile = all(root).find((n) => n.props['aria-label'] === 'Show Grounding review')!;
+  expect(textOf(tile)).toContain('blocked');
+  expect(textOf(tile)).not.toContain('being worked on');
+});
+
+it('labels a blocked stage without a hold reason as blocked', async () => {
+  const { root, client } = setup(
+    columns().map((column) => ({ ...column, attempts: [] })),
+    'grounding',
+    { scores: [], outcomes: [] },
+  );
+  client.setQueryData(keys.card('w', 'c'), {
+    id: 'c',
+    board_column: 'grounding',
+    state: 'blocked',
+    flag: '',
+    ending: '',
+  });
+  await nextTick();
+  expect(textOf(root)).toContain('Grounding is blocked. Nothing was reviewed.');
+  expect(textOf(root)).not.toContain('being worked on');
+});

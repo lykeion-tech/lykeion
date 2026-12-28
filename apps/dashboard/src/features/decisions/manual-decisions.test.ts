@@ -68,6 +68,11 @@ const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   await nextTick();
 };
+// Autosave waits for a pause in typing before it writes the draft.
+const autosave = async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  await settle();
+};
 afterEach(() => {
   cleanups.splice(0).forEach((f) => f());
   api.mockReset();
@@ -230,7 +235,7 @@ it.each(['', '&mode=ai'])(
     const input = all(root).find((n) => n.props['aria-label'] === 'Title')!;
     expect(input.props.value).toBe('Recovered');
     await (input.props.onInput as Function)({ target: { value: 'My reviewed edit' } });
-    await settle();
+    await autosave();
     expect(api.mock.calls.some((c) => c[0] === 'PUT' && c[2].title === 'My reviewed edit')).toBe(
       true,
     );
@@ -406,7 +411,7 @@ it('keeps dirty edits through failed PUT and transient GET and retries the worki
   api.mockRejectedValue(new Error('Network offline'));
   const title = all(root).find((n) => n.props['aria-label'] === 'Title')!;
   await (title.props.onInput as Function)({ target: { value: 'Unsaved private edit' } });
-  await settle();
+  await autosave();
   await client.invalidateQueries({ queryKey: labKey('w1') });
   await settle();
   expect(all(root).find((n) => n.props['aria-label'] === 'Title')?.props.value).toBe(
@@ -462,7 +467,7 @@ it('serializes question snapshot A before newer form B and reports pending B hon
   await (all(root).find((n) => n.props['aria-label'] === 'Title')!.props.onInput as Function)({
     target: { value: 'B' },
   });
-  await settle();
+  await autosave();
   const pendingStatus = textOf(root);
   finishQuestion();
   await sending;
@@ -482,7 +487,7 @@ it.each([401, 403, 404])(
     await (all(root).find((n) => n.props['aria-label'] === 'Title')!.props.onInput as Function)({
       target: { value: 'Private dirty edit' },
     });
-    await settle();
+    await autosave();
     expect(all(root).some((n) => n.props.value === 'Private dirty edit')).toBe(false);
     expect(textOf(root)).toContain('unavailable');
     backend(original);
@@ -558,6 +563,7 @@ it('atomically persists proposal plus marker and preserves later user reversion 
   });
   const first = await mount(ManualDecisionCreate, {}, '/decisions/new?draft=d1&mode=ai');
   await click(first.root, 'Test final proposal');
+  await autosave();
   expect(
     api.mock.calls.some(
       (c) =>
@@ -569,7 +575,7 @@ it('atomically persists proposal plus marker and preserves later user reversion 
   await (all(first.root).find((n) => n.props['aria-label'] === 'Title')!.props.onInput as Function)(
     { target: { value: 'Original' } },
   );
-  await settle();
+  await autosave();
   first.app.unmount();
   first.client.clear();
   const restored = await mount(ManualDecisionCreate, {}, '/decisions/new?draft=d1&mode=ai');
@@ -585,6 +591,7 @@ it('retries failed proposal marker writes atomically with the current human edit
   const { root } = await mount(ManualDecisionCreate, {}, '/decisions/new?draft=d1&mode=ai');
   api.mockRejectedValue(new Error('Network offline'));
   await click(root, 'Test final proposal');
+  await autosave();
   expect(textOf(root)).toContain('Not saved');
   await (all(root).find((n) => n.props['aria-label'] === 'Title')!.props.onInput as Function)({
     target: { value: 'Human reversion' },
@@ -631,14 +638,54 @@ it('keeps newer edits and the application marker when a proposal save is still i
   });
   const { root } = await mount(ManualDecisionCreate, {}, '/decisions/new?draft=d1&mode=ai');
   await click(root, 'Test final proposal');
+  await autosave();
   await (all(root).find((n) => n.props['aria-label'] === 'Title')!.props.onInput as Function)({
     target: { value: 'Newer human title' },
   });
-  await settle();
+  await autosave();
   expect(textOf(root)).not.toContain('Draft saved');
   release();
-  await settle();
+  await autosave();
   expect(form.title).toBe('Newer human title');
   expect(marker).toBe('22222222-2222-2222-2222-222222222222');
   expect(textOf(root)).toContain('Draft saved');
+});
+
+it('autosaves a burst of typing once and creates without waiting on per-keystroke saves', async () => {
+  backend();
+  const { root } = await mount(ManualDecisionCreate, {}, '/decisions/new?draft=d1');
+  const title = all(root).find((n) => n.props['aria-label'] === 'Title')!;
+  const context = all(root).find((n) => n.props['aria-label'] === 'Context')!;
+  const typed = 'Select USBL outlier filter for shallow-water trials';
+  for (let i = 1; i <= typed.length; i++) {
+    await (title.props.onInput as Function)({ target: { value: typed.slice(0, i) } });
+  }
+  for (let i = 1; i <= 20; i++) {
+    await (context.props.onInput as Function)({ target: { value: 'Context '.slice(0, Math.min(i, 8)) + 'x'.repeat(Math.max(0, i - 8)) } });
+  }
+  await settle();
+  expect(api.mock.calls.filter((c) => c[0] === 'PUT')).toHaveLength(0);
+  await autosave();
+  const puts = api.mock.calls.filter((c) => c[0] === 'PUT');
+  expect(puts).toHaveLength(1);
+  expect(puts[0]![2].title).toBe(typed);
+  await (title.props.onInput as Function)({ target: { value: typed + '!' } });
+  await (all(root).find((n) => n.tag === 'form')!.props.onSubmit as Function)({ preventDefault() {} });
+  await settle();
+  const after = api.mock.calls.filter((c) => c[0] === 'PUT');
+  expect(after).toHaveLength(2);
+  expect(after[1]![2].title).toBe(typed + '!');
+  expect(api.mock.calls.some((c) => c[0] === 'POST' && c[1] === '/api/decisions/manual' && c[2].title === typed + '!')).toBe(true);
+});
+
+it('writes a pending autosave when the draft view is left', async () => {
+  backend();
+  const { root, app } = await mount(ManualDecisionCreate, {}, '/decisions/new?draft=d1');
+  const title = all(root).find((n) => n.props['aria-label'] === 'Title')!;
+  await (title.props.onInput as Function)({ target: { value: 'Left before the pause' } });
+  await settle();
+  expect(api.mock.calls.filter((c) => c[0] === 'PUT')).toHaveLength(0);
+  app.unmount();
+  await settle();
+  expect(api.mock.calls.some((c) => c[0] === 'PUT' && c[2].title === 'Left before the pause')).toBe(true);
 });
