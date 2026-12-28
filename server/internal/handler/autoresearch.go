@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -436,17 +437,22 @@ func (h *H) runAutoresearch(w http.ResponseWriter, r *http.Request) {
 	if !answer(w, r, err) {
 		return
 	}
-	if !answer(w, r, h.Autoresearch.Dispatch(r.Context(), ws, run.ID)) {
-		return
+	// The run is recorded: a dispatch that fails leaves it queued and the tick
+	// repairs it, so an error here would only have the person start a second one.
+	if err := h.Autoresearch.Dispatch(r.Context(), ws, run.ID); err != nil {
+		slog.Error("autoresearch dispatch", "run", run.ID, "err", err)
 	}
 	err = h.Store.InWorkspace(r.Context(), ws, who, func(tx *store.Tx) error {
-		var err error
-		run, err = tx.Q.GetRun(r.Context(), db.GetRunParams{WorkspaceID: ws, ID: run.ID})
+		now, err := tx.Q.GetRun(r.Context(), db.GetRunParams{WorkspaceID: ws, ID: run.ID})
+		if err == nil {
+			run = now
+		}
 		return err
 	})
-	if answer(w, r, err) {
-		writeJSON(w, 201, run)
+	if err != nil {
+		slog.Error("read autoresearch run", "run", run.ID, "err", err)
 	}
+	writeJSON(w, 201, run)
 }
 
 func (h *H) getAutoresearchRun(w http.ResponseWriter, r *http.Request) {

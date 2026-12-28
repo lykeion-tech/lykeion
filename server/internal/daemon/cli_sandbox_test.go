@@ -961,3 +961,77 @@ func TestCLIPolicyGrantsHermesHome(t *testing.T) {
 		}
 	}
 }
+
+// Codex's npm launcher needs its platform package. A guest is given those two
+// packages and nothing that has been swapped in for them.
+func TestGuestCodexPackagesAreVerified(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Codex ships a separate platform package on Linux")
+	}
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
+	cli := agent.CLIPaths{ConfigHome: "/home/ada/codex"}
+	install := func(t *testing.T) (root, native, bin string) {
+		t.Helper()
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, native = filepath.Join(dir, "@openai", "codex"), filepath.Join(dir, "@openai", "codex-linux-"+arch)
+		for _, pkg := range []string{filepath.Join(root, "bin"), native} {
+			if err := os.MkdirAll(pkg, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, pkg := range []string{root, native} {
+			if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"name":"@openai/codex"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root, native, filepath.Join(root, "bin", "codex.js")
+	}
+	root, native, bin := install(t)
+	if got, err := guestCLIPackagePaths(cli, bin); err != nil || !slices.Equal(got, []string{root, native}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	// Any other program is granted no package.
+	for _, other := range []string{"/usr/bin/codex", filepath.Join(filepath.Dir(root), "other", "bin", "codex.js")} {
+		if got, err := guestCLIPackagePaths(cli, other); err != nil || got != nil {
+			t.Fatalf("%s: %v %v", other, got, err)
+		}
+	}
+	for name, tamper := range map[string]func(root, native string) error{
+		"platform package missing": func(_, native string) error { return os.RemoveAll(native) },
+		"platform package redirected": func(root, native string) error {
+			if err := os.RemoveAll(native); err != nil {
+				return err
+			}
+			return os.Symlink(root, native)
+		},
+		"manifest missing": func(_, native string) error { return os.Remove(filepath.Join(native, "package.json")) },
+		"manifest redirected": func(root, native string) error {
+			if err := os.Remove(filepath.Join(native, "package.json")); err != nil {
+				return err
+			}
+			return os.Symlink(filepath.Join(root, "package.json"), filepath.Join(native, "package.json"))
+		},
+		"another package": func(root, _ string) error {
+			return os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"name":"codex-lookalike"}`), 0o644)
+		},
+		"unreadable manifest": func(root, _ string) error {
+			return os.WriteFile(filepath.Join(root, "package.json"), []byte(`{`), 0o644)
+		},
+		"oversized manifest": func(root, _ string) error {
+			return os.WriteFile(filepath.Join(root, "package.json"), make([]byte, 1<<20+1), 0o644)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, native, bin := install(t)
+			if err := tamper(root, native); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := guestCLIPackagePaths(cli, bin); err == nil || got != nil {
+				t.Fatalf("granted %v", got)
+			}
+		})
+	}
+}

@@ -563,7 +563,7 @@ func (s *AgentRuns) Register(ctx context.Context, user, ws uuid.UUID, daemonID, 
 		}
 		member, err := tx.Q.GetMember(ctx, db.GetMemberParams{WorkspaceID: ws, UserID: user})
 		if err != nil {
-			return ErrNotYours
+			return notYours(err)
 		}
 		for _, h := range harnesses {
 			r, err := tx.Q.UpsertRuntime(ctx, db.UpsertRuntimeParams{WorkspaceID: ws, OwnerID: user, DaemonID: daemonID, Harness: h, DeviceName: device, CliVersion: agent.VersionLine(versions[h]),
@@ -856,14 +856,27 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 	return n, nil
 }
 
+// notYours names a missing row. Any other failure stays itself: a daemon takes
+// ErrNotYours as final, so it would stop a run or drop its result over a
+// moment's trouble with the database.
+func notYours(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotYours
+	}
+	return err
+}
+
 // owned checks that the caller is a member of the runtime's workspace and owns
 // the runtime.
 func owned(ctx context.Context, tx *store.Tx, user uuid.UUID, ref RuntimeRef) error {
 	if _, err := tx.Q.GetMember(ctx, db.GetMemberParams{WorkspaceID: ref.WorkspaceID, UserID: user}); err != nil {
-		return ErrNotYours
+		return notYours(err)
 	}
 	r, err := tx.Q.GetRuntime(ctx, db.GetRuntimeParams{ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID})
-	if err != nil || r.OwnerID != user {
+	if err != nil {
+		return notYours(err)
+	}
+	if r.OwnerID != user {
 		return ErrNotYours
 	}
 	return nil
@@ -2015,7 +2028,10 @@ func (s *AgentRuns) Status(ctx context.Context, user uuid.UUID, ref RuntimeRef, 
 		}
 		if t.RuntimeID == nil || *t.RuntimeID != ref.RuntimeID {
 			receipt, err := tx.Q.GetAttemptReceipt(ctx, db.GetAttemptReceiptParams{WorkspaceID: ref.WorkspaceID, AgentRunID: run, Attempt: ref.Attempt})
-			if err != nil || receipt.RuntimeID == nil || *receipt.RuntimeID != ref.RuntimeID {
+			if err != nil {
+				return notYours(err)
+			}
+			if receipt.RuntimeID == nil || *receipt.RuntimeID != ref.RuntimeID {
 				return ErrNotYours
 			}
 		}
@@ -2040,7 +2056,7 @@ func (s *AgentRuns) Cancel(ctx context.Context, ws, user, run uuid.UUID) error {
 			return err
 		}
 		if _, err := tx.Q.GetMember(ctx, db.GetMemberParams{WorkspaceID: ws, UserID: user}); err != nil {
-			return ErrNotYours
+			return notYours(err)
 		}
 		var err error
 		t, err = tx.Q.LockAgentRun(ctx, db.LockAgentRunParams{WorkspaceID: ws, ID: run})

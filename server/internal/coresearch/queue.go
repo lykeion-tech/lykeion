@@ -104,15 +104,22 @@ func EnqueueCell(ctx context.Context, tx *store.Tx, c db.CoresearchChat, who uui
 	}
 	return row, Wake(ctx, tx, c)
 }
+
+// InputError is a request the person or agent can correct; its text is safe to
+// show them.
+type InputError string
+
+func (e InputError) Error() string { return string(e) }
+
 func PinnedFile(ctx context.Context, tx *store.Tx, project uuid.UUID, path string) (FileRef, error) {
 	var zero FileRef
 	clean, e := CleanPath(path)
 	if e != nil {
-		return zero, e
+		return zero, InputError(e.Error())
 	}
 	f, e := tx.Q.CoresearchFileByPath(ctx, db.CoresearchFileByPathParams{WorkspaceID: tx.WS, ProjectID: project, Path: clean})
 	if errors.Is(e, pgx.ErrNoRows) {
-		return zero, fmt.Errorf("%s is not a saved project file; save it first", path)
+		return zero, InputError(path + " is not a saved project file; save it first")
 	}
 	if e != nil {
 		return zero, e
@@ -150,13 +157,13 @@ func EnqueueRun(ctx context.Context, tx *store.Tx, chat db.CoresearchChat, reque
 	in := db.EnqueueCoresearchRunParams{WorkspaceID: tx.WS, ProjectID: chat.ProjectID, ChatID: chat.ID, RequestedBy: requestedBy, AgentRunID: agentRun}
 	if rerunOf != nil {
 		if rerunOf.Status != "ok" || rerunOf.EnvSha == nil || *rerunOf.EnvSha == "" || rerunOf.ChatID != chat.ID || rerunOf.ProjectID != chat.ProjectID {
-			return zero, errors.New("only a successful run in this chat with a recorded environment can be rerun")
+			return zero, InputError("only a successful run in this chat with a recorded environment can be rerun")
 		}
 		var facts struct {
 			Version string `json:"env_fingerprint_version"`
 		}
 		if json.Unmarshal(rerunOf.Facts, &facts) != nil || facts.Version != EnvironmentFingerprintVersion {
-			return zero, errors.New("the original run environment fingerprint is incompatible; create a new recorded run")
+			return zero, InputError("the original run environment fingerprint is incompatible; create a new recorded run")
 		}
 		in.ScriptFileID = rerunOf.ScriptFileID
 		in.ScriptN = rerunOf.ScriptN
@@ -173,7 +180,7 @@ func EnqueueRun(ctx context.Context, tx *store.Tx, chat db.CoresearchChat, reque
 		in.ScriptN = f.N
 		refs := []FileRef{}
 		if len(inputs) > 500 {
-			return zero, errors.New("at most 500 inputs")
+			return zero, InputError("at most 500 inputs")
 		}
 		for _, path := range inputs {
 			f, e := PinnedFile(ctx, tx, chat.ProjectID, path)

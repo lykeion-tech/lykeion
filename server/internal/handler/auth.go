@@ -313,7 +313,12 @@ func (h *H) updateMe(w http.ResponseWriter, r *http.Request) {
 	params := db.UpdateMeParams{Name: in.Name, Timezone: in.Timezone,
 		CareerStage: in.CareerStage, AvatarUrl: in.AvatarURL, Onboarded: in.Onboarded != nil, ID: id.UserID}
 	var u db.User
-	var err error
+	// Read first: once the change is saved, the answer must not fail.
+	v, err := h.meView(r, db.User{ID: id.UserID})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
 	if in.CareerStage == nil {
 		u, err = h.Store.Global().UpdateMe(ctx, params)
 	} else {
@@ -346,11 +351,7 @@ func (h *H) updateMe(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	v, err := h.meView(r, u)
-	if err != nil {
-		fail(w, r, err)
-		return
-	}
+	v.User = u
 	writeJSON(w, 200, v)
 }
 
