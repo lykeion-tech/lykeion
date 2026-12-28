@@ -18,6 +18,10 @@ import (
 	"syscall"
 	"time"
 
+	// Embed the IANA time zone database so time.LoadLocation finds zones such
+	// as Europe/Rome even when the runtime image has no tzdata installed.
+	_ "time/tzdata"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
