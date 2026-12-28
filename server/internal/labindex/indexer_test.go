@@ -683,7 +683,8 @@ func TestIndexerTracksUserAndAutomaticDecisionMutations(t *testing.T) {
 func TestIndexerSchedulingMigrationReversible(t *testing.T) {
 	x, env, ws, card := indexerFixture(t)
 	emitIndexEvent(t, x, ws, card, "card.updated")
-	// Later migrations build on 0052, so they come off first.
+	// Every later migration that uses what 0052 creates comes off first, newest
+	// first. If a new migration makes 0052 fail to roll back, add its down file here.
 	for _, name := range []string{"0094_drop_lesson_jobs.down.sql", "0080_slack.down.sql", "0060_decision_draft_receipt.down.sql", "0059_decision_builder_machine.down.sql", "0058_project_delete.down.sql", "0057_manual_draft_application.down.sql", "0056_manual_draft_archives.down.sql", "0055_manual_decision_drafts.down.sql", "0054_manual_decisions.down.sql", "0053_lab_chat_deletion.down.sql", "0052_aristotle.down.sql", "0052_aristotle.up.sql"} {
 		sql, err := migrations.FS.ReadFile(name)
 		if err != nil {
