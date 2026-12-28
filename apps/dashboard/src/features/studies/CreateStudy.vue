@@ -20,7 +20,7 @@ import {
 } from '../../api/queries';
 import { formatSize, useAttachments } from '../../lib/attachments';
 import { fitPopup, fitPropertyMenu } from '../../lib/fit-popup';
-import type { Card, StudyProposalContent } from '../../api/types';
+import type { Card, ResearchDetail, StudyProposalContent } from '../../api/types';
 import { coversStage, studyNumber, type Picked, type Range } from '../../lib/studies';
 import { notify } from '../../state/notice';
 import type { Assignee } from '../../state/study-composer';
@@ -249,6 +249,20 @@ const blocked = computed(
         !!todoIssue.value ||
         !!((todo.value || props.coresearchDraft) && !proposalAssignee.value)),
 );
+// Puts a created study into the cached study list and its project's studies,
+// unless a read already brought it.
+function showCreated(created: Card, workspace: string, research: string) {
+  if (!created?.id) return;
+  client.setQueryData<Card[]>(keys.cards(workspace), (rows) =>
+    !rows || rows.some((c) => c.id === created.id) ? rows : [...rows, created],
+  );
+  if (research)
+    client.setQueryData<ResearchDetail>(keys.research(workspace, research), (detail) =>
+      !detail || !Array.isArray(detail.studies) || detail.studies.some((c) => c.id === created.id)
+        ? detail
+        : { ...detail, studies: [...detail.studies, created] },
+    );
+}
 async function submit() {
   if (blocked.value) return;
   const workspace = workspaceId.value;
@@ -348,14 +362,21 @@ async function submit() {
     ...sendsReport.value,
   };
   try {
-    await api<Card>('POST', '/api/cards', fields, undefined, { workspace });
+    const created = await api<Card>('POST', '/api/cards', fields, undefined, { workspace });
     if (!current()) return;
-    if (projectId.value)
-      await client.invalidateQueries({
-        queryKey: keys.research(workspace, projectId.value),
-      });
-    await client.invalidateQueries({ queryKey: keys.cards(workspace) });
+    // The board and the project read their studies again, but a read can still
+    // answer without the new study, or an older read still under way can land
+    // after it. The created study joins every cached list it belongs to, so it
+    // shows without a reload.
+    const research = created?.research_id || projectId.value;
+    const lists: Promise<unknown>[] = [
+      client.invalidateQueries({ queryKey: keys.cards(workspace) }),
+    ];
+    if (research)
+      lists.push(client.invalidateQueries({ queryKey: keys.research(workspace, research) }));
+    await Promise.all(lists);
     if (!current()) return;
+    showCreated(created, workspace, research);
     notify('Study created.');
     emit('close');
   } catch (e) {
