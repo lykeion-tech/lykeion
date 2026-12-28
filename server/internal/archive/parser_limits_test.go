@@ -195,6 +195,37 @@ func TestXZAllBlocksAndStreamsAreValidated(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("cut-short", func(t *testing.T) {
+		for n := range multi {
+			if err := preflightXZ(bytes.NewReader(multi[:n]), int64(n)); err == nil {
+				t.Fatalf("accepted the first %d of %d bytes", n, len(multi))
+			}
+		}
+	})
+	t.Run("damaged", func(t *testing.T) {
+		// The last two blocks hold only the tar's padding, which nothing reads.
+		for i := range offsets[2] {
+			data := bytes.Clone(multi)
+			data[i] ^= 0xff
+			if _, err := List(save(t, data), TarXz); err == nil {
+				t.Fatalf("accepted a file with byte %d changed", i)
+			}
+		}
+	})
+	// A block header that carries a correct checksum is still held to what the
+	// decoder supports: one LZMA2 filter, with its one property.
+	t.Run("forged-header", func(t *testing.T) {
+		start := offsets[0]
+		size := (int(multi[start]) + 1) * 4
+		for at, value := range map[int]byte{1: 0x01, 2: 0x03, 3: 0x02, size - 5: 0x01} {
+			data := bytes.Clone(multi)
+			data[start+at] = value
+			binary.LittleEndian.PutUint32(data[start+size-4:], crc32.ChecksumIEEE(data[start:start+size-4]))
+			if err := preflightXZ(bytes.NewReader(data), int64(len(data))); !errors.Is(err, ErrUnsafe) {
+				t.Errorf("header byte %d set to %#x: %v", at, value, err)
+			}
+		}
+	})
 	t.Run("64MiB-allowed", func(t *testing.T) {
 		if _, err := List(save(t, dictionaryXZ(t, 28)), TarXz); err != nil {
 			t.Fatal(err)

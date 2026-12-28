@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/push"
+	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -96,5 +97,45 @@ func TestMobilePushDevicesAndDelivery(t *testing.T) {
 	var comments []json.RawMessage
 	if c := s.call(t, "GET", "/api/cards/"+c.ID+"/comments", phone.Token, w.ID, nil, &comments); c != 200 {
 		t.Fatal("mobile comments:", c)
+	}
+}
+
+func TestAFinishedAutoresearchTellsItsOwner(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	ws := s.workspace(t, a, "lab").ID
+	csRegister(t, s, a, ws, "laptop", "claude")
+	agent := s.newAgent(t, a, ws, "Reader", "claude")
+	var ap, run idOnly
+	if c := s.call(t, "POST", "/api/autoresearch", a, ws, map[string]any{"title": "Digest", "description": "Read the news", "execution_mode": "run_only",
+		"assignee": map[string]any{"type": "agent", "id": agent}, "scope": s.stageScope(t, agent)}, &ap); c != 201 {
+		t.Fatal(c)
+	}
+	if c := s.call(t, "POST", "/api/autoresearch/"+ap.ID+"/run", a, ws, nil, &run); c != 201 {
+		t.Fatal(c)
+	}
+	payload, _ := json.Marshal(map[string]string{"autoresearch_id": ap.ID, "run_id": run.ID})
+	compose := func(payload string) (notes []push.Note) {
+		t.Helper()
+		if err := s.H.Store.InWorkspace(t.Context(), uuid.MustParse(ws), uuid.Nil, func(tx *store.Tx) (err error) {
+			notes, err = push.Compose(t.Context(), tx, db.Event{WorkspaceID: tx.WS, Type: "autoresearch_run.completed", Payload: json.RawMessage(payload)})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return notes
+	}
+	for report, body := range map[string]string{"": "New results are ready to read.", "Three new papers.\nDetails follow.": "Three new papers."} {
+		if _, err := s.Env.Owner.Exec(t.Context(), "UPDATE autoresearch_run SET report=$1 WHERE id=$2", report, run.ID); err != nil {
+			t.Fatal(err)
+		}
+		notes := compose(string(payload))
+		if len(notes) != 1 || notes[0].Title != "Digest finished" || notes[0].Body != body || len(notes[0].Users) != 1 || notes[0].Users[0].String() != s.userID(t, a) {
+			t.Fatalf("report %q: %+v", report, notes)
+		}
+	}
+	if notes := compose(`{}`); notes != nil {
+		t.Fatalf("an event naming no run: %+v", notes)
 	}
 }

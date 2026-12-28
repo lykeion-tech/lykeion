@@ -102,7 +102,7 @@ jobs:
           go test -p 1 -timeout 30m ./... -count=1 -coverpkg="$covered" -coverprofile="$RUNNER_TEMP/go.cover"
       - name: Coverage must not drop
         env:
-          FLOOR: '83' # percent of statements; raise it, never lower it
+          FLOOR: '84' # percent of statements; raise it, never lower it
         run: |
           total="$(go tool cover -func="$RUNNER_TEMP/go.cover" | awk 'END { sub("%", "", $NF); print $NF }')"
           echo "Go coverage: $total% (floor $FLOOR%)"

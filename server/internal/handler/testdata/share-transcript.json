@@ -155,6 +155,22 @@
       ]
     },
     {
+      "name": "tool calls as Cursor, Antigravity and Codex record them",
+      "joinChunks": false,
+      "attempt": 1,
+      "messages": [
+        {"attempt": 1, "seq": 1, "type": "tool_use", "tool": "", "content": {"call_id": "c1", "tool_call": {"shellToolCall": {"args": {"command": "python3 analyze.py --token sk-secret"}}}}},
+        {"attempt": 1, "seq": 2, "type": "tool_result", "tool": "", "content": {"call_id": "c1", "tool_call": {"shellToolCall": {"result": "private shell output"}}}},
+        {"attempt": 1, "seq": 3, "type": "tool_use", "tool": "", "content": {"call_id": "c2", "tool_call": {"mcpToolCall": {"args": {"name": "check_lean", "args": {"path": "sk-secret.lean"}}}}}},
+        {"attempt": 1, "seq": 4, "type": "tool_use", "tool": "", "content": {"step_update": {"step_index": 4, "tool_name": "run_command", "tool_info": {"parameters": {"CommandLine": "ls sk-secret"}}}}},
+        {"attempt": 1, "seq": 5, "type": "tool_result", "tool": "", "content": {"step_update": {"step_index": 4, "tool_name": "run_command", "output": "private listing output"}}},
+        {"attempt": 1, "seq": 6, "type": "tool_use", "tool": "", "content": {"item": {"id": "i1", "type": "mcp_tool_call", "server": "lyk_door", "tool": "check_proof", "arguments": {"solution": "sk-secret.lean"}}}}
+      ],
+      "want": [
+        {"type": "steps", "titles": ["Run a Python script", "Check a Lean file", "List files", "Check a Lean proof"]}
+      ]
+    },
+    {
       "name": "empty current attempt",
       "joinChunks": false,
       "attempt": 2,
