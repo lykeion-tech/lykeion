@@ -76,7 +76,7 @@ import {
 import { reviewTimeline } from '../../lib/review';
 import { notify } from '../../state/notice';
 import { usePins } from '../../state/pins';
-import { composerAvailability, deliveryLine } from './comment-delivery';
+import { composerAvailability, deliveryLine, useJustSaved } from './comment-delivery';
 const typesafeIcon = `${import.meta.env.BASE_URL}brand/typesafe.png`;
 
 const PlainDescription = defineComponent({
@@ -326,14 +326,14 @@ const roleNames = computed(
         .map((r) => [r.role, agentDisplayName(r.agent_name!)]),
     ),
 );
+const { justSaved, saved } = useJustSaved();
 function commentLine(comment: Comment) {
   return deliveryLine(comment.delivery, {
     working: working.value,
     unavailable: c.value?.state === 'done' || c.value?.ending ? undefined : composerUnavailable.value,
     cancelled: comment.cancelled,
     reply: comment.reply,
-    fromOwner: comment.author_id === c.value?.owner_id,
-    agentsRan: agentRuns.value.length > 0,
+    justSaved: comment.id === justSaved.value,
     files: !!comment.attachments?.length,
     who: roleNames.value.get(comment.delivery?.role ?? ''),
   });
@@ -488,7 +488,7 @@ async function send() {
   busy.value = true;
   error.value = '';
   try {
-    await api(
+    const made = await api<Comment>(
       'POST',
       `${base}/comments`,
       { body: text, ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}) },
@@ -502,6 +502,7 @@ async function send() {
     }
     await client.invalidateQueries({ queryKey: ['ws', scope.workspace, 'card', scope.id] });
     if (!scope.current()) return;
+    saved(made?.id);
     await nextTick();
     // The message and the agent's Working… line under it, which can be out of view.
     const sent = transcriptScroll.value?.querySelectorAll?.('.activity-comment');
@@ -812,7 +813,9 @@ function pin() {
           <form class="study-comment" @submit.prevent="send">
             <textarea
               v-model="comment"
-              placeholder="Leave a comment…"
+              :placeholder="
+                me.data.value?.id === c.owner_id ? 'Leave a reply…' : 'Leave a comment…'
+              "
               aria-label="Comment"
               :aria-describedby="composerHint ? 'study-composer-hint' : undefined"
               @keydown.meta.enter.prevent="send"

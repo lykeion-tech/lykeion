@@ -1,4 +1,19 @@
+import { onScopeDispose, ref } from 'vue';
 import type { CommentDelivery, CommentReply } from '../../api/types';
+
+// The comment the person just sent says it was saved for five seconds, then
+// never again: not after a reload, and not to anyone else.
+export function useJustSaved() {
+  const justSaved = ref('');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function saved(id: string | undefined) {
+    clearTimeout(timer);
+    justSaved.value = id ?? '';
+    timer = setTimeout(() => (justSaved.value = ''), 5_000);
+  }
+  onScopeDispose(() => clearTimeout(timer));
+  return { justSaved, saved };
+}
 
 // Availability is advisory; only a persisted acknowledgement proves delivery.
 export function composerAvailability(
@@ -45,9 +60,7 @@ export function deliveryLine(
     cancelled,
     reply,
     files,
-    fromOwner,
-    agentsRan,
-    noun = 'study',
+    justSaved,
   }: {
     working: boolean;
     who?: string;
@@ -55,9 +68,7 @@ export function deliveryLine(
     cancelled?: boolean;
     reply?: CommentReply | null;
     files?: boolean;
-    fromOwner?: boolean;
-    agentsRan?: boolean;
-    noun?: 'study' | 'proof';
+    justSaved?: boolean;
   },
 ): string {
   if (cancelled)
@@ -71,12 +82,7 @@ export function deliveryLine(
     if (reply) return '';
     if (files) return 'Saved · files are pending delivery in an eligible run';
     if (unavailable) return `Pending · ${unavailable}`;
-    if (working) return '';
-    if (fromOwner)
-      return agentsRan ? 'Comment saved' : `Comment saved · no agent has worked on this ${noun} yet`;
-    // A proof's next lead reads every message; none gets a reply of its own.
-    if (noun === 'proof') return 'Comment saved';
-    return "Comment saved · only the study owner's messages get an agent reply";
+    return justSaved && !working ? 'Comment saved' : '';
   }
   const name = who || (d.role === 'leader' ? 'the leader' : 'a Team member');
   switch (d.how) {

@@ -1,5 +1,6 @@
-import { expect, it } from 'vitest';
-import { deliveryLine, composerAvailability } from './comment-delivery';
+import { effectScope } from 'vue';
+import { expect, it, vi } from 'vitest';
+import { deliveryLine, composerAvailability, useJustSaved } from './comment-delivery';
 
 it('explains when saved file messages still need an eligible run', () => {
   expect(deliveryLine(null, { working: true, files: true })).toBe(
@@ -20,9 +21,7 @@ it('waits for acknowledged input rather than treating queued work as delivered',
   );
 });
 it('makes closed, cancelled, and run-reply behavior explicit', () => {
-  expect(deliveryLine(null, { working: false })).toBe(
-    "Comment saved · only the study owner's messages get an agent reply",
-  );
+  expect(deliveryLine(null, { working: false })).toBe('');
   expect(deliveryLine(null, { working: true, cancelled: true })).toBe(
     'Cancelled · will not be delivered',
   );
@@ -116,30 +115,30 @@ it('reports an agent reply while it is pending, failed or answered', () => {
   ).toBe('Delivered to the leader');
 });
 
-it('explains an unanswered comment by who sent it', () => {
-  expect(deliveryLine(null, { working: false, fromOwner: true })).toBe(
-    'Comment saved · no agent has worked on this study yet',
-  );
-  expect(deliveryLine(null, { working: false, fromOwner: true, agentsRan: true })).toBe(
-    'Comment saved',
-  );
-  expect(deliveryLine(null, { working: false, fromOwner: false, agentsRan: true })).toBe(
-    "Comment saved · only the study owner's messages get an agent reply",
-  );
-  expect(deliveryLine(null, { working: false, fromOwner: false })).toBe(
-    "Comment saved · only the study owner's messages get an agent reply",
-  );
-  expect(deliveryLine(null, { working: true, fromOwner: false })).toBe('');
-  expect(deliveryLine(null, { working: false, fromOwner: true, files: true })).toBe(
-    'Saved · files are pending delivery in an eligible run',
-  );
+it('says a comment was saved for five seconds, then never again', () => {
+  vi.useFakeTimers();
+  const scope = effectScope();
+  const { justSaved, saved } = scope.run(useJustSaved)!;
+  const line = (id: string) =>
+    deliveryLine(null, { working: false, justSaved: justSaved.value === id });
+  expect(line('c1')).toBe('');
+  saved('c1');
+  vi.advanceTimersByTime(4_000);
+  expect(line('c1')).toBe('Comment saved');
+  // A second comment takes the notice over and gets its own five seconds.
+  saved('c2');
+  expect(line('c1')).toBe('');
+  vi.advanceTimersByTime(4_999);
+  expect(line('c2')).toBe('Comment saved');
+  vi.advanceTimersByTime(1);
+  expect(line('c2')).toBe('');
+  scope.stop();
+  vi.useRealTimers();
 });
 
-it('says what becomes of a comment on a study and on a proof', () => {
-  expect(deliveryLine(null, { working: false, noun: 'study' })).toContain('study owner');
-  expect(deliveryLine(null, { working: false, noun: 'proof' })).toBe('Comment saved');
-  for (const noun of ['study', 'proof'] as const)
-    expect(deliveryLine(null, { working: false, fromOwner: true, noun })).toBe(
-      `Comment saved · no agent has worked on this ${noun} yet`,
-    );
+it('leaves out the saved notice while an agent works or files wait', () => {
+  expect(deliveryLine(null, { working: true, justSaved: true })).toBe('');
+  expect(deliveryLine(null, { working: false, justSaved: true, files: true })).toBe(
+    'Saved · files are pending delivery in an eligible run',
+  );
 });

@@ -295,6 +295,9 @@ function submitManualQuestion(turn: ManualDecisionTurn): Promise<void> {
 function edit(value: ManualDecisionDraft) {
   revision++;
   draft.value = value;
+  // The edit waits for its write, so "Draft saved" is no longer true. A failed
+  // save keeps its notice and Retry.
+  if (saveState.value !== 'Not saved') saveState.value = 'Saving draft…';
   cancelPendingSave();
   pendingSave = scope();
   saveTimer = setTimeout(() => {

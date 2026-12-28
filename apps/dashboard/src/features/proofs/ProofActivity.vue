@@ -23,7 +23,7 @@ import AgentRunCard from '../runs/AgentRunCard.vue';
 import { durationLabel } from '../runs/run-timeline';
 import CommentFilePicker from '../studies/CommentFilePicker.vue';
 import CommentFiles from '../studies/CommentFiles.vue';
-import { deliveryLine } from '../studies/comment-delivery';
+import { deliveryLine, useJustSaved } from '../studies/comment-delivery';
 import { proofStageName } from './proof-status';
 
 // Keyed by its proof: it never outlives one.
@@ -99,14 +99,13 @@ function name(user: string) {
   const m = members.data.value?.find((x) => x.user_id === user);
   return m ? m.name || m.email : members.data.value ? 'Former member' : '';
 }
+const { justSaved, saved } = useJustSaved();
 const line = (c: Comment) =>
   deliveryLine(c.delivery, {
     working: agentRuns.value.some((r) => ['dispatched', 'running'].includes(r.status)),
     cancelled: c.cancelled,
     files: !!c.attachments?.length,
-    fromOwner: c.author_id === props.proof.owner_id,
-    agentsRan: agentRuns.value.length > 0,
-    noun: 'proof',
+    justSaved: c.id === justSaved.value,
   });
 
 const list = ref<HTMLElement>();
@@ -136,7 +135,7 @@ async function send() {
   busy.value = true;
   error.value = '';
   try {
-    await api(
+    const made = await api<Comment>(
       'POST',
       `/api/cards/${id}/comments`,
       {
@@ -149,6 +148,7 @@ async function send() {
     files.clear();
     if (text.value === body) text.value = '';
     await client.invalidateQueries({ queryKey: keys.comments(home, id) });
+    saved(made?.id);
     await nextTick();
     list.value?.scrollTo?.({ top: list.value.scrollHeight });
   } catch (e) {

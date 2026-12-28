@@ -224,6 +224,18 @@ func jevLimit(getenv func(string) string) (int, error) {
 	return int(n), nil
 }
 
+// openPool connects as the serving role, without JIT: the row-level security
+// subplans inflate cost estimates, so PostgreSQL spent over a second compiling
+// list queries that run in a few milliseconds.
+func openPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	config.ConnConfig.RuntimeParams["jit"] = "off"
+	return pgxpool.NewWithConfig(ctx, config)
+}
+
 func run(ctx context.Context, getenv func(string) string, ready chan<- string) error {
 	secret := getenv("JWT_SECRET")
 	if len(secret) < 32 {
@@ -287,7 +299,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 			return fmt.Errorf("close migration connection: %w", closeErr)
 		}
 	}
-	pool, err := pgxpool.New(ctx, getenv("DATABASE_URL"))
+	pool, err := openPool(ctx, getenv("DATABASE_URL"))
 	if err != nil {
 		return fmt.Errorf("DATABASE_URL: %w", err)
 	}

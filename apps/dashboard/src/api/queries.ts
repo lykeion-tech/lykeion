@@ -93,28 +93,29 @@ function list<T>(
     enabled: computed(() => inWorkspace.value && toValue(enabled)),
   });
 }
+async function readProposals(workspace: string, signal: AbortSignal) {
+  const rows: StudyProposal[] = [];
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ limit: '100' });
+    if (cursor) query.set('cursor', cursor);
+    const page: { items: StudyProposal[]; next_cursor: string | null } = await api(
+      'GET',
+      `/api/study-proposals?${query}`,
+      undefined,
+      undefined,
+      { workspace, signal },
+    );
+    rows.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return rows;
+}
 export const useStudyProposals = () =>
   useQuery({
     queryKey: computed(() => keys.proposals(ws.value)),
     enabled: inWorkspace,
-    queryFn: async ({ queryKey, signal }) => {
-      const rows: StudyProposal[] = [];
-      let cursor: string | null = null;
-      do {
-        const query = new URLSearchParams({ limit: '100' });
-        if (cursor) query.set('cursor', cursor);
-        const page: { items: StudyProposal[]; next_cursor: string | null } = await api(
-          'GET',
-          `/api/study-proposals?${query}`,
-          undefined,
-          undefined,
-          { workspace: queryKey[1], signal },
-        );
-        rows.push(...page.items);
-        cursor = page.next_cursor;
-      } while (cursor);
-      return rows;
-    },
+    queryFn: ({ queryKey, signal }) => readProposals(queryKey[1], signal),
   });
 
 export const useCards = () => list<Card>(keys.cards, '/api/cards');
@@ -166,7 +167,6 @@ export const useDecisions = (history: MaybeRefOrGetter<boolean>) => {
         undefined, undefined, { workspace: queryKey[1], signal },
       )) ?? [],
     enabled: computed(() => inWorkspace.value && !!me.data.value?.id),
-    gcTime: 0,
   });
 };
 export const useDecisionCount = () => {
@@ -178,6 +178,54 @@ export const useDecisionCount = () => {
     gcTime: 0,
   });
 };
+
+// Reads what each sidebar page opens with as soon as the workspace is known, and
+// keeps it until the workspace changes, so a page opens on its content instead of
+// a loading notice. Keys and paths match the hooks above. An event only marks
+// these stale: the page rereads behind what it already shows.
+export function useWarmPages() {
+  const client = useQueryClient();
+  const me = useMe();
+  function warm<T>(
+    queryKey: readonly unknown[],
+    queryFn: (context: { signal: AbortSignal }) => Promise<T>,
+  ) {
+    void client.prefetchQuery({ queryKey, queryFn, gcTime: Infinity });
+  }
+  function warmList(workspace: string, queryKey: readonly unknown[], path: string) {
+    warm(
+      queryKey,
+      async ({ signal }) =>
+        (await api<unknown[] | null>('GET', path, undefined, undefined, { workspace, signal })) ??
+        [],
+    );
+  }
+  watch(
+    ws,
+    (w) => {
+      if (!w) return;
+      warmList(w, [...keys.proofs(w), 'list', ''], '/api/proofs');
+      warmList(w, keys.researches(w), '/api/researches');
+      warmList(w, keys.members(w), `/api/workspaces/${w}/members`);
+      warmList(w, keys.agents(w), '/api/agents');
+      warmList(w, keys.runtimes(w), '/api/runtimes');
+      warmList(w, keys.teams(w), '/api/teams?domain=&stage=');
+      warmList(w, keys.coresearchProjects(w), '/api/coresearch/projects');
+      warm(keys.proposals(w), ({ signal }) => readProposals(w, signal));
+    },
+    { immediate: true },
+  );
+  // Decisions are kept per person.
+  watch(
+    [ws, () => me.data.value?.id],
+    ([w, id]) => {
+      if (!w || !id) return;
+      warmList(w, [...keys.decisions(w, false), id], '/api/decisions?view=open');
+      warmList(w, [...keys.decisions(w, true), id], '/api/decisions?view=history');
+    },
+    { immediate: true },
+  );
+}
 
 // A card's own reads; a card id of '' disables them.
 function ofCard<T>(

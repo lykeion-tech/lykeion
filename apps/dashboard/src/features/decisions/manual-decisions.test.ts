@@ -235,7 +235,10 @@ it.each(['', '&mode=ai'])(
     const input = all(root).find((n) => n.props['aria-label'] === 'Title')!;
     expect(input.props.value).toBe('Recovered');
     await (input.props.onInput as Function)({ target: { value: 'My reviewed edit' } });
+    await settle();
+    expect(textOf(root)).toContain('Saving draft…');
     await autosave();
+    expect(textOf(root)).toContain('Draft saved');
     expect(api.mock.calls.some((c) => c[0] === 'PUT' && c[2].title === 'My reviewed edit')).toBe(
       true,
     );
