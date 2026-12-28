@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -37,8 +38,13 @@ func AgentRunAuth(st *store.Store) func(http.Handler) http.Handler {
 				return
 			}
 			row, err := st.Global().LookupAgentRunToken(r.Context(), auth.Hash(token))
-			if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
 				deny(w, 401, "invalid or finished agent run")
+				return
+			}
+			if err != nil {
+				slog.Error("run token lookup failed", "err", err)
+				deny(w, 503, "authentication unavailable")
 				return
 			}
 			role := Role{AgentRunID: row.AgentRunID, WorkspaceID: row.WorkspaceID, CardID: row.CardID, Role: row.Role, Column: row.BoardColumn, Round: row.Round, Scopes: row.Scopes}

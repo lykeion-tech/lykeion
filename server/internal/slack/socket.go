@@ -107,7 +107,8 @@ func (s *Service) socket(ctx context.Context, inst db.SlackInstallation) error {
 			if evt.Type == socketmode.EventTypeInvalidAuth {
 				return revoke()
 			}
-			if evt.Request == nil {
+			// Slack's greeting is a request too, but has no envelope to ack.
+			if evt.Request == nil || evt.Request.EnvelopeID == "" {
 				continue
 			}
 			// Ack first: Slack retries anything not acked within 3 seconds.

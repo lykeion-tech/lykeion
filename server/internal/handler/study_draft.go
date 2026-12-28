@@ -155,8 +155,10 @@ func (h *H) draftStudy(ctx context.Context, tx *store.Tx, ws, user uuid.UUID, in
 			return cardInputError("The agent's CLI is offline. Connect a machine and try again.")
 		}
 		if in.ResearchID != nil {
-			if _, err := tx.Q.GetResearch(ctx, db.GetResearchParams{WorkspaceID: ws, ID: *in.ResearchID}); err != nil {
+			if _, err := tx.Q.GetResearch(ctx, db.GetResearchParams{WorkspaceID: ws, ID: *in.ResearchID}); errors.Is(err, pgx.ErrNoRows) {
 				return cardInputError("project not found")
+			} else if err != nil {
+				return err
 			}
 		}
 		typ := "agent"

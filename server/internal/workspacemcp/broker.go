@@ -132,8 +132,11 @@ func (b *Broker) rows(ctx context.Context, role middleware.Role, call bool) ([]b
 			return err
 		}
 		tok, err := tx.Q.LockAgentRunToken(ctx, db.LockAgentRunTokenParams{WorkspaceID: role.WorkspaceID, AgentRunID: role.AgentRunID, TokenHash: auth.Hash(token)})
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return middleware.ErrRoleUnauthorized
+		}
+		if err != nil {
+			return err
 		}
 		if call && !slices.Contains(tok.Scopes, service.ScopeCall) && !slices.Contains(tok.Scopes, service.ScopeCoresearchConnector) {
 			return middleware.ErrRoleUnauthorized

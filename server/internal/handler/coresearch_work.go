@@ -36,8 +36,10 @@ func (h *H) coresearchRunTxAs(r *http.Request, write bool, actor uuid.UUID, fn f
 		if _, e := tx.Q.LockWorkspaceForMutation(r.Context(), tx.WS); e != nil {
 			return e
 		}
-		if e := middleware.LockRole(r.Context(), tx, role, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); e != nil {
+		if e := middleware.LockRole(r.Context(), tx, role, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); errors.Is(e, middleware.ErrRoleUnauthorized) {
 			return pgx.ErrNoRows
+		} else if e != nil {
+			return e
 		}
 		run, e := tx.Q.GetAgentRun(r.Context(), db.GetAgentRunParams{WorkspaceID: tx.WS, ID: role.AgentRunID})
 		if e != nil {
@@ -241,8 +243,9 @@ func (h *H) coresearchRuns(w http.ResponseWriter, r *http.Request) {
 			}
 			row, e := coresearch.EnqueueRun(r.Context(), tx, c, c.OwnerID, agent, in.Script, in.Inputs, old)
 			out = row
-			if e != nil && !errors.Is(e, coresearch.ErrArchived) {
-				return cardInputError(e.Error())
+			var bad coresearch.InputError
+			if errors.As(e, &bad) {
+				return cardInputError(bad)
 			}
 			return e
 		})

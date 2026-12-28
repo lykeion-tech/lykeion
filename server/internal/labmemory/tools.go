@@ -123,8 +123,11 @@ func (c toolCall) authorized(ctx context.Context, work func(*store.Tx, uuid.UUID
 			return err
 		}
 		token, err := tx.Q.LockAgentRunToken(ctx, db.LockAgentRunTokenParams{WorkspaceID: role.WorkspaceID, AgentRunID: role.AgentRunID, TokenHash: auth.Hash(c.token)})
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return middleware.ErrRoleUnauthorized
+		}
+		if err != nil {
+			return err
 		}
 		// The route admitted the original scopes; none may have been revoked since.
 		for _, scope := range role.Scopes {

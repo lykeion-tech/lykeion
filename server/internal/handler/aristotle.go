@@ -116,7 +116,10 @@ func (h *H) deleteCoresearchConversation(w http.ResponseWriter, r *http.Request)
 			return pgx.ErrNoRows
 		}
 		conversation, err := tx.Q.GetCoresearchConversation(r.Context(), id)
-		if err != nil || conversation.ProjectID != projectID {
+		if err != nil {
+			return err
+		}
+		if conversation.ProjectID != projectID {
 			return pgx.ErrNoRows
 		}
 		busy, err := tx.Q.CoresearchProjectBusy(r.Context(), db.CoresearchProjectBusyParams{WorkspaceID: ws, ProjectID: projectID})
