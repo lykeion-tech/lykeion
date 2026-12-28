@@ -841,3 +841,68 @@ func TestADeletedProofLeavesAStudysFiles(t *testing.T) {
 		t.Fatalf("the study's file: %d %q %v", resp.StatusCode, got, err)
 	}
 }
+
+func TestAProofListsTheFilesAttachedWhenItWasCreated(t *testing.T) {
+	s := newServer(t)
+	s.H.Shipped = pack.Shipped()
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab")
+	pdf := s.uploadData(t, a, w.ID, "remark.pdf", []byte("%PDF-1.4 remark"))
+	notes := s.uploadData(t, a, w.ID, "notes.txt", []byte("notes"))
+	var created json.RawMessage
+	if code := s.call(t, "POST", "/api/proofs", a, w.ID, map[string]any{"asked": "Are there infinitely many primes?", "asked_in": "words",
+		"attachment_ids": []string{pdf, notes}}, &created); code != 201 {
+		t.Fatalf("create: %d %s", code, created)
+	}
+	var v proof.View
+	if err := json.Unmarshal(created, &v); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, got []proof.Attachment) {
+		t.Helper()
+		if len(got) != 2 {
+			t.Fatalf("%s: %+v", name, got)
+		}
+		byID := map[string]proof.Attachment{}
+		for _, f := range got {
+			byID[f.ID.String()] = f
+		}
+		if f := byID[pdf]; f.Name != "remark.pdf" || f.SizeBytes != int64(len("%PDF-1.4 remark")) || f.ContentType != "application/pdf" {
+			t.Errorf("%s: remark.pdf listed as %+v", name, f)
+		}
+		if f := byID[notes]; f.Name != "notes.txt" || f.SizeBytes != 5 || f.ContentType != "text/plain" {
+			t.Errorf("%s: notes.txt listed as %+v", name, f)
+		}
+	}
+	check("creating", v.Attachments)
+	id := v.ID.String()
+	check("reading", s.proofView(t, a, w.ID, id).Attachments)
+
+	resp, body := s.download(t, a, w.ID, id, pdf)
+	if resp.StatusCode != 200 || string(body) != "%PDF-1.4 remark" {
+		t.Fatalf("download %d %q", resp.StatusCode, body)
+	}
+
+	// A proof without files lists none, as an empty list.
+	code, plain, e := s.newProof(t, a, w.ID, map[string]any{"asked": "x", "asked_in": "words"})
+	if code != 201 {
+		t.Fatalf("%d %s", code, e)
+	}
+	var raw map[string]json.RawMessage
+	s.call(t, "GET", "/api/proofs/"+plain.ID.String(), a, w.ID, nil, &raw)
+	if string(raw["attachments"]) != "[]" {
+		t.Fatalf("no files should be an empty list: %s", raw["attachments"])
+	}
+
+	// Another workspace's proof, and so its files, is not found.
+	outsider := s.signIn(t, "x@else.org")
+	other := s.workspace(t, outsider, "other")
+	for _, ws := range []string{other.ID, w.ID} {
+		if code := s.call(t, "GET", "/api/proofs/"+id, outsider, ws, nil, nil); code != 404 {
+			t.Errorf("outsider reading under %s: %d", ws, code)
+		}
+		if resp, _ := s.download(t, outsider, ws, id, pdf); resp.StatusCode != 404 {
+			t.Errorf("outsider downloading under %s: %d", ws, resp.StatusCode)
+		}
+	}
+}

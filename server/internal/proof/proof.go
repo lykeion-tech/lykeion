@@ -161,6 +161,17 @@ type View struct {
 	History         []Approval      `json:"history"`         // every approved statement, oldest first
 	SolutionSHA256  string          `json:"solution_sha256"` // of the version whose steps are shown, or ""
 	Solution        string          `json:"-"`               // the text the recheck accepted, once proved or disproved
+	// Attachments are the files attached when the proof was created, never their storage.
+	Attachments []Attachment `json:"attachments"`
+}
+
+// Attachment is a file attached when a proof was created, as a study lists its own.
+type Attachment struct {
+	RecordKey   string    `json:"record_key,omitempty"`
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	SizeBytes   int64     `json:"size_bytes"`
+	ContentType string    `json:"content_type"`
 }
 
 // Check is a statement and its examples as a machine checked them.
@@ -253,8 +264,19 @@ func Load(ctx context.Context, tx *store.Tx, r db.ProofRowsRow, open *db.InboxIt
 	c, p := r.Card, r.Proof
 	v := View{Row: NewRow(r, open), Stage: c.BoardColumn, Asked: c.Question, AskedIn: p.AskedIn,
 		LeanVersion: p.LeanVersion, MathlibRevision: p.MathlibRevision, MathlibCommit: p.MathlibCommit, SourceCardID: p.SourceCardID,
-		Steps: []Step{}, Goals: []string{}, History: []Approval{}}
+		Steps: []Step{}, Goals: []string{}, History: []Approval{}, Attachments: []Attachment{}}
 	var err error
+	files, err := tx.Q.CardAttachments(ctx, db.CardAttachmentsParams{WorkspaceID: tx.WS, CardID: &c.ID})
+	if err != nil {
+		return v, err
+	}
+	for _, f := range files {
+		a := Attachment{ID: f.ID, Name: f.Name, SizeBytes: f.SizeBytes, ContentType: f.ContentType}
+		if f.BlobKey == tx.WS.String()+"/attachments/"+f.ID.String() {
+			a.RecordKey = f.RecordKey
+		}
+		v.Attachments = append(v.Attachments, a)
+	}
 	if v.MayApprove, err = MayApprove(ctx, tx, c, user); err != nil {
 		return v, err
 	}

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
-import { api, ApiError } from '../../api/client';
+import { api, ApiError, downloadFile } from '../../api/client';
 import { keys } from '../../api/keys';
 import { useMe, useProof, useRunMessages, useRuns, useWorkspace } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import type { DecisionItem, ProofDetail } from '../../api/types';
+import { formatSize } from '../../lib/attachments';
 import { stopReason, studyNumber, whoAnswers } from '../../lib/studies';
 import { confirmDiscard, guardResourceDrafts } from '../../state/resource-draft';
 import Icon from '../../ui/Icon.vue';
@@ -33,6 +34,12 @@ const number = computed(() =>
   proof.data.value ? studyNumber(workspace.data.value, proof.data.value) : '',
 );
 const viewer = computed(() => me.data.value?.id ?? '');
+// A file attached when the proof was created downloads as a study's files do.
+const downloadAttachment = (file: string) =>
+  downloadFile(
+    `/api/cards/${encodeURIComponent(props.id)}/attachments/${encodeURIComponent(file)}`,
+    workspaceId.value,
+  );
 
 const ended = computed(
   () =>
@@ -522,6 +529,15 @@ async function togglePane(open: boolean) {
             }}</pre>
           </details>
         </div>
+        <section v-if="proof.data.value.attachments?.length" class="proof-files">
+          <small>Attached files</small>
+          <ul aria-label="Attached files">
+            <li v-for="file in proof.data.value.attachments" :key="file.id">
+              <button type="button" @click="downloadAttachment(file.id)">{{ file.name }}</button>
+              <span>{{ formatSize(file.size_bytes) }}</span>
+            </li>
+          </ul>
+        </section>
         <ProofPairs :groups="groups" />
       </div>
       <ProofApproval
@@ -707,6 +723,34 @@ async function togglePane(open: boolean) {
 }
 .proof-now pre.words {
   font: inherit;
+}
+.proof-files {
+  padding: 0 20px 16px;
+  font-size: 13px;
+}
+.proof-files > small,
+.proof-files span {
+  color: var(--muted);
+}
+.proof-files ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.proof-files li {
+  display: flex;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.proof-files button {
+  color: var(--primary);
+  text-align: left;
 }
 .proof-note {
   width: 520px;
