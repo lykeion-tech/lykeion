@@ -743,6 +743,8 @@ export interface ProofDetail extends Omit<ProofRow, 'steps'> {
   } | null;
   open_decision: DecisionItem | null;
   history: ProofApproval[];
+  // The files attached when the proof was created; absent from an older server.
+  attachments?: Card['attachments'];
 }
 
 // A round of a proof's stage: an item of GET /api/proofs/:id/runs, whose shape

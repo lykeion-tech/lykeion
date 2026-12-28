@@ -551,3 +551,43 @@ describe('activity', () => {
     expect(t.find('run-card')).toEqual([]);
   });
 });
+
+describe('the files attached when a proof was created', () => {
+  const files = (t: Page) =>
+    all(t.root).filter((n) => n.tag === 'ul' && n.props['aria-label'] === 'Attached files');
+
+  it('lists them with their size, and downloads one as a study file', async () => {
+    const t = await mount({
+      attachments: [
+        { id: 'a1', name: 'remark.pdf', size_bytes: 245146, content_type: 'application/pdf' },
+        { id: 'a2', name: 'notes.txt', size_bytes: 12, content_type: 'text/plain' },
+      ],
+    });
+    const [list] = files(t);
+    expect(list).toBeDefined();
+    const items = all(list!).filter((n) => n.tag === 'li');
+    expect(
+      items.map((n) =>
+        [all(n).find((c) => c.tag === 'button'), all(n).find((c) => c.tag === 'span')].map((c) =>
+          textOf(c!).trim(),
+        ),
+      ),
+    ).toEqual([
+      ['remark.pdf', '239.4 KB'],
+      ['notes.txt', '12 B'],
+    ]);
+    expect(t.text()).toContain('Attached files');
+    const anchor = { href: '', download: '', click: vi.fn() };
+    vi.stubGlobal('document', { activeElement: null, createElement: () => anchor });
+    const button = all(items[0]!).find((n) => n.tag === 'button')!;
+    await (button.props.onClick as () => unknown)();
+    expect(anchor.href).toBe('/api/cards/p1/attachments/a1?download=1&workspace=w');
+    expect(anchor.click).toHaveBeenCalled();
+  });
+
+  it.each([[[]], [undefined]])('shows no list when there are none (%j)', async (attachments) => {
+    const t = await mount({ attachments });
+    expect(files(t)).toEqual([]);
+    expect(t.text()).not.toContain('Attached files');
+  });
+});
