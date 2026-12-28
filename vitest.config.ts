@@ -20,7 +20,9 @@ export default mergeConfig(dashboard, {
         'packages/plugins/generated/**',
       ],
       reporter: ['text-summary', 'json-summary'],
-      thresholds: { statements: 80 }, // CI fails below this; raise it, never lower it
+      // CI fails below these; raise them, never lower them. Screens have their
+      // own floor, so well-tested TypeScript cannot hide untested ones.
+      thresholds: { statements: 84, '**/*.vue': { statements: 82 } },
     },
   },
 });

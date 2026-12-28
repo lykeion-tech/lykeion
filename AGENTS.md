@@ -73,7 +73,7 @@ Use the existing checkout and preserve unrelated changes. Start with the narrowe
 
 Go integration tests can start disposable PostgreSQL and Redis containers or use `LYK_TEST_PG` and `LYK_TEST_REDIS`. They create and drop test databases, modify the test app role and flush Redis: use isolated test services, never production or an unrelated existing container. See `server/README.md` and `server/internal/testutil/`.
 
-CI fails when statement coverage drops below its floor: `coverage.thresholds` in `vitest.config.ts` for the frontend, `FLOOR` in `.github/workflows/ci.yml` for Go. Raise a floor when coverage grows; never lower one to pass. Test a dashboard screen as a person uses it with `tests/lab.ts`, which plays only the server.
+CI fails when statement coverage drops below its floor: `coverage.thresholds` in `vitest.config.ts` for the frontend (Vue files have their own), `FLOOR` in `.github/workflows/ci.yml` for Go. Raise a floor when coverage grows; never lower one to pass. Test a dashboard screen as a person uses it with `tests/lab.ts`, which plays only the server.
 
 Use test-created fake or missing agent CLI paths in ordinary tests. Run a real agent CLI, connect a real account, deploy, push, publish or send messages only when the user has authorized that action. Never stop or remove containers or services belonging to another task.
 
