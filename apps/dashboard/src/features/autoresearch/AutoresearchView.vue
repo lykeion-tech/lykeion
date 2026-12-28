@@ -201,14 +201,24 @@ async function create() {
   }
 }
 
+// Closing the cron box drops the cron, or it would silently win over the fields.
+function toggleCron() {
+  editingCron.value = !editingCron.value;
+  if (!editingCron.value) schedule.cron = '';
+}
+const acting = ref(false);
 async function act(path: string, method = 'POST') {
+  if (acting.value) return;
   const ws = workspaceId.value,
     id = props.id!;
+  acting.value = true;
   try {
     await api(method, `/api/autoresearch/${id}${path}`);
     await client.invalidateQueries({ queryKey: keys.autoresearches(ws) });
   } catch (e) {
     notify((e as Error).message);
+  } finally {
+    acting.value = false;
   }
 }
 async function remove() {
@@ -249,14 +259,15 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
           <button
             v-if="detail.data.value.status === 'active'"
             class="button"
+            :disabled="acting"
             @click="act('/pause')"
           >
             Pause
           </button>
-          <button v-else class="button" @click="act('/resume')">Resume</button>
+          <button v-else class="button" :disabled="acting" @click="act('/resume')">Resume</button>
           <button
             class="button run-action"
-            :disabled="detail.data.value.status !== 'active'"
+            :disabled="acting || detail.data.value.status !== 'active'"
             @click="act('/run').then(() => runs.refetch())"
           >
             <Icon name="play" :size="14" />Run now
@@ -507,7 +518,7 @@ const failure = computed(() => (props.id ? detail.error.value : list.error.value
             <Icon name="clock" :size="12" /> {{ scheduleLabel(schedule) }} ·
             <code>{{ scheduleCron(schedule) }}</code>
           </p>
-          <button type="button" class="text-button" @click="editingCron = !editingCron">
+          <button type="button" class="text-button" @click="toggleCron">
             {{ editingCron ? 'Use the fields above' : 'Custom cron expression' }}
           </button>
           <input
