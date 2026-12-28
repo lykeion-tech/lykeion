@@ -23,7 +23,7 @@ const paths = {
 };
 
 it('opens every sidebar page on its content, even while the server is slow', async () => {
-  const { router } = await openLab('/settings/profile');
+  const { router, queryClient } = await openLab('/settings/profile');
   // From here on the server answers no page's list.
   answer(
     Object.fromEntries(
@@ -47,6 +47,15 @@ it('opens every sidebar page on its content, even while the server is slow', asy
     expect(page(), name).not.toMatch(
       /Loading (studies|proposals|proofs|decision|projects|colleague|computer)/i,
     );
+    // A page that reads under another key than the warmed one would be waiting here.
+    const waiting = queryClient
+      .getQueryCache()
+      .findAll({ type: 'active', fetchStatus: 'fetching' })
+      .filter((query) => query.state.data === undefined);
+    expect(
+      waiting.map((query) => query.queryKey),
+      name,
+    ).toEqual([]);
   }
 });
 
@@ -61,4 +70,15 @@ it('keeps what the pages opened with however long ago they were left', async () 
   vi.useRealTimers();
   expect(queryClient.getQueryData(['ws', 'w1', 'proofs', 'list', ''])).toEqual([]);
   expect(queryClient.getQueryData(['ws', 'w1', 'decisions', 'open', 'u1'])).toEqual([]);
+});
+
+it('drops what it read when the workspace changes or the person signs out', async () => {
+  const { queryClient } = await openLab('/settings/profile');
+  const kept = () => queryClient.getQueryCache().findAll({ queryKey: ['ws', 'w1'] }).length;
+  expect(kept()).toBeGreaterThan(0);
+  const { workspaceId } = await import('./session');
+  // Signing out clears the workspace first.
+  workspaceId.value = '';
+  await settle();
+  expect(kept()).toBe(0);
 });
