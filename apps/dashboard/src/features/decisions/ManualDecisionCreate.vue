@@ -96,9 +96,27 @@ const saved = useQuery({
   gcTime: 0,
   refetchInterval: 15000,
 });
+// Autosave waits for a pause in typing, so a burst of keystrokes is one PUT
+// rather than one per character, and Create is not queued behind them.
+const AUTOSAVE_DELAY_MS = 500;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingSave: ReturnType<typeof scope> | undefined;
+function cancelPendingSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = undefined;
+  pendingSave = undefined;
+}
+function flushPendingSave() {
+  if (!saveTimer) return;
+  const visit = pendingSave;
+  cancelPendingSave();
+  if (visit?.current() && loaded.value && !archived.value) void save().catch(() => {});
+}
 watch(
   [workspaceId, owner, () => route.query.draft],
   () => {
+    flushPendingSave();
+    cancelPendingSave();
     generation++;
     revision++;
     chat.value = typeof route.query.draft === 'string' ? route.query.draft : '';
@@ -166,7 +184,10 @@ watch(
     if (accessFailure(value)) clearPrivateDraft();
   },
 );
-onUnmounted(() => generation++);
+onUnmounted(() => {
+  flushPendingSave();
+  generation++;
+});
 function scope() {
   const visit = generation,
     ws = workspaceId.value,
@@ -263,6 +284,8 @@ function save(value = draft.value, afterSave?: () => Promise<unknown>): Promise<
 }
 function submitManualQuestion(turn: ManualDecisionTurn): Promise<void> {
   const visit = scope();
+  // This save carries the draft as asked; a waiting autosave would repeat it.
+  cancelPendingSave();
   return save(turn.current_draft, () =>
     api('POST', `/api/lab/chats/${encodeURIComponent(visit.id)}/questions`, turn, undefined, {
       workspace: visit.ws,
@@ -272,9 +295,16 @@ function submitManualQuestion(turn: ManualDecisionTurn): Promise<void> {
 function edit(value: ManualDecisionDraft) {
   revision++;
   draft.value = value;
-  void save(value).catch(() => {});
+  cancelPendingSave();
+  pendingSave = scope();
+  saveTimer = setTimeout(() => {
+    saveTimer = undefined;
+    pendingSave = undefined;
+    void save(draft.value).catch(() => {});
+  }, AUTOSAVE_DELAY_MS);
 }
 function retrySave() {
+  cancelPendingSave();
   void save().catch(() => {});
 }
 function proposal(value: {
@@ -300,6 +330,8 @@ async function create() {
     return;
   const visit = scope(),
     snapshot = { ...draft.value };
+  // The save below writes the latest draft, so a waiting autosave is redundant.
+  cancelPendingSave();
   busy.value = true;
   error.value = '';
   try {

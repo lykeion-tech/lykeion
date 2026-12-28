@@ -357,8 +357,11 @@ const all = computed(() =>
 );
 const number = (c: Card) => studyNumber(workspace.data.value, c);
 function ownerName(id: string) {
-  const m = members.data.value?.find((x) => x.user_id === id);
-  return m ? m.name || m.email : 'Former member';
+  const list = members.data.value;
+  const m = list?.find((x) => x.user_id === id);
+  if (m) return m.name || m.email;
+  // Until the members are known, an unmatched owner is not a former member.
+  return list ? 'Former member' : '';
 }
 function assigneeName(card: Card) {
   if (card.assignee_type === 'team') return 'Team';
