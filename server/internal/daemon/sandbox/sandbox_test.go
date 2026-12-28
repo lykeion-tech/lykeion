@@ -1078,3 +1078,14 @@ func TestConfineEtcWithdrawsSystemConfiguration(t *testing.T) {
 		t.Fatal("ConfineEtc without StrictRead must fail closed on Linux")
 	}
 }
+
+// Tests that need the sandbox skip without it, which in CI would pass for
+// having checked it.
+func TestCIHasASandbox(t *testing.T) {
+	if os.Getenv("CI") == "" {
+		t.Skip("only CI promises a sandbox")
+	}
+	if err := Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
