@@ -122,10 +122,16 @@ func isUnique(err error) bool {
 	return errors.As(err, &pe) && pe.Code == "23505"
 }
 
-// fail answers 404 for a missing row and 500 for anything else.
+// fail answers 404 for a missing row, 400 for text Postgres cannot store, and 500 for anything else.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeErr(w, 404, "not found")
+		return
+	}
+	// A NUL byte in client text: 22021 from a TEXT column, 22P05 from jsonb.
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && (pe.Code == "22021" || pe.Code == "22P05") {
+		writeErr(w, http.StatusBadRequest, "text contains characters that cannot be stored")
 		return
 	}
 	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)

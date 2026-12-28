@@ -853,6 +853,11 @@ func (h *H) createComment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "body required")
 		return
 	}
+	// Postgres TEXT cannot store NUL, which would otherwise fail the insert as a 500.
+	if strings.ContainsRune(in.Body, 0) {
+		writeErr(w, http.StatusBadRequest, "body must not contain NUL")
+		return
+	}
 	files, err := h.studyFiles(r, in.AttachmentIDs)
 	if !answer(w, r, err) {
 		return
