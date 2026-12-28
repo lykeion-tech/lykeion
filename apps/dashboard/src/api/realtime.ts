@@ -312,7 +312,9 @@ export function useRealtimeSync(
       for (const query of client.getQueryCache().findAll({ queryKey })) {
         refreshed.add(query);
         if (query.state.fetchStatus !== 'fetching') continue;
-        if (query.promise && restarted.has(query.promise)) {
+        // A first load that no page waits for finishes too: nothing would start it again.
+        const unwatched = query.state.data === undefined && !query.isActive();
+        if (query.promise && (unwatched || restarted.has(query.promise))) {
           held.add(query);
           readAgainAfter(query, current);
           continue;

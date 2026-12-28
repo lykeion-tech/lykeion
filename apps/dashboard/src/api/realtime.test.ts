@@ -841,6 +841,20 @@ describe('useRealtimeSync', () => {
     }
   });
 
+  it('keeps a first load no page waits for when the socket opens, and marks it stale', async () => {
+    let finish!: (value: string) => void;
+    const read = vi.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+    void client.prefetchQuery({ queryKey: keys.proofs('w1'), queryFn: read });
+    sockets[0]!.onopen!({});
+    await settle();
+    finish('proofs');
+    await settle();
+    expect(client.getQueryData(keys.proofs('w1'))).toBe('proofs');
+    // It may predate the socket, so the page that opens on it reads it again.
+    expect(client.getQueryState(keys.proofs('w1'))!.isInvalidated).toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('lets a loaded query take its new data while events keep coming', async () => {
     const reads: { value: string; resolve: () => void }[] = [];
     let answer = 'approval';

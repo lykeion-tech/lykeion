@@ -37,7 +37,7 @@ import {
 import { selectWorkspace, workspaceId } from './api/session';
 import DiscardDraftDialog from './features/workspace/settings/library/DiscardDraftDialog.vue';
 import { guardResourceDrafts } from './state/resource-draft';
-import { useCards, useMe, useWorkspace, useWorkspaces } from './api/queries';
+import { useCards, useMe, useWarmPages, useWorkspace, useWorkspaces } from './api/queries';
 import { useRealtimeSync } from './api/realtime';
 import { notice, notify } from './state/notice';
 import { readText, writeText } from './storage';
@@ -111,6 +111,7 @@ function changeRail(view: 'nav' | 'context') {
 const workspaces = useWorkspaces();
 const workspace = useWorkspace();
 const cards = useCards();
+useWarmPages();
 const { reconnecting, lost } = useRealtimeSync(workspaceId, client);
 const unauthorized = computed(() =>
   [me.error.value, workspaces.error.value, workspace.error.value, cards.error.value].some(
