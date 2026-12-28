@@ -87,6 +87,7 @@ const studyGroups = computed(() =>
 watch(
   () => route.params.memberId,
   () => {
+    error.value = '';
     detailTab.value = 'overview';
     studySearch.value = '';
     collapsed.value = [];
