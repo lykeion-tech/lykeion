@@ -22,7 +22,6 @@ func (e privateGuardEmbedder) Embed(ctx context.Context, texts []string, query b
 }
 
 func TestManualDecisionNeverSharedMemoryIndexer(t *testing.T) {
-	t.Setenv("LYK_INDEXER_INTEGRATION", "1")
 	x, env, ws, card := indexerFixture(t)
 	var user uuid.UUID
 	if e := env.Owner.QueryRow(t.Context(), `SELECT owner_id FROM card WHERE id=$1`, card).Scan(&user); e != nil {

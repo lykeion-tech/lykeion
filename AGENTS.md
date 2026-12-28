@@ -64,14 +64,16 @@ Use the existing checkout and preserve unrelated changes. Start with the narrowe
 | Scope | Useful checks |
 | --- | --- |
 | Dashboard and desktop types | `npm run typecheck` |
-| Frontend unit tests | `npm test`; use focused Vitest files while iterating |
+| Frontend unit tests | `npm test` runs every `*.test.ts(x)`; use `npx vitest run <file>` while iterating and `npm run test:coverage` to measure |
 | Frontend lint | `npm run lint` |
 | Browser flows | `npm run test:e2e`; use the relevant Playwright config for focused work |
 | Dashboard and desktop build | `npm run build` |
-| Website | `npm --prefix apps/web run lint`, `npm --prefix apps/web run typecheck`, `npm run web:build` |
+| Website | `npm --prefix apps/web run lint`, `npm --prefix apps/web run typecheck`, `npm run web:build`, then `npm run test:web-export` |
 | Go server | From `server/`: `GOMAXPROCS=2 go vet ./...` and `GOMAXPROCS=2 go test -p 1 ./... -count=1` |
 
 Go integration tests can start disposable PostgreSQL and Redis containers or use `LYK_TEST_PG` and `LYK_TEST_REDIS`. They create and drop test databases, modify the test app role and flush Redis: use isolated test services, never production or an unrelated existing container. See `server/README.md` and `server/internal/testutil/`.
+
+CI fails when statement coverage drops below its floor: `coverage.thresholds` in `vitest.config.ts` for the frontend, `FLOOR` in `.github/workflows/ci.yml` for Go. Raise a floor when coverage grows; never lower one to pass. Test a dashboard screen as a person uses it with `tests/lab.ts`, which plays only the server.
 
 Use test-created fake or missing agent CLI paths in ordinary tests. Run a real agent CLI, connect a real account, deploy, push, publish or send messages only when the user has authorized that action. Never stop or remove containers or services belonging to another task.
 

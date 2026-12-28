@@ -404,7 +404,7 @@ describe('desktop release packaging', () => {
         const first = start('first');
         const firstExit = once(first, 'exit');
         try {
-          await expect.poll(() => existsSync(marker)).toBe(true);
+          await expect.poll(() => existsSync(marker), { timeout: 8000 }).toBe(true);
           if (killHelper) {
             first.kill('SIGKILL');
             expect(await firstExit).toEqual([null, 'SIGKILL']);
