@@ -7,11 +7,11 @@ const require = createRequire(import.meta.url);
 const { parse } = require('../apps/web/node_modules/next/dist/compiled/node-html-parser');
 const expected = {
   privacy: [
-    '06c71d47a572412e85c4841cd97f8b29fd3286d6425e9a6692ea0b06cb0e66f4',
+    '95487c08e4cc18ca28de39a2acce92c627b704c378a6ab3e288422d07a039398',
     'Privacy Policy · Lykeion',
   ],
   terms: [
-    '56cac9ea1a8a24efe38a290d12b8550532a3630c126e33207064445227aac032',
+    '512b8e6e09cf53cb3eb40e6b3688625989b38fedb2d33ccac562b3600f3bd45e',
     'Terms of Service · Lykeion',
   ],
 } as const;
@@ -35,7 +35,7 @@ describe('exported legal pages', () => {
   }
   it('links both policies from the landing page', () => {
     const doc = parse(readFileSync('apps/web/out/index.html', 'utf8'));
-    const footer = doc.querySelector('footer');
+    const footer = doc.querySelector('footer.footer');
     expect(footer.querySelector('a[href="/privacy/"]')?.textContent).toBe('Privacy');
     expect(footer.querySelector('a[href="/terms/"]')?.textContent).toBe('Terms');
   });

@@ -7,7 +7,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"lykeion/server/internal/embed"
 	"lykeion/server/internal/labmemory"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -43,9 +42,6 @@ func redisForTest(t *testing.T, image string) *redis.Client {
 	return nil
 }
 func TestSearchStaysInItsWorkspaceAndFindsNearestFirst(t *testing.T) {
-	if os.Getenv("LYK_INDEX_INTEGRATION") != "1" {
-		t.Skip("set LYK_INDEX_INTEGRATION=1 to run isolated Redis containers")
-	}
 	ctx := context.Background()
 	r := redisForTest(t, "redis:8-alpine")
 	idx := New(r, embed.Fake{}, embed.Model)
@@ -88,9 +84,6 @@ func TestSearchStaysInItsWorkspaceAndFindsNearestFirst(t *testing.T) {
 	}
 }
 func TestEnsureUnavailableOnRedisWithoutSearch(t *testing.T) {
-	if os.Getenv("LYK_INDEX_INTEGRATION") != "1" {
-		t.Skip("set LYK_INDEX_INTEGRATION=1")
-	}
 	idx := New(redisForTest(t, "redis:7-alpine"), embed.Fake{}, embed.Model)
 	if err := idx.Ensure(context.Background()); !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
@@ -111,9 +104,6 @@ func TestVectorEncoding(t *testing.T) {
 }
 
 func TestEnsureRejectsIncompatibleSchema(t *testing.T) {
-	if os.Getenv("LYK_INDEX_INTEGRATION") != "1" {
-		t.Skip("set LYK_INDEX_INTEGRATION=1")
-	}
 	ctx := context.Background()
 	r := redisForTest(t, "redis:8-alpine")
 	for _, tc := range []struct {
