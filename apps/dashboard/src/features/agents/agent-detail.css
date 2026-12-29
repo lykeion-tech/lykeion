@@ -114,12 +114,12 @@
 .agent-start-menu button {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   width: 100%;
   min-height: 32px;
   padding: 6px 8px;
   border-radius: 5px;
-  text-align: left;
 }
 .agent-start-menu button:hover,
 .agent-start-menu button:focus-visible {
