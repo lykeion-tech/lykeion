@@ -16,6 +16,9 @@ UPDATE runtime SET proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)
 WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id
   AND (proofs, lean_pairs) IS DISTINCT FROM (@proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
 
+-- name: SetRuntimeAgentImport :exec
+UPDATE runtime SET agent_import = @agent_import WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
+
 -- name: TouchRuntime :execrows
 UPDATE runtime SET status = 'online', last_seen_at = now()
 WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;

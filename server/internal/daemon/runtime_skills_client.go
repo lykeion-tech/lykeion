@@ -41,16 +41,18 @@ func (d *daemon) runtimeSkills(ctx context.Context) {
 				return
 			}
 			route := "/api/daemon/runtimes/" + ref.RuntimeID.String() + "/local-skills"
+			claim := route + "?agents=1" // an older server ignores this and never sends such a job
 			if operation == "import" {
 				route += "/import"
+				claim = route
 			}
 			var jobs []runtimeSkillJob
-			if err := api.Do(ctx, "POST", route, map[string]string{"daemon_id": d.id}, &jobs); err != nil {
+			if err := api.Do(ctx, "POST", claim, map[string]string{"daemon_id": d.id}, &jobs); err != nil {
 				slog.Warn("runtime skill claim unavailable", "runtime_id", ref.RuntimeID, "err", err)
 				continue
 			}
 			for _, job := range jobs {
-				if job.WorkspaceID != ref.WorkspaceID || job.RuntimeID != ref.RuntimeID || job.DaemonID != d.id || job.AcquisitionID == uuid.Nil || job.ID == uuid.Nil || job.Operation != operation || job.Status != "running" || operation == "import" && (len(job.Keys) < 1 || len(job.Keys) > 10) {
+				if job.WorkspaceID != ref.WorkspaceID || job.RuntimeID != ref.RuntimeID || job.DaemonID != d.id || job.AcquisitionID == uuid.Nil || job.ID == uuid.Nil || !validRuntimeJob(operation, job) || job.Status != "running" {
 					slog.Warn("invalid runtime skill claim", "runtime_id", ref.RuntimeID)
 					continue
 				}
@@ -64,6 +66,18 @@ func (d *daemon) runtimeSkills(ctx context.Context) {
 		}
 	}
 }
+
+// validRuntimeJob reports whether a claim may hand out this job.
+func validRuntimeJob(claim string, job runtimeSkillJob) bool {
+	switch job.Operation {
+	case "import":
+		return claim == "import" && len(job.Keys) >= 1 && len(job.Keys) <= 10
+	case "agent":
+		return claim == "list" && len(job.Keys) == 1
+	default:
+		return claim == "list" && (job.Operation == "list" || job.Operation == "agents")
+	}
+}
 func (d *daemon) executeRuntimeSkill(ctx context.Context, api *apiclient.Client, route string, job runtimeSkillJob) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -71,6 +85,27 @@ func (d *daemon) executeRuntimeSkill(ctx context.Context, api *apiclient.Client,
 	q := url.Values{"daemon_id": {d.id}, "acquisition_id": {job.AcquisitionID.String()}}
 	resultPath := route + "/" + job.ID.String() + "/result"
 	home, homeErr := os.UserHomeDir()
+	if job.Operation == "agents" || job.Operation == "agent" {
+		q.Set("operation", job.Operation)
+		result := map[string]any{"status": "completed"}
+		var err error = errAgentFolder
+		if homeErr == nil && job.Operation == "agents" {
+			var folders []string
+			if folders, err = localAgentRoots(job.Harness, home, os.Getenv); err == nil {
+				for i := range folders {
+					folders[i] = skillSourcePath(home, folders[i])
+				}
+				result["folders"] = folders
+				result["agents"], err = listLocalAgents(job.Harness, home, os.Getenv)
+			}
+		} else if homeErr == nil {
+			result["agent"], err = loadLocalAgent(job.Harness, home, os.Getenv, job.Keys[0])
+		}
+		if err != nil {
+			result = map[string]any{"status": "failed", "error": err.Error()}
+		}
+		return reportRuntimeSkill(ctx, api, "/api/daemon/runtimes/"+job.RuntimeID.String()+"/local-agents/"+job.ID.String()+"/result?"+q.Encode(), result)
+	}
 	if job.Operation == "list" {
 		var inventory []localSkillSummary
 		err := homeErr

@@ -159,6 +159,7 @@ test('Project creation/edit and agent profiles use canonical writes and old/curr
   ).json();
   await page.goto('/#/agents');
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Create agent/ }).click();
   const agentDialog = page.getByRole('dialog', { name: 'Create Agent', exact: true });
   await agentDialog.getByRole('textbox', { name: 'Agent name' }).fill('Evidence curator');
   await agentDialog.getByRole('button', { name: 'Create', exact: true }).click();
@@ -273,6 +274,8 @@ for (const kind of ['researches', 'agents'] as const) {
     });
     const label = kind === 'researches' ? 'Project' : 'agent';
     await page.getByRole('button', { name: 'New ' + label, exact: true }).click();
+    if (kind === 'agents')
+      await page.getByRole('menuitem', { name: /^Create agent/ }).click();
     const dialog = page.getByRole('dialog', {
       name: kind === 'researches' ? 'New Project' : 'Create Agent',
       exact: true,

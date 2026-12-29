@@ -536,6 +536,7 @@ export interface RuntimeModel {
   description?: string;
 }
 export interface Runtime {
+  agent_import?: boolean; // absent from servers that cannot import agents
   models?: RuntimeModel[] | null;
   visibility?: 'private' | 'workspace';
   shared_with?: string[];
@@ -950,6 +951,32 @@ export interface RuntimeSkillRequest {
   error: string;
   created_at: string;
 }
+
+/** What one provider's agent file says; the server's agentfile.Agent. */
+export interface AgentFile {
+  name: string;
+  description: string;
+  instructions: string;
+  model: string;
+  skills: string[];
+  connectors: string[];
+  left_out: string[];
+  prompt_missing: boolean;
+}
+export interface LocalAgent {
+  key: string;
+  name: string;
+  description: string;
+  source_path: string;
+  error?: string; // why it cannot be read
+}
+export type LocalAgentRequest = Pick<
+  RuntimeSkillRequest,
+  'id' | 'runtime_id' | 'status' | 'error'
+> & {
+  operation: 'agents' | 'agent';
+  result: { agents?: LocalAgent[]; folders?: string[]; agent?: AgentFile };
+};
 
 export interface StorageCategory {
   key: 'workspaces' | 'environments' | 'state';

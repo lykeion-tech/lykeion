@@ -69,3 +69,15 @@ func (t *Tx) TimeoutRuntimeSkills(ctx context.Context, limit int) ([]RuntimeSkil
 	}
 	return result, rows.Err()
 }
+
+// DeleteReadAgents removes answers about agents that can no longer be read.
+func (t *Tx) DeleteReadAgents(ctx context.Context, limit int) (int, error) {
+	if !t.maintenance || t.WS == uuid.Nil || limit < 0 || limit > 64 {
+		return 0, errors.New("invalid runtime skill deletion maintenance scope")
+	}
+	tag, err := t.raw.Exec(ctx, `DELETE FROM public.runtime_skill_request WHERE workspace_id=$1 AND id IN (
+		SELECT id FROM public.runtime_skill_request
+		WHERE workspace_id=$1 AND operation IN ('agents','agent') AND completed_at<=pg_catalog.statement_timestamp()-interval '5 minutes'
+		ORDER BY completed_at,id LIMIT $2 FOR UPDATE)`, t.WS, limit)
+	return int(tag.RowsAffected()), err
+}

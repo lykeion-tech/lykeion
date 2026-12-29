@@ -121,6 +121,7 @@ test('New agent opens the Create Agent form, and /agents/new opens it directly',
   await inFixture(page);
   await page.goto('/#/agents');
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Create agent/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Create Agent', exact: true });
   const name = dialog.getByRole('textbox', { name: 'Agent name', exact: true });
   await expect(name).toBeVisible();
@@ -159,6 +160,29 @@ test('New agent opens the Create Agent form, and /agents/new opens it directly',
   await expect(page).toHaveURL(/#\/agents$/);
 });
 
+test('creates an agent with the skills chosen in the form, also in a narrow window', async ({
+  page,
+}) => {
+  await inFixture(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/#/agents/new');
+  const dialog = page.getByRole('dialog', { name: 'Create Agent', exact: true });
+  await dialog.getByRole('textbox', { name: 'Agent name', exact: true }).fill('Skilled scout');
+  await expect(dialog.getByRole('button', { name: 'Connectors All connectors' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Skills None yet' }).click();
+  await dialog.getByRole('searchbox', { name: 'Search skills' }).fill('aeon');
+  await dialog.getByRole('checkbox', { name: 'aeon', exact: true }).check();
+  await expect(dialog.getByRole('button', { name: 'Skills aeon' })).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `${artifacts}/agent-create-customize.png` });
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/#\/agents\/[0-9a-f-]{36}$/);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('tab', { name: /capabilities/i }).click();
+  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Skills' }).getByText('aeon')).toBeVisible();
+});
+
 test('deletes an unused agent from its detail page', async ({ page }) => {
   const { headers } = await inFixture(page);
   const response = await page.request.post('/api/agents', {
@@ -185,7 +209,8 @@ test('starts a new study with the viewed agent selected', async ({ page }) => {
   expect(response.status()).toBe(201);
   const agent = await response.json();
   await page.goto('/#/agents/' + agent.id);
-  await page.getByRole('button', { name: 'New study' }).click();
+  await page.getByRole('button', { name: 'Start new' }).click();
+  await page.getByRole('menuitem', { name: 'New study' }).click();
   await expect(page.getByRole('dialog')).toContainText('Study agent');
 });
 
@@ -203,14 +228,16 @@ test('starts a new study with a Team copy, and explains Aristotle cannot take on
   expect(bootstrap.status()).toBe(200);
   const builtin = (await bootstrap.json()).agent;
   await page.goto('/#/agents/' + copies[0].id);
-  await page.getByRole('button', { name: 'New study' }).click();
+  await page.getByRole('button', { name: 'Start new' }).click();
+  await page.getByRole('menuitem', { name: 'New study' }).click();
   await expect(
     page.getByRole('dialog').getByRole('button', { name: `Assignee: ${copies[0].name}` }),
   ).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
   await page.goto('/#/agents/' + builtin.id);
-  await page.getByRole('button', { name: 'New study' }).click();
+  await page.getByRole('button', { name: 'Start new' }).click();
+  await page.getByRole('menuitem', { name: 'New study' }).click();
   const unavailable = page.getByRole('dialog', { name: 'Study unavailable' });
   await expect(unavailable).toContainText('Aristotle cannot be assigned to a study');
   await expect(unavailable.getByRole('button', { name: /^Assignee:/ })).toHaveCount(0);
@@ -374,4 +401,35 @@ test('the Agents list shows a built-in agent with the emoji icon it was given, a
   await expect(row.locator('.avatar > svg')).toHaveCount(0);
   // A refetch in flight when the test ends must not reach the handler.
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('starts a chat or a proof from the viewed agent', async ({ page }) => {
+  const { headers } = await inFixture(page);
+  const create = async (name: string, stage: string) => {
+    const response = await page.request.post('/api/agents', {
+      headers,
+      data: { name, stage, harness: 'claude' },
+    });
+    expect(response.status()).toBe(201);
+    return response.json();
+  };
+  const reader = await create('Chat reader', 'grounding');
+  await page.goto('/#/agents/' + reader.id);
+  const start = page.getByRole('button', { name: 'Start new' });
+  await start.click();
+  await expect(page.getByRole('menuitem', { name: 'New study' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(start).toBeFocused();
+  await start.click();
+  await page.getByRole('menuitem', { name: 'New chat' }).click();
+  await expect(page.getByRole('heading', { name: 'Chat with Chat reader' })).toBeVisible();
+
+  const prover = await create('Lemma prover', 'proof');
+  await page.goto('/#/agents/' + prover.id);
+  await expect(start).toHaveCount(0);
+  await page.getByRole('button', { name: 'New proof' }).click();
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Assignee: Lemma prover' }),
+  ).toBeVisible();
 });

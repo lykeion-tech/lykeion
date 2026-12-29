@@ -1153,6 +1153,7 @@ type Runtime struct {
 	CodexSteering   bool            `json:"codex_steering"`
 	LeanPairs       json.RawMessage `json:"lean_pairs"`
 	Proofs          bool            `json:"proofs"`
+	AgentImport     bool            `json:"agent_import"`
 }
 
 type RuntimeShare struct {

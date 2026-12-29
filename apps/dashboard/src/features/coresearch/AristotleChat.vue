@@ -335,7 +335,7 @@ watch(
 );
 const lastKey = (scope: string) => `lykeion.aristotle.last:${scope}`;
 watch(
-  [state.scope, () => route.path, composerGeneration],
+  [state.scope, () => route.path, () => route.query.agent, composerGeneration],
   () => {
     viewGeneration++;
     draft.value = '';
@@ -349,7 +349,8 @@ watch(
     selectedModel.value = null;
     selectedCli.value = undefined;
     selectedRuntime.value = undefined;
-    selectedAgentId.value = '';
+    selectedAgentId.value =
+      isDraft.value && typeof route.query.agent === 'string' ? route.query.agent : '';
     agentPickerOpen.value = false;
     attachments.value = [];
     uploads.clear();
@@ -372,6 +373,15 @@ watch(
     }
   },
   { flush: 'sync', immediate: true },
+);
+// An agent that was deleted or is no longer shared leaves the draft with Aristotle.
+watch(
+  [selectedAgentId, availableAgents, agents.isFetching, () => me.data.value?.id],
+  ([id, list, fetching, member]) => {
+    if (id && member && agents.isSuccess.value && !fetching && !list.some((a) => a.id === id))
+      selectedAgentId.value = '';
+  },
+  { immediate: true },
 );
 function historyPosition() {
   const value = router.options.history.state.position;

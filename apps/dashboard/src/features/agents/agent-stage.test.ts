@@ -64,6 +64,7 @@ function node(tag: string, text = ''): TNode & Record<string, unknown> {
     addEventListener() {},
     removeEventListener() {},
     querySelector: () => body,
+    querySelectorAll: () => [],
     contains: () => true,
     focus() {},
     showModal() {},
@@ -346,7 +347,9 @@ describe('agent stage', () => {
   });
 
   it('offers every stage and No stage in the create form and sends the choice', async () => {
-    request.mockResolvedValue(agent({ id: 'new' }));
+    request.mockImplementation(async (method: string) =>
+      method === 'GET' ? [] : agent({ id: 'new' }),
+    );
     const t = await mount(AgentsView, { create: true }, []);
     await t.click(/^Stage: Grounding$/);
     expect(t.options()).toEqual([
@@ -368,7 +371,9 @@ describe('agent stage', () => {
   });
 
   it('creates an agent with No stage', async () => {
-    request.mockResolvedValue(agent({ id: 'new', stage: '' }));
+    request.mockImplementation(async (method: string) =>
+      method === 'GET' ? [] : agent({ id: 'new', stage: '' }),
+    );
     const t = await mount(AgentsView, { create: true }, []);
     const name = t.find('input', (n) => n.props['aria-label'] === 'Agent name')!;
     (name.props['onUpdate:modelValue'] as (v: string) => void)('Reader');
@@ -426,6 +431,7 @@ describe('agent stage', () => {
     const detail = await mount(AgentDetail, { id: 'x' }, [ari], 'owner', '/x?tab=settings');
     expect(detail.find('select', (n) => n.props['aria-label'] === 'Agent stage')).toBeUndefined();
     expect(detail.text()).toContain('No stage');
+    await detail.click(/^Start new$/);
     await detail.click(/^New study$/);
     expect(detail.text()).toContain('Aristotle cannot be assigned to a study');
   });

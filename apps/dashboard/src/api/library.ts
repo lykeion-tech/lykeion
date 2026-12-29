@@ -4,7 +4,9 @@ import { api } from './client';
 import { keys } from './keys';
 import { workspaceId as ws } from './session';
 import type {
+  AgentFile,
   GitHubSettings,
+  LocalAgentRequest,
   StudyPullRequest,
   ConnectorSummary,
   RuntimeSkillOperation,
@@ -167,6 +169,24 @@ export const useRuntimeSkillRequest = (
     retry: false,
   });
 
+/** Waits for a computer's answer. current() turning false ends the wait early. */
+export async function finishRequest<T extends { id: string; status: string }>(
+  path: string,
+  request: T,
+  current: () => boolean,
+): Promise<T> {
+  const workspace = ws.value;
+  let latest = request;
+  while (['pending', 'running'].includes(latest.status)) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (!current()) break;
+    latest = await api<T>('GET', `${path}/${encodeURIComponent(latest.id)}`, undefined, undefined, {
+      workspace,
+    });
+  }
+  return latest;
+}
+
 export function useLibraryMutations() {
   const client = useQueryClient();
   async function mutate<T>(
@@ -265,6 +285,27 @@ export function useLibraryMutations() {
         `/api/runtimes/${encodeURIComponent(runtime)}/local-skills/import`,
         { keys: selectedKeys },
         (workspace, job) => [keys.runtimeSkillRequest(workspace, runtime, job.id)],
+      ),
+    listLocalAgents: (runtime: string) =>
+      mutate<LocalAgentRequest>(
+        'POST',
+        `/api/runtimes/${encodeURIComponent(runtime)}/local-agents`,
+        undefined,
+        () => [],
+      ),
+    readLocalAgent: (runtime: string, key: string) =>
+      mutate<LocalAgentRequest>(
+        'POST',
+        `/api/runtimes/${encodeURIComponent(runtime)}/local-agents/read`,
+        { key },
+        () => [],
+      ),
+    readAgentFile: (provider: string, filename: string, content: string) =>
+      mutate<AgentFile>(
+        'POST',
+        '/api/agent-files/read',
+        { provider, filename, content },
+        () => [],
       ),
   };
 }

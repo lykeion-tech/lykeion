@@ -190,6 +190,7 @@ type daemon struct {
 	selfClearing      map[string]bool      // CLIs whose last check failed for a cause that clears by itself
 	out, messages     *Outbox
 	wake              chan struct{}
+	wakeRequests      chan struct{} // a request to look at this computer waits
 	failures          chan error
 	mu                sync.Mutex
 	active            map[string]bool
@@ -270,7 +271,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	d := &daemon{cfg: cfg, stopControl: cancel, api: &apiclient.Client{Server: cfg.Server, Token: cfg.Token, HTTP: &http.Client{Timeout: 30 * time.Second}}, wake: make(chan struct{}, 1), rechecks: make(chan string, 4), failures: make(chan error, 1), active: map[string]bool{}, id: id, knownWorkspaces: map[uuid.UUID]bool{}, activeRefs: map[string]runtimeRef{}, activeCancels: map[string]context.CancelFunc{}, scopes: map[string]bool{}, bases: cfg.Bases}
+	d := &daemon{cfg: cfg, stopControl: cancel, api: &apiclient.Client{Server: cfg.Server, Token: cfg.Token, HTTP: &http.Client{Timeout: 30 * time.Second}}, wake: make(chan struct{}, 1), wakeRequests: make(chan struct{}, 1), rechecks: make(chan string, 4), failures: make(chan error, 1), active: map[string]bool{}, id: id, knownWorkspaces: map[uuid.UUID]bool{}, activeRefs: map[string]runtimeRef{}, activeCancels: map[string]context.CancelFunc{}, scopes: map[string]bool{}, bases: cfg.Bases}
 	d.messages = &Outbox{Dir: filepath.Join(cfg.StateDir, "messages"), Send: d.sendMessages}
 	d.out = &Outbox{Dir: filepath.Join(cfg.StateDir, "outbox"), Send: d.send}
 	if err = d.recoverCoresearch(); err != nil {
@@ -327,7 +328,18 @@ func Run(ctx context.Context, cfg Config) error {
 	background(func() { d.every(ctx, min(time.Second, chatIdle/2), d.reapChats) })
 	background(func() { d.every(ctx, 5*time.Second, d.sampleKernels) })
 	background(func() { d.storageLoop(ctx) })
-	background(func() { d.runtimeSkills(ctx); d.every(ctx, cfg.Poll, d.runtimeSkills) })
+	background(func() {
+		ticker := time.NewTicker(cfg.Poll)
+		defer ticker.Stop()
+		for ctx.Err() == nil {
+			d.runtimeSkills(ctx)
+			select {
+			case <-ctx.Done():
+			case <-ticker.C:
+			case <-d.wakeRequests:
+			}
+		}
+	})
 	// Before the first claim: a machine fixed while the daemon was down is
 	// cleared, and one that broke is flagged. A restart is also how an owner
 	// who fixed a fence breach clears it.
@@ -381,9 +393,9 @@ func (d *daemon) fatal(err error) {
 		}
 	}
 }
-func (d *daemon) signal() {
+func poke(wake chan struct{}) {
 	select {
-	case d.wake <- struct{}{}:
+	case wake <- struct{}{}:
 	default:
 	}
 }
@@ -596,7 +608,7 @@ func (d *daemon) claimTurns(ctx context.Context, currentRefs []runtimeRef, free 
 					delete(d.activeRefs, key)
 					delete(d.activeCancels, key)
 					d.mu.Unlock()
-					d.signal()
+					poke(d.wake)
 				}()
 				d.fatal(d.runAgentRun(runCtx, c))
 			}(c, key)
@@ -630,7 +642,10 @@ func (d *daemon) hints(ctx context.Context) {
 					break
 				}
 				if msg.Type == "ready" || msg.Type == "agent_run_available" || msg.Type == "coresearch.work.queued" {
-					d.signal()
+					poke(d.wake)
+				}
+				if msg.Type == "ready" || msg.Type == "runtime_request_available" {
+					poke(d.wakeRequests)
 				}
 			}
 			close(done)

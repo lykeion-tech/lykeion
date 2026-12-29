@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router';
 import Aristotle from '../coresearch/Aristotle.vue';
-import { defaultStarters, type Starter } from '../coresearch/aristotle';
+import { defaultStarters, startConversationDraft, type Starter } from '../coresearch/aristotle';
+import NewProof from '../proofs/NewProof.vue';
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { api, ApiError } from '../../api/client';
@@ -50,6 +51,43 @@ const reportTemplate = ref('');
 const defaultReportTemplate = ref('');
 const builtin = computed(() => agent.value?.built_in_key === 'aristotle');
 const studyUnavailable = ref(false);
+const creatingProof = ref(false);
+const startMenu = ref<HTMLElement>();
+const startOpen = ref(false);
+const startItems = () => [
+  ...(startMenu.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []),
+];
+async function openStart(last = false) {
+  startOpen.value = true;
+  await nextTick();
+  startItems().at(last ? -1 : 0)?.focus();
+}
+function closeStart() {
+  startOpen.value = false;
+  startMenu.value?.querySelector('button')?.focus();
+}
+function startKeys(event: KeyboardEvent) {
+  const items = startItems();
+  const at = items.indexOf(document.activeElement as HTMLButtonElement);
+  const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[event.key];
+  if (event.key !== 'Escape' && next === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (next === undefined) closeStart();
+  else items.at(next % items.length)?.focus();
+}
+function leaveStart(event: FocusEvent) {
+  if (!startMenu.value?.contains(event.relatedTarget as Node | null)) startOpen.value = false;
+}
+function newStudy() {
+  closeStart();
+  if (builtin.value) studyUnavailable.value = true;
+  else openComposer({ type: 'agent', id: props.id });
+}
+function newChat() {
+  closeStart();
+  void startConversationDraft(router, props.id);
+}
 const validStarters = computed(
   () =>
     starters.value.length <= 12 &&
@@ -244,6 +282,8 @@ watch(
   () => {
     editGeneration++;
     busy.value = false;
+    startOpen.value = false;
+    creatingProof.value = false;
     tab.value = requestedTab();
     error.value = '';
   },
@@ -336,21 +376,48 @@ function toggle(id: string) {
           <span aria-current="page">{{ agentNameWithoutCli(agent.name, agent.harness) }}</span>
         </nav>
         <div class="agent-actions">
-          <button v-if="mayDelete" class="button" :disabled="busy" @click="deleteAgent">
+          <button v-if="mayDelete" class="button danger" :disabled="busy" @click="deleteAgent">
             <Icon name="trash" :size="14" />Delete agent
           </button>
-          <button
+          <template
             v-if="
-              !agent.archived_at &&
-              !turnedOff &&
-              agent.stage !== 'proof' &&
-              (agent.visibility === 'workspace' || mine)
+              !agent.archived_at && !turnedOff && (agent.visibility === 'workspace' || mine)
             "
-            class="button primary"
-            @click="builtin ? (studyUnavailable = true) : openComposer({ type: 'agent', id })"
           >
-            <Icon name="plus" :size="14" />New study
-          </button>
+            <button
+              v-if="agent.stage === 'proof'"
+              class="button primary"
+              @click="creatingProof = true"
+            >
+              <Icon name="plus" :size="14" />New proof
+            </button>
+            <div v-else ref="startMenu" class="agent-start" @focusout="leaveStart">
+              <button
+                class="button primary"
+                aria-haspopup="menu"
+                :aria-expanded="startOpen"
+                @click="startOpen ? closeStart() : openStart()"
+                @keydown.down.prevent="openStart()"
+                @keydown.up.prevent="openStart(true)"
+              >
+                <Icon name="plus" :size="14" />Start new<Icon name="down" :size="12" />
+              </button>
+              <div
+                v-if="startOpen"
+                class="agent-start-menu"
+                role="menu"
+                aria-label="Start with this agent"
+                @keydown="startKeys"
+              >
+                <button type="button" role="menuitem" tabindex="-1" @click="newStudy">
+                  <Icon name="flask" :size="14" />New study
+                </button>
+                <button type="button" role="menuitem" tabindex="-1" @click="newChat">
+                  <Icon name="chat" :size="14" />New chat
+                </button>
+              </div>
+            </div>
+          </template>
         </div>
       </header>
       <div class="agent-layout">
@@ -777,6 +844,7 @@ function toggle(id: string) {
     <p v-if="detail.error.value" class="inline-error agent-error" role="alert">
       {{ detail.error.value.message }} <button @click="detail.refetch()">Retry</button>
     </p>
+    <NewProof v-if="creatingProof" :agent-id="id" @close="creatingProof = false" />
     <Modal v-if="studyUnavailable" class="study-unavailable" title="Study unavailable" aria-describedby="study-unavailable-description" @close="studyUnavailable = false">
       <div class="study-unavailable-heading">
         <span class="study-unavailable-icon" aria-hidden="true"><Icon name="bot" :size="20" /></span>
