@@ -33,11 +33,13 @@ var errEnded = errors.New("the card has ended; start a new study to continue")
 // Scope, like agent-run cancel: Scope's transaction holds the workspace row,
 // which the cancellations' own transactions need after this one commits.
 func (h *H) steer(w http.ResponseWriter, r *http.Request, cancelAgentRuns bool, act func(tx *store.Tx, c db.Card, s *board.State, set flow.Settings) ([]board.Item, error)) {
-	h.steerCard(w, r, cancelAgentRuns, false, act)
+	h.steerCard(w, r, cancelAgentRuns, false, nil, act)
 }
 
 // steerCard is steer; ended lets act reach a card that has ended.
-func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, ended bool, act func(tx *store.Tx, c db.Card, s *board.State, set flow.Settings) ([]board.Item, error)) {
+// permit, when set, runs once the card is locked and before anything else,
+// so a caller who may not act learns nothing about the card or the body.
+func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, ended bool, permit func(tx *store.Tx, c db.Card) error, act func(tx *store.Tx, c db.Card, s *board.State, set flow.Settings) ([]board.Item, error)) {
 	id, ok := cardID(w, r)
 	if !ok {
 		return
@@ -66,6 +68,11 @@ func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, e
 		c, err := tx.Q.LockCard(r.Context(), db.LockCardParams{ID: id, WorkspaceID: ws})
 		if err != nil {
 			return err
+		}
+		if permit != nil {
+			if err := permit(tx, c); err != nil {
+				return err
+			}
 		}
 		if c.Ending != "" && !ended {
 			if c.Kind == "proof" {
@@ -138,16 +145,32 @@ func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, e
 }
 
 // stopCard ends a card with a reason, or as a duplicate of another card.
+// The card's owner stops it, on studies and proofs alike. A workspace owner or
+// admin may only once that owner is no longer a member, as for approving a
+// proof (proof.MayApprove).
 func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Reason      string `json:"reason"`
 		DuplicateOf int32  `json:"duplicate_of"`
 	}
-	if err := readJSON(r, &in); err != nil || (strings.TrimSpace(in.Reason) == "" && in.DuplicateOf == 0) {
-		writeErr(w, 400, "reason or duplicate_of required")
-		return
+	bodyErr := readJSON(r, &in)
+	permit := func(tx *store.Tx, c db.Card) error {
+		may, err := proof.MayApprove(r.Context(), tx, c, user(r))
+		if err != nil {
+			return err
+		}
+		if !may {
+			if c.Kind == "proof" {
+				return forbidden("only the proof's owner stops it")
+			}
+			return forbidden("only the study's owner stops it")
+		}
+		return nil
 	}
-	h.steer(w, r, true, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+	h.steerCard(w, r, true, false, permit, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+		if bodyErr != nil || (strings.TrimSpace(in.Reason) == "" && in.DuplicateOf == 0) {
+			return nil, cardInputError("reason or duplicate_of required")
+		}
 		reason := in.Reason
 		if in.DuplicateOf != 0 {
 			if err := refuseProof(c, "A proof can't be a study's duplicate. Stop it with a reason."); err != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/middleware"
+	"lykeion/server/internal/proof"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	"lykeion/server/pkg/agent"
@@ -300,8 +301,35 @@ func (h *H) cancelAgentRun(w http.ResponseWriter, r *http.Request) {
 		if run.Kind == "coresearch" || run.Kind == "aristotle" {
 			return pgx.ErrNoRows
 		}
+		// Only the owner of the run's card cancels it, as for stopping the
+		// card; a workspace owner or admin may only once that owner is no
+		// longer a member (proof.MayApprove). A card-less autoresearch run
+		// belongs to its requester.
+		var c db.Card
+		if run.CardID != nil {
+			c, err = tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: *run.CardID})
+		} else if run.RequesterID != nil {
+			c.OwnerID = *run.RequesterID
+		} else {
+			c.OwnerID = run.ResponsibleUserID
+		}
+		if err != nil {
+			return err
+		}
+		may, err := proof.MayApprove(r.Context(), tx, c, user(r))
+		if err != nil {
+			return err
+		}
+		if !may {
+			return forbidden("only the run's owner cancels it")
+		}
 		return nil
 	}); err != nil {
+		var fb forbidden
+		if errors.As(err, &fb) {
+			writeErr(w, 403, string(fb))
+			return
+		}
 		fail(w, r, err)
 		return
 	}

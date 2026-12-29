@@ -481,3 +481,52 @@ func TestSharedRateLimit(t *testing.T) {
 		t.Fatalf("over the limit: %d", code)
 	}
 }
+
+// BUG-013: a public share shows neither a loaded skill's instructions nor the
+// runner's absolute paths, including shares stored before the fix.
+func TestSharedSnapshotHidesSkillInstructionsAndHostPaths(t *testing.T) {
+	s := newServer(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab-a")
+	card := s.idleCard(t, a, w.ID, "q").ID
+	run := s.shareRun(t, card, "leader", "completed", "claude", 1, "0 s")
+	dir := "/private/var/folders/m0/v4ppt1zx44lcjjqn2zbyjgrm0000gn/T/lykeion-501-desktop-packaged-app.lykeion.tech-31ff55dc7d12-d53697e1da5950a7-workspaces/6bde12c5-d3c7-475c-bc11-df8d35db1638-2/.claude/skills/lyk-evidence-brief"
+	skill, _ := json.Marshal("Base directory for this skill: " + dir + "\n\n# The evidence brief\n\nSKILL_INSTRUCTION_LEAK")
+	s.runMessage(t, run, 1, 1, "text", "", string(skill))
+	s.runMessage(t, run, 1, 2, "text", "", `"Saved the brief to /Users/diego/brief.md. The effect holds."`)
+	token := s.shareToken(t, a, w.ID, "study", card)
+
+	// Rewrite the stored snapshot as an old share would hold it, unredacted.
+	var old string
+	if err := s.Env.Owner.QueryRow(t.Context(), `SELECT snapshot::text FROM chat_share WHERE card_id = $1`, card).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	var snap map[string]any
+	if err := json.Unmarshal([]byte(old), &snap); err != nil {
+		t.Fatal(err)
+	}
+	runs := snap["runs"].([]any)
+	runs[0].(map[string]any)["entries"] = []any{
+		map[string]any{"type": "text", "text": "Base directory for this skill: " + dir + "\n\n# The evidence brief\n\nSKILL_INSTRUCTION_LEAK"},
+		map[string]any{"type": "steps", "titles": []string{"Read " + dir + "/SKILL.md"}},
+		map[string]any{"type": "text", "text": "Saved the brief to /Users/diego/brief.md. The effect holds."},
+	}
+	stored, _ := json.Marshal(snap)
+	s.mustUpdate(t, `UPDATE chat_share SET snapshot = $2::jsonb WHERE card_id = $1`, card, string(stored))
+
+	reader := s.signIn(t, "reader@elsewhere.org")
+	code, _, body := s.readShared(t, reader, token)
+	if code != 200 {
+		t.Fatalf("read %d %s", code, body)
+	}
+	for _, leak := range []string{"var/folders", "/Users/diego", "Base directory for this skill", "SKILL_INSTRUCTION_LEAK"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("public share holds %q: %s", leak, body)
+		}
+	}
+	for _, keep := range []string{"The effect holds.", "Read .claude/skills/lyk-evidence-brief/SKILL.md"} {
+		if !strings.Contains(body, keep) {
+			t.Errorf("public share lost %q: %s", keep, body)
+		}
+	}
+}

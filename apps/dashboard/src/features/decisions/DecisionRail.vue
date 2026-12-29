@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
-import { decisionFilters } from './decisionFilters';
+import { decisionFilters, isPendingDecision } from './decisionFilters';
 import { useDecisionRows } from './decisionRows';
 import { manualDeadlineLabel } from './manualDecisionDraft';
 import Icon from '../../ui/Icon.vue';
@@ -21,10 +21,18 @@ const { shown, kindOf, titleOf, line, error: listError } = useDecisionRows();
 const error = ref('');
 const archivedExpanded = ref(false);
 const groups = computed(() => [
+  // Answered, dismissed and expired items leave their group for History.
   ...decisionGroups.map((group) => ({
     ...group,
-    items: shown.value.filter((item) => !item.archived_at && decisionGroupOf(item.kind) === group.id),
+    items: shown.value.filter(
+      (item) => isPendingDecision(item) && decisionGroupOf(item.kind) === group.id,
+    ),
   })),
+  {
+    id: 'history',
+    label: 'History',
+    items: shown.value.filter((item) => !item.archived_at && !isPendingDecision(item)),
+  },
   { id: 'archived', label: 'Archived', items: shown.value.filter((item) => !!item.archived_at) },
 ].filter((group) => group.items.length));
 const decideByText = (item: DecisionItem) =>
@@ -35,6 +43,13 @@ const unread = (item: DecisionItem) => !item.read_at && item.user_id === me.data
 const archivable = (item: DecisionItem) => item.status !== 'open' || (!item.options?.length && !item.question_set?.questions?.length);
 // Manual reminders do not expire the note.
 const expiresSoon = (item: DecisionItem) => item.status === 'open' && !!item.reminded_at;
+// A resolved item no longer asks anything, so it loses its "?" mark.
+const markOf = (item: DecisionItem) =>
+  isPendingDecision(item) || (item.status === 'open' && !item.resolved_at)
+    ? kindOf(item).mark
+    : item.status === 'decided'
+      ? '✓'
+      : '–';
 const snoozed = (item: DecisionItem) =>
   !!item.snoozed_until && Date.parse(item.snoozed_until) > Date.now();
 
@@ -79,7 +94,7 @@ const post = (item: DecisionItem, verb: 'archive' | 'revive') =>
           class="decision-row"
           :class="{ selected: item.id === route.params.itemId, snoozed: snoozed(item) }"
         >
-          <span class="workspace-avatar">{{ kindOf(item).mark }}</span>
+          <span class="workspace-avatar">{{ markOf(item) }}</span>
           <span class="decision-text"
             ><b>{{ titleOf(item) }}</b
             ><small>{{ line(item) }}</small></span
