@@ -132,6 +132,14 @@ func TestUILab(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: Runtime folder fixture.\n---\n\n# Runtime review\n"), 0600))
 		must(t, os.WriteFile(filepath.Join(dir, "references", "raw.bin"), []byte{0, 255, 128, 13, 10}, 0600))
 	}
+	// agent-import.spec.ts imports this agent with its skill.
+	agentSkill := filepath.Join(fixtureSkillHome, ".claude", "skills", "agent-method")
+	must(t, os.MkdirAll(agentSkill, 0700))
+	must(t, os.WriteFile(filepath.Join(agentSkill, "SKILL.md"), []byte("---\nname: agent-method\ndescription: How the fixture agent reads.\n---\n\n# Method\n"), 0600))
+	agents := filepath.Join(fixtureSkillHome, ".claude", "agents")
+	must(t, os.MkdirAll(agents, 0700))
+	must(t, os.WriteFile(filepath.Join(agents, "scout.md"), []byte("---\nname: scout\ndescription: Reads papers.\nskills: aeon, agent-method\ntools: Read\nmcpServers:\n  notion:\n    env: {KEY: private-value}\n---\n\nRead closely.\n"), 0600))
+	must(t, os.WriteFile(filepath.Join(agents, "broken.md"), []byte("---\nname: [\n---\nx\n"), 0600))
 	env := testutil.Setup(t)
 	base := "http://" + addr
 

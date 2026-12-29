@@ -169,25 +169,23 @@ export const useRuntimeSkillRequest = (
     retry: false,
   });
 
-export const useLocalAgentRequest = (
-  runtime: MaybeRefOrGetter<string>,
-  id: MaybeRefOrGetter<string>,
-) =>
-  useQuery({
-    queryKey: computed(() => keys.localAgentRequest(ws.value, toValue(runtime), toValue(id))),
-    queryFn: ({ queryKey, signal }) => {
-      const [, workspace, , runtime, , request] = queryKey;
-      return api<LocalAgentRequest>(
-        'GET',
-        `/api/runtimes/${encodeURIComponent(runtime)}/local-agents/${encodeURIComponent(request)}`,
-        undefined,
-        undefined,
-        { workspace, signal },
-      );
-    },
-    enabled: computed(() => Boolean(ws.value && toValue(runtime) && toValue(id))),
-    retry: false,
-  });
+/** Waits for a computer's answer. current() turning false ends the wait early. */
+export async function finishRequest<T extends { id: string; status: string }>(
+  path: string,
+  request: T,
+  current: () => boolean,
+): Promise<T> {
+  const workspace = ws.value;
+  let latest = request;
+  while (['pending', 'running'].includes(latest.status)) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (!current()) break;
+    latest = await api<T>('GET', `${path}/${encodeURIComponent(latest.id)}`, undefined, undefined, {
+      workspace,
+    });
+  }
+  return latest;
+}
 
 export function useLibraryMutations() {
   const client = useQueryClient();

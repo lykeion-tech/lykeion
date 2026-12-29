@@ -112,8 +112,6 @@ export const keys = {
   workspaceMCPItem: (ws: string, id: string) => ['ws', ws, 'mcp-server', id] as const,
   runtimeSkillRequest: (ws: string, runtime: string, id: string) =>
     ['ws', ws, 'runtime', runtime, 'skill-request', id] as const,
-  localAgentRequest: (ws: string, runtime: string, id: string) =>
-    ['ws', ws, 'runtime', runtime, 'agent-request', id] as const,
   autoresearchRun: (ws: string, id: string) => ['ws', ws, 'autoresearch-run', id] as const,
   autoresearches: (ws: string) => ['ws', ws, 'autoresearch'] as const,
   autoresearch: (ws: string, id: string) => ['ws', ws, 'autoresearch', id] as const,

@@ -841,15 +841,16 @@ describe('shared library queries and mutations', () => {
   });
   it('asks a computer for its agents, reads one, and reads a chosen file', async () => {
     const library = await import('./library');
-    const { keys } = await import('./keys');
-    const job = { id: 'j2', runtime_id: 'rt1', operation: 'agents', status: 'running', result: {} };
+    const job = { id: 'j2', runtime_id: 'rt1', operation: 'agents', status: 'completed', result: {} };
     const fetch = respond(200, JSON.stringify(job));
     const mutations = observe(library.useLibraryMutations);
     await mutations.listLocalAgents('rt1');
     await mutations.readLocalAgent('rt1', '0/a.md');
     await mutations.readAgentFile('claude', 'a.md', 'text');
-    const query = observe(() => library.useLocalAgentRequest('rt1', 'j2'));
-    await vi.waitFor(() => expect(query.data.value).toEqual(job));
+    const path = '/api/runtimes/rt1/local-agents';
+    const pending = { ...job, status: 'pending' };
+    expect(await library.finishRequest(path, pending, () => true)).toEqual(job);
+    expect(await library.finishRequest(path, pending, () => false)).toEqual(pending);
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
       '/api/runtimes/rt1/local-agents',
       '/api/runtimes/rt1/local-agents/read',
@@ -862,7 +863,6 @@ describe('shared library queries and mutations', () => {
       filename: 'a.md',
       content: 'text',
     });
-    expect(client.getQueryData(keys.localAgentRequest('w1', 'rt1', 'j2'))).toEqual(job);
   });
   it('does not let old-workspace list or file responses populate the new library', async () => {
     const library = await import('./library');

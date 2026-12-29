@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { api } from '../../api/client';
+import { finishRequest, useLibraryMutations } from '../../api/library';
 import {
+  useAgents,
   useConnectorLibrary,
   useMe,
   useRuntimes,
@@ -11,19 +13,31 @@ import {
 } from '../../api/queries';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
-import type { AgentDefinition } from '../../api/types';
+import type { AgentDefinition, RuntimeSkillInventory } from '../../api/types';
 import Modal from '../../ui/Modal.vue';
 import Icon from '../../ui/Icon.vue';
 import ModelSwitcher from '../coresearch/cowrite/ModelSwitcher.vue';
 import '../coresearch/l2.css';
 import { modelChoices } from '../coresearch/api';
-import { reportedBackends } from '../../lib/backends';
+import { backendLabel, reportedBackends } from '../../lib/backends';
 import { columnName, teamStages } from '../../lib/studies';
 import SkillChoices from './SkillChoices.vue';
 import ConnectorChoices, { connectorChoices } from './ConnectorChoices.vue';
+import {
+  STAGE_UNSET,
+  draftProblems,
+  importNotes,
+  matchModel,
+  matchSkills,
+  type ImportedAgent,
+} from './agent-import';
 
-const emit = defineEmits<{ close: []; created: [id: string] }>();
+const props = defineProps<{ imported?: ImportedAgent }>();
+const emit = defineEmits<{ close: []; created: [id: string]; back: [] }>();
+const title = props.imported ? 'Import Agent' : 'Create Agent';
 const me = useMe(),
+  agents = useAgents(),
+  mutations = useLibraryMutations(),
   runtimes = useRuntimes(),
   client = useQueryClient();
 const library = useSkillLibrary(),
@@ -32,12 +46,12 @@ const library = useSkillLibrary(),
 const busy = ref(false),
   error = ref('');
 const draft = ref({
-  name: '',
-  description: '',
-  instructions: '',
-  harness: 'claude',
+  name: props.imported?.file.name ?? '',
+  description: props.imported?.file.description ?? '',
+  instructions: props.imported?.file.instructions ?? '',
+  harness: props.imported?.harness ?? 'claude',
   model: '',
-  stage: 'grounding' as string,
+  stage: props.imported ? STAGE_UNSET : 'grounding',
   visibility: 'workspace' as 'workspace' | 'private',
 });
 const usable = computed(() =>
@@ -56,6 +70,24 @@ const choices = computed(() =>
     draft.value.harness,
     usable.value.find((r) => r.harness === draft.value.harness)?.models ?? [],
   ),
+);
+if (props.imported) draft.value.model = matchModel(props.imported.file.model, choices.value);
+const stages = computed(() => [
+  ...(draft.value.stage === STAGE_UNSET
+    ? [{ value: STAGE_UNSET, label: 'Choose a stage', disabled: true }]
+    : []),
+  ...teamStages.map((stage) => ({ value: stage, label: columnName(stage) })),
+  { value: '', label: 'No stage' },
+]);
+const notes = computed(() =>
+  props.imported
+    ? importNotes(
+        props.imported,
+        draft.value.harness !== props.imported.harness ||
+          usable.value.some((r) => r.harness === draft.value.harness),
+        draft.value.model,
+      )
+    : [],
 );
 function pickHarness(harness: string) {
   if (harness === draft.value.harness) return;
@@ -101,16 +133,122 @@ const connectorSummary = computed(() =>
         ) || 'None',
 );
 
+// An imported agent's skills: the lab's own, those on the computer, and the rest.
+const labSkills = computed(() => (library.data.value ?? []).map((s) => s.name));
+const matched = computed(() => matchSkills(props.imported?.file.skills ?? [], labSkills.value));
+const onComputer = ref<RuntimeSkillInventory[]>([]),
+  search = ref<'' | 'looking' | 'failed'>(''),
+  unticked = ref<string[]>([]),
+  skillErrors = ref<Record<string, string>>({}),
+  arrived = ref<string[]>([]);
+const missing = computed(() =>
+  matched.value.missing
+    .filter((name) => !arrived.value.includes(name))
+    .map((name) => {
+      const found = onComputer.value.find((s) => s.name.toLowerCase() === name.toLowerCase());
+      return { name, key: found?.key ?? '', installed: found?.name ?? name };
+    }),
+);
+const hasArrived = (name: string) =>
+  arrived.value.some((other) => other.toLowerCase() === name.toLowerCase());
+const ticked = computed(() =>
+  missing.value.filter((s) => s.key && !unticked.value.includes(s.key)),
+);
+const tick = (key: string) =>
+  (unticked.value = unticked.value.includes(key)
+    ? unticked.value.filter((k) => k !== key)
+    : [...unticked.value, key]);
+const add = (names: string[]) => (skills.value = [...new Set([...skills.value, ...names])]);
+const skillsPath = (runtime: string) => `/api/runtimes/${encodeURIComponent(runtime)}/local-skills`;
+async function findSkills() {
+  const { runtime = '', harness = '' } = props.imported ?? {};
+  if (!runtime || !['claude', 'codex'].includes(harness) || !missing.value.length) return;
+  search.value = 'looking';
+  try {
+    const job = await finishRequest(
+      skillsPath(runtime),
+      await mutations.listRuntimeSkills(runtime),
+      () => open,
+    );
+    if (job.status === 'completed') onComputer.value = job.result.skills ?? [];
+    search.value = job.status === 'completed' ? '' : 'failed';
+  } catch {
+    search.value = 'failed';
+  }
+}
+/** Copies the ticked skills to the lab; false when one did not arrive. */
+async function importSkills() {
+  const { runtime = '' } = props.imported ?? {};
+  const wanted = ticked.value;
+  skillErrors.value = {};
+  for (let i = 0; i < wanted.length; i += 10) {
+    const group = wanted.slice(i, i + 10);
+    try {
+      const job = await finishRequest(
+        `${skillsPath(runtime)}/import`,
+        await mutations.importRuntimeSkills(
+          runtime,
+          group.map((s) => s.key),
+        ),
+        () => open,
+      );
+      for (const { key, name, installed } of group) {
+        const item = job.result.items?.find((outcome) => outcome.key === key);
+        if (item?.status === 'imported') {
+          arrived.value.push(name);
+          add([installed]);
+        } else
+          skillErrors.value[name] = item?.error || job.error || 'This skill could not be imported.';
+      }
+    } catch (e) {
+      for (const { name } of group) skillErrors.value[name] = (e as Error).message;
+    }
+    if (!open) return false;
+  }
+  if (!wanted.length) return true;
+  await library.refetch();
+  // A colleague may have added the same skill meanwhile, or an answer was lost.
+  add(matchSkills(Object.keys(skillErrors.value), labSkills.value).found);
+  const failures = Object.keys(skillErrors.value).length;
+  if (failures)
+    error.value =
+      'The agent was not created, because a skill did not arrive. Create again to retry, or untick it.';
+  return !failures;
+}
+
 let open = true;
+watch(
+  ready,
+  (now) => {
+    if (!now || !props.imported) return;
+    add(matched.value.found);
+    void findSkills();
+  },
+  { immediate: true },
+);
 onUnmounted(() => (open = false));
 function close() {
   if (!busy.value) emit('close');
 }
+const form = ref<HTMLElement>();
+const problems = ref<ReturnType<typeof draftProblems>>({});
+async function check() {
+  problems.value = draftProblems(
+    draft.value,
+    (agents.data.value ?? []).filter((a) => !a.archived_at).map((a) => a.name),
+  );
+  await nextTick();
+  const first = form.value?.querySelector('.agent-form-problem')?.parentElement;
+  first?.querySelector<HTMLElement>('input, textarea, button')?.focus();
+  return !first;
+}
 async function save() {
+  if (!(await check())) return;
   const ws = workspaceId.value;
   busy.value = true;
   error.value = '';
   try {
+    if (!(await importSkills()) || !open) return;
     const saved = await api<AgentDefinition>('POST', '/api/agents', {
       ...draft.value,
       ...(customized.value ? { skills: skills.value, connectors: connectors.value } : {}),
@@ -126,12 +264,22 @@ async function save() {
 }
 </script>
 <template>
-  <Modal title="Create Agent" @close="close">
-    <form class="directory-form agent-form" @submit.prevent="save">
+  <Modal :title="title" @close="close">
+    <form ref="form" class="directory-form agent-form" @submit.prevent="save">
       <div class="agent-form-heading">
         <div>
-          <h2>Create Agent</h2>
-          <p>Create a new AI agent for your workspace.</p>
+          <h2>{{ title }}</h2>
+          <p v-if="imported">From {{ backendLabel(imported.harness) }}: {{ imported.source }}</p>
+          <p v-else>Create a new AI agent for your workspace.</p>
+          <button
+            v-if="imported"
+            type="button"
+            class="text-button"
+            :disabled="busy"
+            @click="emit('back')"
+          >
+            Choose another agent
+          </button>
         </div>
         <button
           type="button"
@@ -143,21 +291,57 @@ async function save() {
           <Icon name="close" :size="16" />
         </button>
       </div>
+      <ul v-if="notes.length" class="agent-form-notes" aria-label="About this import">
+        <li v-for="note in notes" :key="note">{{ note }}</li>
+      </ul>
       <label
         >Name<input
           v-model="draft.name"
           required
-          maxlength="64"
+          :maxlength="imported ? undefined : 64"
           aria-label="Agent name"
+          :aria-invalid="!!problems.name || undefined"
+          aria-describedby="agent-name-problem"
           placeholder="e.g. Deep Research Agent"
-      /></label>
+        /><small v-if="problems.name" id="agent-name-problem" class="agent-form-problem">{{
+          problems.name
+        }}</small></label
+      >
       <label
-        >Description<input
+        >Description<textarea
+          v-if="imported"
+          v-model="draft.description"
+          rows="3"
+          aria-label="Agent description"
+          :aria-invalid="!!problems.description || undefined"
+          aria-describedby="agent-description-problem"
+        /><input
+          v-else
           v-model="draft.description"
           maxlength="1000"
           aria-label="Agent description"
           placeholder="What does this agent do?"
-      /></label>
+        /><small
+          v-if="problems.description"
+          id="agent-description-problem"
+          class="agent-form-problem"
+          >{{ problems.description }}</small
+        ></label
+      >
+      <label v-if="imported"
+        >Instructions<textarea
+          v-model="draft.instructions"
+          class="instructions-input"
+          aria-label="Agent instructions"
+          :aria-invalid="!!problems.instructions || undefined"
+          aria-describedby="agent-instructions-problem"
+        /><small
+          v-if="problems.instructions"
+          id="agent-instructions-problem"
+          class="agent-form-problem"
+          >{{ problems.instructions }}</small
+        ></label
+      >
       <fieldset class="agent-visibility">
         <legend>Visibility</legend>
         <div class="agent-visibility-options">
@@ -176,16 +360,11 @@ async function save() {
       <div class="new-agent-model-field">
         <span>Stage</span>
         <div class="coresearch new-agent-model-picker">
-          <ModelSwitcher
-            v-model="draft.stage"
-            :models="[
-              ...teamStages.map((stage) => ({ value: stage, label: columnName(stage) })),
-              { value: '', label: 'No stage' },
-            ]"
-            label="Stage"
-            open-up
-          />
+          <ModelSwitcher v-model="draft.stage" :models="stages" label="Stage" open-up />
         </div>
+        <small v-if="problems.stage" class="agent-form-problem" role="alert">{{
+          problems.stage
+        }}</small>
       </div>
       <div class="new-agent-model-field">
         <span>Harness</span>
@@ -239,6 +418,47 @@ async function save() {
             <ConnectorChoices v-model="connectors" :disabled="busy" />
           </div>
         </div>
+        <ul
+          v-if="ready && imported?.file.skills.length"
+          class="agent-form-skills"
+          aria-label="Its skills"
+        >
+          <li
+            v-for="name in matched.found.filter((n) => skills.includes(n) && !hasArrived(n))"
+            :key="name"
+          >
+            <b>{{ name }}</b> <small>the lab's version</small>
+          </li>
+          <li v-for="s in missing" :key="s.name">
+            <label v-if="s.key"
+              ><input
+                type="checkbox"
+                :checked="!unticked.includes(s.key)"
+                :disabled="busy"
+                @change="tick(s.key)"
+              /><b>{{ s.name }}</b> <small>Import this skill too</small></label
+            >
+            <template v-else
+              ><b>{{ s.name }}</b> <small>not in this lab</small></template
+            >
+            <small v-if="skillErrors[s.name]" class="agent-form-skill-error" role="alert">{{
+              skillErrors[s.name]
+            }}</small>
+          </li>
+        </ul>
+        <p v-if="search === 'looking'" class="agent-form-note" role="status">
+          Looking for its skills on your computer…
+        </p>
+        <p v-else-if="search === 'failed'" class="agent-form-note" role="alert">
+          Could not look for its skills on your computer.
+          <button type="button" class="text-button" @click="findSkills">Retry</button>
+        </p>
+        <p v-if="draft.visibility === 'private' && ticked.length" class="agent-form-note">
+          Everyone in this lab will be able to see these skills.
+        </p>
+        <p v-if="arrived.length" class="agent-form-note" role="status">
+          Now in the lab: {{ arrived.join(', ') }}.
+        </p>
         <p v-if="customized" class="agent-form-note">
           Connectors added later are not included.
           <template v-if="leftOut.length"
@@ -249,11 +469,17 @@ async function save() {
       <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
       <footer>
         <button type="button" class="button" :disabled="busy" @click="close">Cancel</button>
-        <button class="button primary" :disabled="busy || !draft.name.trim()">Create</button>
+        <button
+          class="button primary"
+          :disabled="busy || !draft.name.trim() || (!!imported && !ready && !failed)"
+        >
+          Create
+        </button>
       </footer>
     </form>
   </Modal>
 </template>
+<style scoped src="./agent-form.css"></style>
 <style scoped>
 .new-agent-model-field {
   display: flex;
@@ -307,22 +533,54 @@ async function save() {
   max-width: calc(100vw - 64px);
 }
 
-.agent-form {
-  width: 100%;
-  max-width: none;
-  margin: 0;
-  gap: 14px;
-}
-.agent-form-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.agent-form-heading p {
-  margin-top: 4px;
-  color: var(--muted);
+.agent-form-heading .text-button {
+  margin: 4px 0 0 -6px;
   font-size: 13px;
+}
+.agent-form-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: var(--input);
+  color: var(--text);
+  font-size: 13px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.agent-form-problem {
+  color: var(--error);
+  font-size: 12px;
+}
+.agent-form-skills {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.agent-form-skills b {
+  color: var(--text);
+  font-weight: 500;
+}
+.agent-form-skills small {
+  color: var(--muted);
+}
+.agent-form-skills .agent-form-skill-error {
+  display: block;
+  color: var(--error);
+}
+.agent-form-skills label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.agent-form-skills input {
+  flex: none;
+  width: auto;
 }
 .agent-visibility {
   border: 0;

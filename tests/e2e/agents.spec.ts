@@ -121,6 +121,7 @@ test('New agent opens the Create Agent form, and /agents/new opens it directly',
   await inFixture(page);
   await page.goto('/#/agents');
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Create agent/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Create Agent', exact: true });
   const name = dialog.getByRole('textbox', { name: 'Agent name', exact: true });
   await expect(name).toBeVisible();

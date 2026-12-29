@@ -1,0 +1,18 @@
+.agent-form {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  gap: 14px;
+}
+.agent-form-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.agent-form-heading p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
