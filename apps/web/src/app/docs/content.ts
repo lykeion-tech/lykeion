@@ -622,6 +622,8 @@ An agent is a reusable research role with instructions and execution settings. I
 4. Open **Customize** under **Capabilities** to review the skills and connectors it can use.
 5. Check recent work, then choose it as the study assignee when its role matches the task.
 
+When you create an agent, use **Customize** in the form to choose its skills and connectors. If you leave them alone, the agent starts with no skills and with every connector the lab has, including those added later. If you choose any skill or connector, the agent keeps the connectors listed at that moment. You can change both later.
+
 An agent with no stage needs an appropriate stage selection before stage-specific assignment can work. See [studies](/docs/studies/).
 
 ## Edit with a concrete purpose

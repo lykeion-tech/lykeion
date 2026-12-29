@@ -18,6 +18,7 @@ import (
 	"lykeion/server/internal/flow"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/skill"
 	"lykeion/server/internal/store"
 	"lykeion/server/internal/team"
 	"lykeion/server/pkg/agent"
@@ -144,9 +145,14 @@ func (h *H) createAgent(w http.ResponseWriter, r *http.Request) {
 		BuiltInKey           string          `json:"built_in_key"`
 		Stage                string          `json:"stage"`
 		ConversationStarters json.RawMessage `json:"conversation_starters"`
+		agentCapabilityInput
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, 400, "invalid agent: "+err.Error())
+		return
+	}
+	if (in.Skills == nil) != (in.Connectors == nil) {
+		writeErr(w, 400, "skills and connectors are required together")
 		return
 	}
 	if in.BuiltInKey != "" {
@@ -175,12 +181,48 @@ func (h *H) createAgent(w http.ResponseWriter, r *http.Request) {
 		agentFail(w, r, err, nil, 201)
 		return
 	}
+	// Without a choice the agent keeps every connector, as Customize shows it.
+	chosen := in.Skills != nil
+	var selection skill.TeamSelection
+	if chosen {
+		ws, err := uuid.Parse(middleware.FromHeader(r))
+		if err != nil {
+			writeErr(w, 400, "X-Workspace-ID required")
+			return
+		}
+		if !answer(w, r, in.validate()) {
+			return
+		}
+		if selection, err = h.selectAgentSkills(r.Context(), ws, user(r), in.Skills); !answer(w, r, err) {
+			return
+		}
+	}
 	var out db.Agent
 	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
+		if chosen {
+			if _, err := tx.Q.LockWorkspaceExecution(r.Context(), ws); err != nil {
+				return err
+			}
+			if err := selection.Fence(r.Context(), tx, user); err != nil {
+				return err
+			}
+			if err := tx.Q.LockWorkspaceEvents(r.Context(), ws); err != nil {
+				return err
+			}
+		}
 		var err error
 		out, err = tx.Q.CreateAgent(r.Context(), db.CreateAgentParams{WorkspaceID: ws, OwnerID: user, Name: a.Name, Description: a.Description, Instructions: a.Instructions, ReportTemplate: a.ReportTemplate, Harness: a.Harness, Model: a.Model, Visibility: a.Visibility, Stage: in.Stage, ConversationStarters: a.ConversationStarters})
 		if err != nil {
 			return err
+		}
+		if chosen {
+			err := setAgentCapabilities(r.Context(), tx, ws, out.ID, in.agentCapabilityInput)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return cardInputError("a selected connector is unavailable")
+			}
+			if err != nil {
+				return err
+			}
 		}
 		return tx.Emit(r.Context(), "agent.created", nil, store.User(user), map[string]any{"agent_id": out.ID})
 	})

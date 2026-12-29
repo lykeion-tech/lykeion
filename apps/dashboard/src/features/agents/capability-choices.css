@@ -1,0 +1,42 @@
+.picker-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+input.picker-search {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+.capability-list {
+  display: grid;
+  gap: 8px;
+  max-height: 250px;
+  overflow-y: auto;
+  border: 0;
+  padding: 8px 0;
+}
+.capability-list label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.capability-list label input {
+  flex: none;
+  width: auto;
+}
+.capability-list small {
+  color: var(--muted);
+  margin-left: auto;
+}
+.picker-empty {
+  color: var(--muted);
+  font-size: 13px;
+}

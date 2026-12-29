@@ -11,15 +11,9 @@ import {
 } from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import Icon from '../../ui/Icon.vue';
+import SkillChoices from './SkillChoices.vue';
+import ConnectorChoices, { type Connector } from './ConnectorChoices.vue';
 
-type Connector = {
-  name: string;
-  catalogue?: string;
-  workspace?: string;
-  url?: string;
-  command?: string[];
-  env?: Record<string, string>;
-};
 type Team = {
   id: string;
   member: string;
@@ -49,8 +43,6 @@ const query = useQuery({
 const selectedTeam = ref(0),
   skills = ref<string[]>([]),
   connectors = ref<Connector[]>([]),
-  search = ref(''),
-  connectorSearch = ref(''),
   skillPickerOpen = ref(false),
   connectorPickerOpen = ref(false),
   busy = ref(false),
@@ -59,7 +51,6 @@ watch(
   () => [workspaceId.value, props.id],
   () => {
     selectedTeam.value = 0;
-    connectorSearch.value = '';
     skillPickerOpen.value = false;
     connectorPickerOpen.value = false;
     error.value = '';
@@ -70,11 +61,6 @@ const canEdit = computed(() =>
   team.value
     ? team.value.source !== 'shipped' && team.value.uploaded_by === me.data.value?.id
     : !query.data.value?.team_member && props.editable,
-);
-const options = computed(() =>
-  [...new Set([...skills.value, ...(library.data.value ?? []).map((s) => s.name)])]
-    .sort()
-    .filter((name) => name.toLowerCase().includes(search.value.toLowerCase())),
 );
 function resetSelection() {
   skills.value = [...(team.value ? (team.value.skills ?? []) : (query.data.value?.skills ?? []))];
@@ -87,28 +73,7 @@ watch([() => query.data.value, selectedTeam], resetSelection, { immediate: true 
 function cancelPicker() {
   skillPickerOpen.value = false;
   connectorPickerOpen.value = false;
-  connectorSearch.value = '';
   resetSelection();
-}
-const connectorOptions = computed(() => {
-  const options: Connector[] = [...connectors.value];
-  for (const c of catalogue.data.value ?? []) {
-    if (!options.some((item) => item.name === c.name)) options.push({ name: c.name, catalogue: c.name });
-  }
-  for (const c of servers.data.value ?? []) {
-    if (!options.some((item) => item.workspace === c.id || item.name === c.name))
-      options.push({ name: c.name, workspace: c.id });
-  }
-  return options.sort((a, b) => a.name.localeCompare(b.name)).filter((c) =>
-    c.name.toLowerCase().includes(connectorSearch.value.toLowerCase()),
-  );
-});
-function toggleConnector(connector: Connector, event: Event) {
-  if ((event.target as HTMLInputElement).checked) {
-    if (!connectors.value.some((item) => item.name === connector.name)) connectors.value.push(connector);
-  } else {
-    connectors.value = connectors.value.filter((item) => item.name !== connector.name);
-  }
 }
 async function save(kind: 'skills' | 'connectors') {
   if (busy.value || !canEdit.value) return;
@@ -141,10 +106,7 @@ async function save(kind: 'skills' | 'connectors') {
       client.invalidateQueries({ queryKey: keys.agents(ws) }),
     ]);
     if (kind === 'skills') skillPickerOpen.value = false;
-    else {
-      connectorPickerOpen.value = false;
-      connectorSearch.value = '';
-    }
+    else connectorPickerOpen.value = false;
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -219,19 +181,7 @@ async function save(kind: 'skills' | 'connectors') {
           </li>
         </ul>
         <div v-if="skillPickerOpen" class="capability-picker">
-          <label class="picker-label" for="agent-skill-search">Choose skills</label>
-          <input
-            id="agent-skill-search"
-            v-model="search"
-            type="search"
-            placeholder="Search skills…"
-            aria-label="Search skills"
-          />
-          <fieldset class="capability-list" :disabled="busy" aria-label="Skills">
-            <label v-for="skill in options" :key="skill"
-              ><input v-model="skills" type="checkbox" :value="skill" />{{ skill }}</label
-            >
-          </fieldset>
+          <SkillChoices v-model="skills" :disabled="busy" />
           <div class="picker-actions">
             <button type="button" class="button" :disabled="busy" @click="cancelPicker">
               Cancel</button
@@ -292,15 +242,7 @@ async function save(kind: 'skills' | 'connectors') {
           </li>
         </ul>
         <div v-if="connectorPickerOpen" class="capability-picker">
-          <label class="picker-label" for="agent-connector-search">Choose connectors</label>
-          <input id="agent-connector-search" v-model="connectorSearch" type="search" placeholder="Search connectors…" />
-          <fieldset class="capability-list" :disabled="busy" aria-label="Connectors">
-            <label v-for="connector in connectorOptions" :key="connector.name">
-              <input type="checkbox" :checked="connectors.some((item) => item.name === connector.name)" @change="toggleConnector(connector, $event)" />
-              {{ connector.name }}<small v-if="connector.workspace">Workspace</small>
-            </label>
-          </fieldset>
-          <p v-if="!connectorOptions.length" class="picker-empty" role="status">No connectors found.</p>
+          <ConnectorChoices v-model="connectors" :disabled="busy" />
           <div class="picker-actions">
             <button type="button" class="button" :disabled="busy" @click="cancelPicker">
               Cancel</button
@@ -411,12 +353,6 @@ async function save(kind: 'skills' | 'connectors') {
   border-radius: 10px;
   background: var(--input);
 }
-.picker-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 500;
-}
-.agent-customize input[type='search'],
 .agent-customize select {
   display: block;
   width: 100%;
@@ -427,21 +363,6 @@ async function save(kind: 'skills' | 'connectors') {
   background: var(--surface);
   color: var(--text);
 }
-.capability-list {
-  display: grid;
-  gap: 8px;
-  max-height: 250px;
-  overflow-y: auto;
-  border: 0;
-  padding: 8px 0;
-}
-.capability-list label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.capability-list small { color: var(--muted); margin-left: auto; }
-.picker-empty { color: var(--muted); font-size: 13px; }
 .picker-actions {
   display: flex;
   justify-content: flex-end;

@@ -347,7 +347,9 @@ describe('agent stage', () => {
   });
 
   it('offers every stage and No stage in the create form and sends the choice', async () => {
-    request.mockResolvedValue(agent({ id: 'new' }));
+    request.mockImplementation(async (method: string) =>
+      method === 'GET' ? [] : agent({ id: 'new' }),
+    );
     const t = await mount(AgentsView, { create: true }, []);
     await t.click(/^Stage: Grounding$/);
     expect(t.options()).toEqual([
@@ -369,7 +371,9 @@ describe('agent stage', () => {
   });
 
   it('creates an agent with No stage', async () => {
-    request.mockResolvedValue(agent({ id: 'new', stage: '' }));
+    request.mockImplementation(async (method: string) =>
+      method === 'GET' ? [] : agent({ id: 'new', stage: '' }),
+    );
     const t = await mount(AgentsView, { create: true }, []);
     const name = t.find('input', (n) => n.props['aria-label'] === 'Agent name')!;
     (name.props['onUpdate:modelValue'] as (v: string) => void)('Reader');
