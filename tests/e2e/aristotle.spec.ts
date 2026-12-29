@@ -83,7 +83,7 @@ for (const [theme, surface, accent] of [
 
 test('a new conversation can select an agent and use its starters', async ({ page }) => {
   const fixture = await installAristotleFixture(page, true);
-  await page.route('**/api/agents', async (route) => {
+  await page.route(/\/api\/agents(\?|$)/, async (route) => {
     await route.fulfill({
       json: [
         {
@@ -209,7 +209,7 @@ for (const source of ['built_in', 'custom'] as const) {
         agent = { ...agent, ...route.request().postDataJSON() };
       await route.fulfill({ json: agent });
     });
-    await page.route('**/api/agents', async (route) => {
+    await page.route(/\/api\/agents(\?|$)/, async (route) => {
       await route.fulfill({ json: [agent] });
     });
     await page.goto('/#/agents/aristotle?tab=settings');
