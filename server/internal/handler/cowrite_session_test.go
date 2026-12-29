@@ -198,7 +198,7 @@ func TestAttachmentPathRules(t *testing.T) {
 	if code := s.call(t, "POST", "/api/coresearch/conversations", a, ws, in, &out); code != 201 {
 		t.Fatalf("first attachment %d", code)
 	}
-	if !strings.Contains(out.Run.Prompt, "figures/plot.png") {
+	if !strings.Contains(out.Run.Prompt, "Uploads/plot.png") {
 		t.Fatalf("attachment missing in prompt %s", out.Run.Prompt)
 	}
 	if code := s.call(t, "POST", "/api/coresearch/conversations", a, ws, in, nil); code != 201 {
@@ -218,15 +218,15 @@ func TestAttachmentPathRules(t *testing.T) {
 	}
 	terminal()
 	var n int
-	if err := s.Env.Owner.QueryRow(t.Context(), `SELECT max(v.n) FROM coresearch_file f JOIN coresearch_file_version v ON v.file_id=f.id WHERE f.project_id=$1 AND f.path='figures/plot.png'`, out.Conversation.ProjectID).Scan(&n); err != nil || n != 2 {
+	if err := s.Env.Owner.QueryRow(t.Context(), `SELECT max(v.n) FROM coresearch_file f JOIN coresearch_file_version v ON v.file_id=f.id WHERE f.project_id=$1 AND f.path='Uploads/plot.png'`, out.Conversation.ProjectID).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("same name version %d %v", n, err)
 	}
-	if code, _ := csUpload(t, s, a, ws, out.Conversation.ProjectID.String(), "figures/notes.tex", 0, false, []byte(strings.Repeat("a", 8191)+"λ")); code != 201 {
+	if code, _ := csUpload(t, s, a, ws, out.Conversation.ProjectID.String(), "Uploads/notes.tex", 0, false, []byte(strings.Repeat("a", 8191)+"λ")); code != 201 {
 		t.Fatal(code)
 	}
 	in = map[string]any{"body": "Replace text", "request_id": uuid.NewString(), "attachments": attachment(upload("notes.tex", png), "notes.tex")}
 	var refusal map[string]any
-	if code := s.call(t, "POST", send, a, ws, in, &refusal); code != 409 || !strings.Contains(fmt.Sprint(refusal), "figures/notes.tex") {
+	if code := s.call(t, "POST", send, a, ws, in, &refusal); code != 409 || !strings.Contains(fmt.Sprint(refusal), "Uploads/notes.tex") {
 		t.Fatalf("text collision %d %+v", code, refusal)
 	}
 	var queued int
@@ -458,7 +458,7 @@ func TestCowriteOverlappingAttachmentReceipt(t *testing.T) {
 				if err := s.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM agent_run WHERE workspace_id=$1`, ws).Scan(&runs); err != nil {
 					t.Fatal(err)
 				}
-				if err := s.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM coresearch_file_version v JOIN coresearch_file f ON f.id=v.file_id AND f.workspace_id=v.workspace_id WHERE f.workspace_id=$1 AND f.path='figures/plot.png'`, ws).Scan(&versions); err != nil {
+				if err := s.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM coresearch_file_version v JOIN coresearch_file f ON f.id=v.file_id AND f.workspace_id=v.workspace_id WHERE f.workspace_id=$1 AND f.path='Uploads/plot.png'`, ws).Scan(&versions); err != nil {
 					t.Fatal(err)
 				}
 				count := 1

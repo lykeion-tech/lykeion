@@ -204,7 +204,8 @@ watch(
 );
 onMounted(() => {
   const measure = () => {
-    if (stage.value)
+    // A hidden stage has no size; the pages keep the one they were drawn at.
+    if (stage.value?.clientWidth)
       room.value = { width: stage.value.clientWidth, height: stage.value.clientHeight };
   };
   measure();

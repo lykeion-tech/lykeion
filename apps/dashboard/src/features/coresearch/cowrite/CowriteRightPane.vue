@@ -75,7 +75,8 @@ function close() {
           @jump="(path, line) => emit('goToSource', path, line)"
         /></div
     ></template>
-    <div v-else class="task-rightpane-card">
+    <!-- Hidden, not removed: the PDF keeps its page and zoom, and closing the tools reloads nothing. -->
+    <div class="task-rightpane-card" :hidden="tools">
       <PdfPane
         :project-id="projectId"
         :title="title"

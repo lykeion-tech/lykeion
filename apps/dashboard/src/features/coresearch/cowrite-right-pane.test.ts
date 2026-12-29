@@ -8,6 +8,16 @@ import CowriteSidebar from './cowrite/CowriteSidebar.vue';
 import CommentsPane from './cowrite/CommentsPane.vue';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { workspaceId } from '../../api/session';
+// Stands in for the drawn PDF: it says it has pages as soon as it is mounted.
+vi.mock('./cowrite/PdfViewer.vue', () => ({
+  default: {
+    emits: ['view'],
+    mounted(this: { $emit: (e: string, v: object) => void }) {
+      this.$emit('view', { page: 1, pages: 3, zoom: 1, fit: true });
+    },
+    render: () => 'PDF pages',
+  },
+}));
 const cleanup: (() => void)[] = [];
 const calls: { url: string; body: unknown }[] = [];
 let compute: { kernels: unknown[]; machines: unknown[] };
@@ -78,6 +88,24 @@ it('Tools opens the four permanent tabs in source order and Close returns to PDF
   ).toEqual(['Close panel']);
   await click(root, 'Close panel');
   expect(textOf(root)).toContain('Compile');
+});
+it('Close brings back the same PDF, not a reload with a lone Tools button', async () => {
+  const pdf = '/api/coresearch/projects/p/builds/1.pdf';
+  const reads = () => calls.filter((c) => c.url.startsWith(pdf)).length;
+  vi.stubGlobal(
+    'URL',
+    Object.assign(class extends URL {}, { createObjectURL: () => 'blob:1', revokeObjectURL() {} }),
+  );
+  const root = mount(CowriteRightPane, {
+    ...base,
+    builds: [{ id: 'b', seq: 1, status: 'ok', has_pdf: true, sources: [] }],
+  });
+  const paged = () => all(root).some((n) => n.props['aria-label'] === 'Page, of 3');
+  await vi.waitFor(() => expect(paged()).toBe(true));
+  await click(root, 'Tools');
+  await click(root, 'Close panel');
+  expect(paged()).toBe(true);
+  expect(reads()).toBe(1);
 });
 it('Cowrite does not offer Compute in its sidebar', () => {
   const root = mount(CowriteSidebar, { name: 'Paper', chats: [], owner: true });
