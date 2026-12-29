@@ -20,7 +20,7 @@ import { modelChoices } from '../coresearch/api';
 import { reportedBackends } from '../../lib/backends';
 import { columnName, teamStages } from '../../lib/studies';
 import SkillChoices from './SkillChoices.vue';
-import ConnectorChoices, { connectorChoices, type Connector } from './ConnectorChoices.vue';
+import ConnectorChoices, { connectorChoices } from './ConnectorChoices.vue';
 
 const emit = defineEmits<{ close: []; created: [id: string] }>();
 const me = useMe(),
@@ -64,9 +64,10 @@ function pickHarness(harness: string) {
 }
 
 // An agent saved without a choice uses every connector the lab has, now and later.
+// Any choice saves the connectors offered today.
 const picker = ref<'' | 'skills' | 'connectors'>(''),
   skills = ref<string[]>([]),
-  picked = ref<Connector[] | null>(null);
+  picked = ref<string[] | null>(null);
 const libraries = [library, catalogue, servers];
 const ready = computed(() => libraries.every((query) => query.data.value !== undefined));
 const failed = computed(() => !ready.value && libraries.some((query) => query.isError.value));
@@ -75,20 +76,29 @@ const every = computed(() =>
   connectorChoices(catalogue.data.value ?? [], servers.data.value ?? []),
 );
 const connectors = computed({
-  get: () => picked.value ?? every.value,
-  set: (value) => (picked.value = value),
+  get: () => every.value.filter((c) => picked.value?.includes(c.name) ?? true),
+  set: (value) =>
+    (picked.value = value.length === every.value.length ? null : value.map((c) => c.name)),
 });
+const customized = computed(
+  () => skills.value.length > 0 || connectors.value.length < every.value.length,
+);
+const leftOut = computed(() =>
+  (servers.data.value ?? [])
+    .filter((server) => !every.value.some((c) => c.workspace === server.id))
+    .map((server) => server.name),
+);
 const summary = (names: string[], noun: string) =>
   names.length > 3 ? `${names.length} ${noun}` : names.join(', ');
 const connectorSummary = computed(() =>
-  !picked.value || picked.value.length === every.value.length
+  !customized.value
     ? 'All connectors'
-    : picked.value.length
-      ? summary(
-          picked.value.map((c) => c.name),
+    : connectors.value.length === every.value.length
+      ? `All ${every.value.length} current connectors`
+      : summary(
+          connectors.value.map((c) => c.name),
           'connectors',
-        )
-      : 'None',
+        ) || 'None',
 );
 
 let open = true;
@@ -101,14 +111,13 @@ async function save() {
   busy.value = true;
   error.value = '';
   try {
-    const customized = skills.value.length > 0 || picked.value !== null;
     const saved = await api<AgentDefinition>('POST', '/api/agents', {
       ...draft.value,
-      ...(customized ? { skills: skills.value, connectors: connectors.value } : {}),
+      ...(customized.value ? { skills: skills.value, connectors: connectors.value } : {}),
     });
     if (!open) return;
-    await client.invalidateQueries({ queryKey: keys.agents(ws) });
-    if (open) emit('created', saved.id);
+    void client.invalidateQueries({ queryKey: keys.agents(ws) });
+    emit('created', saved.id);
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -230,6 +239,12 @@ async function save() {
             <ConnectorChoices v-model="connectors" :disabled="busy" />
           </div>
         </div>
+        <p v-if="customized" class="agent-form-note">
+          Connectors added later are not included.
+          <template v-if="leftOut.length"
+            >Not included, because their name is already in use: {{ leftOut.join(', ') }}.</template
+          >
+        </p>
       </section>
       <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
       <footer>
@@ -362,6 +377,10 @@ async function save() {
 .agent-form-customize > p {
   margin: 0 0 8px;
   font-size: 13px;
+}
+.agent-form-customize > .agent-form-note {
+  margin: 8px 0 0;
+  color: var(--muted);
 }
 .agent-form-choices {
   border: 1px solid var(--border);

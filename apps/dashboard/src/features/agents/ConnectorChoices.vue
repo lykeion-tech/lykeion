@@ -10,6 +10,10 @@ export type Connector = {
   env?: Record<string, string>;
 };
 
+// The server lowercases names too, refuses repeats and keeps these two for itself.
+const key = (name: string) => name.trim().toLowerCase();
+const RESERVED = ['sources', 'attachments'];
+
 /** Every connector the lab offers, beside those already chosen. */
 export function connectorChoices(
   catalogue: readonly Pick<ConnectorSummary, 'name'>[],
@@ -18,10 +22,13 @@ export function connectorChoices(
 ): Connector[] {
   const options: Connector[] = [...chosen];
   for (const c of catalogue)
-    if (!options.some((item) => item.name === c.name))
+    if (!options.some((item) => key(item.name) === key(c.name)))
       options.push({ name: c.name, catalogue: c.name });
   for (const c of servers)
-    if (!options.some((item) => item.workspace === c.id || item.name === c.name))
+    if (
+      !RESERVED.includes(key(c.name)) &&
+      !options.some((item) => item.workspace === c.id || key(item.name) === key(c.name))
+    )
       options.push({ name: c.name, workspace: c.id });
   return options.sort((a, b) => a.name.localeCompare(b.name));
 }

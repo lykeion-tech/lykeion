@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -123,7 +124,7 @@ func (in agentCapabilityInput) validate() error {
 	for _, c := range in.Connectors {
 		name := strings.ToLower(strings.TrimSpace(c.Name))
 		if name == "" || name == "sources" || pack.ReservedServer(name) || names[name] || (c.Catalogue == "" && c.Workspace == "") || c.URL != "" || len(c.Command) != 0 || len(c.Env) != 0 || pack.ValidateConnector(c) != nil {
-			return cardInputError("invalid connector")
+			return cardInputError(fmt.Sprintf("connector %q cannot be used, or its name is already in use", c.Name))
 		}
 		names[name] = true
 	}
