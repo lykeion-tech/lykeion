@@ -439,6 +439,8 @@ func prepareCard(in newCard) (preparedCard, error) {
 	}
 	if strings.TrimSpace(in.Title) == "" {
 		in.Title = titleFrom(in.Question)
+	} else if utf8.RuneCountInString(strings.TrimSpace(in.Title)) > 200 {
+		return preparedCard{}, cardInputError("Write a title of 1 to 200 characters.")
 	}
 	from, to, chosen, agent, err := studyScope(in)
 	validCLI := func(s *string) bool { return s == nil || *s == "claude" || *s == "codex" }

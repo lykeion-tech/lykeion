@@ -440,6 +440,7 @@ onUnmounted(() => {
           autofocus
           class="composer-title"
           placeholder="Study title"
+          maxlength="200"
           aria-label="Study title"
         />
         <textarea
