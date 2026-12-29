@@ -862,7 +862,7 @@ func (q *Queries) GetAgentRun(ctx context.Context, arg GetAgentRunParams) (Agent
 }
 
 const getRuntime = `-- name: GetRuntime :one
-SELECT id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs FROM runtime WHERE id = $1 AND workspace_id = $2
+SELECT id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import FROM runtime WHERE id = $1 AND workspace_id = $2
 `
 
 type GetRuntimeParams struct {
@@ -899,6 +899,7 @@ func (q *Queries) GetRuntime(ctx context.Context, arg GetRuntimeParams) (Runtime
 		&i.CodexSteering,
 		&i.LeanPairs,
 		&i.Proofs,
+		&i.AgentImport,
 	)
 	return i, err
 }
@@ -1116,7 +1117,7 @@ func (q *Queries) ListRecords(ctx context.Context, arg ListRecordsParams) ([]Rec
 }
 
 const listRuntimes = `-- name: ListRuntimes :many
-SELECT r.id, r.workspace_id, r.owner_id, r.daemon_id, r.harness, r.device_name, r.custom_name, r.status, r.last_seen_at, r.max_concurrent, r.created_at, r.cli_version, r.os, r.arch, r.kernel, r.language, r.bases, r.visibility, r.models, r.metrics, r.unhealthy_reason, r.infra_streak, r.codex_steering, r.lean_pairs, r.proofs, (SELECT count(*) FROM agent_run t WHERE t.workspace_id = r.workspace_id AND t.runtime_id = r.id
+SELECT r.id, r.workspace_id, r.owner_id, r.daemon_id, r.harness, r.device_name, r.custom_name, r.status, r.last_seen_at, r.max_concurrent, r.created_at, r.cli_version, r.os, r.arch, r.kernel, r.language, r.bases, r.visibility, r.models, r.metrics, r.unhealthy_reason, r.infra_streak, r.codex_steering, r.lean_pairs, r.proofs, r.agent_import, (SELECT count(*) FROM agent_run t WHERE t.workspace_id = r.workspace_id AND t.runtime_id = r.id
   AND t.status IN ('dispatched', 'running'))::int AS active_runs,
   COALESCE((SELECT array_agg(s.user_id ORDER BY s.user_id) FROM runtime_share s
     WHERE s.runtime_id = r.id AND s.workspace_id = r.workspace_id), '{}'::uuid[])::uuid[] AS shared_with
@@ -1149,6 +1150,7 @@ type ListRuntimesRow struct {
 	CodexSteering   bool            `json:"codex_steering"`
 	LeanPairs       json.RawMessage `json:"lean_pairs"`
 	Proofs          bool            `json:"proofs"`
+	AgentImport     bool            `json:"agent_import"`
 	ActiveRuns      int32           `json:"active_runs"`
 	SharedWith      []uuid.UUID     `json:"shared_with"`
 }
@@ -1189,6 +1191,7 @@ func (q *Queries) ListRuntimes(ctx context.Context, workspaceID uuid.UUID) ([]Li
 			&i.CodexSteering,
 			&i.LeanPairs,
 			&i.Proofs,
+			&i.AgentImport,
 			&i.ActiveRuns,
 			&i.SharedWith,
 		); err != nil {
@@ -2008,6 +2011,27 @@ func (q *Queries) SetRunMachine(ctx context.Context, arg SetRunMachineParams) (A
 	return i, err
 }
 
+const setRuntimeAgentImport = `-- name: SetRuntimeAgentImport :exec
+UPDATE runtime SET agent_import = $1 WHERE id = $2 AND workspace_id = $3 AND owner_id = $4
+`
+
+type SetRuntimeAgentImportParams struct {
+	AgentImport bool      `json:"agent_import"`
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	OwnerID     uuid.UUID `json:"owner_id"`
+}
+
+func (q *Queries) SetRuntimeAgentImport(ctx context.Context, arg SetRuntimeAgentImportParams) error {
+	_, err := q.db.Exec(ctx, setRuntimeAgentImport,
+		arg.AgentImport,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.OwnerID,
+	)
+	return err
+}
+
 const setRuntimeBases = `-- name: SetRuntimeBases :execrows
 UPDATE runtime SET bases = $1
 WHERE id = $2 AND workspace_id = $3 AND owner_id = $4 AND bases IS DISTINCT FROM $1
@@ -2297,7 +2321,7 @@ ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
     kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now()
   WHERE runtime.owner_id = EXCLUDED.owner_id
-RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs
+RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import
 `
 
 type UpsertRuntimeParams struct {
@@ -2355,6 +2379,7 @@ func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (R
 		&i.CodexSteering,
 		&i.LeanPairs,
 		&i.Proofs,
+		&i.AgentImport,
 	)
 	return i, err
 }

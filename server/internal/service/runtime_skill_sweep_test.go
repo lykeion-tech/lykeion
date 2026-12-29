@@ -551,3 +551,30 @@ func TestRuntimeSkillSweepEmptyNeighborsDoNotReduceBatch(t *testing.T) {
 		t.Fatalf("expected 64 timeouts, got %d", n)
 	}
 }
+
+// An agent's instructions stay only as long as the person can read the answer.
+func TestRuntimeSkillSweepDeletesReadAgents(t *testing.T) {
+	f := setup(t)
+	rt := f.runtime(t, f.Owner, "read-agents", "claude")
+	seed := func(operation, age string) uuid.UUID {
+		id := seedSkillSweepRequest(t, f, rt.RuntimeID, "read-agents", "completed", time.Now())
+		if _, err := f.Env.Owner.Exec(t.Context(), `UPDATE runtime_skill_request SET operation=$2, keys=CASE WHEN $2='agent' THEN '{0/a.md}'::text[] ELSE '{}' END, completed_at=now()-$3::interval WHERE id=$1`, id, operation, age); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	gone := []uuid.UUID{seed("agent", "6 minutes"), seed("agents", "6 minutes")}
+	kept := []uuid.UUID{seed("agent", "4 minutes"), seed("list", "6 minutes")}
+	if err := NewRuntimeSkillSweeper(f.T.Store).Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range append(gone, kept...) {
+		var there bool
+		if err := f.Env.Owner.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM runtime_skill_request WHERE id=$1)`, id).Scan(&there); err != nil {
+			t.Fatal(err)
+		}
+		if there != (i >= len(gone)) {
+			t.Errorf("request %d kept: %v", i, there)
+		}
+	}
+}

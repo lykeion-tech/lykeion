@@ -230,7 +230,7 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 			header = wa.ID
 			path = strings.Replace(path, "{name}", "omim", 1)
 			path = strings.Replace(path, "{slug}", "notion", 1)
-		} else if route == "/api/lab/chats" || route == "/api/coresearch/uploads" || route == "/api/coresearch/templates" || route == "/api/coresearch/bootstrap" || route == "/api/coresearch/conversations" || route == "/api/coresearch/projects" || route == "/api/analytics" || route == "/api/storage" || route == "/api/autoresearch" || route == "/api/autoresearch/with-trigger" || route == "/api/cards" || route == "/api/study-drafts" || strings.HasPrefix(route, "/api/github") || strings.HasPrefix(route, "/api/slack") || route == "/api/lab-chart" || route == "/api/decisions" || route == "/api/decisions/count" || route == "/api/decisions/manual" || route == "/api/runtimes" || route == "/api/researches" || route == "/api/agents" ||
+		} else if route == "/api/lab/chats" || route == "/api/coresearch/uploads" || route == "/api/coresearch/templates" || route == "/api/coresearch/bootstrap" || route == "/api/coresearch/conversations" || route == "/api/coresearch/projects" || route == "/api/analytics" || route == "/api/storage" || route == "/api/autoresearch" || route == "/api/autoresearch/with-trigger" || route == "/api/cards" || route == "/api/study-drafts" || strings.HasPrefix(route, "/api/github") || strings.HasPrefix(route, "/api/slack") || route == "/api/lab-chart" || route == "/api/decisions" || route == "/api/decisions/count" || route == "/api/decisions/manual" || route == "/api/runtimes" || route == "/api/researches" || route == "/api/agents" || route == "/api/agent-files/read" ||
 			route == "/api/attachments" || route == "/api/packs" || route == "/api/teams" || route == "/api/packs/catalog" || route == "/api/me/pack" {
 			// Collection routes have no resource id to probe, so scope B to A.
 			header = wa.ID
@@ -304,6 +304,8 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 			body = map[string]string{"name": "outsider agent", "harness": "codex"}
 		case route == "/api/teams/{id}" && method == http.MethodPatch:
 			body = map[string]string{"avatar_url": ""}
+		case route == "/api/agent-files/read":
+			body = map[string]string{"provider": "claude", "filename": "a.md", "content": "outsider"}
 		case route == "/api/agents/{id}/runtime":
 			body = map[string]string{"runtime_id": uuid.NewString()}
 		case route == "/api/cards/{id}/pack":

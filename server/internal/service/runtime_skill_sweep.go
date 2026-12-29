@@ -113,7 +113,11 @@ func (s *RuntimeSkillSweeper) SweepMore(ctx context.Context) (bool, error) {
 					return err
 				}
 			}
-			changed = len(items)
+			deleted, err := tx.DeleteReadAgents(workCtx, share-len(items))
+			if err != nil {
+				return err
+			}
+			changed = len(items) + deleted
 			return nil
 		})
 		workCancel()
