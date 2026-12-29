@@ -11,7 +11,10 @@ import { backendLabel } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
 import { columnName, timeAgo } from '../../lib/studies';
 import { agentDisplayName, agentNameWithoutCli } from '../../lib/agent-name';
+import { useMenu } from '../../ui/menu';
 import AgentCreateForm from './AgentCreateForm.vue';
+import AgentImport from './AgentImport.vue';
+import type { ImportedAgent } from './agent-import';
 import { agentAvailable as isAgentAvailable } from './availability';
 const props = defineProps<{ create?: boolean }>();
 const list = useAgents(),
@@ -19,7 +22,8 @@ const list = useAgents(),
   members = useMembers(),
   runtimes = useRuntimes();
 const router = useRouter();
-const editor = ref(false);
+const editor = ref<'' | 'create' | 'import'>(''),
+  imported = ref<ImportedAgent>();
 const directory = ref<HTMLElement>();
 const scrollbarWidth = ref(0);
 let directoryObserver: ResizeObserver | undefined;
@@ -32,65 +36,30 @@ function measureScrollbar() {
 const tab = ref<'mine' | 'all' | 'archived'>('mine'),
   search = ref(''),
   newestFirst = ref(true);
-const filterOpen = ref(false);
-const filterAnchor = ref<HTMLElement>();
-const filterTrigger = ref<HTMLButtonElement>();
+const {
+  open: filterOpen,
+  anchor: filterAnchor,
+  trigger: filterTrigger,
+  show: openFilter,
+  close: closeFilter,
+  keys: filterKeys,
+  leave: leaveFilter,
+} = useMenu();
 const filterOptions = ['mine', 'all', 'archived'] as const;
-function closeFilter(restoreFocus = false) {
-  filterOpen.value = false;
-  if (restoreFocus) filterTrigger.value?.focus();
-}
-async function openFilter(position: 'selected' | 'first' | 'last' = 'selected') {
-  filterOpen.value = true;
-  await nextTick();
-  const options = filterAnchor.value?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]');
-  if (!options?.length) return;
-  const index =
-    position === 'first'
-      ? 0
-      : position === 'last'
-        ? options.length - 1
-        : filterOptions.indexOf(tab.value);
-  options[index]?.focus();
-}
 function selectFilter(value: typeof tab.value) {
   tab.value = value;
   closeFilter(true);
 }
-function filterKeys(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    event.stopPropagation();
-    closeFilter(true);
-    return;
-  }
-  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-  const options = [
-    ...(filterAnchor.value?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []),
-  ];
-  if (!options.length) return;
-  event.preventDefault();
-  const index = options.indexOf(document.activeElement as HTMLButtonElement);
-  const next =
-    event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? options.length - 1
-        : index < 0
-          ? event.key === 'ArrowDown'
-            ? 0
-            : options.length - 1
-          : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
-  options[next]?.focus();
-}
-function leaveFilter(event: FocusEvent) {
-  if (!filterAnchor.value?.contains(event.relatedTarget as Node | null)) closeFilter();
-}
-function outsideFilter(event: PointerEvent) {
-  if (!filterAnchor.value?.contains(event.target as Node | null)) closeFilter();
-}
+const {
+  open: newOpen,
+  anchor: newAnchor,
+  trigger: newTrigger,
+  show: openNew,
+  close: closeNew,
+  keys: newKeys,
+  leave: leaveNew,
+} = useMenu();
 onMounted(() => {
-  document.addEventListener('pointerdown', outsideFilter);
   if (directory.value && typeof ResizeObserver !== 'undefined') {
     directoryObserver = new ResizeObserver(measureScrollbar);
     directoryObserver.observe(directory.value);
@@ -98,7 +67,6 @@ onMounted(() => {
   measureScrollbar();
 });
 onUnmounted(() => {
-  document.removeEventListener('pointerdown', outsideFilter);
   directoryObserver?.disconnect();
 });
 watch(() => list.data.value?.length, () => nextTick(measureScrollbar));
@@ -120,30 +88,64 @@ const owner = (id: string) => members.data.value?.find((m) => m.user_id === id);
 const agentAvailable = (agent: AgentDefinition) =>
   isAgentAvailable(agent, runtimes.data.value ?? [], me.data.value?.id);
 watch(workspaceId, () => {
-  editor.value = false;
+  editor.value = '';
   closeFilter();
+  closeNew();
 });
-function edit() {
-  editor.value = true;
+// The menu gives its button focus first, so that closing the screen returns there.
+function edit(screen: 'create' | 'import') {
+  if (newOpen.value) closeNew(true);
+  imported.value = undefined;
+  editor.value = screen;
 }
 watch(() => props.create, (create) => {
-  if (create) edit();
+  if (create) edit('create');
 }, { immediate: true });
 function closeEditor() {
-  editor.value = false;
+  editor.value = '';
   if (props.create) void router.replace('/agents');
 }
 function opened(id: string) {
-  editor.value = false;
+  editor.value = '';
   void router.push('/agents/' + id);
 }
 </script>
 <template>
   <section ref="directory" class="directory-page agent-directory" :style="{ '--agent-scrollbar-width': `${scrollbarWidth}px` }">
     <Teleport defer to="#page-header-actions">
-      <button class="button primary directory-header-action" @click="edit">
-        <Icon name="plus" :size="14" />New agent
-      </button>
+      <div ref="newAnchor" class="menu-anchor" @focusout="leaveNew">
+        <button
+          ref="newTrigger"
+          class="button primary directory-header-action"
+          aria-haspopup="menu"
+          :aria-expanded="newOpen"
+          aria-controls="new-agent-menu"
+          @click="newOpen ? closeNew(true) : openNew()"
+          @keydown.down.prevent="openNew('first')"
+          @keydown.up.prevent="openNew('last')"
+        >
+          <Icon name="plus" :size="14" />New agent<Icon name="down" :size="12" />
+        </button>
+        <div
+          v-if="newOpen"
+          id="new-agent-menu"
+          class="agent-filter-menu new-agent-menu"
+          role="menu"
+          aria-label="New agent"
+          @keydown="newKeys"
+        >
+          <button role="menuitem" tabindex="-1" @click="edit('create')">
+            <Icon name="plus" :size="14" /><span
+              >Create agent<small>Start from an empty form</small></span
+            >
+          </button>
+          <button role="menuitem" tabindex="-1" @click="edit('import')">
+            <Icon name="download" :size="14" /><span
+              >Import agent<small>From Claude Code, Codex and others</small></span
+            >
+          </button>
+        </div>
+      </div>
     </Teleport>
       <div v-if="list.data.value?.length" class="agent-toolbar">
         <label class="agent-search"
@@ -264,13 +266,23 @@ function opened(id: string) {
         <Icon name="bot" :size="30" />
         <h2>No agents yet</h2>
         <p>Create a profile to assign responsibility for a study.</p>
-        <button class="button" @click="edit">Create agent</button>
+        <div class="agent-empty-actions">
+          <button class="button" @click="edit('create')">Create agent</button>
+          <button class="button" @click="edit('import')">Import agent</button>
+        </div>
       </div>
     <p v-if="list.error.value" class="inline-error" role="alert">
       {{ list.error.value.message }}
       <button @click="list.refetch()">Retry</button>
     </p>
-    <AgentCreateForm v-if="editor" @close="closeEditor" @created="opened" />
+    <AgentImport v-if="editor === 'import' && !imported" @picked="imported = $event" @close="closeEditor" />
+    <AgentCreateForm
+      v-else-if="editor"
+      :imported="imported"
+      @back="imported = undefined"
+      @close="closeEditor"
+      @created="opened"
+    />
   </section>
 </template>
 <style src="../../ui/directory.css" />
@@ -338,6 +350,22 @@ function opened(id: string) {
 .agent-filter-menu > button:focus-visible {
   background: #00000008;
   outline: 0;
+}
+.new-agent-menu > button {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+}
+.new-agent-menu svg {
+  margin-top: 3px;
+}
+.new-agent-menu small {
+  display: block;
+  margin: 2px 0 0;
+}
+.agent-empty-actions {
+  display: flex;
+  gap: 8px;
 }
 .filter-check {
   display: flex;

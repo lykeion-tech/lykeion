@@ -839,6 +839,31 @@ describe('shared library queries and mutations', () => {
     expect(JSON.parse(fetch.mock.calls[1]![1].body as string)).toEqual({ keys: ['opaque'] });
     expect(client.getQueryData(keys.runtimeSkillRequest('w1', 'rt1', 'j1'))).toEqual(job);
   });
+  it('asks a computer for its agents, reads one, and reads a chosen file', async () => {
+    const library = await import('./library');
+    const job = { id: 'j2', runtime_id: 'rt1', operation: 'agents', status: 'completed', result: {} };
+    const fetch = respond(200, JSON.stringify(job));
+    const mutations = observe(library.useLibraryMutations);
+    await mutations.listLocalAgents('rt1');
+    await mutations.readLocalAgent('rt1', '0/a.md');
+    await mutations.readAgentFile('claude', 'a.md', 'text');
+    const path = '/api/runtimes/rt1/local-agents';
+    const pending = { ...job, status: 'pending' };
+    expect(await library.finishRequest(path, pending, () => true)).toEqual(job);
+    expect(await library.finishRequest(path, pending, () => false)).toEqual(pending);
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      '/api/runtimes/rt1/local-agents',
+      '/api/runtimes/rt1/local-agents/read',
+      '/api/agent-files/read',
+      '/api/runtimes/rt1/local-agents/j2',
+    ]);
+    expect(JSON.parse(fetch.mock.calls[1]![1].body as string)).toEqual({ key: '0/a.md' });
+    expect(JSON.parse(fetch.mock.calls[2]![1].body as string)).toEqual({
+      provider: 'claude',
+      filename: 'a.md',
+      content: 'text',
+    });
+  });
   it('does not let old-workspace list or file responses populate the new library', async () => {
     const library = await import('./library');
     const bytes = new Uint8Array([0, 255, 7]);

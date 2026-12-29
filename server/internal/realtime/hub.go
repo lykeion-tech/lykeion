@@ -47,6 +47,10 @@ func recipientChannel(ws, user uuid.UUID) string { return channel(ws) + ":user:"
 // OwnerChannel wakes the daemons owned by a card's responsible user.
 func OwnerChannel(owner uuid.UUID) string { return "lyk:owner:" + owner.String() }
 
+// requestChannel wakes them for a request to look at the computer itself, such
+// as listing its agents or skills, which has its own queue.
+func requestChannel(owner uuid.UUID) string { return OwnerChannel(owner) + ":requests" }
+
 // Publish wakes clients only after the store has committed their events.
 func (h *Hub) Publish(ctx context.Context, evs []db.Event) {
 	if h.Redis == nil {
@@ -58,12 +62,18 @@ func (h *Hub) Publish(ctx context.Context, evs []db.Event) {
 		if e.RecipientID != nil {
 			chans = []string{recipientChannel(e.WorkspaceID, *e.RecipientID)}
 		}
-		if e.RecipientID == nil && (e.Type == "agent_run.queued" || e.Type == "coresearch.work.queued") {
+		request := e.Type == "runtime_skill_request.updated"
+		if e.RecipientID == nil && (e.Type == "agent_run.queued" || e.Type == "coresearch.work.queued" || request) {
 			var payload struct {
 				OwnerID uuid.UUID `json:"owner_id"`
+				Status  string    `json:"status"`
 			}
 			if json.Unmarshal(e.Payload, &payload) == nil && payload.OwnerID != uuid.Nil {
-				chans = append(chans, OwnerChannel(payload.OwnerID))
+				if !request {
+					chans = append(chans, OwnerChannel(payload.OwnerID))
+				} else if payload.Status == "pending" {
+					chans = append(chans, requestChannel(payload.OwnerID))
+				}
 			}
 		}
 		for _, ch := range chans {
@@ -183,9 +193,13 @@ func (h *Hub) ServeDaemonWS(w http.ResponseWriter, r *http.Request) {
 		rd := redis.NewClient(&opt)
 		defer rd.Close()
 		subCtx, stop := context.WithTimeout(ctx, redisTimeout)
-		ps := rd.Subscribe(subCtx, OwnerChannel(user))
+		ps := rd.Subscribe(subCtx, OwnerChannel(user), requestChannel(user))
 		defer ps.Close()
-		if _, err := ps.ReceiveTimeout(subCtx, redisTimeout); err == nil {
+		_, err := ps.ReceiveTimeout(subCtx, redisTimeout)
+		if err == nil {
+			_, err = ps.ReceiveTimeout(subCtx, redisTimeout) // one answer for each channel
+		}
+		if err == nil {
 			wake = ps.Channel()
 		}
 		stop()
@@ -203,13 +217,17 @@ func (h *Hub) ServeDaemonWS(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
-		case _, ok := <-wake:
+		case msg, ok := <-wake:
 			if !ok {
 				wake = nil
 				continue
 			}
+			hint := "agent_run_available"
+			if msg.Channel == requestChannel(user) {
+				hint = "runtime_request_available"
+			}
 			conn.SetWriteDeadline(time.Now().Add(flushTimeout))
-			if err := conn.WriteJSON(map[string]string{"type": "agent_run_available"}); err != nil {
+			if err := conn.WriteJSON(map[string]string{"type": hint}); err != nil {
 				return
 			}
 		}

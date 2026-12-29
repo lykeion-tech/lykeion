@@ -913,7 +913,7 @@ func (d *daemon) claimCoresearchWork(ctx context.Context, refs []runtimeRef) {
 			d.wg.Add(1)
 			go func() {
 				defer d.wg.Done()
-				defer func() { d.mu.Lock(); delete(d.coreWork, id); d.mu.Unlock(); d.signal() }()
+				defer func() { d.mu.Lock(); delete(d.coreWork, id); d.mu.Unlock(); poke(d.wake) }()
 				if err := fn(ctx); err != nil && !errors.Is(err, context.Canceled) {
 					slog.Warn("Coresearch work ended", "id", id, "err", err)
 				}

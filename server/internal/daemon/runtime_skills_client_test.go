@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"lykeion/server/internal/agentfile"
 	"lykeion/server/internal/apiclient"
 	"lykeion/server/internal/skill"
 )
@@ -177,6 +178,29 @@ func TestRuntimeSkillDaemonRealServerRoundTrip(t *testing.T) {
 	if job.Status != "completed" || len(job.Result.Items) != 1 || job.Result.Items[0].Status != "imported" {
 		t.Fatalf("real import: %+v", job)
 	}
+	putFile(t, filepath.Join(home, ".claude", "agents", "scout.md"), agentText("scout"))
+	agents := "/api/runtimes/" + d.refs[0].RuntimeID.String() + "/local-agents"
+	var found struct {
+		ID     string
+		Status string
+		Error  string
+		Result struct {
+			Agents []localAgentSummary
+			Agent  *agentfile.Agent
+		}
+	}
+	must(t, api.Do(ctx, "POST", agents, nil, &found))
+	d.runtimeSkills(ctx)
+	must(t, api.Do(ctx, "GET", agents+"/"+found.ID, nil, &found))
+	if found.Status != "completed" || len(found.Result.Agents) != 1 || found.Result.Agents[0].Name != "scout" {
+		t.Fatalf("real agents: %+v", found)
+	}
+	must(t, api.Do(ctx, "POST", agents+"/read", map[string]string{"key": found.Result.Agents[0].Key}, &found))
+	d.runtimeSkills(ctx)
+	must(t, api.Do(ctx, "GET", agents+"/"+found.ID, nil, &found))
+	if found.Status != "completed" || found.Result.Agent == nil || found.Result.Agent.Instructions != "Read closely." {
+		t.Fatalf("real agent: %+v", found)
+	}
 	req, _ := http.NewRequest("GET", f.cfg.Server+"/api/skills/"+job.Result.Items[0].SkillID+"/files?path=.hidden", nil)
 	req.Header.Set("Authorization", "Bearer "+f.cfg.Token)
 	req.Header.Set("X-Workspace-ID", f.ws.String())
@@ -188,4 +212,25 @@ func TestRuntimeSkillDaemonRealServerRoundTrip(t *testing.T) {
 	if resp.StatusCode != 200 || !bytes.Equal(got, binary) {
 		t.Fatalf("import changed bytes: %d %v", resp.StatusCode, got)
 	}
+}
+
+// A person waits for these answers, so a request must not wait for the poll.
+func TestDaemonAnswersRuntimeRequestsWithoutPoll(t *testing.T) {
+	f := fixture(t)
+	f.cfg.Poll = time.Hour
+	cancel, done := startDaemon(t, f.cfg)
+	waitFor(t, func() bool { return f.status(t) == "completed" })
+	api := &apiclient.Client{Server: f.cfg.Server, Token: f.cfg.Token, Workspace: f.ws.String()}
+	var runtimes []struct{ ID string }
+	must(t, api.Do(t.Context(), "GET", "/api/runtimes", nil, &runtimes))
+	route := "/api/runtimes/" + runtimes[0].ID + "/local-skills"
+	for range 2 {
+		var job struct{ ID, Status string }
+		must(t, api.Do(t.Context(), "POST", route, nil, &job))
+		waitFor(t, func() bool {
+			must(t, api.Do(t.Context(), "GET", route+"/"+job.ID, nil, &job))
+			return job.Status == "completed"
+		})
+	}
+	stopDaemon(t, cancel, done)
 }

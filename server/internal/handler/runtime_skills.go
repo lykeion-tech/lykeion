@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"lykeion/server/internal/agentfile"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/skill"
 	"lykeion/server/internal/store"
@@ -44,8 +45,11 @@ type runtimeSkillOutcome struct {
 	Error   string `json:"error,omitempty"`
 }
 type runtimeSkillResults struct {
-	Items  []runtimeSkillOutcome   `json:"items,omitempty"`
-	Skills []runtimeSkillInventory `json:"skills,omitempty"`
+	Items   []runtimeSkillOutcome   `json:"items,omitempty"`
+	Skills  []runtimeSkillInventory `json:"skills,omitempty"`
+	Agents  []localAgent            `json:"agents,omitempty"`
+	Folders []string                `json:"folders,omitempty"`
+	Agent   *agentfile.Agent        `json:"agent,omitempty"`
 }
 type runtimeSkillIdentity struct {
 	workspace, runtime, request, acquisition uuid.UUID
@@ -120,7 +124,7 @@ func (h *H) runtimeSkillTx(r *http.Request, id runtimeSkillIdentity, fn func(*st
 	})
 }
 func runtimeSkillEvent(r *http.Request, tx *store.Tx, j db.RuntimeSkillRequest) error {
-	return tx.Emit(r.Context(), "runtime_skill_request.updated", nil, store.User(j.OwnerID), map[string]any{"request_id": j.ID, "runtime_id": j.RuntimeID, "operation": j.Operation, "status": j.Status})
+	return tx.Emit(r.Context(), "runtime_skill_request.updated", nil, store.User(j.OwnerID), map[string]any{"request_id": j.ID, "runtime_id": j.RuntimeID, "owner_id": j.OwnerID, "operation": j.Operation, "status": j.Status})
 }
 func timeoutRuntimeSkills(r *http.Request, tx *store.Tx, id runtimeSkillIdentity) error {
 	jobs, err := tx.Q.TimeoutRuntimeSkillRequests(r.Context(), db.TimeoutRuntimeSkillRequestsParams{WorkspaceID: id.workspace, RuntimeID: id.runtime, OwnerID: user(r)})
@@ -185,9 +189,9 @@ func (h *H) initiateRuntimeSkills(operation string) http.HandlerFunc {
 		}
 	}
 }
-func (h *H) getRuntimeSkills(operation string) http.HandlerFunc {
+func (h *H) getRuntimeSkills(operations ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := runtimeSkillIDs(w, r, operation)
+		id, ok := runtimeSkillIDs(w, r, "")
 		if !ok {
 			return
 		}
@@ -198,7 +202,7 @@ func (h *H) getRuntimeSkills(operation string) http.HandlerFunc {
 			}
 			var err error
 			out, err = tx.Q.GetRuntimeSkillRequest(r.Context(), db.GetRuntimeSkillRequestParams{WorkspaceID: id.workspace, ID: id.request, RuntimeID: id.runtime, OwnerID: user(r)})
-			if err == nil && out.Operation != operation {
+			if err == nil && !slices.Contains(operations, out.Operation) {
 				return pgx.ErrNoRows
 			}
 			return err
@@ -222,6 +226,13 @@ func (h *H) claimRuntimeSkills(operation string) http.HandlerFunc {
 			return
 		}
 		id.daemon = in.DaemonID
+		// A daemon that knows agent requests says so in the query, which an older
+		// server ignores; an older daemon says nothing and is never given one.
+		operations := []string{operation}
+		listsAgents := operation == "list" && r.URL.Query().Get("agents") == "1"
+		if listsAgents {
+			operations = append(operations, "agents", "agent")
+		}
 		type claim struct {
 			db.RuntimeSkillRequest
 			Harness string `json:"harness"`
@@ -231,6 +242,11 @@ func (h *H) claimRuntimeSkills(operation string) http.HandlerFunc {
 			if rt.Status != "online" {
 				return errRuntimeSkillOffline
 			}
+			if operation == "list" && rt.AgentImport != listsAgents {
+				if err := tx.Q.SetRuntimeAgentImport(r.Context(), db.SetRuntimeAgentImportParams{AgentImport: listsAgents, ID: id.runtime, WorkspaceID: id.workspace, OwnerID: user(r)}); err != nil {
+					return err
+				}
+			}
 			if err := timeoutRuntimeSkills(r, tx, id); err != nil {
 				return err
 			}
@@ -239,7 +255,7 @@ func (h *H) claimRuntimeSkills(operation string) http.HandlerFunc {
 				return err
 			}
 			for _, job := range jobs {
-				if job.Operation != operation {
+				if !slices.Contains(operations, job.Operation) {
 					continue
 				}
 				acquisition := uuid.New()

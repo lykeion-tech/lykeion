@@ -626,6 +626,21 @@ When you create an agent, use **Customize** in the form to choose its skills and
 
 An agent with no stage needs an appropriate stage selection before stage-specific assignment can work. See [studies](/docs/studies/).
 
+## Import an agent
+
+You can copy an agent you already wrote for Claude Code, Codex, OpenCode, GitHub Copilot, Kiro, Devin, Antigravity, Qwen Code or Kimi Code.
+
+1. Open Agents and select **New agent**, then **Import agent**.
+2. Under **Import from**, choose one of your connected computers. Lykeion lists the agents in that provider's personal folder. You can also select **Choose an agent file**, which works without a connected computer.
+3. Select **Continue** and check the form. The name, description, instructions, model and harness come from the file where Lykeion can use them.
+4. Choose a stage, or No stage, then select **Create**.
+
+A skill the lab already has under the same name is selected in the lab's version. For Claude Code and Codex agents found on your computer, you can also bring in the skills the lab does not have. Everyone in the lab can see imported skills, even when the agent is private.
+
+Connectors are listed by name so that you can set them up again. Their keys and settings are never copied. Tools, permissions and hooks are not imported.
+
+The import is a copy. Later changes to the file do not reach the agent in Lykeion, and changes in Lykeion do not reach the file. If a computer asks for an update, update Lykeion there or choose the file instead.
+
 ## Edit with a concrete purpose
 
 If you have edit access, use **Capabilities** to edit the agent’s instructions and **Settings** to set its stage and execution configuration. For a custom agent, set a Study report template in General settings to format its hand-in answer. The default template shows the reporting instructions Lykeion gives the agent for its stage and role. Custom instructions apply to new runs. Required evidence and review checks still apply. Keep instructions specific: describe the task boundary, required evidence and expected deliverable. Add a reusable [skill](/docs/skills/) when the same working method belongs on several agents.

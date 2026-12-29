@@ -142,13 +142,14 @@ test('Agents and Projects create from scoped title actions with decorative plus 
   const header = page.locator('.page-header');
   const create = header.getByRole('button', { name: 'New agent', exact: true });
   await expect(create).toBeVisible();
-  await expect(create.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+  await expect(create.locator('svg[aria-hidden="true"]')).toHaveCount(2); // plus and menu arrow
   await expect(
     page.getByText('Agent profiles for study responsibility.', { exact: true }),
   ).toHaveCount(0);
   await expect(page.locator('.directory-toolbar')).toHaveCount(0);
   await page.screenshot({ path: `${artifacts}/agents-header-plus-1920.png` });
   await create.click();
+  await page.getByRole('menuitem', { name: /^Create agent/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Create Agent', exact: true });
   await dialog
     .getByRole('textbox', { name: 'Agent name', exact: true })
