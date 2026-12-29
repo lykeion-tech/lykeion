@@ -19,11 +19,12 @@ import {
 afterEach(closeLab);
 
 const patch = '/api/workspaces/w1/built-in-teams';
-const teams = (...off: string[]) => [
-  team({ id: 't2', name: 'Validation Team', stage: 'validation', source: 'shipped' }),
-  team({ id: 't1', name: 'Grounding Team', stage: 'grounding', source: 'shipped' }),
-  team({ id: 'own', name: 'Mine' }),
-].map((row) => ({ ...row, turned_off: off.includes(row.id) }));
+const teams = (...off: string[]) =>
+  [
+    team({ id: 't2', name: 'Validation Team', stage: 'validation', source: 'shipped' }),
+    team({ id: 't1', name: 'Grounding Team', stage: 'grounding', source: 'shipped' }),
+    team({ id: 'own', name: 'Mine' }),
+  ].map((row) => ({ ...row, turned_off: off.includes(row.id) }));
 const open = (more = {}) =>
   openLab('/settings/built-in-agents', { 'GET /api/teams': teams(), ...more });
 const row = (name: string) => one<HTMLButtonElement>('[role="switch"]', name);

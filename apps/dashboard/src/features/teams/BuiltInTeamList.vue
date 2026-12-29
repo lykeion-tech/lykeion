@@ -63,7 +63,9 @@ const color = (stage: string) =>
           off.has(team.id) ? turnedOffNote(team) : teamSummary(team)
         }}</span>
         <span v-if="!off.has(team.id)" class="agents"
-          ><span v-for="label in teamAgentLabels(team.manifest)" :key="label">{{ label }}</span></span
+          ><span v-for="label in teamAgentLabels(team.manifest)" :key="label">{{
+            label
+          }}</span></span
         >
       </span>
       <span v-if="readonly" class="state">{{ off.has(team.id) ? 'Off' : 'On' }}</span>

@@ -21,7 +21,9 @@ const saving = ref<Record<string, boolean>>();
 const off = computed(
   () =>
     new Set(
-      teams.value.filter((team) => saving.value?.[team.id] ?? team.turned_off).map((team) => team.id),
+      teams.value
+        .filter((team) => saving.value?.[team.id] ?? team.turned_off)
+        .map((team) => team.id),
     ),
 );
 const error = ref('');
@@ -39,7 +41,9 @@ async function save(turnedOff: Record<string, boolean>) {
 const setAll = (value: boolean) =>
   save(
     Object.fromEntries(
-      teams.value.filter((team) => off.value.has(team.id) !== value).map((team) => [team.id, value]),
+      teams.value
+        .filter((team) => off.value.has(team.id) !== value)
+        .map((team) => [team.id, value]),
     ),
   );
 </script>

@@ -32,5 +32,7 @@ export const turnedOffNote = (team: StoreTeam) =>
 export function builtInCount(teams: StoreTeam[], off: ReadonlySet<string>): string {
   const on = teams.filter((team) => !off.has(team.id));
   const agents = on.reduce((sum, team) => sum + members(team.manifest).length, 0);
-  return on.length ? `${on.length} of ${teams.length} Teams · ${agents} agents` : 'No built-in Teams';
+  return on.length
+    ? `${on.length} of ${teams.length} Teams · ${agents} agents`
+    : 'No built-in Teams';
 }
