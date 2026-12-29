@@ -159,6 +159,29 @@ test('New agent opens the Create Agent form, and /agents/new opens it directly',
   await expect(page).toHaveURL(/#\/agents$/);
 });
 
+test('creates an agent with the skills chosen in the form, also in a narrow window', async ({
+  page,
+}) => {
+  await inFixture(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/#/agents/new');
+  const dialog = page.getByRole('dialog', { name: 'Create Agent', exact: true });
+  await dialog.getByRole('textbox', { name: 'Agent name', exact: true }).fill('Skilled scout');
+  await expect(dialog.getByRole('button', { name: 'Connectors All connectors' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Skills None yet' }).click();
+  await dialog.getByRole('searchbox', { name: 'Search skills' }).fill('aeon');
+  await dialog.getByRole('checkbox', { name: 'aeon', exact: true }).check();
+  await expect(dialog.getByRole('button', { name: 'Skills aeon' })).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `${artifacts}/agent-create-customize.png` });
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/#\/agents\/[0-9a-f-]{36}$/);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('tab', { name: /capabilities/i }).click();
+  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Skills' }).getByText('aeon')).toBeVisible();
+});
+
 test('deletes an unused agent from its detail page', async ({ page }) => {
   const { headers } = await inFixture(page);
   const response = await page.request.post('/api/agents', {

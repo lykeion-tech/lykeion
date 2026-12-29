@@ -2,33 +2,24 @@
 import AvatarDisplay from '../../ui/AvatarDisplay.vue';
 import Aristotle from '../coresearch/Aristotle.vue';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useQueryClient } from '@tanstack/vue-query';
 import { useRouter } from 'vue-router';
-import { api } from '../../api/client';
 import { useAgents, useMe, useMembers, useRuntimes } from '../../api/queries';
-import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import type { AgentDefinition } from '../../api/types';
-import Modal from '../../ui/Modal.vue';
 import Icon from '../../ui/Icon.vue';
-import ModelSwitcher from '../coresearch/cowrite/ModelSwitcher.vue';
-import '../coresearch/l2.css';
-import { modelChoices } from '../coresearch/api';
-import { backendLabel, reportedBackends } from '../../lib/backends';
+import { backendLabel } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
-import { columnName, teamStages, timeAgo } from '../../lib/studies';
+import { columnName, timeAgo } from '../../lib/studies';
 import { agentDisplayName, agentNameWithoutCli } from '../../lib/agent-name';
+import AgentCreateForm from './AgentCreateForm.vue';
 import { agentAvailable as isAgentAvailable } from './availability';
 const props = defineProps<{ create?: boolean }>();
 const list = useAgents(),
   me = useMe(),
   members = useMembers(),
   runtimes = useRuntimes();
-const client = useQueryClient(),
-  router = useRouter();
-const editor = ref(false),
-  busy = ref(false),
-  error = ref('');
+const router = useRouter();
+const editor = ref(false);
 const directory = ref<HTMLElement>();
 const scrollbarWidth = ref(0);
 let directoryObserver: ResizeObserver | undefined;
@@ -38,38 +29,6 @@ function measureScrollbar() {
     scrollbarWidth.value = Number.isFinite(width) ? width : 0;
   }
 }
-const empty = () => ({
-  name: '',
-  description: '',
-  instructions: '',
-  harness: 'claude',
-  model: '',
-  stage: 'grounding' as string,
-  visibility: 'workspace' as 'workspace' | 'private',
-});
-const draft = ref(empty());
-const harnessChoices = computed(() =>
-  reportedBackends(
-    (runtimes.data.value ?? []).filter((r) => r.owner_id === me.data.value?.id && r.status === 'online' && !r.unhealthy_reason).map((r) => r.harness),
-    draft.value.harness,
-  ).map((backend) => ({ value: backend.id, label: backend.label })),
-);
-const choices = computed(() => {
-  const runtime = runtimes.data.value?.find(
-    (r) =>
-      r.owner_id === me.data.value?.id &&
-      r.status === 'online' &&
-      r.harness === draft.value.harness,
-  );
-  return modelChoices(draft.value.harness, runtime?.models ?? []);
-});
-watch(
-  () => draft.value.harness,
-  () => {
-    draft.value.model = '';
-  },
-);
-let visit = 0;
 const tab = ref<'mine' | 'all' | 'archived'>('mine'),
   search = ref(''),
   newestFirst = ref(true);
@@ -161,42 +120,22 @@ const owner = (id: string) => members.data.value?.find((m) => m.user_id === id);
 const agentAvailable = (agent: AgentDefinition) =>
   isAgentAvailable(agent, runtimes.data.value ?? [], me.data.value?.id);
 watch(workspaceId, () => {
-  visit++;
   editor.value = false;
-  busy.value = false;
   closeFilter();
 });
-onUnmounted(() => visit++);
 function edit() {
-  draft.value = empty();
   editor.value = true;
-  error.value = '';
 }
 watch(() => props.create, (create) => {
   if (create) edit();
 }, { immediate: true });
 function closeEditor() {
-  if (busy.value) return;
   editor.value = false;
   if (props.create) void router.replace('/agents');
 }
-async function save() {
-  const ws = workspaceId.value,
-    v = visit;
-  busy.value = true;
-  error.value = '';
-  try {
-    const saved = await api<AgentDefinition>('POST', '/api/agents', draft.value);
-    if (v !== visit || ws !== workspaceId.value) return;
-    editor.value = false;
-    await client.invalidateQueries({ queryKey: keys.agents(ws) });
-    if (v !== visit || ws !== workspaceId.value) return;
-    await router.push('/agents/' + saved.id);
-  } catch (e) {
-    if (v === visit) error.value = (e as Error).message;
-  } finally {
-    if (v === visit) busy.value = false;
-  }
+function opened(id: string) {
+  editor.value = false;
+  void router.push('/agents/' + id);
 }
 </script>
 <template>
@@ -331,103 +270,12 @@ async function save() {
       {{ list.error.value.message }}
       <button @click="list.refetch()">Retry</button>
     </p>
-    <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
-    <Modal v-if="editor" title="Create Agent" @close="closeEditor">
-      <form class="directory-form agent-form" @submit.prevent="save">
-        <div class="agent-form-heading">
-          <div><h2>Create Agent</h2><p>Create a new AI agent for your workspace.</p></div>
-          <button type="button" class="icon-button" aria-label="Close" :disabled="busy" @click="closeEditor"><Icon name="close" :size="16" /></button>
-        </div>
-        <label>Name<input v-model="draft.name" required maxlength="64" aria-label="Agent name" placeholder="e.g. Deep Research Agent" /></label>
-        <label>Description<input v-model="draft.description" maxlength="1000" aria-label="Agent description" placeholder="What does this agent do?" /></label>
-        <fieldset class="agent-visibility">
-          <legend>Visibility</legend>
-          <div class="agent-visibility-options">
-            <label :class="{ selected: draft.visibility === 'workspace' }"><input v-model="draft.visibility" type="radio" value="workspace" /><span><b>Workspace</b><small>All members can assign</small></span></label>
-            <label :class="{ selected: draft.visibility === 'private' }"><input v-model="draft.visibility" type="radio" value="private" /><span><b>Private</b><small>Only you can assign</small></span></label>
-          </div>
-        </fieldset>
-        <div class="new-agent-model-field">
-          <span>Stage</span>
-          <div class="coresearch new-agent-model-picker">
-            <ModelSwitcher v-model="draft.stage" :models="[...teamStages.map((stage) => ({ value: stage, label: columnName(stage) })), { value: '', label: 'No stage' }]" label="Stage" open-up />
-          </div>
-        </div>
-        <div class="new-agent-model-field">
-          <span>Harness</span>
-          <div class="coresearch new-agent-model-picker">
-            <ModelSwitcher v-model="draft.harness" :models="harnessChoices" label="Harness" open-up />
-          </div>
-        </div>
-        <div class="new-agent-model-field">
-          <span>Model</span>
-          <div class="coresearch new-agent-model-picker new-agent-model-picker--compact">
-            <ModelSwitcher v-model="draft.model" :models="choices" label="Model" open-up />
-          </div>
-        </div>
-        <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
-        <footer>
-          <button type="button" class="button" :disabled="busy" @click="closeEditor">Cancel</button>
-          <button class="button primary" :disabled="busy || !draft.name.trim()">Create</button>
-        </footer>
-      </form>
-    </Modal>
+    <AgentCreateForm v-if="editor" @close="closeEditor" @created="opened" />
   </section>
 </template>
 <style src="../../ui/directory.css" />
 
 <style scoped>
-.new-agent-model-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.coresearch.new-agent-model-picker {
-  height: auto;
-  background: transparent;
-  --surface-1: var(--surface);
-  --surface-2: var(--input);
-  --ink: var(--text);
-  --ink-subtle: var(--muted);
-  --ink-tertiary: var(--muted);
-  --hairline-strong: var(--border);
-  --type-body: 14px;
-  --type-small: 13px;
-  --type-meta: 12px;
-}
-.new-agent-model-picker :deep(.cli-switcher),
-.new-agent-model-picker :deep(.cli-pill) {
-  width: 100%;
-}
-.new-agent-model-picker :deep(.cli-pill) {
-  justify-content: space-between;
-  background: var(--input);
-  color: var(--text);
-  height: 37px;
-  padding: 8px 10px;
-  border-radius: 5px;
-  font-weight: 400;
-}
-.coresearch.new-agent-model-picker :deep(.cli-chevron) {
-  color: var(--text);
-}
-.new-agent-model-picker :deep(.cli-menu:is([aria-label='Stage options'], [aria-label='Harness options'])) {
-  width: 200px;
-  max-width: 100%;
-}
-.new-agent-model-picker--compact :deep(.cli-switcher) {
-  width: fit-content;
-  max-width: 100%;
-}
-.new-agent-model-picker--compact :deep(.cli-pill) {
-  gap: 8px;
-}
-.new-agent-model-picker--compact :deep(.cli-menu) {
-  left: 0;
-  right: auto;
-  max-width: calc(100vw - 64px);
-}
-
 .agent-directory .agent-row > :not(:first-child) {
   text-align: center;
 }
@@ -445,70 +293,9 @@ async function save() {
 .agent-directory .agent-owner {
   justify-content: center;
 }
-.agent-form {
-  width: 100%;
-  max-width: none;
-  margin: 0;
-  gap: 14px;
-}
 .agent-directory :deep(dialog.modal) {
   width: 440px;
 }
-.agent-form-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.agent-form-heading p {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.agent-visibility {
-  border: 0;
-  padding: 0;
-  min-width: 0;
-}
-.agent-visibility legend,
-.new-agent-model-field > span {
-  color: var(--muted);
-  font-size: 13px;
-  margin-bottom: 6px;
-}
-.agent-visibility-options {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.agent-visibility-options label {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  color: var(--text);
-  cursor: pointer;
-}
-.agent-visibility-options label.selected {
-  border-color: var(--text);
-  background: var(--input);
-}
-.agent-visibility-options input {
-  width: auto;
-  flex: none;
-}
-.agent-visibility-options b,
-.agent-visibility-options small {
-  display: block;
-}
-.agent-visibility-options small {
-  color: var(--muted);
-  font-size: 13px;
-  margin-top: 2px;
-}
-
 .agent-directory {
   padding: 4px 20px 32px;
 }
