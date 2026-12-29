@@ -11,6 +11,32 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.11': [
+    {
+      title: 'Import your agents',
+      description:
+        'Bring an agent you wrote for Claude Code, Codex or another provider into Lykeion. On the Agents page, select New agent, then Import agent: choose your computer to see the agents on it, or choose a file. You check everything before it is created.',
+      icon: 'download',
+      color: 'blue',
+      details: ['On your computer', 'Import agent', 'In your lab'],
+    },
+    {
+      title: 'Choose your built-in agents',
+      description:
+        'Turn off the built-in Teams your lab doesn’t use, in Settings, Built-in agents. They and their agents leave your lists and pickers, and past work keeps their names. New labs choose them during setup.',
+      icon: 'team',
+      color: 'green',
+      details: ['Built-in Teams', 'On or off', 'Only what you use'],
+    },
+    {
+      title: 'Write papers faster in Cowrite',
+      description:
+        'Save several notes on a paper and send them to the agent in one message, then keep or undo all its changes in a file at once. Cowrite also suggests over 500 LaTeX commands, and citations in the PDF take you to their reference.',
+      icon: 'edit',
+      color: 'violet',
+      details: ['Several notes', 'One message', 'Keep all or undo all'],
+    },
+  ],
   '0.2.10': [
     {
       title: 'Prove theorems with Lean',
