@@ -90,6 +90,41 @@ func (q *Queries) BuiltInStageTeam(ctx context.Context, arg BuiltInStageTeamPara
 	return i, err
 }
 
+const defaultStageTeam = `-- name: DefaultStageTeam :one
+SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off FROM field_pack WHERE workspace_id = $1 AND source = 'shipped' AND stage = $2 AND domain = '' AND NOT turned_off
+ORDER BY created_at, id LIMIT 1
+`
+
+type DefaultStageTeamParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Stage       string    `json:"stage"`
+}
+
+// The Team a stage gets when nobody chose one. A Team turned off is never it.
+func (q *Queries) DefaultStageTeam(ctx context.Context, arg DefaultStageTeamParams) (FieldPack, error) {
+	row := q.db.QueryRow(ctx, defaultStageTeam, arg.WorkspaceID, arg.Stage)
+	var i FieldPack
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.Version,
+		&i.Sha256,
+		&i.Manifest,
+		&i.BlobKey,
+		&i.Source,
+		&i.UploadedBy,
+		&i.CreatedAt,
+		&i.Domain,
+		&i.Stage,
+		&i.AvatarUrl,
+		&i.DeletedAt,
+		&i.Visibility,
+		&i.TurnedOff,
+	)
+	return i, err
+}
+
 const getFieldPack = `-- name: GetFieldPack :one
 SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off FROM field_pack WHERE workspace_id = $1 AND id = $2
 `

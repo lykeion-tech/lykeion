@@ -240,3 +240,30 @@ func TestStudyDraftCreatesOnlyOneStudyWithProperties(t *testing.T) {
 		t.Fatalf("second study: %v", err)
 	}
 }
+
+func TestATurnedOffTeamFailsTheRunAndLeavesNothing(t *testing.T) {
+	f := setup(t)
+	f.s.Engine = &flow.Engine{Store: f.s.Store, AgentRuns: f.s.AgentRuns}
+	f.exec(t, `UPDATE field_pack SET turned_off = true WHERE id = $1`, f.builtIn(t, "validation"))
+	r := f.fire(t, f.autoresearch(t, "create_card", "Weekly", "What is new?", ""), Admission{})
+	if reason(r) != "failed/assignee_unavailable" || r.CardID != nil || f.count(t, `SELECT count(*) FROM card`) != 0 {
+		t.Fatalf("%s card=%v", reason(r), r.CardID)
+	}
+}
+
+func TestAnAutoresearchNamingATurnedOffTeamStillRuns(t *testing.T) {
+	f := setup(t)
+	f.s.Engine = &flow.Engine{Store: f.s.Store, AgentRuns: f.s.AgentRuns}
+	grounding := f.builtIn(t, "grounding")
+	ap := f.autoresearch(t, "create_card", "Weekly", "What is new?", "")
+	f.exec(t, `UPDATE autoresearch SET assignee_type = 'team', scope_to = 'grounding' WHERE id = $1`, ap)
+	f.exec(t, `INSERT INTO autoresearch_team (workspace_id, autoresearch_id, board_column, pack_id) VALUES ($1, $2, 'grounding', $3)`, f.ws, ap, grounding)
+	f.exec(t, `UPDATE field_pack SET turned_off = true WHERE id = $1`, grounding)
+	r := f.fire(t, ap, Admission{})
+	if r.CardID == nil {
+		t.Fatalf("run: %s", reason(r))
+	}
+	if got := f.cardTeams(t, *r.CardID); got["grounding"] != grounding {
+		t.Fatalf("teams: %v", got)
+	}
+}

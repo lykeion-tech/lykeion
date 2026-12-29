@@ -759,7 +759,7 @@ func TestCreateRefusesWhenAStageHasNoBuiltInTeam(t *testing.T) {
 	a := s.signIn(t, "a@lab.org")
 	w := s.workspace(t, a, "lab")
 	var e struct{ Error string }
-	if code := s.call(t, "POST", "/api/cards", a, w.ID, map[string]any{"question": "q"}, &e); code != 422 || e.Error != "No built-in Team for Validation" {
+	if code := s.call(t, "POST", "/api/cards", a, w.ID, map[string]any{"question": "q"}, &e); code != 422 || e.Error != "Choose an agent or Team for Validation." {
 		t.Fatalf("%d %q", code, e.Error)
 	}
 	if n := s.count(t, "SELECT count(*) FROM card"); n != 0 {

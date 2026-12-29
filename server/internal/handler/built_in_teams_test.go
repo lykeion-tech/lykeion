@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"lykeion/server/internal/pack"
+	"lykeion/server/internal/store"
 )
 
 type listedTeam struct {
@@ -192,5 +195,106 @@ func TestSwitchingTeamsIsAnnounced(t *testing.T) {
 	s.switchTeam(t, a, w.ID, "grounding", true)
 	if n := s.count(t, `SELECT count(*) FROM event WHERE workspace_id = $1 AND type = 'team.switched'`, w.ID); n != 1 {
 		t.Fatalf("%d events", n)
+	}
+}
+
+func TestAStudyIsNotGivenATurnedOffTeam(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab")
+	s.switchTeam(t, a, w.ID, "validation", true)
+	var e struct{ Error string }
+	if code := s.call(t, "POST", "/api/cards", a, w.ID, map[string]any{"question": "q"}, &e); code != 422 || e.Error != "Choose an agent or Team for Validation." {
+		t.Fatalf("%d %q", code, e.Error)
+	}
+	if n := s.count(t, "SELECT count(*) FROM card"); n != 0 {
+		t.Fatalf("%d studies", n)
+	}
+	if code := s.call(t, "POST", "/api/cards", a, w.ID, map[string]any{"question": "q", "scope": map[string]string{"from": "grounding", "to": "experimentation"}}, nil); code != 201 {
+		t.Fatalf("without that stage: %d", code)
+	}
+}
+
+func TestAProofIsNotGivenATurnedOffTeam(t *testing.T) {
+	s := newServer(t)
+	s.H.Shipped = pack.Shipped()
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab")
+	s.prover(t, a, w.ID, "mac", "darwin", leanPair("v4.36.0"))
+	s.switchTeam(t, a, w.ID, "proof", true)
+	in := map[string]any{"asked": "There are infinitely many primes", "asked_in": "words"}
+	if code, _, e := s.newProof(t, a, w.ID, in); code != 422 || e != "Choose an agent or Team for this proof." {
+		t.Fatalf("%d %q", code, e)
+	}
+	in["assignee"] = map[string]any{"type": "agent", "id": s.stagedAgent(t, a, w.ID, "proof")}
+	if code, _, e := s.newProof(t, a, w.ID, in); code != 201 {
+		t.Fatalf("with its own agent: %d %q", code, e)
+	}
+}
+
+func TestATurnedOffTeamStillWorksWhereItIsNamed(t *testing.T) {
+	s := newServer(t)
+	s.builtIns(t)
+	a := s.signIn(t, "a@lab.org")
+	w := s.workspace(t, a, "lab")
+	pack := s.builtInID(t, w.ID, "grounding")
+	engine := s.H.Engine
+	s.H.Engine = nil
+	study := func(question string) map[string]any {
+		return map[string]any{"question": question, "scope": map[string]string{"from": "grounding", "to": "grounding"}, "assignee": teamAssignee(map[string]string{"grounding": pack})}
+	}
+	var started, named studyJSON
+	if code := s.call(t, "POST", "/api/cards", a, w.ID, study("started before"), &started); code != 201 {
+		t.Fatalf("before: %d", code)
+	}
+	proposal := "/api/study-proposals/" + uuid.NewString()
+	saved := map[string]any{"title": "", "description": "saved before", "stage": "grounding", "priority": "none", "revision": 0, "assignee": map[string]any{"type": "team", "pack_id": pack}}
+	if code := s.call(t, "PUT", proposal, a, w.ID, saved, nil); code != 200 {
+		t.Fatalf("save the proposal: %d", code)
+	}
+
+	s.switchTeam(t, a, w.ID, "grounding", true)
+
+	if code := s.call(t, "POST", "/api/cards", a, w.ID, study("named after"), &named); code != 201 || named.Teams["grounding"].PackID != pack {
+		t.Fatalf("named: %d %+v", code, named)
+	}
+	start := map[string]any{"revision": 1, "operation_id": uuid.NewString()}
+	if code := s.call(t, "POST", proposal+"/start", a, w.ID, start, nil); code != 200 {
+		t.Fatalf("start the proposal: %d", code)
+	}
+	engine.Inline = true
+	if err := engine.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.queuedRuns(t, started.ID); n != 1 {
+		t.Fatalf("the study started before has %d queued runs", n)
+	}
+}
+
+func TestAristotleDoesNotSuggestATurnedOffTeam(t *testing.T) {
+	s := newServer(t)
+	a, w := s.labWorkspace(t)
+	_, leader := s.labAgent(t, w.ID, "grounding", "leader")
+	suggested := func(name string) (got *store.ProposalAssignee) {
+		t.Helper()
+		if err := s.H.Store.InWorkspace(t.Context(), uuid.MustParse(w.ID), uuid.MustParse(s.userID(t, a)), func(tx *store.Tx) (err error) {
+			got, err = tx.SuggestedAssignee(t.Context(), uuid.MustParse(s.userID(t, a)), "grounding", name)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, name := range []string{"Grounding Team", leader} {
+		if suggested(name) == nil {
+			t.Fatalf("%s is not suggested while the Team is on", name)
+		}
+	}
+	s.switchTeam(t, a, w.ID, "grounding", true)
+	for _, name := range []string{"Grounding Team", leader} {
+		if got := suggested(name); got != nil {
+			t.Fatalf("%s is suggested: %+v", name, got)
+		}
 	}
 }

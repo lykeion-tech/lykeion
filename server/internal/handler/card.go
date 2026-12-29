@@ -515,7 +515,7 @@ func (in preparedCard) checkProver(r *http.Request, tx *store.Tx, user uuid.UUID
 	}
 	pack, ok := in.chosen[board.Proof]
 	if !ok {
-		p, err := tx.Q.BuiltInStageTeam(r.Context(), db.BuiltInStageTeamParams{WorkspaceID: tx.WS, Stage: board.Proof})
+		p, err := tx.Q.DefaultStageTeam(r.Context(), db.DefaultStageTeamParams{WorkspaceID: tx.WS, Stage: board.Proof})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, team.NoBuiltInError{Stage: board.Proof}
 		}
