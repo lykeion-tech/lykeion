@@ -8,8 +8,7 @@
 <h3 align="center">Research, better together.</h3>
 
 <p align="center">
-  An open-source AI co-scientist for research labs: AI research agents carry out scientific work and people steer it.<br>
-  Every question becomes a study. Every claim an agent keeps cites a recorded source.
+  An open-source AI co-scientist for research labs: AI research agents carry out scientific work and people steer it.
 </p>
 
 <p align="center">
