@@ -101,6 +101,9 @@ test('imports a chosen file without a computer, by keyboard in a narrow window',
   await expect(dialog.getByText(/^This agent used gpt-5.6-codex/)).toBeVisible();
   expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: `${artifacts}/agent-import-390.png` });
+  // Not on "Choose another agent", where a second Enter would go back.
+  await expect(dialog.getByLabel('Agent name')).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Create', exact: true }).press('Enter');
   const stage = dialog.getByRole('button', { name: 'Stage: Choose a stage' });
   await expect(stage).toBeFocused();

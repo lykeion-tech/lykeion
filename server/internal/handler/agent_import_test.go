@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"lykeion/server/internal/agentfile"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -280,5 +283,37 @@ func TestReadAgentFileKeepsNothing(t *testing.T) {
 	}
 	if n := s.count(t, `SELECT count(*) FROM runtime_skill_request`) + s.count(t, `SELECT count(*) FROM agent WHERE name='scout'`); n != 0 {
 		t.Fatalf("%d rows stored", n)
+	}
+}
+
+// Each request reaches the owner's computer at once instead of at its next poll.
+func TestRuntimeRequestsWakeTheOwnersDaemon(t *testing.T) {
+	f := runtimeSkillSetup(t)
+	f.asDaemon(t, true)
+	conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(f.s.URL, "http")+"/api/daemon/ws", http.Header{"Authorization": {"Bearer " + f.token}})
+	if err != nil {
+		t.Fatalf("dial: %v %v", err, resp)
+	}
+	defer conn.Close()
+	next := func(want string) {
+		t.Helper()
+		conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var got struct{ Type string }
+		if err := conn.ReadJSON(&got); err != nil || got.Type != want {
+			t.Fatalf("got %+v %v, want %s", got, err, want)
+		}
+	}
+	next("ready")
+	f.askAgents(t, "")
+	next("runtime_request_available")
+	// Taking the request is not a new one: the next hint is for the next request.
+	f.asDaemon(t, true)
+	if c := f.s.call(t, "POST", "/api/runtimes/"+f.rt+"/local-skills", f.jwt, f.ws, nil, nil); c != 200 {
+		t.Fatalf("ask for skills: %d", c)
+	}
+	next("runtime_request_available")
+	conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if _, more, err := conn.ReadMessage(); err == nil {
+		t.Fatalf("an extra hint: %s", more)
 	}
 }

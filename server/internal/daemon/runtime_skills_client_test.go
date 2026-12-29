@@ -213,3 +213,24 @@ func TestRuntimeSkillDaemonRealServerRoundTrip(t *testing.T) {
 		t.Fatalf("import changed bytes: %d %v", resp.StatusCode, got)
 	}
 }
+
+// A person waits for these answers, so a request must not wait for the poll.
+func TestDaemonAnswersRuntimeRequestsWithoutPoll(t *testing.T) {
+	f := fixture(t)
+	f.cfg.Poll = time.Hour
+	cancel, done := startDaemon(t, f.cfg)
+	waitFor(t, func() bool { return f.status(t) == "completed" })
+	api := &apiclient.Client{Server: f.cfg.Server, Token: f.cfg.Token, Workspace: f.ws.String()}
+	var runtimes []struct{ ID string }
+	must(t, api.Do(t.Context(), "GET", "/api/runtimes", nil, &runtimes))
+	route := "/api/runtimes/" + runtimes[0].ID + "/local-skills"
+	for range 2 {
+		var job struct{ ID, Status string }
+		must(t, api.Do(t.Context(), "POST", route, nil, &job))
+		waitFor(t, func() bool {
+			must(t, api.Do(t.Context(), "GET", route+"/"+job.ID, nil, &job))
+			return job.Status == "completed"
+		})
+	}
+	stopDaemon(t, cancel, done)
+}

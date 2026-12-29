@@ -190,6 +190,11 @@ func TestReadNeverRevealsValues(t *testing.T) {
 	if err != nil || len(got.Connectors) != 0 || !slices.Contains(got.LeftOut, "mcpServers") {
 		t.Errorf("address kept as a name: %+v %v", got, err)
 	}
+	// Nor is a command line, which can hold a key.
+	got, err = Read("claude", "a.md", []byte("---\nname: a\nmcpServers:\n  - npx -y server --api-key "+secret+"\n---\nHi"))
+	if err != nil || len(got.Connectors) != 0 || !slices.Contains(got.LeftOut, "mcpServers") {
+		t.Errorf("command line kept as a name: %+v %v", got, err)
+	}
 }
 
 func TestReadWindowsFiles(t *testing.T) {

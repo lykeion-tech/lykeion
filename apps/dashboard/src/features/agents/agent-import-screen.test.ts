@@ -275,6 +275,18 @@ describe('import screen', () => {
     expect(sent('POST', '/api/agent-files/read')).toEqual([]);
   });
 
+  it('reads a chosen file while a computer is still silent', async () => {
+    await openImport({
+      'POST /api/runtimes/r1/local-agents': () => new Promise(() => {}),
+      'POST /api/agent-files/read': scout,
+    });
+    await computer();
+    expect(page()).toContain('Looking for agents…');
+    await chooseFile('scout.toml');
+    await press('Continue');
+    expect(page()).toContain('From Codex: scout.toml');
+  });
+
   it('ignores an answer for a computer no longer chosen, or after leaving', async () => {
     let first!: (value: unknown) => void;
     await openImport({
@@ -389,6 +401,47 @@ describe('imported form', () => {
     await press('Create');
     expect(sent('POST', '/api/runtimes/r1/local-skills/import')).toEqual([]);
     expect(sent('POST', '/api/agents')[0]!.body).toMatchObject({ skills: ['paper-search'] });
+  });
+
+  it('waits for the search for skills, or goes on without them when told to', async () => {
+    let found = (_: object) => {};
+    await openForm(
+      { skills },
+      {
+        ...missing,
+        'POST /api/runtimes/r1/local-skills': () => new Promise<object>((resolve) => (found = resolve)),
+      },
+    );
+    await chooseStage();
+    expect(button('Create').disabled).toBe(true);
+    await press('Continue without them');
+    expect(page()).toContain('Stats not in this lab');
+    found(missing['POST /api/runtimes/r1/local-skills'] as object);
+    await settle();
+    expect(page()).not.toContain('Import this skill too');
+    await press('Create');
+    expect(sent('POST', '/api/agents')[0]!.body).toMatchObject({ skills: ['paper-search'] });
+  });
+
+  it('says it is importing skills, and can be closed meanwhile', async () => {
+    await openForm(
+      { skills },
+      { ...missing, 'POST /api/runtimes/r1/local-skills/import': () => new Promise(() => {}) },
+    );
+    await chooseStage();
+    await press('Create');
+    expect(page()).toContain('Importing skills from your computer…');
+    await press('Cancel');
+    expect(dialog()).toBeNull();
+    expect(sent('POST', '/api/agents')).toEqual([]);
+  });
+
+  it('stops asking for a stage once one is chosen', async () => {
+    await openForm();
+    await press('Create');
+    expect(page()).toContain('Choose a stage, or No stage.');
+    await chooseStage();
+    expect(page()).not.toContain('Choose a stage, or No stage.');
   });
 
   it('only names missing skills for a chosen file', async () => {

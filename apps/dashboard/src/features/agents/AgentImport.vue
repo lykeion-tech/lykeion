@@ -91,9 +91,10 @@ function pickAgent() {
   error.value = '';
 }
 
-const ready = computed(() => !!(file.value ? provider.value : chosen.value) && !looking.value);
+const ready = computed(() => !!(file.value ? provider.value : chosen.value && !looking.value));
 async function next() {
   const own = ++turn;
+  looking.value = false;
   reading.value = true;
   error.value = '';
   try {

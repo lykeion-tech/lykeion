@@ -124,7 +124,7 @@ func (h *H) runtimeSkillTx(r *http.Request, id runtimeSkillIdentity, fn func(*st
 	})
 }
 func runtimeSkillEvent(r *http.Request, tx *store.Tx, j db.RuntimeSkillRequest) error {
-	return tx.Emit(r.Context(), "runtime_skill_request.updated", nil, store.User(j.OwnerID), map[string]any{"request_id": j.ID, "runtime_id": j.RuntimeID, "operation": j.Operation, "status": j.Status})
+	return tx.Emit(r.Context(), "runtime_skill_request.updated", nil, store.User(j.OwnerID), map[string]any{"request_id": j.ID, "runtime_id": j.RuntimeID, "owner_id": j.OwnerID, "operation": j.Operation, "status": j.Status})
 }
 func timeoutRuntimeSkills(r *http.Request, tx *store.Tx, id runtimeSkillIdentity) error {
 	jobs, err := tx.Q.TimeoutRuntimeSkillRequests(r.Context(), db.TimeoutRuntimeSkillRequestsParams{WorkspaceID: id.workspace, RuntimeID: id.runtime, OwnerID: user(r)})

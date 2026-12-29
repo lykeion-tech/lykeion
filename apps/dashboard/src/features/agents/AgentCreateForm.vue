@@ -44,6 +44,7 @@ const library = useSkillLibrary(),
   catalogue = useConnectorLibrary(),
   servers = useWorkspaceMCPServers();
 const busy = ref(false),
+  importing = ref(false),
   error = ref('');
 const draft = ref({
   name: props.imported?.file.name ?? '',
@@ -137,7 +138,7 @@ const connectorSummary = computed(() =>
 const labSkills = computed(() => (library.data.value ?? []).map((s) => s.name));
 const matched = computed(() => matchSkills(props.imported?.file.skills ?? [], labSkills.value));
 const onComputer = ref<RuntimeSkillInventory[]>([]),
-  search = ref<'' | 'looking' | 'failed'>(''),
+  search = ref<'' | 'looking' | 'failed' | 'skipped'>(''),
   unticked = ref<string[]>([]),
   skillErrors = ref<Record<string, string>>({}),
   arrived = ref<string[]>([]);
@@ -168,12 +169,13 @@ async function findSkills() {
     const job = await finishRequest(
       skillsPath(runtime),
       await mutations.listRuntimeSkills(runtime),
-      () => open,
+      () => open && search.value === 'looking',
     );
+    if (search.value !== 'looking') return;
     if (job.status === 'completed') onComputer.value = job.result.skills ?? [];
     search.value = job.status === 'completed' ? '' : 'failed';
   } catch {
-    search.value = 'failed';
+    if (search.value === 'looking') search.value = 'failed';
   }
 }
 /** Copies the ticked skills to the lab; false when one did not arrive. */
@@ -227,11 +229,17 @@ watch(
   { immediate: true },
 );
 onUnmounted(() => (open = false));
+// Skills on their way may still arrive in the lab after closing.
+const locked = computed(() => busy.value && !importing.value);
 function close() {
-  if (!busy.value) emit('close');
+  if (!locked.value) emit('close');
 }
 const form = ref<HTMLElement>();
 const problems = ref<ReturnType<typeof draftProblems>>({});
+watch(
+  () => draft.value.stage,
+  () => (problems.value.stage = undefined),
+);
 async function check() {
   problems.value = draftProblems(
     draft.value,
@@ -248,7 +256,10 @@ async function save() {
   busy.value = true;
   error.value = '';
   try {
-    if (!(await importSkills()) || !open) return;
+    importing.value = ticked.value.length > 0;
+    const complete = await importSkills();
+    importing.value = false;
+    if (!complete || !open) return;
     const saved = await api<AgentDefinition>('POST', '/api/agents', {
       ...draft.value,
       ...(customized.value ? { skills: skills.value, connectors: connectors.value } : {}),
@@ -285,7 +296,7 @@ async function save() {
           type="button"
           class="icon-button"
           aria-label="Close"
-          :disabled="busy"
+          :disabled="locked"
           @click="close"
         >
           <Icon name="close" :size="16" />
@@ -298,6 +309,7 @@ async function save() {
         >Name<input
           v-model="draft.name"
           required
+          :autofocus="!!imported"
           :maxlength="imported ? undefined : 64"
           aria-label="Agent name"
           :aria-invalid="!!problems.name || undefined"
@@ -448,6 +460,9 @@ async function save() {
         </ul>
         <p v-if="search === 'looking'" class="agent-form-note" role="status">
           Looking for its skills on your computer…
+          <button type="button" class="text-button" @click="search = 'skipped'">
+            Continue without them
+          </button>
         </p>
         <p v-else-if="search === 'failed'" class="agent-form-note" role="alert">
           Could not look for its skills on your computer.
@@ -467,11 +482,19 @@ async function save() {
         </p>
       </section>
       <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
+      <p v-if="importing" class="agent-form-note" role="status">
+        Importing skills from your computer…
+      </p>
       <footer>
-        <button type="button" class="button" :disabled="busy" @click="close">Cancel</button>
+        <button type="button" class="button" :disabled="locked" @click="close">Cancel</button>
         <button
           class="button primary"
-          :disabled="busy || !draft.name.trim() || (!!imported && !ready && !failed)"
+          :disabled="
+            busy ||
+            !draft.name.trim() ||
+            (!!imported && !ready && !failed) ||
+            search === 'looking'
+          "
         >
           Create
         </button>

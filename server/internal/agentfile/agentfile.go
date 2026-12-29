@@ -250,7 +250,12 @@ func serverNames(v any) ([]string, bool) {
 		for _, entry := range v {
 			switch entry := entry.(type) {
 			case string:
-				found = append(found, entry)
+				// A command line is no name, and can hold a key.
+				if strings.ContainsAny(entry, " \t") {
+					whole = false
+				} else {
+					found = append(found, entry)
+				}
 			case map[string]any:
 				if name, ok := entry["name"].(string); ok {
 					found = append(found, name)
