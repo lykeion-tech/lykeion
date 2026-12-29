@@ -294,3 +294,30 @@ it('does not offer the built-in Teams when every one is off', async () => {
   expect(page()).not.toContain('All built-in Teams');
   expect(one('.assignee-menu [role="menuitem"]', /^Readers/)).toBeTruthy();
 });
+
+const lastStudy = (stages: string[]) => {
+  const teams = Object.fromEntries(
+    stages.map((stage) => [stage, { pack_id: `b-${stage}`, name: `${stage} Team` }]),
+  );
+  const study = card({ id: 'c9', assignee_type: 'team', teams } as never);
+  return { 'GET /api/cards': [study], 'GET /api/cards/c9': study };
+};
+
+it('leaves a Team turned off since then out of the last set', async () => {
+  await open({
+    ...lastStudy(['grounding', 'hypotheses', 'experimentation', 'validation']),
+    'GET /api/teams': builtIn('grounding'),
+  });
+  await press(one('.assignee-pill'));
+  expect(one('.assignee-menu [role="menuitem"]', /^Your last set/).textContent).toContain('3 Teams');
+  await press(one('.assignee-menu [role="menuitem"]', /^Your last set/));
+  expect(page()).toContain(groundingNote);
+  expect(submit().disabled).toBe(true);
+});
+
+it('offers no last set when every Team in it is off', async () => {
+  await open({ ...lastStudy(['grounding']), 'GET /api/teams': builtIn('grounding') });
+  await press(one('.assignee-pill'));
+  expect(allOf('.assignee-menu [role="menuitem"]', /^New set/)).toHaveLength(1);
+  expect(allOf('.assignee-menu [role="menuitem"]', /^Your last set/)).toHaveLength(0);
+});

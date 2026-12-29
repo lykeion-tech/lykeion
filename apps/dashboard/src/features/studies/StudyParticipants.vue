@@ -34,7 +34,7 @@ const active = computed(() =>
 );
 const agent = computed(() => props.agents.find((item) => item.id === active.value?.agent_id));
 const ownedAgents = computed(() =>
-  props.agents.filter((item) => item.owner_id === props.owner?.user_id),
+  props.agents.filter((item) => item.owner_id === props.owner?.user_id && !item.turned_off),
 );
 const activeRuntime = computed(() =>
   props.runtimes.find((item) => item.id === active.value?.runtime_id),

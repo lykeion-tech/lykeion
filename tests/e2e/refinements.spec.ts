@@ -243,8 +243,9 @@ for (const kind of ['researches', 'agents'] as const) {
       });
     });
     const path = kind === 'researches' ? '/projects' : '/agents';
+    const list = new RegExp(`/api/${kind}(\\?|$)`);
     const collection = page.waitForResponse(
-      (r) => r.request().method() === 'GET' && r.url().endsWith('/api/' + kind),
+      (r) => r.request().method() === 'GET' && list.test(r.url()),
     );
     await page.goto('/#' + path);
     await collection;
@@ -254,7 +255,7 @@ for (const kind of ['researches', 'agents'] as const) {
     // Only the create's refetch is held: an earlier read, such as the socket's
     // on-open refresh, would not list the new row.
     let created = false;
-    await page.route('**/api/' + kind, async (route) => {
+    await page.route(list, async (route) => {
       if (route.request().method() !== 'GET') {
         const response = await route.fetch();
         created = true;

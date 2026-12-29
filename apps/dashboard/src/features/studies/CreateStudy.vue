@@ -12,6 +12,7 @@ import { workspaceId } from '../../api/session';
 import {
   uploadAttachment,
   useAgents,
+  useAllTeams,
   useCard,
   useCards,
   useMe,
@@ -187,10 +188,15 @@ const lastSetId = computed(
       .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.id ?? '',
 );
 const lastSetStudy = useCard(lastSetId);
+const teamList = useAllTeams();
 const lastSet = computed(() => {
   const c = lastSetStudy.data.value;
   if (!c || !lastSetId.value) return null;
-  const teams = Object.fromEntries(Object.entries(c.teams).map(([col, t]) => [col, t.pack_id]));
+  // A Team turned off since then may have been the default, so it is left out.
+  const off = (id: string) => teamList.data.value?.find((t) => t.id === id)?.turned_off;
+  const teams = Object.fromEntries(
+    Object.entries(c.teams).flatMap(([col, t]) => (off(t.pack_id) ? [] : [[col, t.pack_id]])),
+  );
   return Object.keys(teams).length ? { type: 'team' as const, teams } : null;
 });
 const number = (n: number) => studyNumber(workspace.data.value, { number: n });
