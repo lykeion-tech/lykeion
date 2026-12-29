@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"lykeion/server/internal/connectors"
 	"lykeion/server/internal/middleware"
 	"lykeion/server/internal/pack"
+	"lykeion/server/internal/skill"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
@@ -105,6 +107,62 @@ func (h *H) getAgentCapabilities(w http.ResponseWriter, r *http.Request) {
 	agentFail(w, r, err, out, 200)
 }
 
+// agentCapabilityInput is the skills and connectors a person chose for an agent.
+type agentCapabilityInput struct {
+	Skills     []string         `json:"skills"`
+	Connectors []pack.Connector `json:"connectors"`
+}
+
+func (in agentCapabilityInput) validate() error {
+	for i, name := range in.Skills {
+		if name == "" || slices.Contains(in.Skills[:i], name) {
+			return cardInputError("invalid skills")
+		}
+	}
+	names := map[string]bool{}
+	for _, c := range in.Connectors {
+		name := strings.ToLower(strings.TrimSpace(c.Name))
+		if name == "" || name == "sources" || pack.ReservedServer(name) || names[name] || (c.Catalogue == "" && c.Workspace == "") || c.URL != "" || len(c.Command) != 0 || len(c.Env) != 0 || pack.ValidateConnector(c) != nil {
+			return cardInputError("invalid connector")
+		}
+		names[name] = true
+	}
+	return nil
+}
+
+func (h *H) selectAgentSkills(ctx context.Context, ws, who uuid.UUID, names []string) (skill.TeamSelection, error) {
+	selection, err := h.skillService().SelectForTeam(ctx, ws, who, names)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = cardInputError("a selected skill is unavailable")
+	}
+	return selection, err
+}
+
+// setAgentCapabilities answers pgx.ErrNoRows for a connector this workspace does not have.
+func setAgentCapabilities(ctx context.Context, tx *store.Tx, ws, agent uuid.UUID, in agentCapabilityInput) error {
+	for _, c := range in.Connectors {
+		if c.Workspace == "" {
+			continue
+		}
+		connector, err := uuid.Parse(c.Workspace)
+		if err != nil {
+			return cardInputError("invalid connector")
+		}
+		if _, err = tx.Q.GetWorkspaceMCPServer(ctx, db.GetWorkspaceMCPServerParams{WorkspaceID: ws, ID: connector}); err != nil {
+			return err
+		}
+	}
+	skills, err := json.Marshal(in.Skills)
+	if err != nil {
+		return err
+	}
+	conns, err := json.Marshal(in.Connectors)
+	if err != nil {
+		return err
+	}
+	return tx.SetAgentCapabilities(ctx, agent, store.AgentCapabilities{Skills: skills, Connectors: conns})
+}
+
 func (h *H) saveAgentCapabilities(w http.ResponseWriter, r *http.Request) {
 	id, ok := cardID(w, r)
 	if !ok {
@@ -133,33 +191,15 @@ func (h *H) saveAgentCapabilities(w http.ResponseWriter, r *http.Request) {
 		agentFail(w, r, err, nil, 0)
 		return
 	}
-	var in struct {
-		Skills     []string         `json:"skills"`
-		Connectors []pack.Connector `json:"connectors"`
-	}
+	var in agentCapabilityInput
 	if err := readJSON(r, &in); err != nil || in.Skills == nil || in.Connectors == nil {
 		writeErr(w, 400, "skills and connectors are required")
 		return
 	}
-	for i, name := range in.Skills {
-		if name == "" || slices.Contains(in.Skills[:i], name) {
-			writeErr(w, 400, "invalid skills")
-			return
-		}
+	if !answer(w, r, in.validate()) {
+		return
 	}
-	names := map[string]bool{}
-	for _, c := range in.Connectors {
-		name := strings.ToLower(strings.TrimSpace(c.Name))
-		if name == "" || name == "sources" || pack.ReservedServer(name) || names[name] || (c.Catalogue == "" && c.Workspace == "") || c.URL != "" || len(c.Command) != 0 || len(c.Env) != 0 || pack.ValidateConnector(c) != nil {
-			writeErr(w, 400, "invalid connector")
-			return
-		}
-		names[name] = true
-	}
-	selection, err := h.skillService().SelectForTeam(r.Context(), ws, who, in.Skills)
-	if errors.Is(err, pgx.ErrNoRows) {
-		err = cardInputError("a selected skill is unavailable")
-	}
+	selection, err := h.selectAgentSkills(r.Context(), ws, who, in.Skills)
 	if !answer(w, r, err) {
 		return
 	}
@@ -203,20 +243,7 @@ func (h *H) saveAgentCapabilities(w http.ResponseWriter, r *http.Request) {
 		if len(links) != 0 {
 			return conflict("Edit this agent's Team instead")
 		}
-		for _, c := range in.Connectors {
-			if c.Workspace != "" {
-				connector, err := uuid.Parse(c.Workspace)
-				if err != nil {
-					return cardInputError("invalid connector")
-				}
-				if _, err = tx.Q.GetWorkspaceMCPServer(r.Context(), db.GetWorkspaceMCPServerParams{WorkspaceID: ws, ID: connector}); err != nil {
-					return err
-				}
-			}
-		}
-		skills, _ := json.Marshal(in.Skills)
-		conns, _ := json.Marshal(in.Connectors)
-		if err := tx.SetAgentCapabilities(r.Context(), id, store.AgentCapabilities{Skills: skills, Connectors: conns}); err != nil {
+		if err := setAgentCapabilities(r.Context(), tx, ws, id, in); err != nil {
 			return err
 		}
 		return tx.Emit(r.Context(), "agent.updated", nil, store.User(user), map[string]any{"agent_id": id})
