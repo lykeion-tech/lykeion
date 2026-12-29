@@ -146,13 +146,15 @@ func stub() {
 		}
 		go func() {
 			overlap := inFlight.Add(1) > 1
-			defer inFlight.Add(-1)
 			if req.Code == "hang" {
 				time.Sleep(time.Duration(req.Timeout*float64(time.Second)) + 100*time.Millisecond)
+				inFlight.Add(-1)
 				write(map[string]any{"id": req.ID, "stdout": "", "error": "the cell ran past its time limit; the session restarted and its variables are gone", "ok": false, "restarted": true})
 				return
 			}
 			time.Sleep(50 * time.Millisecond)
+			// Counted out before the reply, which may bring the next request.
+			inFlight.Add(-1)
 			if overlap {
 				write(map[string]any{"id": req.ID, "error": "overlap", "ok": false})
 				return
