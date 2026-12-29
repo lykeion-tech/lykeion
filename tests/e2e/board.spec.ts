@@ -524,6 +524,9 @@ test('To-do shares proposals in the right boards and preserves edits across revi
 
 test('a failed proposal read can retry independently of the study board', async ({ page }) => {
   await workspaceWithStudy(page, 'Proposal retry lab');
+  // The socket's first-open refresh would reload the proposals and take Retry away before the
+  // click, so it never opens here.
+  await page.routeWebSocket(/\/ws$/, () => new Promise<void>(() => {}));
   await page.route('**/api/study-proposals?**', (route) =>
     route.fulfill({
       status: 503,
