@@ -367,6 +367,7 @@ function pickLead(event: Event) {
 }
 .project-main {
   --project-view-inset: 16px;
+  --directory-notice-offset: 56px; /* the toolbar of the Studies and Coresearches tabs */
   display: flex;
   flex-direction: column;
   flex: 1;

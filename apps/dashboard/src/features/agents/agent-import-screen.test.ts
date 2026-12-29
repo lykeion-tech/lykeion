@@ -191,6 +191,14 @@ describe('import screen', () => {
     button('Choose an agent file');
   });
 
+  it('shows a file name only once a file is chosen', async () => {
+    await openImport();
+    const shown = () => document.querySelector('.import-file small')?.textContent;
+    expect(shown()).toBeUndefined();
+    await chooseFile('scout.md');
+    expect(shown()).toBe('scout.md');
+  });
+
   it('lists agents with their paths, and a broken one with its reason', async () => {
     await openImport();
     await computer();

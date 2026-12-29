@@ -1332,6 +1332,7 @@ kbd {
   line-height: 28px;
   font-weight: 600;
 }
+/* --directory-notice-offset in ui/directory.css repeats this height. */
 .study-toolbar {
   height: 42px;
   padding: 2px 16px 12px;

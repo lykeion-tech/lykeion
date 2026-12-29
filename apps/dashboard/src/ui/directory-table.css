@@ -73,10 +73,6 @@
   padding: 4px 7px;
   font: inherit;
 }
-.directory-table-page .directory-empty {
-  min-height: 300px;
-}
-
 .directory-aligned-table,
 .directory-aligned-table thead,
 .directory-aligned-table tbody {
