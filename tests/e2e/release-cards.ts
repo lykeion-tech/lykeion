@@ -14,5 +14,6 @@ const cards: Record<string, string[]> = {
   '0.2.8': ['Share a chat', 'Findings first'],
   '0.2.9': ['Performance improvements and UI refinements'],
   '0.2.10': ['Prove theorems with Lean', 'Check proofs with Lean'],
+  '0.2.11': ['Import your agents', 'Choose your built-in agents', 'Write papers faster in Cowrite'],
 };
 export const releaseCards = cards[version];
