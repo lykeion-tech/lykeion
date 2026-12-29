@@ -123,7 +123,7 @@ func (h *H) listAgents(w http.ResponseWriter, r *http.Request) {
 	out := []db.ListAgentsRow{}
 	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
 		var err error
-		out, err = tx.Q.ListAgents(r.Context(), db.ListAgentsParams{WorkspaceID: ws, UserID: user, IsAdmin: agentAdmin(r)})
+		out, err = tx.Q.ListAgents(r.Context(), db.ListAgentsParams{WorkspaceID: ws, UserID: user, IsAdmin: agentAdmin(r), IncludeTurnedOff: includeTurnedOff(r)})
 		return err
 	})
 	if out == nil {

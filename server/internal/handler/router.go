@@ -286,6 +286,7 @@ func NewRouter(h *H) http.Handler {
 				r.Get("/", h.getWorkspace)
 				r.With(middleware.RequireAdmin).Patch("/", h.updateWorkspace)
 				r.With(middleware.RequireOwner).Patch("/settings", h.setSettings)
+				r.With(middleware.RequireAdmin).Patch("/built-in-teams", h.switchBuiltInTeams)
 				r.Get("/addons", h.listAddons)
 				r.With(middleware.RequireOwner).Patch("/addons/{column}", h.setAddon)
 				r.Get("/members", h.listMembers)

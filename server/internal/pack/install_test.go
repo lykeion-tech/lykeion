@@ -297,3 +297,45 @@ func TestInstallShippedRefreshesAnOlderShippedTeam(t *testing.T) {
 		t.Errorf("the edited member agent lost its owner's edit: %q", instr["member-1"])
 	}
 }
+
+func TestInstallKeepsATeamTurnedOff(t *testing.T) {
+	st, ws, user, blobs := installLab(t)
+	ctx := context.Background()
+	old := shippedOf(t, "Grounding Team")
+	if err := installOnce(t, st, ws, user, blobs, old); err != nil {
+		t.Fatal(err)
+	}
+	shipped := func() db.FieldPack {
+		t.Helper()
+		var row db.FieldPack
+		if err := st.InWorkspace(ctx, ws, user, func(tx *store.Tx) error {
+			var err error
+			row, err = tx.Q.ShippedPack(ctx, db.ShippedPackParams{WorkspaceID: ws, Name: "Grounding Team"})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	before := shipped()
+	if err := st.InWorkspace(ctx, ws, user, func(tx *store.Tx) error {
+		_, err := tx.Q.SwitchBuiltInTeam(ctx, db.SwitchBuiltInTeamParams{WorkspaceID: ws, ID: before.ID, TurnedOff: true})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := installOnce(t, st, ws, user, blobs, old); err != nil {
+		t.Fatal(err)
+	}
+	if row := shipped(); !row.TurnedOff || row.Sha256 != before.Sha256 {
+		t.Fatalf("after the same install: turned off %v, sha %s", row.TurnedOff, row.Sha256)
+	}
+	next := withInstructions(t, old, "Grounding Team", "You are pi, and you declare items.", "You are member-1, and you declare items.")
+	if err := installOnce(t, st, ws, user, blobs, next); err != nil {
+		t.Fatal(err)
+	}
+	if row := shipped(); !row.TurnedOff || row.Sha256 == before.Sha256 {
+		t.Fatalf("after a refresh: turned off %v, sha %s", row.TurnedOff, row.Sha256)
+	}
+}

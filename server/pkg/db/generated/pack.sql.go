@@ -56,7 +56,7 @@ func (q *Queries) ApproveFieldPack(ctx context.Context, arg ApproveFieldPackPara
 }
 
 const builtInStageTeam = `-- name: BuiltInStageTeam :one
-SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility FROM field_pack WHERE workspace_id = $1 AND source = 'shipped' AND stage = $2 AND domain = ''
+SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off FROM field_pack WHERE workspace_id = $1 AND source = 'shipped' AND stage = $2 AND domain = ''
 ORDER BY created_at, id LIMIT 1
 `
 
@@ -85,12 +85,13 @@ func (q *Queries) BuiltInStageTeam(ctx context.Context, arg BuiltInStageTeamPara
 		&i.AvatarUrl,
 		&i.DeletedAt,
 		&i.Visibility,
+		&i.TurnedOff,
 	)
 	return i, err
 }
 
 const getFieldPack = `-- name: GetFieldPack :one
-SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility FROM field_pack WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off FROM field_pack WHERE workspace_id = $1 AND id = $2
 `
 
 type GetFieldPackParams struct {
@@ -117,6 +118,7 @@ func (q *Queries) GetFieldPack(ctx context.Context, arg GetFieldPackParams) (Fie
 		&i.AvatarUrl,
 		&i.DeletedAt,
 		&i.Visibility,
+		&i.TurnedOff,
 	)
 	return i, err
 }
@@ -124,7 +126,7 @@ func (q *Queries) GetFieldPack(ctx context.Context, arg GetFieldPackParams) (Fie
 const insertFieldPack = `-- name: InsertFieldPack :one
 INSERT INTO field_pack (workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, domain, stage)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility
+RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off
 `
 
 type InsertFieldPackParams struct {
@@ -170,12 +172,13 @@ func (q *Queries) InsertFieldPack(ctx context.Context, arg InsertFieldPackParams
 		&i.AvatarUrl,
 		&i.DeletedAt,
 		&i.Visibility,
+		&i.TurnedOff,
 	)
 	return i, err
 }
 
 const listOwnPacks = `-- name: ListOwnPacks :many
-SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility FROM field_pack WHERE workspace_id = $1 AND uploaded_by = $2 AND deleted_at IS NULL ORDER BY name, created_at
+SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off FROM field_pack WHERE workspace_id = $1 AND uploaded_by = $2 AND deleted_at IS NULL ORDER BY name, created_at
 `
 
 type ListOwnPacksParams struct {
@@ -208,6 +211,7 @@ func (q *Queries) ListOwnPacks(ctx context.Context, arg ListOwnPacksParams) ([]F
 			&i.AvatarUrl,
 			&i.DeletedAt,
 			&i.Visibility,
+			&i.TurnedOff,
 		); err != nil {
 			return nil, err
 		}
@@ -365,7 +369,7 @@ func (q *Queries) RenameFieldPack(ctx context.Context, arg RenameFieldPackParams
 const replaceFieldPack = `-- name: ReplaceFieldPack :one
 UPDATE field_pack SET sha256 = $1, manifest = $2, blob_key = $3, domain = $4, stage = $5
 WHERE workspace_id = $6 AND id = $7
-RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility
+RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off
 `
 
 type ReplaceFieldPackParams struct {
@@ -406,6 +410,7 @@ func (q *Queries) ReplaceFieldPack(ctx context.Context, arg ReplaceFieldPackPara
 		&i.AvatarUrl,
 		&i.DeletedAt,
 		&i.Visibility,
+		&i.TurnedOff,
 	)
 	return i, err
 }
@@ -430,7 +435,7 @@ func (q *Queries) RestoreLaboratoryAgents(ctx context.Context, arg RestoreLabora
 }
 
 const setFieldPackAvatar = `-- name: SetFieldPackAvatar :one
-UPDATE field_pack SET avatar_url = $1 WHERE workspace_id = $2 AND id = $3 RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility
+UPDATE field_pack SET avatar_url = $1 WHERE workspace_id = $2 AND id = $3 RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off
 `
 
 type SetFieldPackAvatarParams struct {
@@ -458,12 +463,13 @@ func (q *Queries) SetFieldPackAvatar(ctx context.Context, arg SetFieldPackAvatar
 		&i.AvatarUrl,
 		&i.DeletedAt,
 		&i.Visibility,
+		&i.TurnedOff,
 	)
 	return i, err
 }
 
 const shippedPack = `-- name: ShippedPack :one
-SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility FROM field_pack WHERE workspace_id = $1 AND name = $2 AND source = 'shipped'
+SELECT id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off FROM field_pack WHERE workspace_id = $1 AND name = $2 AND source = 'shipped'
 `
 
 type ShippedPackParams struct {
@@ -490,8 +496,28 @@ func (q *Queries) ShippedPack(ctx context.Context, arg ShippedPackParams) (Field
 		&i.AvatarUrl,
 		&i.DeletedAt,
 		&i.Visibility,
+		&i.TurnedOff,
 	)
 	return i, err
+}
+
+const switchBuiltInTeam = `-- name: SwitchBuiltInTeam :execrows
+UPDATE field_pack SET turned_off = $1
+WHERE workspace_id = $2 AND id = $3 AND source = 'shipped' AND deleted_at IS NULL
+`
+
+type SwitchBuiltInTeamParams struct {
+	TurnedOff   bool      `json:"turned_off"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	ID          uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SwitchBuiltInTeam(ctx context.Context, arg SwitchBuiltInTeamParams) (int64, error) {
+	result, err := q.db.Exec(ctx, switchBuiltInTeam, arg.TurnedOff, arg.WorkspaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const teamUses = `-- name: TeamUses :one
@@ -528,7 +554,7 @@ func (q *Queries) TeamUses(ctx context.Context, arg TeamUsesParams) (TeamUsesRow
 
 const updateTeamSettings = `-- name: UpdateTeamSettings :one
 UPDATE field_pack SET name = $1, manifest = $2, sha256 = $3, blob_key = $4, visibility = $5
-WHERE workspace_id = $6 AND id = $7 RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility
+WHERE workspace_id = $6 AND id = $7 RETURNING id, workspace_id, name, version, sha256, manifest, blob_key, source, uploaded_by, created_at, domain, stage, avatar_url, deleted_at, visibility, turned_off
 `
 
 type UpdateTeamSettingsParams struct {
@@ -568,6 +594,7 @@ func (q *Queries) UpdateTeamSettings(ctx context.Context, arg UpdateTeamSettings
 		&i.AvatarUrl,
 		&i.DeletedAt,
 		&i.Visibility,
+		&i.TurnedOff,
 	)
 	return i, err
 }

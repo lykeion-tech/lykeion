@@ -41,4 +41,5 @@ SELECT DISTINCT ON (p.name) p.*, (p.source = 'shipped' OR EXISTS (SELECT 1 FROM 
 FROM field_pack p
 WHERE p.workspace_id = @workspace_id AND p.deleted_at IS NULL AND (p.source = 'shipped' OR p.uploaded_by = @user_id OR p.visibility = 'workspace')
   AND (@domain::text = '' OR p.domain = @domain) AND (@stage::text = '' OR p.stage = @stage)
+  AND (@include_turned_off::boolean OR NOT p.turned_off)
 ORDER BY p.name, p.created_at DESC;
