@@ -45,7 +45,11 @@ it('creates an agent as before when Customize is left alone', async () => {
   button('Connectors All connectors');
   await press('Create');
   const [request] = sent('POST', '/api/agents');
-  expect(request!.body).toMatchObject({ name: 'Scout', harness: 'claude', visibility: 'workspace' });
+  expect(request!.body).toMatchObject({
+    name: 'Scout',
+    harness: 'claude',
+    visibility: 'workspace',
+  });
   expect(request!.body).not.toHaveProperty('skills');
   expect(request!.body).not.toHaveProperty('connectors');
 });
@@ -56,6 +60,8 @@ it('sends both choices when one changes', async () => {
   expect(button('Skills None yet').getAttribute('aria-expanded')).toBe('true');
   await press(field('paper-search'));
   button('Skills paper-search');
+  button('Connectors All 3 current connectors');
+  expect(page()).toContain('Connectors added later are not included.');
   await press('Create');
   expect(sent('POST', '/api/agents')[0]!.body).toMatchObject({
     skills: ['paper-search'],
@@ -97,4 +103,38 @@ it('keeps the draft when the server refuses', async () => {
   expect(page()).toContain('a live agent already has this name');
   expect(field('Agent name').value).toBe('Scout');
   button('Skills citation-check');
+});
+
+it('counts every connector as no choice once all are ticked again', async () => {
+  await open();
+  await press('Connectors All connectors');
+  await press(field('uniprot'));
+  await press(field('uniprot'));
+  button('Connectors All connectors');
+  await press('Create');
+  expect(sent('POST', '/api/agents')[0]!.body).not.toHaveProperty('connectors');
+});
+
+it('names the lab connectors it leaves out because their name is in use', async () => {
+  await open({
+    'GET /api/mcp-servers': [
+      { id: 'm1', name: 'lab-notes' },
+      { id: 'm2', name: 'UniProt' },
+      { id: 'm3', name: 'Sources' },
+    ],
+  });
+  expect(page()).not.toContain('Not included');
+  await press('Skills None yet');
+  await press(field('paper-search'));
+  button('Connectors All 3 current connectors');
+  expect(page()).toContain('Not included, because their name is already in use: UniProt, Sources.');
+  await press('Create');
+  expect(sent('POST', '/api/agents')[0]!.body).toMatchObject({ connectors: every });
+});
+
+it('opens the new agent without waiting for the list to reload', async () => {
+  await open();
+  answer({ 'GET /api/agents': () => new Promise(() => {}) });
+  await press('Create');
+  expect(page()).not.toContain('Create a new AI agent for your workspace.');
 });

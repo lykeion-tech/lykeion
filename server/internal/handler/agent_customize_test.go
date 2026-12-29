@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"strings"
 	"testing"
 
 	"lykeion/server/internal/connectors"
@@ -150,6 +151,11 @@ func TestCreateAgentRefusesCapabilitiesWhole(t *testing.T) {
 		if code := s.call(t, "POST", "/api/agents", a, w.ID, body, nil); code != 400 {
 			t.Errorf("%s: %d", name, code)
 		}
+	}
+	var refused struct{ Error string }
+	clash := []pack.Connector{{Name: "pubmed", Catalogue: "pubmed"}, {Name: "PubMed", Workspace: foreign}}
+	if s.call(t, "POST", "/api/agents", a, w.ID, map[string]any{"name": "Refused", "harness": "claude", "skills": []string{}, "connectors": clash}, &refused); !strings.Contains(refused.Error, `"PubMed"`) {
+		t.Errorf("a repeated name is not named: %q", refused.Error)
 	}
 	var left int
 	if err := s.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM agent WHERE workspace_id=$1 AND name='Refused'`, w.ID).Scan(&left); err != nil || left != 0 {
