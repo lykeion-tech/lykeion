@@ -64,6 +64,7 @@ function node(tag: string, text = ''): TNode & Record<string, unknown> {
     addEventListener() {},
     removeEventListener() {},
     querySelector: () => body,
+    querySelectorAll: () => [],
     contains: () => true,
     focus() {},
     showModal() {},
@@ -430,6 +431,7 @@ describe('agent stage', () => {
     const detail = await mount(AgentDetail, { id: 'x' }, [ari], 'owner', '/x?tab=settings');
     expect(detail.find('select', (n) => n.props['aria-label'] === 'Agent stage')).toBeUndefined();
     expect(detail.text()).toContain('No stage');
+    await detail.click(/^Start new$/);
     await detail.click(/^New study$/);
     expect(detail.text()).toContain('Aristotle cannot be assigned to a study');
   });

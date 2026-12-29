@@ -24,7 +24,12 @@ import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
 import { leanName, mathlibName } from './proof-status';
 
-const props = defineProps<{ projectId?: string; lean?: string; sourceStudyId?: string }>();
+const props = defineProps<{
+  projectId?: string;
+  lean?: string;
+  sourceStudyId?: string;
+  agentId?: string;
+}>();
 const emit = defineEmits<{ close: [] }>();
 const client = useQueryClient();
 const me = useMe();
@@ -44,7 +49,8 @@ const draftKey =
     : '';
 const saved = draftKey ? readJSON<Record<string, unknown>>(draftKey, {}) : {};
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
-function savedAssignee(): Picked | null {
+function startingAssignee(): Picked | null {
+  if (props.agentId) return { type: 'agent', id: props.agentId };
   const a = saved.assignee as { type?: unknown; id?: unknown; teams?: { proof?: unknown } } | null;
   if (a?.type === 'agent' && text(a.id)) return { type: 'agent', id: text(a.id) };
   if (a?.type === 'team' && text(a.teams?.proof))
@@ -58,7 +64,7 @@ const draft = reactive({
       : ('words' as 'words' | 'lean'),
   words: text(saved.words),
   lean: props.lean ?? text(saved.lean),
-  assignee: savedAssignee(),
+  assignee: startingAssignee(),
   projectId: props.projectId ?? text(saved.projectId),
   version: text(saved.version), // '' follows the default
 });
