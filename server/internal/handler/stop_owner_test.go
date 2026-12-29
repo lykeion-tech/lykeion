@@ -20,7 +20,8 @@ func (s *server) stopState(t *testing.T, id string) stopState {
 }
 
 // BUG-011: a workspace member could stop, and so permanently end, a study
-// they don't own. Its owner, or a workspace owner or admin, stops it.
+// they don't own. Its owner stops it; a workspace owner or admin may only once
+// the owner is no longer a member, as for approving a proof (proof.MayApprove).
 func TestOnlyTheOwnerOrAnAdminStopsAStudy(t *testing.T) {
 	s := newServer(t)
 	owner := s.signIn(t, "stop-owner@lab.org")
@@ -39,7 +40,7 @@ func TestOnlyTheOwnerOrAnAdminStopsAStudy(t *testing.T) {
 		"not json",
 	} {
 		var out struct{ Error string }
-		if code := s.call(t, "POST", path, member, w.ID, body, &out); code != 403 || out.Error != "only the study's owner or a workspace owner or admin stops it" {
+		if code := s.call(t, "POST", path, member, w.ID, body, &out); code != 403 || out.Error != "only the study's owner stops it" {
 			t.Errorf("member stop with %v: %d %q, want 403", body, code, out.Error)
 		}
 		if got := s.stopState(t, c.ID); got != before {
@@ -71,14 +72,32 @@ func TestOnlyTheOwnerOrAnAdminStopsAStudy(t *testing.T) {
 		t.Fatalf("owner stop: %d %+v", code, out)
 	}
 
-	// A workspace admin stops another member's study.
+	// While the owner is still a member, an admin may not stop their study.
 	other := s.idleCard(t, owner, w.ID, "q2")
-	if code := s.call(t, "POST", "/api/cards/"+other.ID+"/stop", admin, w.ID, map[string]string{"reason": "admin"}, &out); code != 200 || out.Ending != "stopped" {
-		t.Fatalf("admin stop: %d %+v", code, out)
+	otherBefore := s.stopState(t, other.ID)
+	var refused struct{ Error string }
+	if code := s.call(t, "POST", "/api/cards/"+other.ID+"/stop", admin, w.ID, map[string]string{"reason": "admin"}, &refused); code != 403 || refused.Error != "only the study's owner stops it" {
+		t.Errorf("admin stop while the owner is a member: %d %q, want 403", code, refused.Error)
+	}
+	if got := s.stopState(t, other.ID); got != otherBefore {
+		t.Fatalf("admin stop changed the study: %+v from %+v", got, otherBefore)
+	}
+
+	// Once the owner has left, an admin stops it; a member still cannot.
+	s.mustUpdate(t, `DELETE FROM member WHERE workspace_id = $1 AND user_id = $2`, w.ID, s.userID(t, owner))
+	if code := s.call(t, "POST", "/api/cards/"+other.ID+"/stop", member, w.ID, map[string]string{"reason": "x"}, nil); code != 403 {
+		t.Errorf("member stop once the owner left: %d, want 403", code)
+	}
+	if got := s.stopState(t, other.ID); got != otherBefore {
+		t.Fatalf("member stop changed the study: %+v", got)
+	}
+	if code := s.call(t, "POST", "/api/cards/"+other.ID+"/stop", admin, w.ID, map[string]string{"reason": "owner left"}, &out); code != 200 || out.Ending != "stopped" {
+		t.Fatalf("admin stop once the owner left: %d %+v", code, out)
 	}
 }
 
-// BUG-011 on proofs: its owner, or a workspace owner or admin, stops a proof.
+// BUG-011 on proofs: its owner stops a proof; a workspace owner or admin may
+// only once the owner is no longer a member.
 func TestOnlyTheOwnerOrAnAdminStopsAProof(t *testing.T) {
 	s := newServer(t)
 	s.H.Shipped = pack.Shipped()
@@ -96,7 +115,7 @@ func TestOnlyTheOwnerOrAnAdminStopsAProof(t *testing.T) {
 		map[string]any{},
 	} {
 		var out struct{ Error string }
-		if code := s.call(t, "POST", path, member, w.ID, body, &out); code != 403 || out.Error != "Only the proof's owner or a workspace owner or admin can stop it." {
+		if code := s.call(t, "POST", path, member, w.ID, body, &out); code != 403 || out.Error != "only the proof's owner stops it" {
 			t.Errorf("member stop with %v: %d %q, want 403", body, code, out.Error)
 		}
 		if got := s.stopState(t, card); got != before {
@@ -106,11 +125,13 @@ func TestOnlyTheOwnerOrAnAdminStopsAProof(t *testing.T) {
 	if code := s.call(t, "POST", path, owner, w.ID, map[string]any{}, nil); code != 400 {
 		t.Errorf("owner stop without a reason: %d, want 400", code)
 	}
-	if code := s.call(t, "POST", path, admin, w.ID, map[string]string{"reason": "admin"}, nil); code != 200 {
-		t.Fatalf("admin stop: %d", code)
+	// While the owner is still a member, an admin may not stop their proof.
+	var refused struct{ Error string }
+	if code := s.call(t, "POST", path, admin, w.ID, map[string]string{"reason": "admin"}, &refused); code != 403 || refused.Error != "only the proof's owner stops it" {
+		t.Errorf("admin stop while the owner is a member: %d %q, want 403", code, refused.Error)
 	}
-	if got := s.stopState(t, card); got.Ending != "stopped" {
-		t.Fatalf("admin stop did not end the proof: %+v", got)
+	if got := s.stopState(t, card); got != before {
+		t.Fatalf("admin stop changed the proof: %+v from %+v", got, before)
 	}
 
 	byOwner := s.seedProof(t, owner, w.ID, "Second").ID
@@ -177,11 +198,12 @@ func TestOnlyTheOwnerOrAnAdminCancelsARun(t *testing.T) {
 		if got := s.runStatus(t, run); got != before || got == "cancelled" {
 			t.Fatalf("member cancel changed run on %s: %s from %s", card, got, before)
 		}
-		if code := s.call(t, "POST", "/api/agent-runs/"+run+"/cancel", admin, w.ID, nil, nil); code != 204 {
-			t.Errorf("admin cancel on %s: %d, want 204", card, code)
+		// While the owner is still a member, an admin may not cancel it.
+		if code := s.call(t, "POST", "/api/agent-runs/"+run+"/cancel", admin, w.ID, nil, nil); code != 403 {
+			t.Errorf("admin cancel on %s while the owner is a member: %d, want 403", card, code)
 		}
-		if got := s.runStatus(t, run); got != "cancelled" {
-			t.Fatalf("admin cancel on %s: run %s", card, got)
+		if got := s.runStatus(t, run); got != before || got == "cancelled" {
+			t.Fatalf("admin cancel changed run on %s: %s from %s", card, got, before)
 		}
 
 		own := s.queueRun(t, card)
@@ -193,7 +215,9 @@ func TestOnlyTheOwnerOrAnAdminCancelsARun(t *testing.T) {
 		}
 	}
 
-	// A card-less autoresearch run belongs to its requester.
+	// A card-less autoresearch run belongs to its requester. The runs left
+	// queued above are cancelled first, so the daemon claims this one.
+	s.mustUpdate(t, `UPDATE agent_run SET status = 'cancelled' WHERE workspace_id = $1 AND status = 'queued'`, w.ID)
 	_, ar, _, _ := s.runOnly(t, owner, w.ID)
 	before := s.runStatus(t, *ar.AgentRunID)
 	if code := s.call(t, "POST", "/api/agent-runs/"+*ar.AgentRunID+"/cancel", member, w.ID, nil, nil); code != 403 {
@@ -204,5 +228,25 @@ func TestOnlyTheOwnerOrAnAdminCancelsARun(t *testing.T) {
 	}
 	if code := s.call(t, "POST", "/api/agent-runs/"+*ar.AgentRunID+"/cancel", owner, w.ID, nil, nil); code != 204 {
 		t.Errorf("requester cancel of an autoresearch run: %d, want 204", code)
+	}
+
+	// Once the owner has left, an admin cancels runs on their cards; a member still cannot.
+	study, prf := s.idleCard(t, owner, w.ID, "left").ID, s.seedProof(t, owner, w.ID, "Left").ID
+	runs := []string{s.queueRun(t, study), s.queueRun(t, prf)}
+	s.mustUpdate(t, `DELETE FROM member WHERE workspace_id = $1 AND user_id = $2`, w.ID, s.userID(t, owner))
+	for _, run := range runs {
+		before := s.runStatus(t, run)
+		if code := s.call(t, "POST", "/api/agent-runs/"+run+"/cancel", member, w.ID, nil, nil); code != 403 {
+			t.Errorf("member cancel of %s once the owner left: %d, want 403", run, code)
+		}
+		if got := s.runStatus(t, run); got != before {
+			t.Fatalf("member cancel changed run %s: %s from %s", run, got, before)
+		}
+		if code := s.call(t, "POST", "/api/agent-runs/"+run+"/cancel", admin, w.ID, nil, nil); code != 204 {
+			t.Errorf("admin cancel of %s once the owner left: %d, want 204", run, code)
+		}
+		if got := s.runStatus(t, run); got != "cancelled" {
+			t.Fatalf("admin cancel of %s: run %s", run, got)
+		}
 	}
 }

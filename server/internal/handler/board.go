@@ -145,8 +145,9 @@ func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, e
 }
 
 // stopCard ends a card with a reason, or as a duplicate of another card.
-// The card's owner stops it, or a workspace owner or admin, on studies and
-// proofs alike, so a card whose owner has left can still be stopped.
+// The card's owner stops it, on studies and proofs alike. A workspace owner or
+// admin may only once that owner is no longer a member, as for approving a
+// proof (proof.MayApprove).
 func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Reason      string `json:"reason"`
@@ -154,15 +155,15 @@ func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 	}
 	bodyErr := readJSON(r, &in)
 	permit := func(tx *store.Tx, c db.Card) error {
-		may, err := mayEndWork(r.Context(), tx, c.OwnerID, user(r))
+		may, err := proof.MayApprove(r.Context(), tx, c, user(r))
 		if err != nil {
 			return err
 		}
 		if !may {
 			if c.Kind == "proof" {
-				return forbidden("Only the proof's owner or a workspace owner or admin can stop it.")
+				return forbidden("only the proof's owner stops it")
 			}
-			return forbidden("only the study's owner or a workspace owner or admin stops it")
+			return forbidden("only the study's owner stops it")
 		}
 		return nil
 	}
@@ -372,18 +373,4 @@ func (h *H) setSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
-}
-
-// mayEndWork says whether user may end owner's work, by stopping their card or
-// cancelling a run on it: the owner, or a workspace owner or admin. Unlike
-// proof.MayApprove, an admin may also act while the owner is still a member.
-func mayEndWork(ctx context.Context, tx *store.Tx, owner, user uuid.UUID) (bool, error) {
-	if owner == user {
-		return true, nil
-	}
-	m, err := tx.Q.GetMember(ctx, db.GetMemberParams{WorkspaceID: tx.WS, UserID: user})
-	if err != nil {
-		return false, err
-	}
-	return m.Role == "owner" || m.Role == "admin", nil
 }
