@@ -94,9 +94,11 @@ test('Cowrite edits, keeps an agent hunk, compiles actual PDF bytes and opens Ve
       await r.fulfill({ json: build });
     } else await r.fulfill({ json: built ? [build] : [] });
   });
-  await page.route('**/api/coresearch/projects/p/builds/1.pdf', (r) =>
-    r.fulfill({ contentType: 'application/pdf', body: pdf() }),
-  );
+  let pdfReads = 0;
+  await page.route('**/api/coresearch/projects/p/builds/1.pdf', (r) => {
+    pdfReads++;
+    return r.fulfill({ contentType: 'application/pdf', body: pdf() });
+  });
   await page.route('**/api/coresearch/projects/p/builds/1.log', (r) =>
     r.fulfill({ body: 'Output written on main.pdf (1 page).' }),
   );
@@ -150,8 +152,20 @@ test('Cowrite edits, keeps an agent hunk, compiles actual PDF bytes and opens Ve
       return item.contains(document.elementFromPoint(x + width / 2, y + height - 2));
     }),
   ).toBe(true);
+  // The PDF comes back as it was: a lone Tools button never stands in for the page and zoom.
+  await page.evaluate(() => {
+    const seen = ((window as any).lone = [] as number[]);
+    const look = () => {
+      if (document.querySelector('.ms-pane-head > .ms-tools')?.checkVisibility()) seen.push(1);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
   await page.getByRole('button', { name: 'Close panel' }).click();
+  await expect(page.getByRole('textbox', { name: 'Page, of 1' })).toBeVisible();
   await expect(page.locator('.pdf-text-layer')).toContainText('A real Cowrite PDF');
+  expect(await page.evaluate(() => (window as any).lone.length)).toBe(0);
+  expect(pdfReads).toBe(1);
 });
 test('A citation in the compiled PDF scrolls to its reference and a web link opens a new tab', async ({
   page,
@@ -193,6 +207,15 @@ test('A citation in the compiled PDF scrolls to its reference and a web link ope
   await expect(page.getByRole('textbox', { name: 'Page, of 3' })).toHaveValue('03');
   await expect(page.locator('.pdf-page[data-page="3"] .pdf-marker')).toBeInViewport();
   expect(page.context().pages()).toHaveLength(1);
+  // Opening and closing the tools leaves the reader on the same page, at the same size.
+  const third = page.locator('.pdf-page[data-page="3"]');
+  const before = await third.boundingBox();
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await expect(third).toBeHidden();
+  await page.getByRole('button', { name: 'Close panel' }).click();
+  await expect(page.getByRole('textbox', { name: 'Page, of 3' })).toHaveValue('03');
+  await expect(third).toBeInViewport();
+  expect(await third.boundingBox()).toEqual(before);
 });
 test('Outline follows the actual cursor and completions read other paper files', async ({
   page,
