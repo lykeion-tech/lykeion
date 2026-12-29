@@ -24,7 +24,8 @@ it('does not call an owner a former member before the members are known', async 
   expect(owners().join(' ')).not.toContain('Former member');
   release();
   await settle();
-  expect(owners()).toEqual(['c2:BenUpdated 27d ago', 'c1:AdaUpdated 27d ago']);
+  // Only the owner names matter here; the "Updated … ago" suffix depends on today's date.
+  expect(owners().map((o) => o.replace(/Updated .*$/, ''))).toEqual(['c2:Ben', 'c1:Ada']);
 });
 
 it('does not call an owner a former member when the members cannot be read', async () => {
