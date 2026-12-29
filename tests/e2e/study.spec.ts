@@ -102,7 +102,9 @@ test('long text and many records never scroll the study page sideways', async ({
   const token = 'x'.repeat(300);
   const question = `${'Does islet amyloid deposition track IL-1β in human donors across age, sex and BMI? '.repeat(25)}${token} ${Date.now()}`;
   expect(question.length).toBeGreaterThan(2000);
-  const title = `${'A very long study title about beta-cell dedifferentiation '.repeat(4)}${Date.now()}`;
+  // Titles are capped at 200 characters, so stay just under the cap.
+  const title = `${'A very long study title about beta-cell dedifferentiation '.repeat(3)}${Date.now()}`;
+  expect(title.length).toBeLessThanOrEqual(200);
   const study = await newStudy(page.request, question, { title });
   await page.goto(`/#/studies/${study.id}`);
   await expect(
