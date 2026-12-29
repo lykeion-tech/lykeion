@@ -143,7 +143,7 @@ test('two owner clients observe real daemon registration, expiry and return with
       .and(wizard.locator(`[value="${f.workspace_id}"]`))
       .check();
     await wizard.getByRole('button', { name: 'Continue', exact: true }).click();
-    for (const step of ['Customize', 'Machines']) {
+    for (const step of ['Customize', 'Agents', 'Machines']) {
       await expect(wizard.locator('[aria-current=step]')).toHaveText(step);
       if (step !== 'Machines')
         await wizard.getByRole('button', { name: 'Continue', exact: true }).click();

@@ -56,7 +56,7 @@ Start with a modest literature question, for example: How does sleep affect memo
 
 ## 1. Open a workspace
 
-Sign in and follow onboarding. Add your research profile after Welcome, then choose an existing workspace or create one with a name, URL and card prefix. Choose whether to publish your profile to that workspace. The Customize step brings Skills and Connectors together. Keep the default laboratory for your first attempt unless your lab has instructed otherwise.
+Sign in and follow onboarding. Add your research profile after Welcome, then choose an existing workspace or create one with a name, URL and card prefix. Choose whether to publish your profile to that workspace. The Customize step brings Skills and Connectors together. In a workspace you own or administer, the Agents step chooses which built-in Teams it uses; owners and admins can change this later in Settings → Built-in agents. Keep the default laboratory for your first attempt unless your lab has instructed otherwise.
 
 ## 2. Connect a machine
 
@@ -528,7 +528,7 @@ A [study](/docs/studies/) answers a research question with evidence, and its sta
 
 1. Open **Proofs** in the sidebar and choose **New proof**.
 2. Choose **In words** and describe the theorem, or **In Lean** and paste a statement you already have. Say what kind of numbers or objects you mean, and any assumptions.
-3. Keep the built-in Proof Team as the assignee, or choose another Team or an agent whose stage is Proof. Teams and agents for the study stages can't work on proofs.
+3. Keep the built-in Proof Team as the assignee, if your workspace uses it, or choose another Team or an agent whose stage is Proof. Teams and agents for the study stages can't work on proofs.
 4. Pick a project, attach files or change the Lean version if you need to. You don't write a title: the agents propose one with the statement, and you can rename it.
 5. Choose **Create proof**.
 
@@ -655,7 +655,7 @@ A Team groups coordinated research roles around a stage. Inspect its members, in
 4. Read the available details, instructions, skills and review criteria.
 5. Check access before asking colleagues to use it.
 
-There is a built-in Team for each study stage, and the **Proof Team**, which works on [proofs](/docs/proofs/) and not on studies. Built-in Teams are already available in a workspace and cannot be edited directly. Other Teams may need Add Team before use. If you need a variation, use the supported duplication flow and inspect the resulting configuration.
+There is a built-in Team for each study stage, and the **Proof Team**, which works on [proofs](/docs/proofs/) and not on studies. Built-in Teams are available unless the workspace turned them off, and cannot be edited directly. A study stage whose built-in Team is off needs an agent or Team of your own. Other Teams may need Add Team before use. If you need a variation, use the supported duplication flow and inspect the resulting configuration.
 
 ## Assign stage work
 
