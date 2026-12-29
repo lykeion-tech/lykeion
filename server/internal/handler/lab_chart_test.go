@@ -215,3 +215,33 @@ func TestLabChartIgnoresOptionlessDecisions(t *testing.T) {
 		t.Fatalf("%s", x.Status)
 	}
 }
+
+func TestLabChartShowsATurnedOffAgentOnlyWhileItWorks(t *testing.T) {
+	s := newServer(t)
+	a, w := s.labWorkspace(t)
+	id, _ := s.labAgent(t, w.ID, "experimentation", "leader")
+	c := s.idleCard(t, a, w.ID, "going")
+	s.switchTeam(t, a, w.ID, "experimentation", true)
+	room := func() []tChartAgent {
+		t.Helper()
+		for _, r := range s.chart(t, a, w.ID).Rooms {
+			if r.Stage == "experimentation" {
+				return r.Agents
+			}
+		}
+		t.Fatal("no Experimentation room")
+		return nil
+	}
+	if got := room(); len(got) != 0 {
+		t.Fatalf("idle: %+v", got)
+	}
+	s.roleRun(t, w.ID, c.ID, a, id, "experimentation", "running")
+	if got := room(); len(got) != 1 || got[0].ID != id || got[0].Status != "working" {
+		t.Fatalf("working: %+v", got)
+	}
+	s.mustUpdate(t, `INSERT INTO inbox_item(workspace_id,card_id,user_id,kind,text,options,question_set,raised_by,decision_kind,expires_at)
+		VALUES($1,$2,$3,'agent_decision','Scope','[]','{"questions":[{"id":"q","prompt":"P","help_text":null,"required":true,"mode":"text","options":[],"allow_other":false}]}','agent','scope',now()+interval '1 day')`, w.ID, c.ID, s.userID(t, a))
+	if got := room(); len(got) != 1 || got[0].Status != "needs_you" {
+		t.Fatalf("asking: %+v", got)
+	}
+}

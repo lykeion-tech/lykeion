@@ -81,6 +81,15 @@ WHERE workspace_id = @workspace_id AND name = @name AND source <> 'shipped' AND 
 SELECT * FROM field_pack WHERE workspace_id = @workspace_id AND source = 'shipped' AND stage = @stage AND domain = ''
 ORDER BY created_at, id LIMIT 1;
 
+-- The Team a stage gets when nobody chose one. A Team turned off is never it.
+-- name: DefaultStageTeam :one
+SELECT * FROM field_pack WHERE workspace_id = @workspace_id AND source = 'shipped' AND stage = @stage AND domain = '' AND NOT turned_off
+ORDER BY created_at, id LIMIT 1;
+
+-- name: SwitchBuiltInTeam :execrows
+UPDATE field_pack SET turned_off = @turned_off
+WHERE workspace_id = @workspace_id AND id = @id AND source = 'shipped' AND deleted_at IS NULL;
+
 -- name: ListOwnPacks :many
 SELECT * FROM field_pack WHERE workspace_id = @workspace_id AND uploaded_by = @user_id AND deleted_at IS NULL ORDER BY name, created_at;
 

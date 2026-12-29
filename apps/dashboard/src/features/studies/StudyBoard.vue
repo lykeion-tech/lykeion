@@ -26,10 +26,10 @@ import AvatarDisplay from '../../ui/AvatarDisplay.vue';
 import Aristotle from '../coresearch/Aristotle.vue';
 import { startConversationDraft } from '../coresearch/aristotle';
 import {
-  useAgents,
+  useAllAgents,
   useCards,
   useStudyProposals,
-  useTeams,
+  useAllTeams,
   useMe,
   useMembers,
   useResearches,
@@ -109,7 +109,7 @@ const proposals = useStudyProposals();
 const needsUpgrade = computed(
   () => proposals.error.value instanceof ApiError && proposals.error.value.status === 404,
 );
-const teams = useTeams('', '');
+const teams = useAllTeams();
 const proposalEditor = ref<StudyProposal>();
 function proposalAssignee(p: StudyProposal) {
   const a = p.assignee;
@@ -120,7 +120,7 @@ function proposalAssignee(p: StudyProposal) {
 }
 const me = useMe();
 const members = useMembers();
-const agents = useAgents();
+const agents = useAllAgents();
 const researches = useResearches();
 const workspace = useWorkspace();
 const client = useQueryClient();

@@ -251,7 +251,9 @@ describe('Aristotle UI', () => {
   it.each(['custom', 'built_in'])(
     'allows %s agents to edit and save conversation starters',
     async (source) => {
-      const fetch = vi.fn(async (_url: string, _init: { body: string }) => response(agent, 200));
+      const fetch = vi.fn(async (url: string, _init: { body: string }) =>
+        response(url.includes('/api/agents?') ? [agent] : agent, 200),
+      );
       vi.stubGlobal('fetch', fetch);
       const { root, client, settle } = await mount('/agents/aristotle?tab=settings', true, true);
       client.setQueryData(keys.agent('lab', 'aristotle'), {
@@ -841,7 +843,7 @@ describe('Aristotle UI', () => {
   it('resets agent edit sessions and prevents an old save from clearing a newer save', async () => {
     const resolvers: ((r: Response) => void)[] = [];
     const fetch = vi.fn((url: string) =>
-      url.endsWith('/api/agents')
+      url.includes('/api/agents?')
         ? Promise.resolve(response([{ ...agent, source: 'built_in' }], 200))
         : new Promise<Response>((resolve) => resolvers.push(resolve)),
     );

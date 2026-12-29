@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { api, ApiError } from '../../api/client';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
-import { useAgents, useMe, useMembers, useProofs } from '../../api/queries';
+import { useAllAgents, useMe, useMembers, useProofs } from '../../api/queries';
 import type { ResearchDetail, Research } from '../../api/types';
 import Icon from '../../ui/Icon.vue';
 import { usePaneResize } from '../../lib/resize';
@@ -17,7 +17,7 @@ const props = defineProps<{ project: ResearchDetail }>();
 defineEmits<{ edit: [] }>();
 const client = useQueryClient(),
   members = useMembers(),
-  agents = useAgents(),
+  agents = useAllAgents(),
   me = useMe();
 const inspector = usePaneResize('lykeion.project-inspector-width', 240, 240, 480, -1, () =>
   Math.max(160, window.innerWidth - (Number(readText('lykeion.sidebar-width')) || 224) - 400),
@@ -75,7 +75,10 @@ watch(
 const done = computed(() => props.project.studies.filter((s) => s.board_column === 'done').length);
 const usableAgents = computed(() =>
   (agents.data.value ?? []).filter(
-    (a) => !a.archived_at && (a.visibility === 'workspace' || a.owner_id === me.data.value?.id),
+    (a) =>
+      !a.archived_at &&
+      (!a.turned_off || a.id === props.project.lead_id) &&
+      (a.visibility === 'workspace' || a.owner_id === me.data.value?.id),
   ),
 );
 let lastUpdate: Partial<Research> = {};

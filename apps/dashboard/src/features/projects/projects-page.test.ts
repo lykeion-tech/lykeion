@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it } from 'vitest';
 import {
+  agent,
   allOf,
   answer,
   button,
@@ -42,6 +43,38 @@ it('lists projects with their progress, lead and priority', async () => {
   expect(vision!.querySelector('.table-lead-avatar')?.getAttribute('title')).toBe(
     'Unavailable lead',
   );
+});
+
+it('names a lead whose Team is turned off, and offers no other such agent', async () => {
+  const gone = agent({ name: 'Grounding leader', turned_off: true });
+  await openLab('/projects', {
+    'GET /api/researches': [project({ lead_type: 'agent', lead_id: 'a1' })],
+    'GET /api/researches/p1': detail({ lead_type: 'agent', lead_id: 'a1' }),
+    'GET /api/agents': [
+      gone,
+      agent({ id: 'a2', name: 'Grounding auditor', turned_off: true }),
+      agent({ id: 'a3', name: 'Mine' }),
+    ],
+  });
+  expect(one('.table-lead-avatar').getAttribute('title')).toBe('Grounding leader');
+  await press('New Project');
+  await press(/^Lead/);
+  expect(allOf('.project-picker-menu button', /Grounding/)).toHaveLength(0);
+  expect(allOf('.project-picker-menu button', /Mine/)).toHaveLength(1);
+  await closeLab();
+
+  await openLab('/projects/p1', {
+    'GET /api/researches/p1': detail({ lead_type: 'agent', lead_id: 'a1' }),
+    'GET /api/agents': [
+      gone,
+      agent({ id: 'a2', name: 'Grounding auditor', turned_off: true }),
+      agent({ id: 'a3', name: 'Mine' }),
+    ],
+  });
+  const options = allOf('select option').map((el) => el.textContent!.trim());
+  expect(options).toContain('Grounding leader');
+  expect(options).toContain('Mine');
+  expect(options).not.toContain('Grounding auditor');
 });
 
 it('creates a project with the properties picked in the form and opens it', async () => {

@@ -225,6 +225,7 @@ describe('onboarding Laboratory step', () => {
     await click(root, 'Random');
     await click(root, 'Create workspace');
     await click(root, 'Skip');
+    await click(root, 'Continue');
     await click(root, 'Enter workspace');
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(target));
   });

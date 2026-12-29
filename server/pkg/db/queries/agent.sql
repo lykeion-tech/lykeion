@@ -7,9 +7,15 @@ SELECT a.*, EXISTS (SELECT 1 FROM team_agent t WHERE t.workspace_id = a.workspac
   CASE WHEN a.built_in_key <> '' OR EXISTS (
     SELECT 1 FROM team_agent t JOIN field_pack p ON p.workspace_id = t.workspace_id AND p.id = t.pack_id
     WHERE t.workspace_id = a.workspace_id AND t.agent_id = a.id AND p.source = 'shipped'
-  ) THEN 'built_in' ELSE 'custom' END::text AS source
-FROM agent a WHERE a.workspace_id = @workspace_id AND a.team_deleted_at IS NULL AND a.deleted_at IS NULL
+  ) THEN 'built_in' ELSE 'custom' END::text AS source,
+  turned.off AS turned_off
+FROM agent a CROSS JOIN LATERAL (SELECT EXISTS (
+  SELECT 1 FROM team_agent t JOIN field_pack p ON p.workspace_id = t.workspace_id AND p.id = t.pack_id
+  WHERE t.workspace_id = a.workspace_id AND t.agent_id = a.id AND p.turned_off
+)::boolean AS off) turned
+WHERE a.workspace_id = @workspace_id AND a.team_deleted_at IS NULL AND a.deleted_at IS NULL
 AND (a.visibility = 'workspace' OR a.owner_id = @user_id OR @is_admin::boolean)
+AND (@include_turned_off::boolean OR NOT turned.off)
 ORDER BY a.created_at, a.id;
 
 -- name: AgentIsTeamCopy :one

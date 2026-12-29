@@ -138,3 +138,10 @@ it('opens the new agent without waiting for the list to reload', async () => {
   await press('Create');
   expect(page()).not.toContain('Create a new AI agent for your workspace.');
 });
+
+it('refuses the name of an agent that is turned off, before sending', async () => {
+  await open({ 'GET /api/agents': [agent({ name: 'Scout', turned_off: true })] });
+  await press('Create');
+  expect(page()).toContain('An agent with this name already exists.');
+  expect(sent('POST', '/api/agents')).toEqual([]);
+});

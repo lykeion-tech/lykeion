@@ -24,7 +24,7 @@ import { authenticationDataGeneration } from '../../api/auth-loss';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import {
-  useAgents,
+  useAllAgents,
   useAutoresearch,
   useAutoresearches,
   useAutoresearchRuns,
@@ -87,7 +87,7 @@ const templates = [
     text: 'Verify claims, citations, and figures against the evidence',
   },
 ];
-const agents = useAgents();
+const agents = useAllAgents();
 const modes = [
   { id: 'create_card', name: 'Create a study', text: 'Each run puts a new study on the board' },
   { id: 'run_only', name: 'Run only', text: 'Each run reports back, no study created' },

@@ -66,7 +66,7 @@ func (h *H) labChart(w http.ResponseWriter, r *http.Request) {
 	out := labChartView{Rooms: []chartRoom{}, People: []chartPerson{}}
 	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
 		ctx, admin := r.Context(), agentAdmin(r)
-		agents, err := tx.Q.ListAgents(ctx, db.ListAgentsParams{WorkspaceID: ws, UserID: user, IsAdmin: admin})
+		agents, err := tx.Q.ListAgents(ctx, db.ListAgentsParams{WorkspaceID: ws, UserID: user, IsAdmin: admin, IncludeTurnedOff: true})
 		if err != nil {
 			return err
 		}
@@ -158,6 +158,10 @@ func (h *H) labChart(w http.ResponseWriter, r *http.Request) {
 			}
 			if d, ok := asking[a.ID]; ok {
 				c.Status, c.Since = "needs_you", &d.CreatedAt
+			}
+			// An agent of a Team turned off is here only while it has work.
+			if a.TurnedOff && c.Status == "idle" {
+				continue
 			}
 			if rt != nil {
 				if m, ok := machine[*rt]; ok {

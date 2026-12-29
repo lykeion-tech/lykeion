@@ -61,6 +61,17 @@ describe('starting work from an agent’s page', () => {
     one('dialog button', 'Assignee: Reader');
   });
 
+  it('starts nothing with an agent of a Team that is turned off', async () => {
+    const off = [agent({ turned_off: true }), { ...formaliser, turned_off: true }];
+    await openLab('/agents/a1', { ...answers, 'GET /api/agents': [aristotle, ...off] });
+    expect(page()).toContain('Reader');
+    expect(hasButton('Start new')).toBe(false);
+    closeLab();
+    await openLab('/agents/f1', { ...answers, 'GET /api/agents': [aristotle, ...off] });
+    expect(page()).toContain('Formaliser');
+    expect(hasButton('New proof')).toBe(false);
+  });
+
   it('opens a new Coresearch chat with the agent chosen, and sends its id', async () => {
     const { router } = await openLab('/agents/a1', {
       ...answers,

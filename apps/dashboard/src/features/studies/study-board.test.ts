@@ -91,6 +91,21 @@ it('puts each study in the column it is in, and blocked studies on their own', a
   expect(one('.working-chip').getAttribute('aria-description')).toBe('Readers: Claude Code');
 });
 
+it('names the agent and Team of past work after they are turned off', async () => {
+  await open({
+    'GET /api/cards': [studies[1]],
+    'GET /api/agents': [agent({ turned_off: true })],
+    'GET /api/teams': [team({ source: 'shipped', turned_off: true })],
+    'GET /api/study-proposals': {
+      items: [todo({ assignee: { type: 'team', pack_id: 't1' } })],
+      next_cursor: null,
+    },
+  });
+  expect(document.body.innerHTML).toContain('Reader');
+  expect(document.body.innerHTML).toContain('Readers');
+  expect(document.body.innerHTML).not.toMatch(/Unavailable (agent|Team)/);
+});
+
 it('filters by owner and column, and clears the filters', async () => {
   await open();
   await press(/^Filter/);
@@ -313,4 +328,25 @@ it('lets only its owner change a to-do', async () => {
   expect(allOf('.proposal-form footer button').map((el) => el.textContent!.trim())).toEqual([
     'Close',
   ]);
+});
+
+it('keeps the turned-off Team a to-do already names, and offers no other', async () => {
+  const off = (id: string, name: string) =>
+    team({ id, name, source: 'shipped', added: false, turned_off: true });
+  await open({
+    'GET /api/study-proposals': {
+      items: [todo({ assignee: { type: 'team', pack_id: 'b1' } })],
+      next_cursor: null,
+    },
+    'GET /api/teams': [off('b1', 'Grounding Team'), off('b2', 'Second Team')],
+    'POST /api/study-proposals/s1/start': { card_id: 'c1' },
+  });
+  await press(one('section[aria-label="To-do"] .task-card'));
+  expect(page()).not.toContain('Unavailable Team');
+  await press(/^Assignee: Grounding Team/);
+  expect(allOf('[aria-label="Assignee options"] button', 'Grounding Team')).toHaveLength(1);
+  expect(allOf('[aria-label="Assignee options"] button', 'Second Team')).toHaveLength(0);
+  await press('Start study');
+  expect(sent('PUT', '/api/study-proposals/s1')).toHaveLength(0);
+  expect(sent('POST', '/api/study-proposals/s1/start')).toHaveLength(1);
 });

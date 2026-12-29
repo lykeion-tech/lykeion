@@ -43,7 +43,7 @@ import { agentDisplayName } from '../../lib/agent-name';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import {
-  useAgents,
+  useAllAgents,
   useResearches,
   useCard,
   useCardEvents,
@@ -121,7 +121,7 @@ const generatedFiles = computed(() => {
 const review = useCardReview(() => props.id);
 const runs = useRuns(() => props.id);
 const members = useMembers();
-const agents = useAgents();
+const agents = useAllAgents();
 const researches = useResearches();
 const studyElement = ref<HTMLElement>();
 const studyWidth = ref(0);

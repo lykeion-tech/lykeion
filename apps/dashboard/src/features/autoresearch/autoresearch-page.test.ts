@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  agent,
   allOf,
   answer,
   button,
@@ -14,6 +15,7 @@ import {
   refuse,
   sent,
   settle,
+  team,
 } from '../../../../../tests/lab';
 
 afterEach(closeLab);
@@ -257,4 +259,18 @@ it('says when Autoresearch cannot be loaded, and tries again', async () => {
   answer({ 'GET /api/autoresearch': [digest] });
   await press('Retry');
   expect(hasButton(/^Digest/)).toBe(true);
+});
+
+it('names a turned-off agent it already uses, and offers none to a new one', async () => {
+  const off = { source: 'shipped', turned_off: true } as const;
+  await openOne({
+    'GET /api/agents': [agent({ source: 'built_in', turned_off: true })],
+    'GET /api/teams': [team({ ...off, added: false })],
+  });
+  expect(page()).toContain('Reader · ');
+  expect(button('Run now').disabled).toBe(false);
+  await press('Back to Autoresearch');
+  await press('New autoresearch');
+  await press(one('.autoresearch-form .property-line button'));
+  expect(allOf('.assignee-menu [role="menuitem"]', /Reader/)).toHaveLength(0);
 });

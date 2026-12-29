@@ -1,9 +1,9 @@
 import { selectPicker } from './select-picker';
 import { expect, test, type Page } from '@playwright/test';
-import { labSignIn } from './lab';
+import { labSignIn, withBuiltInTeams } from './lab';
 import { releaseCards } from './release-cards';
 test.use({ storageState: { cookies: [], origins: [] } });
-const steps = ['Welcome', 'Research Profile', 'Laboratory', 'Customize', 'Machines'];
+const steps = ['Welcome', 'Research Profile', 'Laboratory', 'Customize', 'Agents', 'Machines'];
 const shots = 'test-results/ui2-task16';
 async function closeReleaseHighlights(page: Page) {
   if (releaseCards)
@@ -19,7 +19,7 @@ async function newcomer(page: Page, label: string) {
   await page.goto('/#/onboarding');
   await expect(page.locator('.steps li')).toHaveText(steps);
 }
-test('five steps, Back and skips create a real workspace without a profile save', async ({
+test('six steps, Back and skips create a real workspace without a profile save', async ({
   page,
 }) => {
   await newcomer(page, 'five');
@@ -39,6 +39,8 @@ test('five steps, Back and skips create a real workspace without a profile save'
   await expect(page.locator('[aria-current=step]')).toHaveText('Laboratory');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Built-in agents', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Machines' })).toBeVisible();
   await expect(page.getByText('lyk daemon start')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your lab is ready' })).toHaveCount(0);
@@ -116,6 +118,7 @@ test('publishes the profile only after workspace confirmation and retries on the
     profile: { identity: 'Longitudinal study design' },
   });
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('button', { name: 'Enter workspace' }).click();
   await expect(page).toHaveURL(/#\/coresearch(?:\/|$)/);
   await expectNoReleaseHighlights(page);
@@ -194,6 +197,8 @@ test('existing-member resume preserves saved career and context and Settings sti
     });
     await page.getByRole('radio', { name: ws.name, exact: true }).check();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    // A member can't choose the built-in Teams, so there is no such step.
+    await expect(page.locator('.steps li')).toHaveText(steps.filter((s) => s !== 'Agents'));
     await page.getByRole('button', { name: 'Skip', exact: true }).click();
     await expect(page.locator('[aria-current=step]')).toHaveText('Machines');
     expect(writes).toEqual([]);
@@ -296,6 +301,8 @@ test('library pages read real shared data with four palettes and reachable respo
   await expect(next).toBeInViewport();
   await page.screenshot({ path: `${shots}/mobile-wizard-connectors.png` });
   await next.click();
+  await expect(page.locator('[aria-current=step]')).toHaveText('Agents');
+  await next.click();
   await expect(page.locator('[aria-current=step]')).toHaveText('Machines');
 });
 
@@ -321,6 +328,43 @@ test('a failed prefix save retries the created workspace without creating a dupl
   const saved = await (await page.request.get('/api/workspaces')).json();
   expect(saved).toHaveLength(1);
   expect(saved[0].display_prefix).toBe('PREFIX');
+});
+
+test('a built-in Team turned off during setup is gone from Teams and can be turned back on', async ({
+  page,
+}) => {
+  await newcomer(page, 'agents');
+  await page.getByRole('button', { name: 'Set up your lab' }).click();
+  await page.getByRole('button', { name: 'Skip profile' }).click();
+  await page.getByRole('textbox', { name: 'Workspace name' }).fill('Own agents lab');
+  await withBuiltInTeams(async () => {
+    await page.getByRole('button', { name: 'Create workspace' }).click();
+    await expect(page.locator('[aria-current=step]')).toHaveText('Customize');
+  });
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  const grounding = page.getByRole('switch', { name: 'Grounding Team', exact: true });
+  await expect(grounding).toBeChecked();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await grounding.press('Space');
+  await expect(grounding).not.toBeChecked();
+  await expect(grounding).toContainText('You’ll choose your own agent or Team for Grounding.');
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Enter workspace' }).click();
+  await expect(page).toHaveURL(/#\/coresearch(?:\/|$)/);
+
+  const listed = page.locator('main').getByText('Grounding Team', { exact: true });
+  await page.goto('/#/teams');
+  await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
+  await expect(page.locator('main').getByText('Hypotheses Team', { exact: true })).toBeVisible();
+  await expect(listed).toHaveCount(0);
+  await page.goto('/#/settings/built-in-agents');
+  await expect(grounding).not.toBeChecked();
+  await grounding.click();
+  await expect(grounding).toBeChecked();
+  await page.goto('/#/teams');
+  await expect(listed).toBeVisible();
 });
 
 for (const phase of ['create', 'list'] as const) {
@@ -447,7 +491,7 @@ test('every step is wide and keeps Aristotle centred over the content', async ({
   await page.getByRole('textbox', { name: 'Workspace name' }).fill('Centred lab');
   await page.getByRole('textbox', { name: 'Card prefix' }).fill('CTR');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  for (const title of ['Customize', 'Machines']) {
+  for (const title of ['Customize', 'Built-in agents', 'Machines']) {
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await check();
     await checkHeading();

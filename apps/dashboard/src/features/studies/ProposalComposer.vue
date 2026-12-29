@@ -3,7 +3,13 @@ import { computed, onUnmounted, ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { api, ApiError } from '../../api/client';
 import { keys } from '../../api/keys';
-import { useAgents, useMe, useResearches, useStudyProposals, useTeams } from '../../api/queries';
+import {
+  useAllAgents,
+  useAllTeams,
+  useMe,
+  useResearches,
+  useStudyProposals,
+} from '../../api/queries';
 import { workspaceId } from '../../api/session';
 import type { StudyProposal, StudyProposalContent } from '../../api/types';
 import { stages, columnName } from '../../lib/studies';
@@ -16,8 +22,8 @@ const emit = defineEmits<{ close: []; started: [cardId: string] }>();
 const client = useQueryClient();
 const proposals = useStudyProposals();
 const projects = useResearches();
-const agents = useAgents();
-const teams = useTeams('', '');
+const agents = useAllAgents();
+const teams = useAllTeams();
 const me = useMe();
 const workspace = workspaceId.value;
 const saved = ref(props.proposal);
@@ -53,18 +59,26 @@ const changed = computed(
     assignment(saved.value) !== selected.value ||
     (saved.value.project_id ?? '') !== project.value,
 );
+// What is turned off is offered only where the to-do already names it.
+const offered = (value: string, off?: boolean) => !off || value === assignment(saved.value);
 const options = computed(() => [
   ...(agents.data.value ?? [])
     .filter(
       (a) =>
         a.stage === stage.value &&
+        offered('agent:' + a.id, a.turned_off) &&
         !a.archived_at &&
         a.built_in_key !== 'aristotle' &&
         (a.visibility === 'workspace' || a.owner_id === me.data.value?.id),
     )
     .map((a) => ({ value: 'agent:' + a.id, label: a.name })),
   ...(teams.data.value ?? [])
-    .filter((t) => (t.added || t.source === 'shipped') && (!t.stage || t.stage === stage.value))
+    .filter(
+      (t) =>
+        (t.added || t.source === 'shipped') &&
+        (!t.stage || t.stage === stage.value) &&
+        offered('team:' + t.id, t.turned_off),
+    )
     .map((t) => ({ value: 'team:' + t.id, label: t.name })),
 ]);
 const valid = computed(

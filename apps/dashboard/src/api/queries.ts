@@ -86,11 +86,13 @@ function list<T>(
   key: (ws: string) => readonly unknown[],
   path: string,
   enabled: MaybeRefOrGetter<boolean> = true,
+  select?: (rows: T[]) => T[],
 ) {
   return useQuery({
     queryKey: computed(() => key(ws.value)),
     queryFn: async () => (await api<T[] | null>('GET', path)) ?? [],
     enabled: computed(() => inWorkspace.value && toValue(enabled)),
+    select,
   });
 }
 async function readProposals(workspace: string, signal: AbortSignal) {
@@ -207,9 +209,9 @@ export function useWarmPages() {
       warmList(w, [...keys.proofs(w), 'list', ''], '/api/proofs');
       warmList(w, keys.researches(w), '/api/researches');
       warmList(w, keys.members(w), `/api/workspaces/${w}/members`);
-      warmList(w, keys.agents(w), '/api/agents');
+      warmList(w, keys.agents(w), agentsPath);
       warmList(w, keys.runtimes(w), '/api/runtimes');
-      warmList(w, keys.teams(w), '/api/teams?domain=&stage=');
+      warmList(w, keys.teams(w), teamsPath('', ''));
       warmList(w, keys.coresearchProjects(w), '/api/coresearch/projects');
       warm(keys.proposals(w), ({ signal }) => readProposals(w, signal));
     },
@@ -455,7 +457,17 @@ export const useLabChart = () =>
   });
 export const useLaboratories = () =>
   useQuery({ queryKey: keys.laboratories, queryFn: () => api<Laboratory[]>('GET', '/api/laboratories') });
-export const useAgents = () => list<AgentDefinition>(keys.agents, '/api/agents');
+// Teams and agents are read with those the workspace turned off, which past work
+// still names. A server that doesn't mark any has them all on.
+const agentsPath = '/api/agents?include=turned_off';
+const teamsPath = (domain: string, stage: string) =>
+  `/api/teams?${new URLSearchParams({ domain, stage, include: 'turned_off' })}`;
+const turnedOn = <T extends { turned_off?: boolean }>(rows: T[]) =>
+  rows.filter((row) => !row.turned_off);
+// The agents someone can choose. To name one in past work, use useAllAgents.
+export const useAgents = () =>
+  list<AgentDefinition>(keys.agents, agentsPath, true, turnedOn<AgentDefinition>);
+export const useAllAgents = () => list<AgentDefinition>(keys.agents, agentsPath);
 export const useAgentWork = (id: MaybeRefOrGetter<string>) =>
   ofCard<AgentStudyWork[]>(id, keys.agentWork, (agent) => `/api/agents/${agent}/work`);
 export function useAgent(id: MaybeRefOrGetter<string>) {
@@ -482,16 +494,22 @@ export function useAgent(id: MaybeRefOrGetter<string>) {
   });
 }
 
-// The store: built-in Teams and the caller's own.
-export const useTeams = (domain: MaybeRefOrGetter<string>, stage: MaybeRefOrGetter<string>) =>
+const teamStore = (
+  domain: MaybeRefOrGetter<string>,
+  stage: MaybeRefOrGetter<string>,
+  select?: (rows: StoreTeam[]) => StoreTeam[],
+) =>
   useQuery({
     queryKey: computed(() => keys.teams(ws.value, toValue(domain), toValue(stage))),
-    queryFn: async () => {
-      const q = new URLSearchParams({ domain: toValue(domain), stage: toValue(stage) });
-      return (await api<StoreTeam[] | null>('GET', `/api/teams?${q}`)) ?? [];
-    },
+    queryFn: async () =>
+      (await api<StoreTeam[] | null>('GET', teamsPath(toValue(domain), toValue(stage)))) ?? [],
     enabled: inWorkspace,
+    select,
   });
+// The store: built-in Teams and the caller's own, without the ones turned off.
+export const useTeams = (domain: MaybeRefOrGetter<string>, stage: MaybeRefOrGetter<string>) =>
+  teamStore(domain, stage, turnedOn<StoreTeam>);
+export const useAllTeams = () => teamStore('', '');
 
 export const useTeam = (id: MaybeRefOrGetter<string>) =>
   useQuery({

@@ -34,7 +34,7 @@ vi.mock('../../api/queries', () => {
     error: ref(null),
   });
   return {
-    useAgents: query,
+    useAllAgents: query,
     useAutoresearch: () => ({ ...query(), data: ref(fixture.detail) }),
     useAutoresearches: query,
     useAutoresearchRuns: query,

@@ -5,7 +5,7 @@ import { api } from '../../api/client';
 import { keys } from '../../api/keys';
 import {
   uploadAttachment,
-  useAgents,
+  useAllAgents,
   useComments,
   useMe,
   useMembers,
@@ -33,7 +33,7 @@ const id = props.proof.id;
 const client = useQueryClient();
 const me = useMe();
 const members = useMembers();
-const agents = useAgents();
+const agents = useAllAgents();
 const runtimes = useRuntimes();
 const runs = useRuns(id);
 const rounds = useProofRounds(id);

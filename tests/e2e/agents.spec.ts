@@ -382,7 +382,7 @@ test('the Agents list shows a built-in agent with the emoji icon it was given, a
   });
   expect(made.status()).toBe(201);
   const plain = await made.json();
-  await page.route('**/api/agents', async (route) => {
+  await page.route(/\/api\/agents(\?|$)/, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
     const list = (await response.json()) as Array<Record<string, unknown>>;

@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { api } from '../../api/client';
 import { finishRequest, useLibraryMutations } from '../../api/library';
 import {
-  useAgents,
+  useAllAgents,
   useConnectorLibrary,
   useMe,
   useRuntimes,
@@ -36,7 +36,7 @@ const props = defineProps<{ imported?: ImportedAgent }>();
 const emit = defineEmits<{ close: []; created: [id: string]; back: [] }>();
 const title = props.imported ? 'Import Agent' : 'Create Agent';
 const me = useMe(),
-  agents = useAgents(),
+  agents = useAllAgents(),
   mutations = useLibraryMutations(),
   runtimes = useRuntimes(),
   client = useQueryClient();

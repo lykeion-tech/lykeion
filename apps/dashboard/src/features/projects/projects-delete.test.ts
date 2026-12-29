@@ -42,7 +42,7 @@ vi.mock('@tanstack/vue-query', () => ({ useQueryClient: () => ({ invalidateQueri
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('../../api/session', async () => ({ workspaceId: (await import('vue')).ref('w1') }));
 vi.mock('../../api/queries', () => ({
-  useAgents: () => query([]),
+  useAllAgents: () => query([]),
   useCards: () => query([]),
   useMe: () => query({ id: 'u1' }),
   useMembers: () => query([]),

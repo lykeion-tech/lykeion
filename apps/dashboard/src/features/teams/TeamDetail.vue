@@ -18,7 +18,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import {
   addTeam,
   useTeam,
-  useTeams,
+  useAllTeams,
   useCards,
   useWorkspace,
   useMe,
@@ -104,7 +104,7 @@ async function saveSettings(input: Record<string, string>) {
   }
 }
 
-const store = useTeams('', '');
+const store = useAllTeams();
 const manifest = computed(() => detail.data.value?.manifest);
 const row = computed(() => store.data.value?.find((t) => t.id === props.id));
 const added = computed(() => !!row.value?.added);
@@ -339,7 +339,7 @@ function tabKey(event: KeyboardEvent, index: number) {
                 <Icon name="trash" :size="14" />Delete Team
               </button>
               <button
-                v-if="(added || builtIn) && manifest.stage !== 'proof'"
+                v-if="(added || builtIn) && !row?.turned_off && manifest.stage !== 'proof'"
                 class="button primary"
                 @click="newStudy"
               >
