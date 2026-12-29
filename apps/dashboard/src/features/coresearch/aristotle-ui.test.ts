@@ -841,7 +841,7 @@ describe('Aristotle UI', () => {
   it('resets agent edit sessions and prevents an old save from clearing a newer save', async () => {
     const resolvers: ((r: Response) => void)[] = [];
     const fetch = vi.fn((url: string) =>
-      url.endsWith('/api/agents')
+      url.includes('/api/agents?')
         ? Promise.resolve(response([{ ...agent, source: 'built_in' }], 200))
         : new Promise<Response>((resolve) => resolvers.push(resolve)),
     );

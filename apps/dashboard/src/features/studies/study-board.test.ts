@@ -91,6 +91,21 @@ it('puts each study in the column it is in, and blocked studies on their own', a
   expect(one('.working-chip').getAttribute('aria-description')).toBe('Readers: Claude Code');
 });
 
+it('names the agent and Team of past work after they are turned off', async () => {
+  await open({
+    'GET /api/cards': [studies[1]],
+    'GET /api/agents': [agent({ turned_off: true })],
+    'GET /api/teams': [team({ source: 'shipped', turned_off: true })],
+    'GET /api/study-proposals': {
+      items: [todo({ assignee: { type: 'team', pack_id: 't1' } })],
+      next_cursor: null,
+    },
+  });
+  expect(document.body.innerHTML).toContain('Reader');
+  expect(document.body.innerHTML).toContain('Readers');
+  expect(document.body.innerHTML).not.toMatch(/Unavailable (agent|Team)/);
+});
+
 it('filters by owner and column, and clears the filters', async () => {
   await open();
   await press(/^Filter/);

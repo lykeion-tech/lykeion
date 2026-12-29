@@ -18,6 +18,7 @@ import {
   press,
   refuse,
   sent,
+  settle,
   team,
 } from '../../../../../tests/lab';
 
@@ -149,6 +150,28 @@ it('does not let anyone else change it, nor anyone a built-in Team', async () =>
   await open({ 'GET /api/teams': [team({ source: 'shipped', added: false })] });
   expect(allOf('button', /Delete Team|Add Team/)).toHaveLength(0);
   expect(page()).toContain('All built-in teams start with Claude Code');
+});
+
+it('leaves a turned-off Team out of the list and still opens its page', async () => {
+  const off = team({ id: 't2', name: 'Grounding Team', source: 'shipped', turned_off: true });
+  const { router } = await openLab('/teams', {
+    'GET /api/teams': [team(), off],
+    'GET /api/teams/t2': detail({ id: 't2', uploaded_by: null }),
+  });
+  expect(allOf('.team-table tbody tr').map((el) => el.textContent)).toEqual([
+    expect.stringContaining('Readers'),
+  ]);
+  await router.push('/teams/t2');
+  await settle();
+  expect(one('h1').textContent).toBeTruthy();
+  expect(allOf('button', /New study|Add Team|Delete Team/)).toHaveLength(0);
+});
+
+it('counts every Team as on when the server does not say', async () => {
+  await openLab('/teams', {
+    'GET /api/teams': [team(), team({ id: 't2', name: 'Grounding Team', source: 'shipped' })],
+  });
+  expect(allOf('.team-table tbody tr')).toHaveLength(2);
 });
 
 it('says when a Team cannot be read', async () => {

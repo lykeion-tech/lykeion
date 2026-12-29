@@ -7,7 +7,7 @@ import { api } from '../../api/client';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import {
-  useAgents,
+  useAllAgents,
   useCards,
   useMe,
   useMembers,
@@ -44,7 +44,7 @@ const actorName = (r: Research) =>
     : agents.data.value?.find((a) => a.id === r.lead_id)?.name;
 
 const members = useMembers(),
-  agents = useAgents(),
+  agents = useAllAgents(),
   me = useMe();
 const statuses: { value: Research['status']; label: string }[] = [
   { value: 'planned', label: 'Planned' },
@@ -86,6 +86,7 @@ const filteredAgents = computed(() =>
   (agents.data.value ?? []).filter(
     (a) =>
       !a.archived_at &&
+      (!a.turned_off || a.id === leadId.value) &&
       (a.visibility === 'workspace' || a.owner_id === me.data.value?.id) &&
       a.name.toLowerCase().includes(leadFilter.value.toLowerCase()),
   ),

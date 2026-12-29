@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
-import { answer, closeLab, members, openLab, page, settle } from '../../../../tests/lab';
+import { answer, closeLab, members, openLab, page, sent, settle } from '../../../../tests/lab';
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -57,6 +57,18 @@ it('opens every sidebar page on its content, even while the server is slow', asy
       name,
     ).toEqual([]);
   }
+});
+
+it('asks for turned-off Teams and agents too', async () => {
+  const { router } = await openLab('/settings/profile');
+  await router.push('/agents');
+  await router.push('/teams');
+  await settle();
+  for (const path of ['/api/agents', '/api/teams'])
+    expect(
+      new Set(sent('GET', path).map((request) => request.query.get('include'))),
+      path,
+    ).toEqual(new Set(['turned_off']));
 });
 
 it('keeps what the pages opened with however long ago they were left', async () => {

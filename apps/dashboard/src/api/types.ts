@@ -637,6 +637,8 @@ export interface AgentDefinition {
   // A copy of an agent made to work inside a Team.
   team_member?: boolean;
   source?: 'built_in' | 'custom';
+  // Belongs to a built-in Team this workspace doesn't use.
+  turned_off?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -798,6 +800,8 @@ export interface StoreTeam {
   stage: string;
   manifest: TeamManifest;
   added: boolean;
+  // A built-in Team this workspace doesn't use.
+  turned_off?: boolean;
 }
 
 export interface TeamDetail {
