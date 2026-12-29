@@ -4,7 +4,9 @@ import { api } from './client';
 import { keys } from './keys';
 import { workspaceId as ws } from './session';
 import type {
+  AgentFile,
   GitHubSettings,
+  LocalAgentRequest,
   StudyPullRequest,
   ConnectorSummary,
   RuntimeSkillOperation,
@@ -167,6 +169,26 @@ export const useRuntimeSkillRequest = (
     retry: false,
   });
 
+export const useLocalAgentRequest = (
+  runtime: MaybeRefOrGetter<string>,
+  id: MaybeRefOrGetter<string>,
+) =>
+  useQuery({
+    queryKey: computed(() => keys.localAgentRequest(ws.value, toValue(runtime), toValue(id))),
+    queryFn: ({ queryKey, signal }) => {
+      const [, workspace, , runtime, , request] = queryKey;
+      return api<LocalAgentRequest>(
+        'GET',
+        `/api/runtimes/${encodeURIComponent(runtime)}/local-agents/${encodeURIComponent(request)}`,
+        undefined,
+        undefined,
+        { workspace, signal },
+      );
+    },
+    enabled: computed(() => Boolean(ws.value && toValue(runtime) && toValue(id))),
+    retry: false,
+  });
+
 export function useLibraryMutations() {
   const client = useQueryClient();
   async function mutate<T>(
@@ -265,6 +287,27 @@ export function useLibraryMutations() {
         `/api/runtimes/${encodeURIComponent(runtime)}/local-skills/import`,
         { keys: selectedKeys },
         (workspace, job) => [keys.runtimeSkillRequest(workspace, runtime, job.id)],
+      ),
+    listLocalAgents: (runtime: string) =>
+      mutate<LocalAgentRequest>(
+        'POST',
+        `/api/runtimes/${encodeURIComponent(runtime)}/local-agents`,
+        undefined,
+        () => [],
+      ),
+    readLocalAgent: (runtime: string, key: string) =>
+      mutate<LocalAgentRequest>(
+        'POST',
+        `/api/runtimes/${encodeURIComponent(runtime)}/local-agents/read`,
+        { key },
+        () => [],
+      ),
+    readAgentFile: (provider: string, filename: string, content: string) =>
+      mutate<AgentFile>(
+        'POST',
+        '/api/agent-files/read',
+        { provider, filename, content },
+        () => [],
       ),
   };
 }
