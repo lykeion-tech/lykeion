@@ -16,6 +16,7 @@ import PluginDetailSettings from './settings/plugins/PluginDetailSettings.vue';
 import AutoresearchView from '../autoresearch/AutoresearchView.vue';
 import CodePanel from './settings/CodePanel.vue';
 import PlanPanel from './settings/PlanPanel.vue';
+import BuiltInTeamsPanel from './settings/BuiltInTeamsPanel.vue';
 import CommunicationPanel from './settings/CommunicationPanel.vue';
 import TokenCreationForm from './settings/TokenCreationForm.vue';
 import ShortcutReference from './settings/ShortcutReference.vue';
@@ -80,6 +81,7 @@ const groups = computed(() =>
       items: [
         { id: 'general', label: 'General', icon: 'settings' },
         ...(plan.data.value?.on ? [{ id: 'plan', label: 'Billing', icon: 'card' }] : []),
+        { id: 'built-in-agents', label: 'Built-in agents', icon: 'bot' },
         { id: 'skills', label: 'Skills', icon: 'sparkles' },
         { id: 'connectors', label: 'Connectors', icon: 'database' },
         { id: 'autoresearch', label: 'Autoresearch', icon: 'zap' },
@@ -106,6 +108,7 @@ const titles: Record<string, string> = {
   storage: 'Storage',
   general: 'General',
   plan: 'Billing',
+  'built-in-agents': 'Built-in agents',
   skills: 'Skills',
   connectors: 'Connectors',
   autoresearch: 'Autoresearch',
@@ -452,7 +455,7 @@ async function copySlug() {
         >
           <h2>{{ titles[section] ?? 'Settings' }}</h2>
           <span
-            v-if="['general', 'plan', 'communication', 'code'].includes(section)"
+            v-if="['general', 'plan', 'built-in-agents', 'communication', 'code'].includes(section)"
             class="scope-badge"
             ><Icon name="users" :size="11" />{{ workspace.data.value?.name }} workspace</span
           >
@@ -472,6 +475,7 @@ async function copySlug() {
         <PluginsPanel v-else-if="section === 'plugins'" />
         <CommunicationPanel v-else-if="section === 'communication'" />
         <PlanPanel v-else-if="section === 'plan'" :key="workspaceId" />
+        <BuiltInTeamsPanel v-else-if="section === 'built-in-agents'" :key="workspaceId" />
         <CodePanel v-else-if="section === 'code'" :key="workspaceId" />
         <template v-else-if="section === 'profile'">
           <h3>Personal information</h3>
