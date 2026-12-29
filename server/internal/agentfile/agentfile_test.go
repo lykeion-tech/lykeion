@@ -208,6 +208,7 @@ func TestReadRefuses(t *testing.T) {
 		{"instructions", "claude", "a.md", head + strings.Repeat("x", MaxInstructions+1), "This agent's instructions are longer than 64 KB."},
 		{"encoding", "claude", "a.md", head + "\xff", "This file is not plain text."},
 		{"nul", "claude", "a.md", head + "\x00", "This file is not plain text."},
+		{"escaped nul", "kiro", "a.json", `{"name":"a","prompt":"b\u0000c"}`, "This file is not plain text."},
 		{"markdown line", "claude", "a.md", "---\nname: a\ntools: [\n---\nHi", "This file could not be read (line 3)."},
 		{"toml line", "codex", "a.toml", "name = \"a\"\n\nmodel = =\n", "This file could not be read (line 3)."},
 		{"json line", "kiro", "a.json", "{\n\"name\": \"a\",\n]", "This file could not be read (line 3)."},

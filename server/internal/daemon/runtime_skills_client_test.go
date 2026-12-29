@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"lykeion/server/internal/agentfile"
 	"lykeion/server/internal/apiclient"
 	"lykeion/server/internal/skill"
 )
@@ -176,6 +177,29 @@ func TestRuntimeSkillDaemonRealServerRoundTrip(t *testing.T) {
 	must(t, api.Do(ctx, "GET", route+"/import/"+job.ID, nil, &job))
 	if job.Status != "completed" || len(job.Result.Items) != 1 || job.Result.Items[0].Status != "imported" {
 		t.Fatalf("real import: %+v", job)
+	}
+	putFile(t, filepath.Join(home, ".claude", "agents", "scout.md"), agentText("scout"))
+	agents := "/api/runtimes/" + d.refs[0].RuntimeID.String() + "/local-agents"
+	var found struct {
+		ID     string
+		Status string
+		Error  string
+		Result struct {
+			Agents []localAgentSummary
+			Agent  *agentfile.Agent
+		}
+	}
+	must(t, api.Do(ctx, "POST", agents, nil, &found))
+	d.runtimeSkills(ctx)
+	must(t, api.Do(ctx, "GET", agents+"/"+found.ID, nil, &found))
+	if found.Status != "completed" || len(found.Result.Agents) != 1 || found.Result.Agents[0].Name != "scout" {
+		t.Fatalf("real agents: %+v", found)
+	}
+	must(t, api.Do(ctx, "POST", agents+"/read", map[string]string{"key": found.Result.Agents[0].Key}, &found))
+	d.runtimeSkills(ctx)
+	must(t, api.Do(ctx, "GET", agents+"/"+found.ID, nil, &found))
+	if found.Status != "completed" || found.Result.Agent == nil || found.Result.Agent.Instructions != "Read closely." {
+		t.Fatalf("real agent: %+v", found)
 	}
 	req, _ := http.NewRequest("GET", f.cfg.Server+"/api/skills/"+job.Result.Items[0].SkillID+"/files?path=.hidden", nil)
 	req.Header.Set("Authorization", "Bearer "+f.cfg.Token)

@@ -148,6 +148,10 @@ func Read(provider, filename string, data []byte) (Agent, error) {
 		a.PromptFile, a.PromptMissing, prompt = prompt, true, ""
 	}
 	a.Instructions = strings.TrimSpace(prompt)
+	// An escape can write what the check above refuses.
+	if strings.ContainsRune(a.Name+a.Description+a.Instructions+a.Model, 0) {
+		return Agent{}, errors.New("This file is not plain text.")
+	}
 	if len(a.Instructions) > MaxInstructions {
 		return Agent{}, errors.New("This agent's instructions are longer than 64 KB.")
 	}
