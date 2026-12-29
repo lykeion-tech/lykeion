@@ -146,6 +146,23 @@ type acpRun struct {
 	inflight, cancelled, closed, usageSeen bool
 }
 
+// acpBaseline is an ACP session's usage baseline: what it had cost in all,
+// as the CLI last reported it, when a run on it ended.
+type acpBaseline struct {
+	CostUSD float64 `json:"cost_usd"`
+}
+
+// acpPriorCost is what the session o resumes had cost before this run. A
+// missing or unreadable baseline counts as nothing, so spend is never
+// understated.
+func acpPriorCost(o ExecOptions) float64 {
+	var b acpBaseline
+	if o.Resume == "" || json.Unmarshal(o.ClaudeBaseline, &b) != nil {
+		return 0
+	}
+	return max(0, b.CostUSD)
+}
+
 func (a ACP) bin() string {
 	if a.Bin != "" {
 		return a.Bin
@@ -278,9 +295,20 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		out := <-outcome
 		res.SessionID, res.Model, res.Output, res.ResumeRefused, res.Pending = out.SessionID, out.Model, out.Output, out.ResumeRefused, out.Pending
 		r.mu.Lock()
-		if r.usageSeen || r.cost != nil {
+		cost := r.cost
+		res.ClaudeSnapshot = o.ClaudeBaseline
+		if cost != nil {
+			// The session's earlier runs were charged already.
+			added := *cost
+			if prior := acpPriorCost(o); prior <= added { // else the CLI's count restarted
+				added -= prior
+			}
+			res.ClaudeSnapshot, _ = json.Marshal(acpBaseline{CostUSD: *cost})
+			cost = &added
+		}
+		if r.usageSeen || cost != nil {
 			u := r.usage
-			u.Model, u.CostUSD = out.Model, r.cost
+			u.Model, u.CostUSD = out.Model, cost
 			if u.Model == "" {
 				u.Model = "unknown"
 			}
@@ -339,7 +367,7 @@ func ACPProbe(ctx context.Context, p Provider, bin string, o ExecOptions) (model
 		if err := r.startCall(ctx, "session/new", map[string]any{"cwd": r.o.Dir, "mcpServers": servers}, &s); err != nil {
 			return r.failed(ctx, err)
 		}
-		models = s.models()
+		models = FitModels(s.models(), s.current())
 		return Result{}
 	})
 	if err != nil {
@@ -348,9 +376,6 @@ func ACPProbe(ctx context.Context, p Provider, bin string, o ExecOptions) (model
 	res := <-s.Done
 	if res.Err != nil {
 		return nil, res.Reason, res.Err
-	}
-	if !ValidModels(models) {
-		models = nil
 	}
 	return models, "", nil
 }
@@ -779,7 +804,9 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //   - Its cache is the run's own (acpRunCache), never the owner's, which
 //     the person's own CLI would later load code from.
 //   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
-//     each MCP server the person declared there is turned off.
+//     each MCP server the person declared there is turned off. It reads no
+//     config or instructions from the run folder: a run could plant them,
+//     and OpenCode stops when it can't write to the .opencode placeholder.
 //   - Hermes loads its tools from the owner's own folder; its home is the
 //     run's own (hermes_home.go).
 func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
@@ -815,6 +842,7 @@ func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	env = append(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1")
 	if off != "" {
 		env = append(env, "OPENCODE_CONFIG_CONTENT="+off)
 	}

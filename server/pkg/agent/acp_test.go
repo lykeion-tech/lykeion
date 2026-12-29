@@ -171,6 +171,37 @@ func TestACPNormalizesUpdates(t *testing.T) {
 	}
 }
 
+// An ACP cost is the session's running total: a resumed run is charged only
+// for what it added since the baseline, and hands on the new total.
+func TestACPResumedCost(t *testing.T) {
+	for _, c := range []struct {
+		resume, baseline string
+		want             float64
+	}{
+		{"", "", 1.25},
+		{"", `{"cost_usd":1}`, 1.25}, // a fresh session has no earlier cost
+		{"s1", `{"cost_usd":1}`, 0.25},
+		{"s1", `{"cost_usd":1.25}`, 0},
+		{"s1", `{"cost_usd":9}`, 1.25}, // the CLI's count restarted
+		{"s1", `{"cost_usd":-9}`, 1.25},
+		{"s1", "", 1.25},
+		{"s1", "not json", 1.25},
+	} {
+		o, _ := acpOptions(t)
+		o.Resume, o.ClaudeBaseline = c.resume, []byte(c.baseline)
+		_, res := runACPFixture(t, "opencode", "resumed-cost", o)
+		if res.Err != nil || len(res.Usage) != 1 || res.Usage[0].CostUSD == nil || *res.Usage[0].CostUSD != c.want || string(res.ClaudeSnapshot) != `{"cost_usd":1.25}` {
+			t.Errorf("%+v: %+v, baseline %s", c, res, res.ClaudeSnapshot)
+		}
+	}
+	// A run whose CLI reported no cost keeps the baseline it was given.
+	o, _ := acpOptions(t)
+	o.Resume, o.ClaudeBaseline = "s1", []byte(`{"cost_usd":1}`)
+	if _, res := runACPFixture(t, "opencode", "chunks", o); string(res.ClaudeSnapshot) != `{"cost_usd":1}` {
+		t.Errorf("baseline became %s", res.ClaudeSnapshot)
+	}
+}
+
 func TestACPResumeRefused(t *testing.T) {
 	for _, scenario := range []string{"noload", "badload"} {
 		o, _ := acpOptions(t)

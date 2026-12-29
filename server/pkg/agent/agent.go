@@ -70,7 +70,8 @@ type ExecOptions struct {
 	// without asking: the study's add-on folder and the language bases.
 	ReadDirs []string
 	// ClaudeBaseline is the opaque usage snapshot a prior Lykeion attempt
-	// returned for Resume. It is consumed before launch.
+	// returned for Resume, Claude's or an ACP session's cost so far. It is
+	// consumed before launch.
 	ClaudeBaseline []byte
 	// OutputSchema, when set, is a JSON Schema the CLI holds its final
 	// answer to; Result.Output carries that answer.
@@ -125,8 +126,9 @@ type Result struct {
 	Output string
 	// OutputMessageSeq is assigned by the daemon when an adapter identifies the final text message.
 	OutputMessageSeq int32
-	// ClaudeSnapshot is the cumulative usage baseline for resuming SessionID,
-	// present only after a clean terminal result.
+	// ClaudeSnapshot is the cumulative usage baseline for resuming SessionID.
+	// Claude's is present only after a clean terminal result; an ACP session's
+	// once its CLI has reported a cost.
 	ClaudeSnapshot []byte
 	// Pending are Input messages received but not delivered, set even when
 	// Err is: a clean turn was interrupted to deliver them by resuming

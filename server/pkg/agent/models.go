@@ -17,7 +17,12 @@ type Model struct {
 	Description string `json:"description"`
 }
 
-const MaxModels = 256
+// MaxModels and maxCatalogBytes bound one CLI's catalog. The server stores it
+// as jsonb text, which adds six bytes a model, in at most 64 KiB.
+const (
+	MaxModels       = 512
+	maxCatalogBytes = 60000
+)
 
 // ValidModels bounds a CLI-reported catalog before it is stored or transported.
 func ValidModels(models []Model) bool {
@@ -32,7 +37,59 @@ func ValidModels(models []Model) bool {
 		seen[m.Value] = true
 	}
 	b, e := json.Marshal(models)
-	return e == nil && len(b) <= 60000
+	return e == nil && len(b) <= maxCatalogBytes
+}
+
+// FitModels makes a catalog ValidModels accepts from any a CLI reports, so one
+// through a router like OpenRouter is shortened rather than lost. Entries that
+// can't be stored go first, then descriptions, then models: each vendor (the
+// value up to its last slash) keeps its first ones in turn, so none disappears
+// for sorting last. The session's current model always stays.
+func FitModels(models []Model, current string) []Model {
+	seen := map[string]bool{}
+	kept := make([]Model, 0, len(models))
+	for _, m := range models {
+		if !seen[m.Value] && ValidModels([]Model{m}) {
+			seen[m.Value] = true
+			kept = append(kept, m)
+		}
+	}
+	if ValidModels(kept) {
+		return kept
+	}
+	for i := range kept {
+		kept[i].Description = ""
+	}
+	if ValidModels(kept) {
+		return kept
+	}
+	// turn is how many of its vendor's models stand before each one.
+	turn, vendors := make([]int, len(kept)), map[string]int{}
+	order := make([]int, len(kept))
+	for i, m := range kept {
+		vendor := m.Value[:strings.LastIndex(m.Value, "/")+1]
+		turn[i], order[i] = vendors[vendor], i
+		vendors[vendor]++
+		if m.Value == current {
+			turn[i] = -1
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return turn[a] - turn[b] })
+	size, chosen := len("[]"), []int{}
+	for _, i := range order {
+		b, _ := json.Marshal(kept[i])
+		if len(chosen) == MaxModels || size+len(b)+1 > maxCatalogBytes {
+			break
+		}
+		size += len(b) + 1
+		chosen = append(chosen, i)
+	}
+	slices.Sort(chosen)
+	fit := make([]Model, len(chosen))
+	for n, i := range chosen {
+		fit[n] = kept[i]
+	}
+	return fit
 }
 
 // ListModels asks only the installed CLI. Unknown shapes return no choices.

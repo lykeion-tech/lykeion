@@ -179,6 +179,8 @@ func acpFixture(scenario string) {
 					update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "p1", "status": "in_progress"})
 				}
 				update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "p1", "status": "failed"})
+			case "resumed-cost":
+				update(map[string]any{"sessionUpdate": "usage_update", "used": 200, "size": 1000, "cost": map[string]any{"amount": 1.25, "currency": "USD"}})
 			case "ok":
 				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "hello"}})
 				update(map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]string{"type": "text", "text": "hmm"}})

@@ -249,6 +249,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	}
 	for _, want := range []string{
 		`OPENCODE_CONFIG_CONTENT={"mcp":{"jira":{"enabled":false},"old":{"enabled":false}}}`,
+		"OPENCODE_DISABLE_PROJECT_CONFIG=1",
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local/share"),
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local/state"),
