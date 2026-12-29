@@ -26,7 +26,7 @@ func AttachPath(mode, name string) (string, error) {
 	}
 	prefix := "attachments/"
 	if mode == "cowrite" {
-		prefix = "figures/"
+		prefix = "Uploads/"
 	} else if mode != "experiment" {
 		return "", errors.New("invalid session mode")
 	}

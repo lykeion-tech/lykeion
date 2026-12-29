@@ -6,7 +6,7 @@ func TestAttachmentPath(t *testing.T) {
 	for _, mode := range []string{"experiment", "cowrite"} {
 		want := "attachments/plot.png"
 		if mode == "cowrite" {
-			want = "figures/plot.png"
+			want = "Uploads/plot.png"
 		}
 		got, err := AttachPath(mode, "plot.png")
 		if err != nil || got != want {
