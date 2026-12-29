@@ -90,6 +90,41 @@
 .agent-actions .button {
   gap: 5px;
 }
+.agent-actions .danger {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+.agent-start {
+  position: relative;
+}
+.agent-start-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 200px;
+  padding: 6px;
+  border: 1px solid #ffffff55;
+  border-radius: 8px;
+  background: var(--fill-menu);
+  box-shadow: 0 6px 16px #00000012;
+  color: var(--text);
+  font-size: 14px;
+}
+.agent-start-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  text-align: left;
+}
+.agent-start-menu button:hover,
+.agent-start-menu button:focus-visible {
+  background: var(--hover);
+}
 .detail-breadcrumb {
   display: flex;
   align-items: center;

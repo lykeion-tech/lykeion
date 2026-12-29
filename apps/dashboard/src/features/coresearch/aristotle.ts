@@ -131,10 +131,10 @@ export function newComposerDraft() {
   clearComposerContinuation();
   composerGeneration.value++;
 }
-// Opens the new-conversation composer; asked again from it, it starts the
-// draft over.
-export async function startConversationDraft(router: Router) {
-  const result = await router.push('/coresearch/new');
+// Opens the new-conversation composer, with an agent already chosen if one is
+// given; asked again from it, it starts the draft over.
+export async function startConversationDraft(router: Router, agent?: string) {
+  const result = await router.push({ path: '/coresearch/new', query: agent ? { agent } : {} });
   if (!result || isNavigationFailure(result, NavigationFailureType.duplicated)) newComposerDraft();
 }
 export function holdComposerContinuation(value: ComposerContinuation) {
