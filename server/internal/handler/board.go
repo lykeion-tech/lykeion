@@ -33,11 +33,13 @@ var errEnded = errors.New("the card has ended; start a new study to continue")
 // Scope, like agent-run cancel: Scope's transaction holds the workspace row,
 // which the cancellations' own transactions need after this one commits.
 func (h *H) steer(w http.ResponseWriter, r *http.Request, cancelAgentRuns bool, act func(tx *store.Tx, c db.Card, s *board.State, set flow.Settings) ([]board.Item, error)) {
-	h.steerCard(w, r, cancelAgentRuns, false, act)
+	h.steerCard(w, r, cancelAgentRuns, false, nil, act)
 }
 
 // steerCard is steer; ended lets act reach a card that has ended.
-func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, ended bool, act func(tx *store.Tx, c db.Card, s *board.State, set flow.Settings) ([]board.Item, error)) {
+// permit, when set, runs once the card is locked and before anything else,
+// so a caller who may not act learns nothing about the card or the body.
+func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, ended bool, permit func(tx *store.Tx, c db.Card) error, act func(tx *store.Tx, c db.Card, s *board.State, set flow.Settings) ([]board.Item, error)) {
 	id, ok := cardID(w, r)
 	if !ok {
 		return
@@ -66,6 +68,11 @@ func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, e
 		c, err := tx.Q.LockCard(r.Context(), db.LockCardParams{ID: id, WorkspaceID: ws})
 		if err != nil {
 			return err
+		}
+		if permit != nil {
+			if err := permit(tx, c); err != nil {
+				return err
+			}
 		}
 		if c.Ending != "" && !ended {
 			if c.Kind == "proof" {
@@ -138,16 +145,31 @@ func (h *H) steerCard(w http.ResponseWriter, r *http.Request, cancelAgentRuns, e
 }
 
 // stopCard ends a card with a reason, or as a duplicate of another card.
+// The card's owner stops it, or a workspace owner or admin, on studies and
+// proofs alike, so a card whose owner has left can still be stopped.
 func (h *H) stopCard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Reason      string `json:"reason"`
 		DuplicateOf int32  `json:"duplicate_of"`
 	}
-	if err := readJSON(r, &in); err != nil || (strings.TrimSpace(in.Reason) == "" && in.DuplicateOf == 0) {
-		writeErr(w, 400, "reason or duplicate_of required")
-		return
+	bodyErr := readJSON(r, &in)
+	permit := func(tx *store.Tx, c db.Card) error {
+		may, err := mayEndWork(r.Context(), tx, c.OwnerID, user(r))
+		if err != nil {
+			return err
+		}
+		if !may {
+			if c.Kind == "proof" {
+				return forbidden("Only the proof's owner or a workspace owner or admin can stop it.")
+			}
+			return forbidden("only the study's owner or a workspace owner or admin stops it")
+		}
+		return nil
 	}
-	h.steer(w, r, true, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+	h.steerCard(w, r, true, false, permit, func(tx *store.Tx, c db.Card, s *board.State, _ flow.Settings) ([]board.Item, error) {
+		if bodyErr != nil || (strings.TrimSpace(in.Reason) == "" && in.DuplicateOf == 0) {
+			return nil, cardInputError("reason or duplicate_of required")
+		}
 		reason := in.Reason
 		if in.DuplicateOf != 0 {
 			if err := refuseProof(c, "A proof can't be a study's duplicate. Stop it with a reason."); err != nil {
@@ -350,4 +372,18 @@ func (h *H) setSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// mayEndWork says whether user may end owner's work, by stopping their card or
+// cancelling a run on it: the owner, or a workspace owner or admin. Unlike
+// proof.MayApprove, an admin may also act while the owner is still a member.
+func mayEndWork(ctx context.Context, tx *store.Tx, owner, user uuid.UUID) (bool, error) {
+	if owner == user {
+		return true, nil
+	}
+	m, err := tx.Q.GetMember(ctx, db.GetMemberParams{WorkspaceID: tx.WS, UserID: user})
+	if err != nil {
+		return false, err
+	}
+	return m.Role == "owner" || m.Role == "admin", nil
 }

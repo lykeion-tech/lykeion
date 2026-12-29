@@ -300,8 +300,33 @@ func (h *H) cancelAgentRun(w http.ResponseWriter, r *http.Request) {
 		if run.Kind == "coresearch" || run.Kind == "aristotle" {
 			return pgx.ErrNoRows
 		}
+		// Only the owner of the run's card, or a workspace owner or admin,
+		// cancels it, as for stopping the card. A card-less autoresearch run
+		// belongs to its requester.
+		owner := run.ResponsibleUserID
+		if run.CardID != nil {
+			c, err := tx.Q.GetCard(r.Context(), db.GetCardParams{WorkspaceID: ws, ID: *run.CardID})
+			if err != nil {
+				return err
+			}
+			owner = c.OwnerID
+		} else if run.RequesterID != nil {
+			owner = *run.RequesterID
+		}
+		may, err := mayEndWork(r.Context(), tx, owner, user(r))
+		if err != nil {
+			return err
+		}
+		if !may {
+			return forbidden("only the run's owner or a workspace owner or admin cancels it")
+		}
 		return nil
 	}); err != nil {
+		var fb forbidden
+		if errors.As(err, &fb) {
+			writeErr(w, 403, string(fb))
+			return
+		}
 		fail(w, r, err)
 		return
 	}
