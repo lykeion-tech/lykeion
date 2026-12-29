@@ -257,6 +257,20 @@ describe('what New proof offers', () => {
     expect(t.text()).not.toContain('Stages');
   });
 
+  it('chooses nobody while the built-in Proof Team is off', async () => {
+    const off = team('t', 'Proof Team', 'proof', { turned_off: true });
+    const t = await open({}, { teams: [off], agents: [agent('a', 'Algebra agent', 'proof')] });
+    await t.write('A theorem');
+    expect(t.find('Assignee: Proof Team')).toBeUndefined();
+    expect(t.create().props.disabled).toBe(true);
+    await t.click('Assignee');
+    expect(t.text()).not.toContain('Proof Team');
+    await t.click(/Algebra agent/);
+    expect(t.create().props.disabled).toBe(false);
+    const none = await open({}, { teams: [off], agents: [] });
+    expect(none.text()).toContain('No Team or agent works on proofs yet.');
+  });
+
   it('says what to do when nobody works proofs', async () => {
     const t = await open({}, { teams: [team('g', 'Grounding Team', 'grounding')], agents: [] });
     await t.write('A theorem');

@@ -59,7 +59,7 @@ func (s *Service) OpenCardForAgentRun(ctx context.Context, tx *store.Tx, ar uuid
 		return db.Card{}, ErrAlreadyActive
 	}
 	if draft != nil && draft.SaveToTodo {
-		pack, err := tx.Q.BuiltInStageTeam(ctx, db.BuiltInStageTeamParams{WorkspaceID: tx.WS, Stage: ap.ScopeFrom})
+		pack, err := tx.Q.DefaultStageTeam(ctx, db.DefaultStageTeamParams{WorkspaceID: tx.WS, Stage: ap.ScopeFrom})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return db.Card{}, err
 		}

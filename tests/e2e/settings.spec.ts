@@ -76,6 +76,7 @@ test('Profile and Preferences save to the account and the device', async ({ page
       'API Tokens',
       'Storage',
       'General',
+      'Built-in agents',
       'Skills',
       'Connectors',
       'Autoresearch',

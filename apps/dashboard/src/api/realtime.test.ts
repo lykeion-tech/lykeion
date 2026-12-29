@@ -111,6 +111,10 @@ describe('event to query map', () => {
   it("a Team's added agents refresh the Agents list", () => {
     has('team.added', keys.agents('w1'), null);
   });
+  it('a Team switched off or on refreshes Teams, agents and the Lab Chart', () => {
+    for (const key of [keys.packs('w1'), keys.agents('w1'), keys.labChart('w1')])
+      has('team.switched', key, null);
+  });
   it('a deleted Team refreshes cached Agent details without exposing their ids', () => {
     has('team.deleted', ['ws', 'w1', 'agent'], null);
   });

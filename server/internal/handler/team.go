@@ -38,6 +38,7 @@ type storeTeam struct {
 	Visibility  string          `json:"visibility"`
 	AgentCLIs   []string        `json:"agent_clis"`
 	LeaderCLI   string          `json:"leader_cli,omitempty"`
+	TurnedOff   bool            `json:"turned_off"`
 }
 
 // shownManifest is a stored manifest without its version.
@@ -55,7 +56,7 @@ func (h *H) listTeams(w http.ResponseWriter, r *http.Request) {
 	out := []storeTeam{}
 	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
 		rows, err := tx.Q.StoreTeams(r.Context(), db.StoreTeamsParams{WorkspaceID: ws, UserID: user,
-			Domain: r.URL.Query().Get("domain"), Stage: r.URL.Query().Get("stage")})
+			Domain: r.URL.Query().Get("domain"), Stage: r.URL.Query().Get("stage"), IncludeTurnedOff: includeTurnedOff(r)})
 		if err != nil {
 			return err
 		}
@@ -93,7 +94,7 @@ func (h *H) listTeams(w http.ResponseWriter, r *http.Request) {
 			slices.Sort(clis)
 			out = append(out, storeTeam{ID: p.ID, WorkspaceID: p.WorkspaceID, Name: p.Name, Sha256: p.Sha256,
 				Manifest: manifest, Source: p.Source, UploadedBy: p.UploadedBy, CreatedAt: p.CreatedAt,
-				Domain: p.Domain, Stage: p.Stage, Added: p.Added, AvatarURL: p.AvatarUrl, Visibility: p.Visibility, AgentCLIs: clis, LeaderCLI: leaderCLI})
+				Domain: p.Domain, Stage: p.Stage, Added: p.Added, AvatarURL: p.AvatarUrl, Visibility: p.Visibility, AgentCLIs: clis, LeaderCLI: leaderCLI, TurnedOff: p.TurnedOff})
 		}
 		return nil
 	})

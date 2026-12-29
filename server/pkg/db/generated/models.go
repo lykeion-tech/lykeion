@@ -709,6 +709,7 @@ type FieldPack struct {
 	AvatarUrl   string          `json:"avatar_url"`
 	DeletedAt   *time.Time      `json:"deleted_at"`
 	Visibility  string          `json:"visibility"`
+	TurnedOff   bool            `json:"turned_off"`
 }
 
 type FieldPackApproval struct {

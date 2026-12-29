@@ -208,3 +208,116 @@ it('keeps the text when the server refuses', async () => {
   expect(page()).toContain('Something broke');
   expect(field('Describe your study').value).toBe(' Does sleep help? ');
 });
+
+const stageTeam = (stage: string, more = {}) =>
+  team({
+    id: `b-${stage}`,
+    name: `${stage[0]!.toUpperCase()}${stage.slice(1)} Team`,
+    source: 'shipped',
+    added: false,
+    stage,
+    ...more,
+  });
+const builtIn = (...off: string[]) =>
+  ['grounding', 'hypotheses', 'experimentation', 'validation'].map((stage) =>
+    stageTeam(stage, { turned_off: off.includes(stage) }),
+  );
+const groundingNote = 'Choose an agent or Team for Grounding, or leave that stage out.';
+const stagesMenu = (name: string) => one<HTMLButtonElement>('.stages-menu button', name);
+const slot = async (stage: string, option: string | RegExp) => {
+  await press(one('.set-menu button', new RegExp(`^${stage} Team`)));
+  await press(one('.compact-select-menu [role="option"]', option));
+};
+
+it('asks who works a stage whose built-in Team is off, or lets it be left out', async () => {
+  await open({ 'GET /api/teams': builtIn('grounding') });
+  await press(one('.assignee-pill'));
+  expect(allOf('.assignee-menu [role="menuitem"]', /^Grounding/)).toHaveLength(0);
+  expect(page()).not.toContain(groundingNote);
+  await press(one('.assignee-menu [role="menuitem"]', /^All built-in Teams/));
+  expect(one('.composer-warning', groundingNote).getAttribute('role')).toBe('status');
+  expect(submit().disabled).toBe(true);
+  await press(one('.stages-pill'));
+  // The first stage pressed replaces the whole range, and the next extends it.
+  await press(stagesMenu('Hypotheses'));
+  await press(stagesMenu('Validation'));
+  expect(page()).not.toContain(groundingNote);
+  await press(submit());
+  const { body } = sent('POST', '/api/cards')[0]!;
+  expect(body.scope).toEqual({ from: 'hypotheses', to: 'validation' });
+  expect(body.assignee).toBeUndefined();
+});
+
+it('counts a stage nobody in the Team set works as a gap', async () => {
+  await open({
+    'GET /api/teams': [
+      ...builtIn('grounding'),
+      team({ id: 't1', name: 'Readers' }),
+      team({ id: 't2', name: 'Thinkers', stage: 'hypotheses' }),
+    ],
+  });
+  await assign(/New set/);
+  await press(one('.set-menu button', /^Grounding Team/));
+  expect(allOf('.compact-select-menu [role="option"]', 'Built-in Team')).toHaveLength(0);
+  await press(one('.compact-select-menu [role="option"]', 'No Team'));
+  await slot('Hypotheses', /^Thinkers/);
+  await press('Use this set');
+  expect(page()).toContain(groundingNote);
+  expect(submit().disabled).toBe(true);
+  // Only the uncovered stage can be left out; the set's own stages stay.
+  await press(one('.stages-pill'));
+  expect(stagesMenu('Validation').disabled).toBe(true);
+  await press(stagesMenu('Grounding'));
+  expect(page()).not.toContain(groundingNote);
+  expect(submit().disabled).toBe(false);
+  await press(stagesMenu('Grounding'));
+  expect(submit().disabled).toBe(true);
+
+  await assign(/New set/);
+  await slot('Grounding', /^Readers/);
+  await press('Use this set');
+  expect(page()).not.toContain(groundingNote);
+  await press(submit());
+  const { body } = sent('POST', '/api/cards')[0]!;
+  expect(body.scope).toEqual({ from: 'grounding', to: 'validation' });
+  expect(body.assignee).toEqual({ type: 'team', teams: { grounding: 't1', hypotheses: 't2' } });
+});
+
+it('does not offer the built-in Teams when every one is off', async () => {
+  await open({
+    'GET /api/teams': [
+      ...builtIn('grounding', 'hypotheses', 'experimentation', 'validation'),
+      team({ id: 't1', name: 'Readers' }),
+    ],
+  });
+  await press(one('.assignee-pill'));
+  expect(page()).not.toContain('All built-in Teams');
+  expect(one('.assignee-menu [role="menuitem"]', /^Readers/)).toBeTruthy();
+});
+
+const lastStudy = (stages: string[]) => {
+  const teams = Object.fromEntries(
+    stages.map((stage) => [stage, { pack_id: `b-${stage}`, name: `${stage} Team` }]),
+  );
+  const study = card({ id: 'c9', assignee_type: 'team', teams } as never);
+  return { 'GET /api/cards': [study], 'GET /api/cards/c9': study };
+};
+
+it('leaves a Team turned off since then out of the last set', async () => {
+  await open({
+    ...lastStudy(['grounding', 'hypotheses', 'experimentation', 'validation']),
+    'GET /api/teams': builtIn('grounding'),
+  });
+  await press(one('.assignee-pill'));
+  expect(one('.assignee-menu [role="menuitem"]', /^Your last set/).textContent).toContain('3 Teams');
+  await press(one('.assignee-menu [role="menuitem"]', /^Your last set/));
+  expect(page()).toContain(groundingNote);
+  expect(submit().disabled).toBe(true);
+});
+
+it('offers no last set when every Team in it is off', async () => {
+  await open({ ...lastStudy(['grounding']), 'GET /api/teams': builtIn('grounding') });
+  await press(one('.assignee-pill'));
+  expect(allOf('.assignee-menu [role="menuitem"]', /^New set/)).toHaveLength(1);
+  expect(allOf('.assignee-menu [role="menuitem"]', /^Your last set/)).toHaveLength(0);
+});

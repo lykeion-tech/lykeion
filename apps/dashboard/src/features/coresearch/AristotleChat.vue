@@ -21,7 +21,7 @@ import {
 } from './aristotle';
 import { readText, writeText } from '../../storage';
 import { workspaceId } from '../../api/session';
-import { useAgents, useMe, useRuntimes } from '../../api/queries';
+import { useAllAgents, useMe, useRuntimes } from '../../api/queries';
 import { api, uploadForm } from '../../api/client';
 import { guardResourceDrafts } from '../../state/resource-draft';
 import type { FileRow, SessionMode } from './types';
@@ -58,7 +58,7 @@ const route = useRoute(),
   client = useQueryClient();
 const state = useAristotle(),
   me = useMe(),
-  agents = useAgents(),
+  agents = useAllAgents(),
   runtimes = useRuntimes();
 const selectedAgentId = ref('');
 const agentPickerOpen = ref(false);
@@ -67,7 +67,9 @@ const agentPickerTrigger = ref<HTMLButtonElement>();
 const availableAgents = computed(() =>
   (agents.data.value ?? []).filter(
     (item) =>
-      !item.archived_at && (item.owner_id === me.data.value?.id || item.visibility === 'workspace'),
+      !item.archived_at &&
+      (!item.turned_off || item.id === agent.value?.id) &&
+      (item.owner_id === me.data.value?.id || item.visibility === 'workspace'),
   ),
 );
 async function toggleAgentPicker() {

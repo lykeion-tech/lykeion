@@ -557,3 +557,24 @@ func TestAProofTeamIsReadiedOnlyForAProof(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallLaboratoryFillsATurnedOffTeam(t *testing.T) {
+	l := newShippedLab(t)
+	packs := l.stagePacks(t)
+	if _, err := l.env.Owner.Exec(context.Background(), `UPDATE field_pack SET turned_off = true WHERE workspace_id = $1`, l.ws); err != nil {
+		t.Fatal(err)
+	}
+	l.install(t)
+	l.do(t, uuid.Nil, func(ctx context.Context, tx *store.Tx) error {
+		for id, m := range packs {
+			shared, err := tx.Q.TeamAgentsFor(ctx, db.TeamAgentsForParams{WorkspaceID: tx.WS, PackID: id, UserID: uuid.Nil})
+			if err != nil {
+				return err
+			}
+			if len(shared) != len(m.All()) {
+				t.Errorf("%s has %d of %d shared agents", m.Name, len(shared), len(m.All()))
+			}
+		}
+		return nil
+	})
+}

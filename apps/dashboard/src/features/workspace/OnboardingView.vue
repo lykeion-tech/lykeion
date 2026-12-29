@@ -8,6 +8,7 @@ import PublishedResearchProfile from './PublishedResearchProfile.vue';
 import Icon from '../../ui/Icon.vue';
 import CareerStagePicker from '../../ui/CareerStagePicker.vue';
 import CliIcon from '../coresearch/CliIcon.vue';
+import BuiltInTeamList from '../teams/BuiltInTeamList.vue';
 import CapabilityList from './settings/library/CapabilityList.vue';
 import ResearchProfileFields from './settings/ResearchProfileFields.vue';
 import { useSkillLibrary, useConnectorLibrary, useWorkspaceMCPServers } from '../../api/library';
@@ -20,6 +21,8 @@ import {
   useResearchProfile,
   type ResearchProfile,
 } from '../../api/research-profile';
+import { saveBuiltInTeams } from '../../api/built-in-teams';
+import { builtInTeams } from '../../lib/built-in-teams';
 import { backendLabel } from '../../lib/backends';
 import { api, ApiError } from '../../api/client';
 import { daemonSessionKey } from '../../lib/daemon-session';
@@ -27,7 +30,7 @@ import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { notify } from '../../state/notice';
 import { takeReturnLink } from '../../lib/return-link';
-import { useLaboratories, useMe, useRuntimes, useWorkspaces } from '../../api/queries';
+import { useAllTeams, useLaboratories, useMe, useRuntimes, useWorkspaces } from '../../api/queries';
 import type { CareerStage, Me, Workspace } from '../../api/types';
 import { toPreviewChart } from '../lab-chart/preview';
 import {
@@ -58,8 +61,15 @@ const previewChart = computed(() => {
     ? toPreviewChart(lab, { user_id: me.data.value.id, name: me.data.value.name })
     : null;
 });
-const steps = ['Welcome', 'Research Profile', 'Laboratory', 'Customize', 'Machines'] as const;
-type Step = (typeof steps)[number];
+const allSteps = [
+  'Welcome',
+  'Research Profile',
+  'Laboratory',
+  'Customize',
+  'Agents',
+  'Machines',
+] as const;
+type Step = (typeof allSteps)[number];
 const laboratoryQuery = (value: unknown) => value === 'laboratory' || value === 'workspace';
 const step = ref<Step>(laboratoryQuery(route.query.step) ? 'Laboratory' : 'Welcome');
 watch(
@@ -68,7 +78,7 @@ watch(
     if (laboratoryQuery(value)) step.value = 'Laboratory';
   },
 );
-const position = computed(() => steps.indexOf(step.value));
+const position = computed(() => steps.value.indexOf(step.value));
 const busy = ref(false);
 const error = ref('');
 const profile = useResearchProfile(() => step.value === 'Research Profile');
@@ -111,6 +121,18 @@ const quickSetup = ref(false);
 const skills = useSkillLibrary();
 const connectors = useConnectorLibrary();
 const customConnectors = useWorkspaceMCPServers();
+const store = useAllTeams();
+const teams = computed(() => builtInTeams(store.data.value ?? []));
+// Built-in Teams switched here and not saved yet: true turns one off.
+const teamChanges = ref<Record<string, boolean>>({});
+const teamsOff = computed(
+  () =>
+    new Set(
+      teams.value
+        .filter((team) => teamChanges.value[team.id] ?? team.turned_off)
+        .map((team) => team.id),
+    ),
+);
 let visit = 0;
 onUnmounted(() => visit++);
 watch(
@@ -118,6 +140,7 @@ watch(
   () => {
     visit++;
     publicationWorkspace.value = undefined;
+    teamChanges.value = {};
   },
   { flush: 'sync' },
 );
@@ -133,6 +156,14 @@ watch(
   },
   { immediate: true },
 );
+// Only owners and admins choose the workspace's built-in Teams.
+const steps = computed(() => {
+  const member = workspaces.data.value?.find((w) => w.id === choice.value)?.role === 'member';
+  return allSteps.filter((s) => s !== 'Agents' || !member);
+});
+watch(steps, (list) => {
+  if (!list.includes(step.value)) step.value = 'Machines';
+});
 const name = ref('');
 const slug = ref('');
 const slugEdited = ref(false);
@@ -300,8 +331,31 @@ const back = () => {
   if (busy.value) return;
   error.value = '';
   if (publicationWorkspace.value) publicationWorkspace.value = undefined;
-  else step.value = steps[Math.max(0, position.value - 1)]!;
+  else step.value = steps.value[Math.max(0, position.value - 1)]!;
 };
+
+function setTeams(ids: string[], off: boolean) {
+  teamChanges.value = {
+    ...teamChanges.value,
+    ...Object.fromEntries(ids.map((id) => [id, off])),
+  };
+}
+const saveTeams = () =>
+  run(async () => {
+    const currentVisit = visit;
+    const changed = Object.fromEntries(
+      teams.value
+        .filter((team) => teamsOff.value.has(team.id) !== !!team.turned_off)
+        .map((team) => [team.id, !team.turned_off]),
+    );
+    if (Object.keys(changed).length) await saveBuiltInTeams(client, workspaceId.value, changed);
+    if (visit === currentVisit) leaveTeams();
+  });
+function leaveTeams() {
+  teamChanges.value = {};
+  error.value = '';
+  step.value = 'Machines';
+}
 
 async function finishSetup() {
   const currentVisit = visit;
@@ -523,6 +577,30 @@ async function logOut() {
             <span class="push-right" :class="r.status">●</span>
           </div>
         </template>
+        <template v-else-if="step === 'Agents'">
+          <h2>Built-in agents</h2>
+          <p class="sub">
+            Each Team brings its own agents. Everyone in this workspace shares the ones you keep.
+          </p>
+          <BuiltInTeamList
+            v-if="store.data.value"
+            :teams="teams"
+            :off="teamsOff"
+            :disabled="busy"
+            @toggle="setTeams([$event], !teamsOff.has($event))"
+            @all="
+              setTeams(
+                teams.map((team) => team.id),
+                $event,
+              )
+            "
+          />
+          <p v-else-if="store.isError.value" role="alert">
+            Could not load the built-in Teams.
+            <button class="text-button" @click="store.refetch()">Retry</button>
+          </p>
+          <p v-else role="status">Loading Teams…</p>
+        </template>
         <template v-else-if="step === 'Customize'">
           <h2>Customize</h2>
           <div class="capability-columns">
@@ -635,8 +713,20 @@ async function logOut() {
           </button>
         </template>
         <template v-else-if="step === 'Customize'">
-          <button class="button primary" @click="step = 'Machines'">Continue</button>
-          <button class="text-button" @click="step = 'Machines'">Skip</button>
+          <button class="button primary" @click="step = steps[position + 1]!">Continue</button>
+          <button class="text-button" @click="step = steps[position + 1]!">Skip</button>
+        </template>
+        <template v-else-if="step === 'Agents'">
+          <button class="button primary" :disabled="busy" @click="saveTeams">
+            {{
+              teams.length && teamsOff.size === teams.length
+                ? 'Continue without built-in agents'
+                : 'Continue'
+            }}
+          </button>
+          <button v-if="error" class="text-button" :disabled="busy" @click="leaveTeams">
+            Continue without saving
+          </button>
         </template>
         <button v-else class="button primary" :disabled="busy" @click="finish">
           Enter workspace

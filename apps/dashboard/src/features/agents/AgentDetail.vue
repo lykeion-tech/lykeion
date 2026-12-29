@@ -9,7 +9,7 @@ import { api, ApiError } from '../../api/client';
 import {
   useAgent,
   useAgentWork,
-  useAgents,
+  useAllAgents,
   useCards,
   useMe,
   useMembers,
@@ -105,7 +105,7 @@ function requestedTab() {
   return route.query.tab === 'settings' ? 'settings' : 'overview';
 }
 const detail = useAgent(() => props.id),
-  agents = useAgents(),
+  agents = useAllAgents(),
   me = useMe(),
   members = useMembers(),
   cards = useCards(),
@@ -184,6 +184,9 @@ const modelLabel = computed(() => {
 });
 const mine = computed(() => agent.value?.owner_id === me.data.value?.id);
 const lab = computed(() => agent.value?.laboratory === 'built-in');
+const turnedOff = computed(
+  () => agents.data.value?.find((item) => item.id === props.id)?.turned_off,
+);
 const customAgent = computed(
   () => !lab.value && !builtin.value && agents.data.value?.find((item) => item.id === props.id)?.source === 'custom',
 );
@@ -376,7 +379,11 @@ function toggle(id: string) {
           <button v-if="mayDelete" class="button danger" :disabled="busy" @click="deleteAgent">
             <Icon name="trash" :size="14" />Delete agent
           </button>
-          <template v-if="!agent.archived_at && (agent.visibility === 'workspace' || mine)">
+          <template
+            v-if="
+              !agent.archived_at && !turnedOff && (agent.visibility === 'workspace' || mine)
+            "
+          >
             <button
               v-if="agent.stage === 'proof'"
               class="button primary"

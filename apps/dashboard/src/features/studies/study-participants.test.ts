@@ -58,6 +58,7 @@ async function open(runtime: Record<string, unknown> | null, aristotle = false, 
             avatar_url: '',
             built_in_key: aristotle ? 'aristotle' : '',
           },
+          { id: 'a2', name: 'Searcher', owner_id: 'u1', avatar_url: '', turned_off: true },
         ] as never,
         owner: aristotle
           ? ({ user_id: 'u1', name: 'Owner', email: 'owner@example.com', role: 'owner' } as never)
@@ -91,6 +92,9 @@ describe('a study participant card', () => {
     );
     expect(avatars.length).toBeGreaterThan(0);
     expect(textOf(root)).toContain('Aristotle');
+    // An agent of a Team the workspace turned off isn't listed.
+    expect(textOf(root)).toContain('Agents (1)');
+    expect(textOf(root)).not.toContain('Searcher');
   });
   const dot = (root: ReturnType<typeof node>) =>
     all(root).find((n) => String(n.props.class ?? '').includes('status-dot'))!;

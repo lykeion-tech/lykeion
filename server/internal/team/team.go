@@ -126,15 +126,19 @@ func FromForm(ctx context.Context, tx *store.Tx, in Form) (pack.Manifest, error)
 	return m, nil
 }
 
-// NoBuiltInError: a column needs its free stage Team and the workspace has none.
+// NoBuiltInError: nobody was chosen for a stage, and the workspace has no
+// built-in Team for it or turned that Team off.
 type NoBuiltInError struct{ Stage string }
 
 func (e NoBuiltInError) Error() string {
-	return "No built-in Team for " + strings.ToUpper(e.Stage[:1]) + e.Stage[1:]
+	if e.Stage == board.Proof {
+		return "Choose an agent or Team for this proof."
+	}
+	return "Choose an agent or Team for " + strings.ToUpper(e.Stage[:1]) + e.Stage[1:] + "."
 }
 
 // ColumnTeams gives the Team of every column from..to: the chosen one where
-// there is one, the stage's built-in Team elsewhere.
+// there is one, elsewhere the stage's built-in Team unless it is turned off.
 func ColumnTeams(ctx context.Context, tx *store.Tx, from, to string, chosen map[string]uuid.UUID) (map[string]uuid.UUID, error) {
 	i, j := board.StageIndex(from), board.StageIndex(to)
 	if i < 0 || j < i {
@@ -146,7 +150,7 @@ func ColumnTeams(ctx context.Context, tx *store.Tx, from, to string, chosen map[
 			out[col] = id
 			continue
 		}
-		p, err := tx.Q.BuiltInStageTeam(ctx, db.BuiltInStageTeamParams{WorkspaceID: tx.WS, Stage: col})
+		p, err := tx.Q.DefaultStageTeam(ctx, db.DefaultStageTeamParams{WorkspaceID: tx.WS, Stage: col})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, NoBuiltInError{col}
 		}
