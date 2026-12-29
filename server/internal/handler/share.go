@@ -396,7 +396,15 @@ func (h *H) sharedSnapshot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	// Snapshots are stored as built; clean them on the way out so shares
+	// stored before the fix lose skill instructions and runner paths too.
+	clean, err := share.RedactSnapshot(snap)
+	if err != nil {
+		slog.Error("shared snapshot unreadable", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(snap)
+	w.Write(clean)
 }
