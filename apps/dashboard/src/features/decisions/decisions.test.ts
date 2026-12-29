@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
 import DecisionRail from './DecisionRail.vue';
+import DecisionFilters from './DecisionFilters.vue';
 import { decisionFilters } from './decisionFilters';
 import DecisionOptions from './DecisionOptions.vue';
 import DecisionMeta from './DecisionMeta.vue';
@@ -572,4 +573,60 @@ it('wraps code inside a question, so nothing a person approves is off screen', (
   const rule = /\.question-body :deep\(pre\) \{([^}]*)\}/.exec(view)?.[1];
   expect(rule).toContain('white-space:pre-wrap');
   expect(rule).toContain('overflow-wrap:anywhere');
+});
+
+// BUG-012: answered and dismissed questions leave "Questions for you" and
+// "My decisions" for History, and lose the pending "?" mark.
+it('moves resolved items to History and drops their pending mark (BUG-012)', () => {
+  const options = [{ id: 'yes', label: 'Yes', consequence: '' }];
+  rows.value = [
+    item({ id: 'q-open', kind: 'needs_decision', options }),
+    item({ id: 'q-decided', kind: 'agent_decision', options, status: 'decided' }),
+    item({ id: 'q-dismissed', kind: 'needs_decision', options, status: 'dismissed' }),
+    item({ id: 'note-open', kind: 'manual_decision', card_id: null, options: null, title: 'Open note' }),
+    item({
+      id: 'note-done',
+      kind: 'manual_decision',
+      card_id: null,
+      options: null,
+      title: 'Resolved note',
+      status: 'decided',
+    }),
+  ];
+  const root = mount(DecisionRail, {});
+  const out: string[] = [];
+  const marks: string[] = [];
+  const walk = (n: ReturnType<typeof node>) => {
+    if (n.props.class === 'decision-group-title') out.push(textOf(n).trim());
+    if (n.tag === 'RouterLink' && String(n.props.class).includes('decision-row'))
+      out.push(String(n.props.to).slice('/decisions/'.length));
+    if (n.props.class === 'workspace-avatar') marks.push(textOf(n).trim());
+    n.children.forEach(walk);
+  };
+  walk(root);
+  expect(out).toEqual([
+    'Questions for you',
+    'q-open',
+    'My decisions',
+    'note-open',
+    'History',
+    'q-decided',
+    'q-dismissed',
+    'note-done',
+  ]);
+  expect(marks).toEqual(['?', '?', '✓', '–', '✓']);
+});
+
+it('counts only pending questions in the Questions filter (BUG-012)', () => {
+  const options = [{ id: 'yes', label: 'Yes', consequence: '' }];
+  rows.value = [
+    item({ id: 'q-open', kind: 'needs_decision', options }),
+    item({ id: 'q-decided', kind: 'agent_decision', options, status: 'decided' }),
+    item({ id: 'q-dismissed', kind: 'needs_decision', options, status: 'dismissed' }),
+    item({ id: 'q-archived', kind: 'needs_decision', options, archived_at: '2026-12-01T00:00:00Z' }),
+    item({ id: 'plain', kind: 'done', options: null }),
+  ];
+  const root = mount(DecisionFilters, {});
+  const count = all(root).find((n) => n.props.class === 'count');
+  expect(textOf(count!).trim()).toBe('1');
 });

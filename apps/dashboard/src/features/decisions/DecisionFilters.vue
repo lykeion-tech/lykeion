@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useDecisions } from '../../api/queries';
-import { decisionFilters, isQuestion, type DecisionDateFilter } from './decisionFilters';
+import {
+  decisionFilters,
+  isPendingDecision,
+  isQuestion,
+  type DecisionDateFilter,
+} from './decisionFilters';
 
 const open = useDecisions(false);
 const history = useDecisions(true);
-const questions = computed(() => new Map([...(open.data.value ?? []), ...(history.data.value ?? [])].filter(isQuestion).map((item) => [item.id, item])).size);
+const questions = computed(() => new Map([...(open.data.value ?? []), ...(history.data.value ?? [])].filter((item) => isQuestion(item) && isPendingDecision(item)).map((item) => [item.id, item])).size);
 const dates: { value: DecisionDateFilter; label: string }[] = [
   { value: 'all', label: 'All' }, { value: 'today', label: 'Today' },
   { value: 'yesterday', label: 'Yesterday' }, { value: 'week', label: 'Last 7 days' },

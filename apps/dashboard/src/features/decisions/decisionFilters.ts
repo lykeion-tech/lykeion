@@ -13,6 +13,14 @@ export function isQuestion(item: DecisionItem): boolean {
   return !!(item.options?.length || item.question_set?.questions?.length);
 }
 
+// Still waiting on someone, as the server's open view defines it: open,
+// not resolved and not archived. Anything else is history.
+export function isPendingDecision(
+  item: Pick<DecisionItem, 'status' | 'resolved_at' | 'archived_at'>,
+): boolean {
+  return item.status === 'open' && !item.resolved_at && !item.archived_at;
+}
+
 export function matchesDecisionFilters(item: DecisionItem, now = new Date()): boolean {
   if (decisionFilters.type === 'questions' && !isQuestion(item)) return false;
   const date = new Date(item.created_at);
