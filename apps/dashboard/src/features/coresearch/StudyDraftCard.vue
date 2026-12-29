@@ -76,6 +76,7 @@ async function start() {
       >
       <template v-else>
         <button
+          v-if="team || !teams.data.value"
           type="button"
           class="button primary compact"
           :disabled="busy || !team"

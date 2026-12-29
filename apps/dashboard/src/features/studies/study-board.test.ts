@@ -329,3 +329,24 @@ it('lets only its owner change a to-do', async () => {
     'Close',
   ]);
 });
+
+it('keeps the turned-off Team a to-do already names, and offers no other', async () => {
+  const off = (id: string, name: string) =>
+    team({ id, name, source: 'shipped', added: false, turned_off: true });
+  await open({
+    'GET /api/study-proposals': {
+      items: [todo({ assignee: { type: 'team', pack_id: 'b1' } })],
+      next_cursor: null,
+    },
+    'GET /api/teams': [off('b1', 'Grounding Team'), off('b2', 'Second Team')],
+    'POST /api/study-proposals/s1/start': { card_id: 'c1' },
+  });
+  await press(one('section[aria-label="To-do"] .task-card'));
+  expect(page()).not.toContain('Unavailable Team');
+  await press(/^Assignee: Grounding Team/);
+  expect(allOf('[aria-label="Assignee options"] button', 'Grounding Team')).toHaveLength(1);
+  expect(allOf('[aria-label="Assignee options"] button', 'Second Team')).toHaveLength(0);
+  await press('Start study');
+  expect(sent('PUT', '/api/study-proposals/s1')).toHaveLength(0);
+  expect(sent('POST', '/api/study-proposals/s1/start')).toHaveLength(1);
+});

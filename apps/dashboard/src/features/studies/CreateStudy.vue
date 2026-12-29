@@ -21,6 +21,7 @@ import {
 import { formatSize, useAttachments } from '../../lib/attachments';
 import { fitPopup, fitPropertyMenu } from '../../lib/fit-popup';
 import type { Card, ResearchDetail, StudyProposalContent } from '../../api/types';
+import { stageGapNote } from '../../lib/stage-gaps';
 import { coversStage, studyNumber, type Picked, type Range } from '../../lib/studies';
 import { notify } from '../../state/notice';
 import type { Assignee } from '../../state/study-composer';
@@ -154,6 +155,7 @@ const todoIssue = computed(() => {
   return '';
 });
 const picker = ref<InstanceType<typeof AssignPicker>>();
+const gapNote = computed(() => stageGapNote(picker.value?.needsWorker ?? []));
 const usedLastSet = ref(false);
 
 const teamColumns = computed(() => picker.value?.teamColumns ?? []);
@@ -247,6 +249,7 @@ const blocked = computed(
         (!assignee.value && !builtIn.value) ||
         unstaged.value ||
         !!todoIssue.value ||
+        !!gapNote.value ||
         !!((todo.value || props.coresearchDraft) && !proposalAssignee.value)),
 );
 // Puts a created study into the cached study list and its project's studies,
@@ -703,6 +706,7 @@ onUnmounted(() => {
         Attachments are kept in manual mode. Remove them there before sending a request to an agent.
       </p>
       <p v-if="todoIssue" class="composer-warning" role="status">{{ todoIssue }}</p>
+      <p v-if="gapNote" class="composer-warning" role="status">{{ gapNote }}</p>
       <div v-if="files.items.value.length || files.error.value" class="composer-files">
         <ul v-if="files.items.value.length" aria-label="Files to attach">
           <li v-for="f in files.items.value" :key="f.key" tabindex="0">

@@ -8,7 +8,7 @@ import AvatarDisplay from './AvatarDisplay.vue';
 import Aristotle from '../features/coresearch/Aristotle.vue';
 import CliIcon from '../features/coresearch/CliIcon.vue';
 import { backendLabel } from '../lib/backends';
-import { useAgents, useMe, useRuntimes, useTeams } from '../api/queries';
+import { useAllAgents, useAllTeams, useMe, useRuntimes } from '../api/queries';
 import type { Column, StoreTeam } from '../api/types';
 import { matchesQuery } from '../lib/search';
 import { stages, coversStage, type Picked, type Range } from '../lib/studies';
@@ -18,7 +18,8 @@ import { stages, coversStage, type Picked, type Range } from '../lib/studies';
 // picked a Team for; with oneAgent it may instead be worked by one agent alone.
 // An Autoresearch (agents) may name an agent, alone or beside its Teams.
 // A proof is worked by one Team or one agent of the proof stage, which take no
-// study. Teams are the built-in ones and the ones the researcher has added.
+// study. Teams are the built-in ones and the ones the researcher has added; one
+// that is turned off is offered only while it is the assignee.
 const props = defineProps<{
   agents?: boolean;
   oneAgent?: boolean;
@@ -40,10 +41,10 @@ const offersBuiltIn = computed(
 );
 const emit = defineEmits<{ open: []; picked: [last: boolean] }>();
 
-const agentList = useAgents();
+const agentList = useAllAgents();
 const me = useMe();
 const runtimes = useRuntimes();
-const store = useTeams('', '');
+const store = useAllTeams();
 const root = ref<HTMLElement>();
 const menu = ref('');
 const query = ref('');
@@ -54,9 +55,17 @@ const setAgent = ref('');
 const setPick = ref<Picked | null>(null);
 const set = computed(() => !!assignee.value && toRaw(assignee.value) === toRaw(setPick.value));
 
+const selectedIds = computed(() => {
+  const a = assignee.value;
+  if (!a) return [];
+  return a.type === 'agent' ? [a.id] : Object.values(a.teams);
+});
 const addedTeams = computed(() =>
   (store.data.value ?? []).filter(
-    (t) => (t.stage === 'proof') === !!props.proof && (t.added || t.source === 'shipped'),
+    (t) =>
+      (t.stage === 'proof') === !!props.proof &&
+      (t.added || t.source === 'shipped') &&
+      (!t.turned_off || selectedIds.value.includes(t.id)),
   ),
 );
 const stageName = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : '');
@@ -70,6 +79,7 @@ const assignableAgents = computed(() =>
     ? (agentList.data.value ?? []).filter(
         (a) =>
           !a.archived_at &&
+          (!a.turned_off || selectedIds.value.includes(a.id)) &&
           (props.agents || a.built_in_key !== 'aristotle') &&
           !!a.stage &&
           (a.stage === 'proof') === !!props.proof &&
@@ -93,6 +103,22 @@ const teamColumns = computed(() =>
 );
 const isSet = computed(
   () => assignee.value?.type === 'team' && (set.value || range.value.from !== range.value.to),
+);
+// The stages whose built-in Team is turned off, so someone must be chosen.
+const offStages = computed(() =>
+  stages.filter((stage) =>
+    store.data.value?.some((t) => t.source === 'shipped' && t.stage === stage && t.turned_off),
+  ),
+);
+// Those that neither the built-in Teams nor the Team set work.
+const gapStages = computed<Column[]>(() => {
+  const a = assignee.value;
+  if (props.agents || props.proof || todo.value) return [];
+  if (!a) return builtIn.value ? offStages.value : [];
+  return a.type === 'team' && isSet.value ? offStages.value.filter((s) => !a.teams[s]) : [];
+});
+const needsWorker = computed(() =>
+  gapStages.value.filter((stage) => coversStage(stage, range.value, [])),
 );
 // An Autoresearch must name its assignee; a study left alone gets built-in Teams.
 const name = computed(() => {
@@ -167,6 +193,15 @@ const fixedStage = computed(
     ((props.oneAgent && assignee.value?.type === 'agent') ||
       (assignee.value?.type === 'team' && !unstaged.value)),
 );
+// A Team set keeps its stages, but one it leaves to nobody can go at either end.
+function stageLocked(stage: Column) {
+  if (!fixedStage.value) return false;
+  if (todo.value) return stage !== range.value.from;
+  return (
+    !gapStages.value.includes(stage) ||
+    (coversStage(stage, range.value, []) && ![range.value.from, range.value.to].includes(stage))
+  );
+}
 const stageChosen = ref(false);
 const implicitRange = computed(
   () =>
@@ -187,7 +222,7 @@ const stageLabel = computed(() => {
   return stageName(from) + (from === to ? '' : ' → ' + stageName(to));
 });
 const showTodo = computed(() => props.allowTodo && matchesQuery('To-do', query.value));
-defineExpose({ name, unstaged, teamColumns, set, closeMenu });
+defineExpose({ name, unstaged, teamColumns, set, needsWorker, closeMenu });
 
 const matchingTeams = computed(() =>
   addedTeams.value.filter((t) => matchesQuery(t.name, query.value)),
@@ -260,7 +295,9 @@ function assignBuiltIn() {
 function toggleStage(stage: Column) {
   if (props.singleStage) {
     if (range.value.from !== stage) {
-      const team = store.data.value?.find((t) => t.source === 'shipped' && t.stage === stage);
+      const team = store.data.value?.find(
+        (t) => t.source === 'shipped' && t.stage === stage && !t.turned_off,
+      );
       assignee.value = team ? { type: 'team', teams: { [stage]: team.id } } : null;
       range.value = { from: stage, to: stage };
     }
@@ -413,7 +450,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
         >
           <p v-if="group.teams.length" class="menu-group">{{ group.label }}</p>
           <button
-            v-if="group.label === 'Built-in Teams' && group.teams.length && offersBuiltIn"
+            v-if="group.label === 'Built-in Teams' && offersBuiltIn && group.teams.some((t) => !t.turned_off)"
             type="button"
             role="menuitem"
             @click="assignBuiltIn"
@@ -514,7 +551,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
             :label="`${stageName(s)} Team`"
             :width="240"
             :options="[
-              { value: '', label: agents ? 'No Team' : 'Built-in Team' },
+              { value: '', label: agents || offStages.includes(s) ? 'No Team' : 'Built-in Team' },
               ...addedTeams.map((team) => ({
                 value: team.id,
                 label: teamDisplayParts(team.name).label,
@@ -596,7 +633,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
           :key="stage"
           type="button"
           role="menuitemcheckbox"
-          :disabled="fixedStage && (!todo || stage !== range.from)"
+          :disabled="stageLocked(stage)"
           :aria-checked="stageSelected(stage)"
           @click="unstaged ? pickColumn(stage) : toggleStage(stage)"
         >
