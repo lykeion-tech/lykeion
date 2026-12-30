@@ -16,13 +16,15 @@ func blankKeyInMessages(key string, accept func(Message) error) func(Message) er
 		return accept
 	}
 	return func(m Message) error {
+		m.Tool = strings.ReplaceAll(m.Tool, key, openRouterKeyBlank)
+		m.Server = strings.ReplaceAll(m.Server, key, openRouterKeyBlank)
 		m.Content = bytes.ReplaceAll(m.Content, []byte(key), []byte(openRouterKeyBlank))
 		return accept(m)
 	}
 }
 
-// blankKeyInResult covers the answer and the error, which quotes what the CLI
-// reported.
+// blankKeyInResult covers the answer, the model names and the error, which
+// quotes what the CLI reported.
 func blankKeyInResult(key string, s *Session) *Session {
 	if key == "" {
 		return s
@@ -35,6 +37,10 @@ func blankKeyInResult(key string, s *Session) *Session {
 			return
 		}
 		res.Output = strings.ReplaceAll(res.Output, key, openRouterKeyBlank)
+		res.Model = strings.ReplaceAll(res.Model, key, openRouterKeyBlank)
+		for i := range res.Usage {
+			res.Usage[i].Model = strings.ReplaceAll(res.Usage[i].Model, key, openRouterKeyBlank)
+		}
 		if res.Err != nil && strings.Contains(res.Err.Error(), key) {
 			res.Err = blankedError{res.Err, key}
 		}

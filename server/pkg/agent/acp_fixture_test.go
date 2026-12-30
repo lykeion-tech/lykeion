@@ -189,6 +189,7 @@ func acpFixture(scenario string) {
 			case "print-key", "print-key-fail":
 				key := os.Getenv("OPENROUTER_API_KEY")
 				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "key=" + key}})
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "k", "kind": "execute", "title": "curl -H " + key, "status": "in_progress"})
 				if scenario == "print-key-fail" {
 					send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "401 for " + key}})
 					continue

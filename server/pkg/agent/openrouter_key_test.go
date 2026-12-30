@@ -40,7 +40,10 @@ func TestOpenRouterKeyReachesOnlyOpenCode(t *testing.T) {
 			text += res.Err.Error()
 		}
 		for _, m := range kept {
-			text += string(m.Content)
+			text += m.Tool + m.Server + string(m.Content)
+		}
+		if !slices.ContainsFunc(kept, func(m Message) bool { return m.Type == "tool_use" && m.Tool == "curl -H "+openRouterKeyBlank }) {
+			t.Errorf("%s: no blanked tool title in %+v", scenario, kept)
 		}
 		if strings.Contains(text, testRouterKey) || !strings.Contains(text, "key="+openRouterKeyBlank) {
 			t.Errorf("%s kept %s", scenario, text)
@@ -60,5 +63,14 @@ func TestOpenRouterKeyReachesOnlyOpenCode(t *testing.T) {
 		if strings.Contains(e, testRouterKey) {
 			t.Errorf("door commands get %s", e)
 		}
+	}
+}
+
+func TestOpenRouterKeyIsBlankedFromModelNames(t *testing.T) {
+	done := make(chan Result, 1)
+	done <- Result{Model: "m/" + testRouterKey, Usage: []Usage{{Model: "u/" + testRouterKey}}}
+	res := <-blankKeyInResult(testRouterKey, &Session{Done: done}).Done
+	if res.Model != "m/"+openRouterKeyBlank || res.Usage[0].Model != "u/"+openRouterKeyBlank {
+		t.Fatalf("%+v", res)
 	}
 }

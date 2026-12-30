@@ -170,9 +170,11 @@ func (d *daemon) preflight(ctx context.Context, harness string) (reason string, 
 		return agent.ReasonCLIBroken, err.Error()
 	}
 	opts.OpenRouterKey = key
-	d.mu.Lock()
-	d.routerKeySeen = &version
-	d.mu.Unlock()
+	if harness == "opencode" {
+		d.mu.Lock()
+		d.routerKeySeen = &version
+		d.mu.Unlock()
+	}
 	door := &Door{Server: d.cfg.Server, Sources: d.sourcesURL(), Harness: harness, PrivatePaths: private, PrivateRoots: []string{d.cfg.Home}, SandboxErr: d.sandboxStatus(),
 		Child: func() agent.ExecOptions { return opts }}
 	if err := door.Start(); err != nil {

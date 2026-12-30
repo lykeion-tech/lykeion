@@ -114,6 +114,15 @@ func TestOpenCodeRunsWithTheSavedKey(t *testing.T) {
 	if log := fixtureLog(t, g.log); !strings.Contains(log, "openrouter sk-or-v1-fixture0123\n") || *g.d.routerKeySeen != "v1" {
 		t.Fatalf("health check saw:\n%s", log)
 	}
+	// Checking another CLI says nothing about the key OpenCode was checked with.
+	if reason, detail := g.d.preflight(t.Context(), "kimi"); reason != "" {
+		t.Fatalf("preflight %s %s", reason, detail)
+	}
+	g.d.keyChanged = make(chan string, 1)
+	v1 := "v1"
+	if g.d.sawOpenRouterKey(&v1); len(g.d.keyChanged) != 0 || *g.d.routerKeySeen != "v1" {
+		t.Fatalf("another CLI's check has OpenCode checked again (seen %q)", *g.d.routerKeySeen)
+	}
 	before := asked.Load()
 	g.owner = uuid.New() // the run's responsible person, no longer the machine's owner
 	if report := g.runAs(t, "opencode", "role", "", doneSchema); report.Kind != "fail" || asked.Load() != before {
