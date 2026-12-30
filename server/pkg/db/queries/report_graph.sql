@@ -154,12 +154,14 @@ ORDER BY created_at DESC, id DESC;
 -- name: CommentReplies :many
 SELECT cr.comment_id, cr.agent_run_id, t.status,
   COALESCE(CASE WHEN t.kind = 'reply' THEN (
-    -- A queued reply runs only on its pinned machine, for a member owner.
+    -- A queued reply runs only on its pinned machine, for a member owner; one
+    -- under a work model also needs that machine to list it.
     SELECT CASE WHEN t.status <> 'queued' THEN NULL
       WHEN r.id IS NULL THEN 'Waiting for the study''s machine: it was removed.'
       WHEN NOT EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = t.responsible_user_id)
         THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': the study owner is no longer a member of this workspace.'
-      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': it is offline.' END
+      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': it is offline.'
+      WHEN t.own_machine THEN agent_run_waiting(t.workspace_id, t.id) END
     FROM (SELECT 1) one LEFT JOIN runtime r ON r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id)
     ELSE agent_run_waiting(t.workspace_id, t.id) END, '')::text AS waiting,
   h.body->'hand_in' AS hand_in
