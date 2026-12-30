@@ -157,6 +157,17 @@ func TestOpenRouterMeterPassesOn(t *testing.T) {
 		}
 	}
 
+	// Only the run knows the address: any account on the machine can reach the port.
+	bare, _ := http.NewRequest("POST", "http://"+m.ln.Addr().String()+"/api/v1/chat/completions", strings.NewReader("{}"))
+	resp, err = http.DefaultClient.Do(bare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("without the run's address it answered %d", resp.StatusCode)
+	}
+
 	root := strings.TrimSuffix(m.url(), "/api/v1")
 	for _, path := range []string{"/other", "/", "/api/v1", "/api/v10/x", "/api/v1/../../other", "/api/v1/%2e%2e/%2e%2e/other"} {
 		resp, err := http.Get(root + path)

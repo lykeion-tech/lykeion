@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"log"
@@ -27,13 +28,15 @@ const openRouterMeterLine = 1 << 20
 // openRouterMeter passes one run's requests on to OpenRouter and adds up what
 // each response says it cost: OpenCode ignores the charge and prices tokens
 // from a list. The requests carry the person's key, so it keeps and logs
-// nothing of them, and takes them from this machine only.
+// nothing of them, and takes them only at an address the run alone knows: any
+// account on the machine can reach the port.
 //
 // ponytail: a call cut off before its last chunk carries no usage and isn't
 // counted; OpenRouter's /generation endpoint could fill it in.
 type openRouterMeter struct {
-	ln  net.Listener
-	srv *http.Server
+	ln     net.Listener
+	srv    *http.Server
+	secret string // the first part of its path
 
 	mu    sync.Mutex
 	calls []Usage // one for each response that carried usage
@@ -48,7 +51,7 @@ func startOpenRouterMeter() (*openRouterMeter, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &openRouterMeter{ln: ln}
+	m := &openRouterMeter{ln: ln, secret: "/" + rand.Text()}
 	quiet := log.New(io.Discard, "", 0)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -65,19 +68,21 @@ func startOpenRouterMeter() (*openRouterMeter, error) {
 			io.WriteString(w, `{"error":{"code":502,"message":"connection error: could not reach OpenRouter"}}`)
 		},
 	}
-	m.srv = &http.Server{ErrorLog: quiet, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	m.srv = &http.Server{ErrorLog: quiet, Handler: http.StripPrefix(m.secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Cleaned, so that ".." can't lead out, encoded or not.
 		if !strings.HasPrefix(path.Clean(r.URL.Path), "/api/v1/") {
 			http.NotFound(w, r)
 			return
 		}
 		proxy.ServeHTTP(w, r)
-	})}
+	}))}
 	go m.srv.Serve(ln)
 	return m, nil
 }
 
-func (m *openRouterMeter) url() string { return "http://" + m.ln.Addr().String() + "/api/v1" }
+func (m *openRouterMeter) url() string {
+	return "http://" + m.ln.Addr().String() + m.secret + "/api/v1"
+}
 
 func (m *openRouterMeter) close() {
 	m.ln.Close() // Serve may not have taken it over yet
