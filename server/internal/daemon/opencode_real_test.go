@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"lykeion/server/internal/apiclient"
 	"lykeion/server/pkg/agent"
 )
 
@@ -80,10 +81,11 @@ func scriptedModel(t *testing.T) (url string, tools func() []string) {
 	return srv.URL, func() []string { mu.Lock(); defer mu.Unlock(); return offered }
 }
 
-// The installed OpenCode passes its preflight with an OpenRouter key set,
-// reports OpenRouter's models, and runs one sandboxed study turn whose door
-// calls stay inside the fence. The model is a local script and the key is
-// fake, so it needs no account and spends nothing.
+// The installed OpenCode, never used in this home, passes its preflight with
+// an OpenRouter key set, reports OpenRouter's models, and runs a sandboxed
+// study turn whose door calls stay inside the fence, then a second one. The
+// model is a local script and the key is fake, so it needs no account and
+// spends nothing.
 func TestRealOpenCodeStudy(t *testing.T) {
 	if os.Getenv("LYK_REAL_OPENCODE") != "1" {
 		t.Skip("set LYK_REAL_OPENCODE=1 to run the installed OpenCode against a scripted local model")
@@ -120,18 +122,10 @@ func TestRealOpenCodeStudy(t *testing.T) {
 			"limit": map[string]int{"context": 100000, "output": 1000}, "cost": map[string]int{"input": 1000, "output": 2000}}}}}})
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(config, "opencode.json"), b, 0o600))
-	// The person has used OpenCode before: a run may write its database but
-	// never create it.
-	setup := exec.Command(bin, "auth", "list")
-	setup.Dir = home
-	if out, err := setup.CombinedOutput(); err != nil {
-		t.Fatalf("set up OpenCode: %v\n%s", err, out)
-	}
-
 	l := newLykeion(t)
 	state := filepath.Join(home, ".lyk")
 	must(t, os.MkdirAll(state, 0o700))
-	d := &daemon{cfg: Config{Home: state, StateDir: filepath.Join(state, "state"), Server: l.URL, Harnesses: map[string]string{"opencode": bin}, NewBackend: agent.New}}
+	d := &daemon{cfg: Config{Home: state, StateDir: filepath.Join(state, "state"), Server: l.URL, Harnesses: map[string]string{"opencode": bin}, NewBackend: agent.New}, api: &apiclient.Client{Server: l.URL}}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	if reason, detail := d.preflight(ctx, "opencode"); reason != "" {
