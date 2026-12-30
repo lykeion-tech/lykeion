@@ -6,12 +6,14 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"lykeion/server/internal/auth"
 	"lykeion/server/internal/service"
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 	"regexp"
 	"sync"
 	"testing"
+	"time"
 )
 
 type ws struct {
@@ -34,6 +36,16 @@ func (s *server) invite(t *testing.T, tok, wsID, email, role string) string {
 		t.Fatalf("invite: %d", c)
 	}
 	return regexp.MustCompile(`invitations/([A-Za-z0-9_-]+)/accept`).FindStringSubmatch(s.Mail.last[email])[1]
+}
+
+// legacyInvitation stores an invitation for an existing member, as older
+// versions allowed. Acceptance must still handle such invitations.
+func (s *server) legacyInvitation(t *testing.T, tok, wsID, email, role string) string {
+	t.Helper()
+	plain, hash, _ := auth.NewToken("inv_")
+	s.mustUpdate(t, "INSERT INTO workspace_invitation (workspace_id, email, role, token_hash, invited_by, expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
+		wsID, email, role, hash, s.userID(t, tok), time.Now().Add(inviteTTL))
+	return plain
 }
 
 func (s *server) userID(t *testing.T, tok string) string {
@@ -197,7 +209,7 @@ func TestConcurrentInvitationSingleUseAndExistingRole(t *testing.T) {
 	if success != 1 {
 		t.Fatal(success)
 	}
-	token = s.invite(t, a, w.ID, "b@lab.org", "admin")
+	token = s.legacyInvitation(t, a, w.ID, "b@lab.org", "admin")
 	var out struct{ Role string }
 	if c := s.call(t, "POST", "/api/invitations/"+token+"/accept", b, "", nil, &out); c != 200 || out.Role != "member" {
 		t.Fatalf("%d %+v", c, out)
@@ -318,10 +330,9 @@ func TestInvitationRollbackExpiryAndCrossWorkspaceRevoke(t *testing.T) {
 	if c := s.call(t, "POST", "/api/invitations/"+inv.Token+"/accept", b, "", nil, nil); c != 200 {
 		t.Fatal(c)
 	}
-	inv.ID = ""
-	inv.Token = ""
-	if c := s.call(t, "POST", "/api/workspaces/"+w.ID+"/invitations", a, "", map[string]string{"email": "b@lab.org", "role": "member"}, &inv); c != 201 {
-		t.Fatal(c)
+	inv.Token = s.legacyInvitation(t, a, w.ID, "b@lab.org", "member")
+	if err := s.Env.Owner.QueryRow(t.Context(), "SELECT id::text FROM workspace_invitation WHERE token_hash=$1", auth.Hash(inv.Token)).Scan(&inv.ID); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := s.Env.Owner.Exec(t.Context(), "UPDATE workspace_invitation SET expires_at=now()-interval '1 second' WHERE id=$1", inv.ID); err != nil {
 		t.Fatal(err)

@@ -192,6 +192,7 @@ const fresh = async (more = {}) => {
     'GET /api/teams/t1': detail(),
     'GET /api/connectors': [{ name: 'pubmed', title: 'PubMed' }],
     'GET /api/mcp-servers': [{ id: 'm1', name: 'lims' }],
+    'GET /api/agents/a1/customize': { skills: [], connectors: [], teams: [], team_member: false },
     'POST /api/teams': { id: 't1' },
     ...more,
   });
@@ -283,4 +284,84 @@ it('has no auditor or criteria in a proof Team, and keeps the form when refused'
   expect(body.criteria).toEqual([]);
   expect(page()).toContain('Name taken');
   expect(field('Team name').value).toBe('Sleepers');
+});
+
+const owned = (skills: string[]) => ({ skills, connectors: [], teams: [], team_member: false });
+const chips = () => allOf('[aria-label^="Remove skill"]').map((el) => el.textContent!.trim());
+const twoAgents = {
+  'GET /api/agents': [agent(), agent({ id: 'a3', name: 'Counter' })],
+  'GET /api/skills': [skill('review'), skill('stats'), skill('plots')],
+  'GET /api/agents/a1/customize': owned(['review']),
+  'GET /api/agents/a3/customize': owned(['stats']),
+};
+
+it('gives a member the skills of the agent chosen for it', async () => {
+  await fresh(twoAgents);
+  expect(chips()).toEqual(['review ×']);
+  await press(create());
+  expect(sent('POST', '/api/teams')[0]!.body.members[0].skills).toEqual(['review']);
+});
+
+it('swaps the agent’s skills with the agent and keeps the ones added by hand', async () => {
+  await fresh(twoAgents);
+  await fill('Add skill', 'plots');
+  await fill('Member agent', 'a3');
+  expect(chips()).toEqual(['plots ×', 'stats ×']);
+});
+
+it('takes a Team agent’s skills from its Team and names those the library lacks', async () => {
+  await fresh({
+    ...twoAgents,
+    'GET /api/agents/a1/customize': {
+      ...owned([]),
+      teams: [{ skills: ['review', 'evidence-brief'] }],
+      team_member: true,
+    },
+  });
+  expect(chips()).toEqual(['review ×']);
+  expect(one('.team-member [role="status"]').textContent).toContain(
+    'Not in the skill library, so not added: evidence-brief',
+  );
+  expect(create().disabled).toBe(false);
+});
+
+it('waits for the skills of the agent chosen last', async () => {
+  let late!: (value: unknown) => void;
+  await fresh({
+    ...twoAgents,
+    'GET /api/agents/a1/customize': () => new Promise((resolve) => (late = resolve)),
+  });
+  expect(create().title).toBe("Loading scout's skills…");
+  await fill('Member agent', 'a3');
+  late(owned(['review']));
+  await settle();
+  expect(chips()).toEqual(['stats ×']);
+  expect(create().disabled).toBe(false);
+});
+
+it('says when the agent’s skills cannot be read and still lets the Team be created', async () => {
+  await fresh({ ...twoAgents, 'GET /api/agents/a1/customize': refuse(500, 'Down') });
+  expect(one('.team-member [role="status"]').textContent).toContain(
+    "Could not load this agent's skills",
+  );
+  expect(chips()).toEqual([]);
+  expect(create().disabled).toBe(false);
+});
+
+it('copies the skills once when an agent is chosen again before they load', async () => {
+  const late: ((value: unknown) => void)[] = [];
+  await fresh({
+    ...twoAgents,
+    'GET /api/agents/a1/customize': () => new Promise((resolve) => late.push(resolve)),
+  });
+  await fill('Member agent', 'a3');
+  await fill('Member agent', 'a1');
+  expect(late).toHaveLength(2);
+  for (const done of late) {
+    done(owned(['review']));
+    await settle();
+  }
+  expect(chips()).toEqual(['review ×']);
+  await fill('Member agent', 'a3');
+  expect(chips()).toEqual(['stats ×']);
 });

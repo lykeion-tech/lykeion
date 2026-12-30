@@ -246,6 +246,9 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
 .modal.agent-import:not(:has(.import-agents)) {
   width: 320px;
 }
+.agent-form footer {
+  justify-content: flex-start;
+}
 .import-note {
   margin: 0;
   color: var(--muted);
