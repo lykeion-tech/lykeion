@@ -21,6 +21,8 @@ import '../coresearch/l2.css';
 import { modelChoices } from '../coresearch/api';
 import { backendLabel, reportedBackends } from '../../lib/backends';
 import { columnName, teamStages } from '../../lib/studies';
+import { offersOpenRouterKey } from '../../lib/model-list';
+import OpenRouterKeyDialog from './OpenRouterKeyDialog.vue';
 import SkillChoices from './SkillChoices.vue';
 import ConnectorChoices, { connectorChoices } from './ConnectorChoices.vue';
 import {
@@ -71,6 +73,12 @@ const choices = computed(() =>
     draft.value.harness,
     usable.value.find((r) => r.harness === draft.value.harness)?.models ?? [],
   ),
+);
+const addingKey = ref(false);
+const keyAction = computed(() =>
+  offersOpenRouterKey(draft.value.harness, me.data.value?.openrouter_key_set, choices.value)
+    ? { label: 'Add an OpenRouter key…', detail: 'Hundreds more models' }
+    : undefined,
 );
 if (props.imported) draft.value.model = matchModel(props.imported.file.model, choices.value);
 const stages = computed(() => [
@@ -393,7 +401,14 @@ async function save() {
       <div class="new-agent-model-field">
         <span>Model</span>
         <div class="coresearch new-agent-model-picker new-agent-model-picker--compact">
-          <ModelSwitcher v-model="draft.model" :models="choices" label="Model" open-up />
+          <ModelSwitcher
+            v-model="draft.model"
+            :models="choices"
+            label="Model"
+            :action="keyAction"
+            open-up
+            @action="addingKey = true"
+          />
         </div>
       </div>
       <section class="agent-form-customize" aria-labelledby="new-agent-customize">
@@ -501,6 +516,7 @@ async function save() {
       </footer>
     </form>
   </Modal>
+  <OpenRouterKeyDialog v-if="addingKey" @close="addingKey = false" />
 </template>
 <style scoped src="./agent-form.css"></style>
 <style scoped>

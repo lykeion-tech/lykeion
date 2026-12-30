@@ -50,16 +50,18 @@ func (h *H) deleteTypesafeKey(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-// meView is the caller's account, with whether they saved a TypeSafe key.
+// meView is the caller's account, with whether they saved each key.
 type meView struct {
 	db.User
-	TypesafeKeySet bool `json:"typesafe_key_set"`
+	TypesafeKeySet   bool `json:"typesafe_key_set"`
+	OpenRouterKeySet bool `json:"openrouter_key_set"`
 }
 
 func (h *H) meView(r *http.Request, u db.User) (meView, error) {
 	_, err := h.Store.Global().GetUserTypesafeKey(r.Context(), u.ID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return meView{User: u}, nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return meView{User: u}, err
 	}
-	return meView{User: u, TypesafeKeySet: err == nil}, err
+	router, routerErr := h.openRouterKeyVersion(r.Context(), u.ID)
+	return meView{User: u, TypesafeKeySet: err == nil, OpenRouterKeySet: router != ""}, routerErr
 }

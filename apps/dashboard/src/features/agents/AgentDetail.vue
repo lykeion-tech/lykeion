@@ -38,6 +38,8 @@ import {
 import { notify } from '../../state/notice';
 import { agentNameWithoutCli } from '../../lib/agent-name';
 import ModelSwitcher from '../coresearch/cowrite/ModelSwitcher.vue';
+import { offersOpenRouterKey } from '../../lib/model-list';
+import OpenRouterKeyDialog from './OpenRouterKeyDialog.vue';
 import AgentCustomize from './AgentCustomize.vue';
 import { agentAvailable } from './availability';
 import '../coresearch/l2.css';
@@ -130,6 +132,12 @@ const general = ref({
   }),
   visibility = ref<'workspace' | 'private'>('workspace'),
   instructions = ref('');
+const addingKey = ref(false);
+const keyAction = computed(() =>
+  offersOpenRouterKey(general.value.harness, me.data.value?.openrouter_key_set, modelChoices.value)
+    ? { label: 'Add an OpenRouter key…', detail: 'Hundreds more models' }
+    : undefined,
+);
 const modelChoices = computed(() => {
   const runtime = runtimes.data.value?.find(
     (r) =>
@@ -724,7 +732,9 @@ function toggle(id: string) {
                     <ModelSwitcher
                       v-model="general.model"
                       :models="modelChoices"
+                      :action="keyAction"
                       :disabled="!editable"
+                      @action="addingKey = true"
                     />
                   </div>
                 </div>
@@ -859,6 +869,7 @@ function toggle(id: string) {
         <button class="button primary" @click="studyUnavailable = false">Got it</button>
       </div>
     </Modal>
+    <OpenRouterKeyDialog v-if="addingKey" @close="addingKey = false" />
   </section>
 </template>
 <style src="./agent-detail.css" />

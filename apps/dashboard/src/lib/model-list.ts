@@ -1,5 +1,16 @@
 import type { RuntimeModel } from '../api/types';
 
+/** Whether to offer the OpenRouter key beside a CLI's models. OpenCode alone is
+ * given the key; a server too old to keep one says nothing of it. */
+export const offersOpenRouterKey = (
+  cli: string,
+  keySaved: boolean | undefined,
+  models: readonly { value: string }[],
+) =>
+  cli === 'opencode' &&
+  keySaved === false &&
+  !models.some((model) => model.value.startsWith('openrouter/'));
+
 /** A list longer than this gets a search field; a shorter one is a plain menu. */
 export const LONG_MODEL_LIST = 12;
 

@@ -57,6 +57,16 @@ DELETE FROM user_typesafe_key WHERE user_id = @user_id;
 -- name: GetUserTypesafeKey :one
 SELECT ciphertext FROM user_typesafe_key WHERE user_id = @user_id;
 
+-- name: SetUserOpenRouterKey :exec
+INSERT INTO user_openrouter_key (user_id, ciphertext) VALUES (@user_id, @ciphertext)
+ON CONFLICT (user_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_at = now();
+
+-- name: ClearUserOpenRouterKey :exec
+DELETE FROM user_openrouter_key WHERE user_id = @user_id;
+
+-- name: GetUserOpenRouterKey :one
+SELECT ciphertext, updated_at FROM user_openrouter_key WHERE user_id = @user_id;
+
 -- name: UserByGoogleSub :one
 SELECT * FROM "user" WHERE google_sub = @google_sub;
 

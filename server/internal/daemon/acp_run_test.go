@@ -50,6 +50,9 @@ func init() {
 func daemonACPFixture(scenario, logPath string) {
 	logf, _ := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	record := func(s string) { fmt.Fprintln(logf, s) }
+	if key := os.Getenv("OPENROUTER_API_KEY"); key != "" {
+		record("openrouter " + key)
+	}
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
 	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }
@@ -293,10 +296,15 @@ func newACPRig(t *testing.T, scenario string) *acpRig {
 
 func (g *acpRig) run(t *testing.T, kind, role, schema string) Report {
 	t.Helper()
+	return g.runAs(t, "kimi", kind, role, schema)
+}
+
+func (g *acpRig) runAs(t *testing.T, harness, kind, role, schema string) Report {
+	t.Helper()
 	cl := claimed{Token: "ltk_run", OutputSchema: schema}
 	cl.AgentRun.ID, cl.AgentRun.WorkspaceID, cl.AgentRun.ResponsibleUserID = uuid.New(), g.ws, g.owner
 	cl.AgentRun.RuntimeID = &g.rt
-	cl.AgentRun.Harness, cl.AgentRun.Attempt = "kimi", 1
+	cl.AgentRun.Harness, cl.AgentRun.Attempt = harness, 1
 	cl.AgentRun.Kind, cl.AgentRun.Skill, cl.AgentRun.Prompt = kind, role, "Do the stage."
 	must(t, g.d.runAgentRun(t.Context(), cl))
 	report, err := readReport(g.d.out.file(Report{AgentRunID: cl.AgentRun.ID, Attempt: 1}))

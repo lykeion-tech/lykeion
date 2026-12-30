@@ -162,6 +162,17 @@ func (d *daemon) preflight(ctx context.Context, harness string) (reason string, 
 	if harness == "claude" {
 		opts.MaxTurns = 1
 	}
+	key, version, err := d.openRouterKey(ctx, harness)
+	if err != nil {
+		if retryableControlLoss(err) {
+			return agent.ReasonRuntimeOffline, err.Error()
+		}
+		return agent.ReasonCLIBroken, err.Error()
+	}
+	opts.OpenRouterKey = key
+	d.mu.Lock()
+	d.routerKeySeen = &version
+	d.mu.Unlock()
 	door := &Door{Server: d.cfg.Server, Sources: d.sourcesURL(), Harness: harness, PrivatePaths: private, PrivateRoots: []string{d.cfg.Home}, SandboxErr: d.sandboxStatus(),
 		Child: func() agent.ExecOptions { return opts }}
 	if err := door.Start(); err != nil {
@@ -403,6 +414,10 @@ func (d *daemon) preflights(ctx context.Context) {
 					checked[h] = time.Now()
 				}
 			}
+		case h := <-d.keyChanged:
+			t.Stop()
+			d.checkMachine(ctx, h, false)
+			checked[h] = time.Now()
 		case h := <-d.rechecks:
 			t.Stop()
 			d.mu.Lock()

@@ -56,6 +56,7 @@ export const me: Me = {
   career_stage: 'postdoc',
   onboarded_at: at,
   typesafe_key_set: false,
+  openrouter_key_set: false,
 };
 export const workspace: Workspace = {
   id: 'w1',

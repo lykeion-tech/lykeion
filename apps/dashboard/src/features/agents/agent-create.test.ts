@@ -7,10 +7,14 @@ import {
   closeLab,
   field,
   fill,
+  hasButton,
+  me,
+  one,
   openLab,
   page,
   press,
   refuse,
+  runtime,
   sent,
 } from '../../../../../tests/lab';
 
@@ -144,4 +148,46 @@ it('refuses the name of an agent that is turned off, before sending', async () =
   await press('Create');
   expect(page()).toContain('An agent with this name already exists.');
   expect(sent('POST', '/api/agents')).toEqual([]);
+});
+
+const openCode = (models: { value: string; label: string }[]) => ({
+  'GET /api/runtimes': [runtime({ harness: 'opencode', status: 'online', models })],
+});
+const zen = { value: 'opencode/big-pickle', label: 'OpenCode Zen/Big Pickle' };
+
+it('adds an OpenRouter key from the model list and keeps the agent being written', async () => {
+  await open({ ...openCode([zen]), 'PUT /api/me/openrouter-key': refuse(400, 'not a key') });
+  await press(/^Model:/);
+  expect(page()).not.toContain('OpenRouter');
+  await press(/^Model:/);
+  await press(/^Harness:/);
+  await press('OpenCode');
+  await press(/^Model:/);
+  await press(/^Add an OpenRouter key/);
+  await fill('OpenRouter key', ' sk-or-secret ');
+  await press(one('[aria-label="Add an OpenRouter key"] button', 'Save key'));
+  expect(page()).toContain('not a key');
+  answer({
+    'PUT /api/me/openrouter-key': undefined,
+    'GET /api/me': { ...me, openrouter_key_set: true },
+  });
+  await press(one('[aria-label="Add an OpenRouter key"] button', 'Save key'));
+  expect(sent('PUT', '/api/me/openrouter-key').at(-1)!.body).toEqual({ key: 'sk-or-secret' });
+  expect(document.querySelector('[aria-label="Add an OpenRouter key"]')).toBeNull();
+  expect((field('Agent name') as HTMLInputElement).value).toBe('Scout');
+  await press(/^Model:/);
+  expect(page()).toContain('Big Pickle');
+  expect(hasButton(/^Add an OpenRouter key/)).toBe(false);
+});
+
+it.each([
+  ['OpenRouter models are there already', [{ value: 'openrouter/a/b', label: 'B' }], false],
+  ['the server keeps no OpenRouter key', [zen], undefined],
+])('offers no OpenRouter key when %s', async (_, models, openrouter_key_set) => {
+  await open({ ...openCode(models), 'GET /api/me': { ...me, openrouter_key_set } });
+  await press(/^Harness:/);
+  await press('OpenCode');
+  await press(/^Model:/);
+  expect(page()).toContain(models[0]!.label.split('/').at(-1));
+  expect(hasButton(/^Add an OpenRouter key/)).toBe(false);
 });

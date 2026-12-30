@@ -17,8 +17,10 @@ const props = defineProps<{
   modelOnly?: boolean;
   emptyLabel?: string;
   defaultLabel?: string;
+  /** A last row that does something else than choose, below a short list. */
+  action?: { label: string; detail: string };
 }>();
-const emit = defineEmits<{ 'update:modelValue': [string]; 'update:cli': [string] }>();
+const emit = defineEmits<{ 'update:modelValue': [string]; 'update:cli': [string]; action: [] }>();
 const cliLabel = backendLabel;
 const defaultLabelFor = (value: string) =>
   value === '' || value === 'default' ? props.defaultLabel : undefined;
@@ -88,6 +90,11 @@ function choose(value: string) {
   emit('update:modelValue', value);
   open.value = false;
   trigger.value?.focus();
+}
+function act() {
+  open.value = false;
+  trigger.value?.focus();
+  emit('action');
 }
 function outside(e: Event) {
   if (!root.value?.contains(e.target as Node)) open.value = false;
@@ -237,6 +244,15 @@ onUnmounted(() => {
             /></svg
         ></span>
       </button>
+      <template v-if="action && !long">
+        <div class="cli-divider" />
+        <button type="button" role="option" :aria-selected="false" class="cli-row" @click="act">
+          <span class="cli-row-main"
+            ><span class="cli-row-name">{{ action.label }}</span
+            ><span class="cli-row-desc">{{ action.detail }}</span></span
+          >
+        </button>
+      </template>
     </div>
   </div>
 </template>

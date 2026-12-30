@@ -73,6 +73,9 @@ type ExecOptions struct {
 	// returned for Resume, Claude's or an ACP session's cost so far. It is
 	// consumed before launch.
 	ClaudeBaseline []byte
+	// OpenRouterKey is the person's saved OpenRouter key. Only OpenCode's own
+	// process gets it, never a guest's run, another CLI or the door's commands.
+	OpenRouterKey string
 	// OutputSchema, when set, is a JSON Schema the CLI holds its final
 	// answer to; Result.Output carries that answer.
 	OutputSchema string

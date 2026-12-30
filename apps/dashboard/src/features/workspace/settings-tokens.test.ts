@@ -139,7 +139,7 @@ it('saves a TypeSafe key once and then only says it is saved', async () => {
   (input.props['onUpdate:modelValue'] as (v: string) => void)(' ts-fixture-key ');
   await nextTick();
   const form = all(root).find(
-    (n) => n.tag === 'form' && n.props.class === 'setting-box typesafe-key',
+    (n) => n.tag === 'form' && n.props.class === 'setting-box provider-key',
   )!;
   (form.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
   await new Promise((resolve) => setTimeout(resolve, 0));

@@ -763,6 +763,37 @@ func TestConcurrentClaimsRespectRuntimeLimit(t *testing.T) {
 	}
 }
 
+// Open pages offer a machine's models, so they hear of a new list, and only of
+// a new one.
+func TestHeartbeatAnnouncesNewModels(t *testing.T) {
+	f := setup(t)
+	ref := f.runtime(t, f.Owner, "d1", "opencode")
+	announced := func(models string) (n int) {
+		t.Helper()
+		telemetry := RuntimeTelemetry{Models: map[string]json.RawMessage{}}
+		if models != "" {
+			telemetry.Models["opencode"] = json.RawMessage(models)
+		}
+		if _, err := f.T.Heartbeat(t.Context(), f.Owner, []RuntimeRef{ref}, nil, telemetry); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Env.Owner.QueryRow(t.Context(), "SELECT count(*) FROM event WHERE workspace_id=$1 AND type='runtime.updated' AND payload->>'action'='models'", f.WS).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	one := `[{"value":"opencode/a","label":"A","description":""}]`
+	two := `[{"value":"opencode/a","label":"A","description":""},{"value":"openrouter/b","label":"B","description":""}]`
+	for i, step := range []struct {
+		models string
+		want   int
+	}{{"", 0}, {one, 1}, {one, 1}, {"", 1}, {two, 2}, {two, 2}} {
+		if n := announced(step.models); n != step.want {
+			t.Fatalf("step %d: %d events, want %d", i, n, step.want)
+		}
+	}
+}
+
 func TestMembershipAndAssignedRuntimeRequired(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()

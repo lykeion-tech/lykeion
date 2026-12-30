@@ -1336,6 +1336,12 @@ type UserAppleToken struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
+type UserOpenrouterKey struct {
+	UserID     uuid.UUID `json:"user_id"`
+	Ciphertext []byte    `json:"ciphertext"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 type UserTypesafeKey struct {
 	UserID     uuid.UUID `json:"user_id"`
 	Ciphertext []byte    `json:"ciphertext"`

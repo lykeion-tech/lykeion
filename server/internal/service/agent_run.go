@@ -820,6 +820,13 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 				if e = tx.Q.SetRuntimeCompute(ctx, db.SetRuntimeComputeParams{WorkspaceID: ref.WorkspaceID, ID: ref.RuntimeID, OwnerID: user, Metrics: telemetry[0].Metrics, Models: telemetry[0].Models[rt.Harness]}); e != nil {
 					return e
 				}
+				// Open pages offer the models, so a new list reaches them now.
+				if now := telemetry[0].Models[rt.Harness]; now != nil && !changed[ref.WorkspaceID] && !sameModels(rt.Models, now) {
+					changed[ref.WorkspaceID] = true
+					if e = tx.Emit(ctx, "runtime.updated", nil, store.User(user), map[string]any{"action": "models"}); e != nil {
+						return e
+					}
+				}
 			}
 			moved, err := tx.Q.SetRuntimeProofs(ctx, db.SetRuntimeProofsParams{Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
 			if err != nil {
@@ -854,6 +861,13 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 		return 0, err
 	}
 	return n, nil
+}
+
+// sameModels compares two model lists; the stored one is jsonb, which spaces
+// and orders its keys its own way.
+func sameModels(stored, reported json.RawMessage) bool {
+	var a, b []agent.Model
+	return json.Unmarshal(stored, &a) == nil && json.Unmarshal(reported, &b) == nil && slices.Equal(a, b)
 }
 
 // notYours names a missing row. Any other failure stays itself: a daemon takes

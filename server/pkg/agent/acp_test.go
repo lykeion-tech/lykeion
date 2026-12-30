@@ -21,6 +21,7 @@ import (
 
 type acpRecord struct {
 	Argv             []string        `json:"argv"`
+	OpenRouter       string          `json:"openrouter"`
 	HermesHome       string          `json:"hermes_home"`
 	HermesRuntimeDir string          `json:"hermes_runtime_dir"`
 	HermesConfig     string          `json:"hermes_config"`

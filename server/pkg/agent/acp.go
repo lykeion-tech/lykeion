@@ -191,6 +191,11 @@ func (a ACP) args(o ExecOptions) []string {
 // beside it. drive's Result decides the run's outcome; the agent's own exit
 // only reports a failure drive saw as a lost agent.
 func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive func(context.Context, *acpRun) Result) (*Session, error) {
+	key := ""
+	if a.Provider.Key == "opencode" && !o.Guest {
+		key = o.OpenRouterKey
+	}
+	o.OnMessage = blankKeyInMessages(key, o.OnMessage)
 	_, cleanup, err := prepareScratch(&o, a.Provider.Key)
 	if err != nil {
 		return nil, err
@@ -283,6 +288,9 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		return fail(err)
 	}
 	cmd.Env = append(cmd.Env, extra...)
+	if key != "" {
+		cmd.Env = append(cmd.Env, "OPENROUTER_API_KEY="+key)
+	}
 	stdin, input, err := os.Pipe()
 	if err != nil {
 		return fail(err)
@@ -344,7 +352,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		}
 		outcome <- out
 	}()
-	return session, nil
+	return blankKeyInResult(key, session), nil
 }
 
 func (a ACP) Execute(ctx context.Context, prompt string, o ExecOptions) (*Session, error) {

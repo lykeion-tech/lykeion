@@ -21,6 +21,15 @@ func (q *Queries) BumpVerificationAttempts(ctx context.Context, email string) er
 	return err
 }
 
+const clearUserOpenRouterKey = `-- name: ClearUserOpenRouterKey :exec
+DELETE FROM user_openrouter_key WHERE user_id = $1
+`
+
+func (q *Queries) ClearUserOpenRouterKey(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearUserOpenRouterKey, userID)
+	return err
+}
+
 const clearUserTypesafeKey = `-- name: ClearUserTypesafeKey :exec
 DELETE FROM user_typesafe_key WHERE user_id = $1
 `
@@ -159,6 +168,22 @@ func (q *Queries) GetUserAppleToken(ctx context.Context, userID uuid.UUID) (GetU
 	return i, err
 }
 
+const getUserOpenRouterKey = `-- name: GetUserOpenRouterKey :one
+SELECT ciphertext, updated_at FROM user_openrouter_key WHERE user_id = $1
+`
+
+type GetUserOpenRouterKeyRow struct {
+	Ciphertext []byte    `json:"ciphertext"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+func (q *Queries) GetUserOpenRouterKey(ctx context.Context, userID uuid.UUID) (GetUserOpenRouterKeyRow, error) {
+	row := q.db.QueryRow(ctx, getUserOpenRouterKey, userID)
+	var i GetUserOpenRouterKeyRow
+	err := row.Scan(&i.Ciphertext, &i.UpdatedAt)
+	return i, err
+}
+
 const getUserTypesafeKey = `-- name: GetUserTypesafeKey :one
 SELECT ciphertext FROM user_typesafe_key WHERE user_id = $1
 `
@@ -242,6 +267,21 @@ type SetUserAppleTokenParams struct {
 
 func (q *Queries) SetUserAppleToken(ctx context.Context, arg SetUserAppleTokenParams) error {
 	_, err := q.db.Exec(ctx, setUserAppleToken, arg.UserID, arg.Client, arg.Ciphertext)
+	return err
+}
+
+const setUserOpenRouterKey = `-- name: SetUserOpenRouterKey :exec
+INSERT INTO user_openrouter_key (user_id, ciphertext) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_at = now()
+`
+
+type SetUserOpenRouterKeyParams struct {
+	UserID     uuid.UUID `json:"user_id"`
+	Ciphertext []byte    `json:"ciphertext"`
+}
+
+func (q *Queries) SetUserOpenRouterKey(ctx context.Context, arg SetUserOpenRouterKeyParams) error {
+	_, err := q.db.Exec(ctx, setUserOpenRouterKey, arg.UserID, arg.Ciphertext)
 	return err
 }
 
