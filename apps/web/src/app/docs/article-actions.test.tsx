@@ -10,7 +10,7 @@ describe('article actions', () => {
     const html = renderToStaticMarkup(<ArticleActions article={article} />);
     expect(html).toContain('Copy page');
     expect(html).toContain('Copy Markdown link');
-    expect(html).toContain(`href="https://app.lykeion.tech/docs/${article.slug}/markdown/"`);
+    expect(html).toContain(`href="https://app.lykeion.tech/docs/${article.slug}/markdown"`);
     expect(html).toContain('View Markdown');
     for (const excluded of ['MCP', 'Cursor', 'VS Code']) expect(html).not.toContain(excluded);
   });

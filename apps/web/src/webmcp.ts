@@ -64,7 +64,7 @@ export const webMcpTools: WebMcpTool[] = [
       return result({
         query,
         total: matches.length,
-        results: matches.slice(0, limit).map(a => ({ slug: a.slug, title: a.title, section: a.section, description: a.description, url: docsUrl(a.slug), markdown_url: absoluteUrl(`/docs/${a.slug}/markdown/`) })),
+        results: matches.slice(0, limit).map(a => ({ slug: a.slug, title: a.title, section: a.section, description: a.description, url: docsUrl(a.slug), markdown_url: absoluteUrl(`/docs/${a.slug}/markdown`) })),
       });
     },
   },

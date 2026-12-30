@@ -70,6 +70,9 @@ it('serves llms.txt as plain text that names Lykeion, its licence and the reposi
   expect(body).toContain('## Plugins');
   expect(body).toContain('(https://app.lykeion.tech/plugins/apps/)');
   expect(body).toContain('[Notion](https://app.lykeion.tech/plugins/apps/notion/)');
+  // The server redirects /markdown/ to /markdown, so a link with the slash is reported as a redirect.
+  expect(body).toContain('(https://app.lykeion.tech/docs/welcome/markdown)');
+  expect(body).not.toContain('/markdown/');
 });
 
 it('builds canonical, Open Graph and Twitter metadata from one route path', () => {
