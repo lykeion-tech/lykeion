@@ -130,6 +130,37 @@ func TestOpenCodeRunsWithTheSavedKey(t *testing.T) {
 	}
 }
 
+// An output that holds the key stays on the machine, and the hand-in waits for
+// it to be corrected.
+func TestOpenCodeRunKeepsItsKeyOutOfOutputs(t *testing.T) {
+	const key = "sk-or-v1-fixture0123"
+	g := newACPRig(t, "save-key")
+	var sent atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/daemon/openrouter-key":
+			fmt.Fprintf(w, `{"key":%q,"version":"v1"}`, key)
+		case r.URL.Path == "/api/role/records":
+			fmt.Fprint(w, `[]`)
+		case r.URL.Path == "/api/role/outputs" || strings.HasSuffix(r.URL.Path, "/hand-in"):
+			sent.Add(1)
+			fmt.Fprint(w, `{"accepted":true}`)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	g.d.api, g.d.cfg.Server = &apiclient.Client{Server: srv.URL}, srv.URL
+	g.d.cfg.Harnesses["opencode"] = g.d.cfg.Harnesses["kimi"]
+	report := g.runAs(t, "opencode", "role", "", doneSchema)
+	if log := fixtureLog(t, g.log); strings.Contains(log, "failed") {
+		t.Fatalf("agent saw:\n%s", log)
+	}
+	if report.Kind != "fail" || sent.Load() != 0 || !strings.Contains(report.Error, "outputs/env.txt was not saved: it contains your OpenRouter key") || strings.Contains(report.Error, key) {
+		t.Fatalf("%s %q, %d sent", report.Kind, report.Error, sent.Load())
+	}
+}
+
 // A run stops with the reason when the key can't be had, before the CLI starts.
 func TestOpenCodeRunStopsWithoutItsKey(t *testing.T) {
 	for status, reason := range map[int]string{409: "", 503: agent.ReasonRuntimeOffline} {

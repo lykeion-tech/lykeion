@@ -2,6 +2,8 @@ package agent
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"strings"
 )
 
@@ -10,6 +12,53 @@ import (
 // transcript is read by the whole workspace. Like the door token's, this
 // catches the key as it is, not one the agent rewrote.
 const openRouterKeyBlank = "[OpenRouter key]"
+
+// openRouterKeyEnv is where OpenCode, and the commands its agent runs, find
+// the key.
+const openRouterKeyEnv = "OPENROUTER_API_KEY"
+
+// OpenRouterKeyProblem says why a file that holds the key is not saved.
+const OpenRouterKeyProblem = "it contains your OpenRouter key, which the whole workspace could then read; remove the key from the file"
+
+// OpenRouterKeyInEnv is the key this process was started with, for lyk
+// commands an agent runs.
+func OpenRouterKeyInEnv() string { return os.Getenv(openRouterKeyEnv) }
+
+// HoldsOpenRouterKey reports whether f contains key, and leaves f at its
+// start. Like the blanking, it finds the key as it is: not one the agent
+// encoded, or one in a compressed file.
+func HoldsOpenRouterKey(f io.ReadSeeker, key string) (bool, error) {
+	if key == "" {
+		return false, nil
+	}
+	buf := make([]byte, 64<<10+len(key))
+	kept := 0
+	for {
+		n, err := f.Read(buf[kept:])
+		seen := buf[:kept+n]
+		if bytes.Contains(seen, []byte(key)) {
+			_, err := f.Seek(0, io.SeekStart)
+			return true, err
+		}
+		if err == io.EOF {
+			_, err := f.Seek(0, io.SeekStart)
+			return false, err
+		}
+		if err != nil {
+			return false, err
+		}
+		// The key can lie across two reads.
+		kept = copy(buf, seen[max(0, len(seen)-len(key)+1):])
+	}
+}
+
+// BlankOpenRouterKey is text with the key blanked out.
+func BlankOpenRouterKey(text, key string) string {
+	if key == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, key, openRouterKeyBlank)
+}
 
 func blankKeyInMessages(key string, accept func(Message) error) func(Message) error {
 	if key == "" || accept == nil {

@@ -249,6 +249,11 @@ func sendOutput(cmd *cobra.Command, rc *apiclient.Client, root *os.Root, o outpu
 	if info, err := f.Stat(); err != nil || !os.SameFile(info, o.info) {
 		return savedOutput{}, fmt.Errorf("%s changed while being saved", o.name)
 	}
+	if held, err := agent.HoldsOpenRouterKey(f, agent.OpenRouterKeyInEnv()); err != nil {
+		return savedOutput{}, err
+	} else if held {
+		return savedOutput{}, fmt.Errorf("%s was not saved: %s", o.name, agent.OpenRouterKeyProblem)
+	}
 	var s savedOutput
 	err = rc.Upload(cmd.Context(), "/api/role/outputs", map[string]string{"path": o.name}, "file", path.Base(o.name), f, &s)
 	return s, err

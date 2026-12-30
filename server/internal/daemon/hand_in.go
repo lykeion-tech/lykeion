@@ -35,7 +35,8 @@ const maxOutputProblems = 20
 // turn's usage, and the problems still unresolved. A turn that fails ends the
 // asking: its result carries the error and no problems are returned. The error
 // is the daemon's own: a call to the server that did not get an answer.
-func (d *daemon) handIn(ctx context.Context, c claimed, res agent.Result, exec func(prompt, resume string) agent.Result, say func(agent.Message) error, door *Door) (agent.Result, []string, error) {
+// routerKey is the OpenRouter key the run was given, if any.
+func (d *daemon) handIn(ctx context.Context, c claimed, res agent.Result, exec func(prompt, resume string) agent.Result, say func(agent.Message) error, door *Door, routerKey string) (agent.Result, []string, error) {
 	role := &apiclient.Client{Server: d.cfg.Server, Token: c.Token, HTTP: &http.Client{}}
 	// Cardless Aristotle and Autoresearch runs, a finished study's report
 	// run and a reply run submit only their hand-ins.
@@ -61,7 +62,7 @@ func (d *daemon) handIn(ctx context.Context, c claimed, res agent.Result, exec f
 		var probs []string
 		var err error
 		if outputs {
-			if probs, err = sendOutputs(ctx, role, dir, listSaved, nil); err != nil {
+			if probs, err = sendOutputs(ctx, role, dir, listSaved, nil, routerKey); err != nil {
 				return res, nil, err
 			}
 		}
@@ -205,8 +206,9 @@ func savedOutputs(ctx context.Context, role *apiclient.Client, run uuid.UUID) (m
 // not yet among the saved ones, which listSaved gives when first needed,
 // under its path in the run folder. Links are never followed. A file the
 // server's limits refuse is a problem for the agent. sums, when set, gets
-// each saved file's sha256 as the server took it, by name.
-func sendOutputs(ctx context.Context, role *apiclient.Client, dir string, listSaved func() (map[string]bool, error), sums map[string]string) ([]string, error) {
+// each saved file's sha256 as the server took it, by name. A file that holds
+// routerKey is a problem too: the whole workspace can read an output.
+func sendOutputs(ctx context.Context, role *apiclient.Client, dir string, listSaved func() (map[string]bool, error), sums map[string]string, routerKey string) ([]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -222,6 +224,7 @@ func sendOutputs(ctx context.Context, role *apiclient.Client, dir string, listSa
 	var probs []string
 	more, refused := 0, false
 	problem := func(p string) {
+		p = agent.BlankOpenRouterKey(p, routerKey)
 		if len(probs) < maxOutputProblems-1 {
 			probs = append(probs, p)
 		} else {
@@ -262,6 +265,16 @@ func sendOutputs(ctx context.Context, role *apiclient.Client, dir string, listSa
 		// The file opened must be the one the walk saw, not a link put in its place.
 		if now, err := f.Stat(); err != nil || !os.SameFile(now, info) {
 			problem(name + " was not saved: it changed while being saved")
+			return nil
+		}
+		held := routerKey != "" && strings.Contains(name, routerKey)
+		if !held {
+			if held, err = agent.HoldsOpenRouterKey(f, routerKey); err != nil {
+				return err
+			}
+		}
+		if held {
+			problem(name + " was not saved: " + agent.OpenRouterKeyProblem)
 			return nil
 		}
 		var took struct{ Sha256 string }

@@ -403,7 +403,7 @@ func (d *daemon) runRerun(ctx context.Context, c claimed) (localErr error) {
 	}
 	// A file the server's limits refuse is left out: a value only it held is
 	// not reproduced.
-	if _, err := sendOutputs(runCtx, role, dir, func() (map[string]bool, error) { return saved, nil }, sums); err != nil {
+	if _, err := sendOutputs(runCtx, role, dir, func() (map[string]bool, error) { return saved, nil }, sums, ""); err != nil {
 		fail(err)
 		if retryableControlLoss(err) {
 			r.FailureReason = agent.ReasonRuntimeOffline

@@ -52,7 +52,7 @@ func TestLocalPathHandInGetsCorrectedBeforeAcceptance(t *testing.T) {
 			t.Errorf("resume = %q", resume)
 		}
 		return agent.Result{SessionID: "s1", Output: `{"status":"done","answer":"Saved the report as an output."}`}
-	}, func(agent.Message) error { return nil }, nil)
+	}, func(agent.Message) error { return nil }, nil, "")
 	if err != nil || len(problems) != 0 || posts != 2 {
 		t.Fatalf("err=%v problems=%q posts=%d", err, problems, posts)
 	}

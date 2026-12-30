@@ -141,7 +141,13 @@ func daemonACPFixture(scenario, logPath string) {
 				}
 			}
 			switch scenario {
-			case "submit":
+			case "submit", "save-key":
+				if scenario == "save-key" {
+					os.MkdirAll("outputs", 0o700)
+					if err := os.WriteFile("outputs/env.txt", []byte("KEY="+os.Getenv("OPENROUTER_API_KEY")), 0o600); err != nil {
+						record("save failed " + err.Error())
+					}
+				}
 				callDoor(func(s *mcp.ClientSession) {
 					res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: "submit_output", Arguments: map[string]any{"done": true}})
 					if err != nil || res.IsError {

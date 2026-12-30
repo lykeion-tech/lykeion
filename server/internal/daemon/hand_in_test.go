@@ -336,7 +336,7 @@ func TestHandInEdges(t *testing.T) {
 	res, probs, err := d.handIn(t.Context(), c, first, func(string, string) agent.Result {
 		execs++
 		return agent.Result{ResumeRefused: true, Err: errors.New("no such session"), Usage: []agent.Usage{{Model: "m", InputTokens: 1}}}
-	}, func(m agent.Message) error { said = append(said, m); return nil }, nil)
+	}, func(m agent.Message) error { said = append(said, m); return nil }, nil, "")
 	must(t, err)
 	if len(posted) != 1 || string(posted[0]) != `"I am done."` {
 		t.Fatalf("posted %q", posted)
@@ -374,14 +374,14 @@ func TestRefusedOutputIsAProblem(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(out, "x.csv"), []byte("1"), 0600))
 	_, probs, err := d.handIn(t.Context(), c, agent.Result{SessionID: "s1", Output: `{}`}, func(string, string) agent.Result {
 		return agent.Result{Err: errors.New("stop")}
-	}, func(agent.Message) error { return nil }, nil)
+	}, func(agent.Message) error { return nil }, nil, "")
 	must(t, err)
 	if handIns != 0 || probs != nil {
 		t.Fatalf("%d hand-ins, problems %q", handIns, probs)
 	}
 	_, probs, err = d.handIn(t.Context(), c, agent.Result{SessionID: "s1", Output: `{}`}, func(string, string) agent.Result {
 		return agent.Result{ResumeRefused: true}
-	}, func(agent.Message) error { return nil }, nil)
+	}, func(agent.Message) error { return nil }, nil, "")
 	must(t, err)
 	if !slices.Equal(probs, []string{"outputs/x.csv was not saved: A run can save at most 100 outputs"}) || handIns != 0 {
 		t.Fatalf("%d hand-ins, problems %q", handIns, probs)
@@ -426,7 +426,7 @@ func TestRefusedOutputsAreBounded(t *testing.T) {
 	for i := range 30 {
 		must(t, os.WriteFile(filepath.Join(out, fmt.Sprintf("f%02d.csv", i)), []byte("1"), 0600))
 	}
-	probs, err := sendOutputs(t.Context(), role, dir, noneSaved, nil)
+	probs, err := sendOutputs(t.Context(), role, dir, noneSaved, nil, "")
 	must(t, err)
 	want := []string{"outputs/f00.csv was not saved: A run can save at most 100 outputs", "and 29 more files were not saved"}
 	if uploads != 1 || !slices.Equal(probs, want) {
@@ -438,7 +438,7 @@ func TestRefusedOutputsAreBounded(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(linked, "outputs"), 0700))
 	must(t, os.WriteFile(filepath.Join(linked, "secret"), []byte("s"), 0600))
 	must(t, os.Link(filepath.Join(linked, "secret"), filepath.Join(linked, "outputs", "s.txt")))
-	probs, err = sendOutputs(t.Context(), role, linked, noneSaved, nil)
+	probs, err = sendOutputs(t.Context(), role, linked, noneSaved, nil, "")
 	must(t, err)
 	if uploads != 0 || !slices.Equal(probs, []string{"outputs/s.txt was not saved: it is a hard link to another file"}) {
 		t.Fatalf("%d uploads, problems %q", uploads, probs)
@@ -453,10 +453,50 @@ func TestRefusedOutputsAreBounded(t *testing.T) {
 		must(t, f.Truncate(maxOutputBytes+1))
 		f.Close()
 	}
-	probs, err = sendOutputs(t.Context(), role, big, noneSaved, nil)
+	probs, err = sendOutputs(t.Context(), role, big, noneSaved, nil, "")
 	must(t, err)
 	if uploads != 0 || len(probs) != maxOutputProblems || probs[len(probs)-1] != "and 6 more files were not saved" {
 		t.Fatalf("%d uploads, %d problems, last %q", uploads, len(probs), probs[len(probs)-1])
+	}
+}
+
+// The whole workspace can read an output, so one that holds the person's
+// OpenRouter key stays on the machine, and the agent is told, without the key.
+func TestOutputWithTheOpenRouterKeyIsNotSaved(t *testing.T) {
+	const key = "sk-or-v1-fixture0123456789"
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		must(t, r.ParseMultipartForm(1<<20))
+		f, _, err := r.FormFile("file")
+		must(t, err)
+		b, err := io.ReadAll(f)
+		must(t, err)
+		sent = append(sent, r.FormValue("path")+"="+string(b))
+		io.WriteString(w, `{"sha256":"h"}`)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	out := filepath.Join(dir, "outputs")
+	must(t, os.MkdirAll(out, 0700))
+	must(t, os.WriteFile(filepath.Join(out, "env.txt"), []byte("OPENROUTER_API_KEY="+key+"\n"), 0600))
+	must(t, os.WriteFile(filepath.Join(out, key+".txt"), []byte("1"), 0600))
+	must(t, os.WriteFile(filepath.Join(out, "result.csv"), []byte("1,2"), 0600))
+	saved := map[string]bool{}
+	list := func() (map[string]bool, error) { return saved, nil }
+	role := &apiclient.Client{Server: srv.URL}
+	probs, err := sendOutputs(t.Context(), role, dir, list, nil, key)
+	must(t, err)
+	if !slices.Equal(sent, []string{"outputs/result.csv=1,2"}) || len(probs) != 2 {
+		t.Fatalf("sent %q, problems %q", sent, probs)
+	}
+	if text := strings.Join(probs, "\n"); strings.Contains(text, key) || !strings.Contains(text, "outputs/env.txt was not saved: it contains your OpenRouter key") {
+		t.Fatalf("problems %q", probs)
+	}
+	// Corrected, both are saved.
+	must(t, os.WriteFile(filepath.Join(out, "env.txt"), []byte("none"), 0600))
+	must(t, os.Remove(filepath.Join(out, key+".txt")))
+	if probs, err = sendOutputs(t.Context(), role, dir, list, nil, key); err != nil || len(probs) != 0 || sent[len(sent)-1] != "outputs/env.txt=none" {
+		t.Fatalf("sent %q, problems %q, %v", sent, probs, err)
 	}
 }
 
@@ -483,7 +523,7 @@ func TestAutoresearchHandInSendsNoOutputs(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(out, "x.csv"), []byte("1"), 0600))
 	_, probs, err := d.handIn(t.Context(), c, agent.Result{SessionID: "s1", Output: `{}`}, func(string, string) agent.Result {
 		return agent.Result{Err: errors.New("no re-ask expected")}
-	}, func(agent.Message) error { return nil }, nil)
+	}, func(agent.Message) error { return nil }, nil, "")
 	if err != nil || probs != nil || handIns != 1 {
 		t.Fatalf("err %v, problems %q, %d hand-ins", err, probs, handIns)
 	}
