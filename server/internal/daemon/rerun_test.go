@@ -509,7 +509,12 @@ func TestRerunEnvironmentFromSavedPackages(t *testing.T) {
 }
 
 func TestRerunAttachmentsReadOnly(t *testing.T) {
-	steps := []service.RerunStep{{Key: "run1", Path: "a.py", Language: envs.Python, Script: "echo changed > attachments/data.csv\ns=$?\ncat attachments/data.csv\nexit $s\n"}}
+	script := "echo changed > attachments/data.csv\ns=$?\ncat attachments/data.csv\nexit $s\n"
+	if os.Geteuid() == 0 {
+		// Root writes past permissions, unless it gives that up.
+		script = "exec setpriv --bounding-set=-dac_override /bin/sh -c '" + script + "'"
+	}
+	steps := []service.RerunStep{{Key: "run1", Path: "a.py", Language: envs.Python, Script: script}}
 	rc := newRerun(t, fakePackages, steps, nil)
 	a := attachmentClaim("data.csv", "x,y\n1,2\n", 0, 0)
 	rc.srv.attachments[a.ID] = "x,y\n1,2\n"

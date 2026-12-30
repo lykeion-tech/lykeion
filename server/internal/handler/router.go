@@ -152,6 +152,7 @@ func NewRouter(h *H) http.Handler {
 			r.Get("/coresearch/blobs/{sha}", h.daemonCoresearchBlob)
 			r.Get("/coresearch/{kind}/{id}/status", h.daemonCoresearchStatus)
 			r.Post("/coresearch/{kind}/{id}/heartbeat", h.daemonCoresearchStatus)
+			r.Get("/openrouter-key", h.daemonOpenRouterKey)
 			r.Post("/register", h.daemonRegister)
 			r.Post("/heartbeat", h.daemonHeartbeat)
 			r.Post("/runtimes/{id}/health", h.daemonRuntimeHealth)
@@ -258,6 +259,8 @@ func NewRouter(h *H) http.Handler {
 		r.Post("/api/me/research-profile/publish", h.publishResearchProfileChanges)
 		r.Put("/api/me/typesafe-key", h.putTypesafeKey)
 		r.Delete("/api/me/typesafe-key", h.deleteTypesafeKey)
+		r.Put("/api/me/openrouter-key", h.putOpenRouterKey)
+		r.Delete("/api/me/openrouter-key", h.deleteOpenRouterKey)
 		r.Post("/api/cli-token", h.cliToken)
 		r.With(personalOnly).Post("/api/daemon/storage", h.reportStorage)
 		// Daemons from before v0.2.9 post here; a proxy that forwards only /api/* drops it.

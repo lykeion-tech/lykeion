@@ -136,12 +136,16 @@ type acpRun struct {
 	chunk     strings.Builder
 	chunkType string // "text" or "thinking"
 
-	mu                                     sync.Mutex
-	replay                                 bool // a session/load is replaying history
-	text                                   strings.Builder
-	cost                                   *float64 // what this run is charged
-	total                                  float64  // with SessionCost, the session's cost as last known
-	usage                                  Usage
+	mu     sync.Mutex
+	replay bool // a session/load is replaying history
+	text   strings.Builder
+	cost   *float64 // what this run is charged
+	total  float64  // with SessionCost, the session's cost as last known
+	usage  Usage
+	// counted is, with RunningTokens, the agent's totals already in usage. It
+	// starts at zero because each Hermes run starts its own gateway, which
+	// holds the totals (TestHermesRunsShareNoGateway).
+	counted                                Usage
 	sessionID                              string
 	pending                                []string
 	inflight, cancelled, closed, usageSeen bool
@@ -187,6 +191,11 @@ func (a ACP) args(o ExecOptions) []string {
 // beside it. drive's Result decides the run's outcome; the agent's own exit
 // only reports a failure drive saw as a lost agent.
 func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive func(context.Context, *acpRun) Result) (*Session, error) {
+	key := ""
+	if a.Provider.Key == "opencode" && !o.Guest {
+		key = o.OpenRouterKey
+	}
+	o.OnMessage = blankKeyInMessages(key, o.OnMessage)
 	_, cleanup, err := prepareScratch(&o, a.Provider.Key)
 	if err != nil {
 		return nil, err
@@ -279,6 +288,9 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		return fail(err)
 	}
 	cmd.Env = append(cmd.Env, extra...)
+	if key != "" {
+		cmd.Env = append(cmd.Env, "OPENROUTER_API_KEY="+key)
+	}
 	stdin, input, err := os.Pipe()
 	if err != nil {
 		return fail(err)
@@ -340,7 +352,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		}
 		outcome <- out
 	}()
-	return session, nil
+	return blankKeyInResult(key, session), nil
 }
 
 func (a ACP) Execute(ctx context.Context, prompt string, o ExecOptions) (*Session, error) {
@@ -575,6 +587,7 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 			Output     int64 `json:"outputTokens"`
 			CacheRead  int64 `json:"cachedReadTokens"`
 			CacheWrite int64 `json:"cachedWriteTokens"`
+			Total      int64 `json:"totalTokens"`
 		} `json:"usage"`
 	}
 	err = r.c.await(ctx, ch, &resp)
@@ -589,19 +602,47 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 	defer r.mu.Unlock()
 	r.inflight = false
 	if u := resp.Usage; err == nil && u != nil {
-		// Usage counts input apart from cached input, where ACP's input
-		// tokens hold it.
-		input := u.Input
-		if u.CacheRead >= 0 && u.CacheWrite >= 0 && u.CacheRead+u.CacheWrite <= input {
-			input -= u.CacheRead + u.CacheWrite
+		t := Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite}
+		if r.a.Provider.RunningTokens {
+			t = r.newTokens(t, u.Total)
+		} else if u.CacheRead >= 0 && u.CacheWrite >= 0 && u.CacheRead+u.CacheWrite <= u.Input {
+			// Usage counts input apart from cached input, where ACP's input
+			// tokens hold it.
+			t.InputTokens -= u.CacheRead + u.CacheWrite
 		}
-		r.usage.InputTokens += input
-		r.usage.OutputTokens += u.Output
-		r.usage.CacheReadTokens += u.CacheRead
-		r.usage.CacheWriteTokens += u.CacheWrite
+		r.usage.InputTokens += t.InputTokens
+		r.usage.OutputTokens += t.OutputTokens
+		r.usage.CacheReadTokens += t.CacheReadTokens
+		r.usage.CacheWriteTokens += t.CacheWriteTokens
 		r.usageSeen = true
 	}
 	return resp.StopReason, err
+}
+
+// newTokens is what an agent's token totals add to those counted before. A
+// count that went down means the agent started over, so all of it is new. An
+// agent that starts over and is past every earlier count by the end of its
+// next turn goes unnoticed, and the run is undercounted.
+//
+// Hermes leaves cache writes out (acp_adapter/gateway_session_meta.py:175
+// turn_usage), but its total holds them: input, cache reads and writes and
+// output, never reasoning apart from output (agent/usage_pricing.py:90-95
+// CanonicalUsage.prompt_tokens and total_tokens, 840fdbe1). Through Codex it
+// is Codex's own total (agent/codex_runtime.py:209). Call with mu held.
+func (r *acpRun) newTokens(t Usage, total int64) Usage {
+	if t.CacheWriteTokens == 0 {
+		t.CacheWriteTokens = max(0, total-t.InputTokens-t.OutputTokens-t.CacheReadTokens)
+	}
+	was := r.counted
+	r.counted = t
+	if t.InputTokens < was.InputTokens || t.OutputTokens < was.OutputTokens || t.CacheReadTokens < was.CacheReadTokens || t.CacheWriteTokens < was.CacheWriteTokens {
+		return t
+	}
+	t.InputTokens -= was.InputTokens
+	t.OutputTokens -= was.OutputTokens
+	t.CacheReadTokens -= was.CacheReadTokens
+	t.CacheWriteTokens -= was.CacheWriteTokens
+	return t
 }
 
 // cancelTurn marks the turn in flight cancelled, reporting whether the

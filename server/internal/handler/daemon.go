@@ -154,7 +154,14 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 		agentRunFail(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]int{"touched": n})
+	out := map[string]any{"touched": n}
+	// Only names the key; a failure here must not stop the heartbeat.
+	if version, err := h.openRouterKeyVersion(r.Context(), user(r)); err != nil {
+		slog.Warn("openrouter key version", "err", err)
+	} else {
+		out["openrouter_key"] = version
+	}
+	writeJSON(w, 200, out)
 }
 
 // validBaseState accepts a base the daemon knows reported as ready, building

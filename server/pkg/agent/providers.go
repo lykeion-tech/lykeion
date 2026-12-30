@@ -38,6 +38,10 @@ type Provider struct {
 	// SessionCost says the cost this CLI reports is its session's running
 	// total, checked in its source; any other CLI's is charged as reported.
 	SessionCost bool
+	// RunningTokens says a turn's token counts are the agent process's totals
+	// so far, with cached tokens apart from input, checked in its source; any
+	// other CLI's are the turn's own, with cached tokens within input.
+	RunningTokens bool
 }
 
 // Providers lists claude, codex, then the ACP batch. Launch args come from
@@ -87,7 +91,10 @@ var Providers = []Provider{
 		Key: "hermes", Name: "Hermes Agent", Bin: "hermes", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".hermes", SignIn: []string{".env", "auth.json"},
 		// Hermes titles an MCP call "mcp__<server>__<tool>", plus ": <preview>" when it has arguments.
 		DoorTitle: hermesDoorTitle(),
-		Hidden:    []string{".hermes/state.db", ".hermes/state.db-wal", ".hermes/state.db-shm", ".hermes/sessions", ".hermes/logs"},
+		// acp_adapter/gateway_session_meta.py turn_usage reports the agent's
+		// session_* counters, which start at zero with its process (840fdbe1).
+		RunningTokens: true,
+		Hidden:        []string{".hermes/state.db", ".hermes/state.db-wal", ".hermes/state.db-shm", ".hermes/sessions", ".hermes/logs"},
 	},
 	{
 		Key: "copilot", Name: "GitHub Copilot", Bin: "copilot", Protocol: ProtocolACP, Args: []string{"--acp", "--stdio"}, ConfigDir: ".copilot",

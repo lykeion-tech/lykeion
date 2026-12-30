@@ -1,7 +1,12 @@
 // Package pricing prices token usage that an agent CLI reported without a cost.
 package pricing
 
-import "log/slog"
+import (
+	_ "embed"
+	"encoding/json"
+	"log/slog"
+	"strings"
+)
 
 // Price is in US dollars per million tokens.
 type Price struct {
@@ -20,6 +25,43 @@ var Prices = map[string]Price{
 	"gpt-5.6-sol": {Provider: "openai", Input: 4, Output: 20, CacheRead: 0.4, CacheWrite: 5},
 }
 
+// openRouterJSON is written by scripts/sync-model-catalog.mjs, which says what
+// each number is.
+//
+//go:embed openrouter.gen.json
+var openRouterJSON []byte
+
+var openRouter = func() map[string][][]float64 {
+	var m map[string][][]float64
+	if err := json.Unmarshal(openRouterJSON, &m); err != nil {
+		panic(err)
+	}
+	return m
+}()
+
+// openRouterPrice is OpenRouter's price for a model a CLI names with that
+// provider, "openrouter:maker/model" (Hermes) or "openrouter/maker/model".
+// Above a model's long-prompt band the band's price applies to all of a run's
+// tokens: single requests are not known, so this is an upper bound, and upper
+// is true.
+func openRouterPrice(model string, prompt int64) (price Price, upper, ok bool) {
+	id, ok := strings.CutPrefix(model, "openrouter:")
+	if !ok {
+		id, ok = strings.CutPrefix(model, "openrouter/")
+	}
+	bands := openRouter[id]
+	if !ok || len(bands) == 0 {
+		return Price{}, false, false
+	}
+	p := bands[0]
+	for _, band := range bands[1:] {
+		if float64(prompt) > band[0] {
+			p, upper = band[1:], true
+		}
+	}
+	return Price{Provider: "openrouter", Input: p[0], Output: p[1], CacheRead: p[2], CacheWrite: p[3]}, upper, true
+}
+
 // ConservativeUpperBound identifies aggregate usage that could include requests
 // in the long-context band. Individual request boundaries are unavailable, so
 // applying that band to all tokens is an upper bound, not a billing claim.
@@ -31,9 +73,16 @@ func ConservativeUpperBound(model string, input, cacheRead, cacheWrite int64) bo
 // CostFor estimates one usage row at standard API list prices. A model with no
 // list price is priced at its provider's most expensive known model, or the
 // most expensive overall when the provider has none, so the spend shown never
-// understates what a run cost; estimated is true then.
+// understates what a run cost; estimated is true then, and when OpenRouter's
+// long-prompt price is applied to a whole run.
 func CostFor(provider, model string, input, output, cacheRead, cacheWrite int64) (usd float64, estimated bool) {
 	p, ok := Prices[model]
+	if !ok {
+		p, estimated, ok = openRouterPrice(model, input+cacheRead+cacheWrite)
+		if estimated {
+			warnUpperBound(model)
+		}
+	}
 	if !ok {
 		estimated = true
 		key := highest(provider)
@@ -46,10 +95,14 @@ func CostFor(provider, model string, input, output, cacheRead, cacheWrite int64)
 		p.CacheRead *= 2
 		p.CacheWrite *= 2
 		p.Output *= 1.5
-		slog.Warn("conservative upper bound for aggregate token usage; API list-price estimate, not provider billing", "model", model)
+		warnUpperBound(model)
 	}
 	return (float64(input)*p.Input + float64(output)*p.Output +
 		float64(cacheRead)*p.CacheRead + float64(cacheWrite)*p.CacheWrite) / 1e6, estimated
+}
+
+func warnUpperBound(model string) {
+	slog.Warn("conservative upper bound for aggregate token usage; API list-price estimate, not provider billing", "model", model)
 }
 
 // highest names the dearest model of the provider (by input plus output

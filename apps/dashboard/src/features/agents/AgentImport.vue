@@ -133,7 +133,7 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
 }
 </script>
 <template>
-  <Modal title="Import Agent" @close="emit('close')">
+  <Modal title="Import Agent" class="agent-import" @close="emit('close')">
     <form class="directory-form agent-form" @submit.prevent="next">
       <div class="agent-form-heading">
         <div>
@@ -242,6 +242,10 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
 </template>
 <style scoped src="./agent-form.css"></style>
 <style scoped>
+/* Found agents show descriptions and paths, which need the usual width. */
+.modal.agent-import:not(:has(.import-agents)) {
+  width: 320px;
+}
 .import-note {
   margin: 0;
   color: var(--muted);
@@ -299,29 +303,19 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
   -webkit-line-clamp: 2;
 }
 .import-or {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   color: var(--muted);
   font-size: 13px;
 }
-.import-or::before,
-.import-or::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
 /* The two ways to import are the same size; a long computer name can still widen its own. */
 .agent-form .import-choice {
-  align-self: center;
+  align-self: flex-start;
   min-width: 160px;
   font-size: 13px;
 }
 .import-file {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   color: var(--muted);
   font-size: 13px;

@@ -783,6 +783,13 @@ func (d *daemon) runCoresearchTurn(ctx context.Context, c claimed) (localErr err
 	}
 	defer cleanupCLI()
 	opts := agent.ExecOptions{Coresearch: true, WebSearch: true, Aristotle: c.Coresearch.Aristotle, SourcesURL: d.sourcesURL(), Dir: h.dir, ScratchReservation: reservation, Sandbox: d.cliSandboxWithRetention(h.dir, study, false, "", nil, cliDir), MCPToken: c.Token, CacheDir: d.cacheDir(), HermesSessions: d.hermesSessions(""), OnMessage: sink, Env: []string{"LYK_TOKEN=" + c.Token, "LYK_SERVER=" + d.cfg.Server, "LYK_CONFIG=" + filepath.Join(h.dir, ".lyk", "config.json")}}
+	if opts.OpenRouterKey, _, err = d.openRouterKey(runCtx, c.AgentRun.Harness); err != nil {
+		fail(err)
+		if retryableControlLoss(err) {
+			r.FailureReason = agent.ReasonRuntimeOffline
+		}
+		return nil
+	}
 	if c.Coresearch.Aristotle {
 		opts.Model = c.AgentRun.RequestedModel
 	}

@@ -60,3 +60,72 @@ func TestUnknownModelUsesProvidersHighestPrice(t *testing.T) {
 		t.Fatalf("unknown provider: %v estimated=%v, want %v", got, est, want)
 	}
 }
+
+func TestOpenRouterPrices(t *testing.T) {
+	old := openRouter
+	t.Cleanup(func() { openRouter = old })
+	var logged bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	openRouter = map[string][][]float64{
+		"z-ai/glm":  {{0.5, 2, 0.1, 0.5}},
+		"x/long":    {{1, 4, 0.1, 1}, {200000, 2, 8, 0.2, 2}, {400000, 3, 12, 0.3, 3}},
+		"x/it:free": {{0, 0, 0, 0}},
+	}
+	for _, tc := range []struct {
+		model                      string
+		input, output, read, write int64
+		want                       float64
+		upper                      bool
+	}{
+		{"openrouter:z-ai/glm", 1e6, 1e6, 1e6, 1e6, 3.1, false},
+		{"openrouter/z-ai/glm", 1e6, 1e6, 0, 0, 2.5, false},
+		{"openrouter:x/it:free", 1e6, 1e6, 1e6, 0, 0, false},
+		// The band counts the whole prompt, cached or not. Its price for all of
+		// the run's tokens is an upper bound: estimated, with a warning.
+		{"openrouter:x/long", 100000, 1e6, 60000, 40000, 4.146, false},
+		{"openrouter:x/long", 100001, 1e6, 60000, 40000, 8.292002, true},
+		{"openrouter:x/long", 400001, 1e6, 0, 0, 13.200003, true},
+	} {
+		logged.Reset()
+		if got, est := CostFor("", tc.model, tc.input, tc.output, tc.read, tc.write); est != tc.upper || math.Abs(got-tc.want) > 1e-9 {
+			t.Errorf("%+v: cost %v, estimated %v", tc, got, est)
+		}
+		if strings.Contains(logged.String(), "conservative upper bound") != tc.upper {
+			t.Errorf("%+v: warning %q", tc, logged.String())
+		}
+	}
+	// A model with no known price, or named with another provider or none, is
+	// still charged at the highest.
+	highest, _ := CostFor("nobody", "x", 1e6, 1e6, 0, 0)
+	for _, model := range []string{"openrouter:z-ai/new", "deepseek:z-ai/glm", "z-ai/glm", "openrouter:"} {
+		if got, est := CostFor("", model, 1e6, 1e6, 0, 0); !est || got != highest {
+			t.Errorf("%s: cost %v, estimated %v", model, got, est)
+		}
+	}
+}
+
+func TestShippedOpenRouterPrices(t *testing.T) {
+	if len(openRouter) < 200 || len(openRouter["z-ai/glm-5.3"]) == 0 {
+		t.Fatalf("%d models", len(openRouter))
+	}
+	for id, bands := range openRouter {
+		for i, b := range bands {
+			if i > 0 {
+				if len(b) != 5 || b[0] <= 0 || i > 1 && b[0] <= bands[i-1][0] {
+					t.Fatalf("%s: band %v", id, b)
+				}
+				b = b[1:]
+			}
+			if len(b) != 4 {
+				t.Fatalf("%s: %v", id, b)
+			}
+			for _, usd := range b {
+				if usd < 0 || usd == 0 && !strings.HasSuffix(id, ":free") && id != "openrouter/free" {
+					t.Errorf("%s: price %v", id, b)
+				}
+			}
+		}
+	}
+}

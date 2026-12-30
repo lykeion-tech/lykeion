@@ -27,7 +27,7 @@ var allowedWhileReadOnly = []string{
 	"POST /api/workspaces/{id}/plan/apple/prepare", "POST /api/workspaces/{id}/plan/apple",
 	"PUT /api/workspaces/{id}/plan/jev",
 	"PATCH /api/me", "DELETE /api/me", "PUT /api/me/research-profile", "PUT /api/me/research-profile/save", "POST /api/me/research-profile/publish",
-	"PUT /api/me/typesafe-key", "DELETE /api/me/typesafe-key", "POST /api/cli-token", "POST /api/tokens", "DELETE /api/tokens/{id}",
+	"PUT /api/me/typesafe-key", "DELETE /api/me/typesafe-key", "PUT /api/me/openrouter-key", "DELETE /api/me/openrouter-key", "POST /api/cli-token", "POST /api/tokens", "DELETE /api/tokens/{id}",
 	"POST /api/feedback", "POST /daemon/storage", "POST /api/workspaces", "POST /api/invitations/{token}/accept",
 	"POST /api/decisions/{id}/read", "PUT /api/mobile/devices", "DELETE /api/mobile/devices/{token}",
 	"POST /api/coresearch/projects/{project}/docs/{file}/cursor", "POST /api/coresearch/bootstrap",

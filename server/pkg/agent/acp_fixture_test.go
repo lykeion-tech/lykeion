@@ -72,7 +72,7 @@ type fixtureMsg struct {
 func acpFixture(scenario string) {
 	out, _ := os.OpenFile(os.Getenv("ACP_FIXTURE_OUT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	record := func(b []byte) { out.Write(append(append([]byte(nil), b...), '\n')) }
-	record(raw(map[string]any{"argv": os.Args, "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
+	record(raw(map[string]any{"argv": os.Args, "openrouter": os.Getenv("OPENROUTER_API_KEY"), "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
 	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }
@@ -105,6 +105,10 @@ func acpFixture(scenario string) {
 		send(map[string]any{"id": 100, "method": "session/request_permission", "params": map[string]any{
 			"sessionId": "s-new", "toolCall": map[string]string{"toolCallId": "p1", "kind": kind, "title": title}, "options": options}})
 		next() // the answer, recorded
+	}
+	// The turn's token counts, as "tokens" scenarios report them: totals so far.
+	usage := func(input, output, cached, total int) map[string]any {
+		return map[string]any{"stopReason": "end_turn", "usage": map[string]int{"inputTokens": input, "outputTokens": output, "cachedReadTokens": cached, "totalTokens": total}}
 	}
 	prompts := 0
 	for {
@@ -152,6 +156,15 @@ func acpFixture(scenario string) {
 			prompts++
 			report(turnCosts)
 			switch scenario {
+			case "tokens":
+				if prompts == 1 {
+					for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
+					}
+					reply(m.ID, usage(1000, 10, 5000, 6110))
+				} else {
+					reply(m.ID, usage(1500, 30, 9000, 10630))
+				}
+				continue
 			case "steer", "steer-die":
 				if prompts == 1 {
 					// Hold the turn until the client cancels it.
@@ -173,6 +186,14 @@ func acpFixture(scenario string) {
 			case "tool-other":
 				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t9", "title": "mystery", "kind": "other", "status": "pending"})
 				ask("other", "mystery", map[string]string{"optionId": "ao", "kind": "allow_once", "name": "Yes"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+			case "print-key", "print-key-fail":
+				key := os.Getenv("OPENROUTER_API_KEY")
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "key=" + key}})
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "k", "kind": "execute", "title": "curl -H " + key, "status": "in_progress"})
+				if scenario == "print-key-fail" {
+					send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "401 for " + key}})
+					continue
+				}
 			case "chunks":
 				chunk := func(kind, text string) {
 					update(map[string]any{"sessionUpdate": kind, "content": map[string]string{"type": "text", "text": text}})

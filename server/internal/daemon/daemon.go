@@ -186,6 +186,8 @@ type daemon struct {
 	ownerOf           map[uuid.UUID]uuid.UUID
 	harnessOf         map[uuid.UUID]string // runtime → its CLI
 	rechecks          chan string          // CLIs a failed run asks to check again
+	keyChanged        chan string          // CLIs whose saved key changed
+	routerKeySeen     *string              // the OpenRouter key version OpenCode was last checked with
 	quotaPaused       map[string]time.Time // CLIs waiting for provider quota recovery
 	selfClearing      map[string]bool      // CLIs whose last check failed for a cause that clears by itself
 	out, messages     *Outbox
@@ -271,7 +273,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	d := &daemon{cfg: cfg, stopControl: cancel, api: &apiclient.Client{Server: cfg.Server, Token: cfg.Token, HTTP: &http.Client{Timeout: 30 * time.Second}}, wake: make(chan struct{}, 1), wakeRequests: make(chan struct{}, 1), rechecks: make(chan string, 4), failures: make(chan error, 1), active: map[string]bool{}, id: id, knownWorkspaces: map[uuid.UUID]bool{}, activeRefs: map[string]runtimeRef{}, activeCancels: map[string]context.CancelFunc{}, scopes: map[string]bool{}, bases: cfg.Bases}
+	d := &daemon{cfg: cfg, stopControl: cancel, api: &apiclient.Client{Server: cfg.Server, Token: cfg.Token, HTTP: &http.Client{Timeout: 30 * time.Second}}, wake: make(chan struct{}, 1), wakeRequests: make(chan struct{}, 1), rechecks: make(chan string, 4), keyChanged: make(chan string, 1), failures: make(chan error, 1), active: map[string]bool{}, id: id, knownWorkspaces: map[uuid.UUID]bool{}, activeRefs: map[string]runtimeRef{}, activeCancels: map[string]context.CancelFunc{}, scopes: map[string]bool{}, bases: cfg.Bases}
 	d.messages = &Outbox{Dir: filepath.Join(cfg.StateDir, "messages"), Send: d.sendMessages}
 	d.out = &Outbox{Dir: filepath.Join(cfg.StateDir, "outbox"), Send: d.send}
 	if err = d.recoverCoresearch(); err != nil {
@@ -502,9 +504,13 @@ func (d *daemon) heartbeat(ctx context.Context) {
 		if bases != nil {
 			body["bases"] = bases
 		}
-		if err := d.api.Do(ctx, "POST", "/api/daemon/heartbeat", body, nil); err != nil {
+		var beat struct {
+			OpenRouterKey *string `json:"openrouter_key"`
+		}
+		if err := d.api.Do(ctx, "POST", "/api/daemon/heartbeat", body, &beat); err != nil {
 			slog.Warn("heartbeat failed", "err", err)
 		}
+		d.sawOpenRouterKey(beat.OpenRouterKey)
 	}
 }
 func (d *daemon) claim(ctx context.Context) {

@@ -391,6 +391,16 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 		opts.Env = append(opts.Env, auth...)
 	}
+	// A colleague's run on this machine never gets the owner's key.
+	if guest == "" {
+		if opts.OpenRouterKey, _, err = d.openRouterKey(ctx, c.AgentRun.Harness); err != nil {
+			fail(err)
+			if retryableControlLoss(err) {
+				r.FailureReason = agent.ReasonRuntimeOffline
+			}
+			return nil
+		}
+	}
 	opts.Sandbox = d.cliSandbox(dir, study, opts.ReadOnly, guest)
 	if study != nil {
 		opts.ReadDirs = append([]string{study.Dir}, d.bases.Folders()...)

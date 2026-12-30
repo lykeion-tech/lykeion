@@ -26,6 +26,8 @@ export interface Me {
   onboarded_at: string | null;
   /** Absent from servers older than personal TypeSafe keys. */
   typesafe_key_set?: boolean;
+  /** Absent from servers that keep no OpenRouter key. */
+  openrouter_key_set?: boolean;
 }
 
 export interface Workspace {

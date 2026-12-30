@@ -10,6 +10,7 @@ import {
   hasButton,
   key,
   me,
+  nameOf,
   one,
   openLab,
   page,
@@ -91,6 +92,31 @@ it('saves and removes a TypeSafe key without ever showing it again', async () =>
   expect(document.body.innerHTML).not.toContain('ts-secret');
   await press(/^Remove/);
   expect(sent('DELETE', '/api/me/typesafe-key')).toHaveLength(1);
+});
+
+it('saves, replaces and removes an OpenRouter key without ever showing it again', async () => {
+  await openLab('/settings/tokens', {
+    'PUT /api/me/openrouter-key': undefined,
+    'DELETE /api/me/openrouter-key': undefined,
+  });
+  await fill('OpenRouter key', ' sk-or-secret ');
+  answer({ 'GET /api/me': { ...me, openrouter_key_set: true } });
+  await press(one('form:has([aria-label="OpenRouter key"]) button', 'Save key'));
+  expect(sent('PUT', '/api/me/openrouter-key')[0]!.body).toEqual({ key: 'sk-or-secret' });
+  expect(sent('PUT', '/api/me/typesafe-key')).toHaveLength(0);
+  expect(document.body.innerHTML).not.toContain('sk-or-secret');
+  await press('Replace the OpenRouter key');
+  await fill('OpenRouter key', 'sk-or-other');
+  await press('Cancel');
+  expect(page()).toContain('Key saved');
+  await press('Remove the OpenRouter key');
+  expect(sent('DELETE', '/api/me/openrouter-key')).toHaveLength(1);
+});
+
+it('offers no OpenRouter key on a server that keeps none', async () => {
+  await openLab('/settings/tokens', { 'GET /api/me': { ...me, openrouter_key_set: undefined } });
+  expect(page()).toContain('TypeSafe key');
+  expect(allOf('input').map(nameOf)).not.toContain('OpenRouter key');
 });
 
 it('saves workspace details and checks the card prefix before sending it', async () => {

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref, type App } from 'vue';
 import {
   button,
@@ -62,7 +62,10 @@ describe('a long model list', () => {
     expect(document.activeElement).toBe(search());
     expect(options()).toHaveLength(models.length);
     expect(page()).toContain('14 models');
-    expect(page()).toMatch(/GLM-5\.3\s*1M context · \$\d+\.\d\d \/ \$\d+\.\d\d\s*Open-weight/);
+    // The catalog loads after the list opens.
+    await vi.waitFor(() =>
+      expect(page()).toMatch(/GLM-5\.3\s*1M context · \$\d+\.\d\d \/ \$\d+\.\d\d\s*Open-weight/),
+    );
     expect(page()).toContain('List prices per million tokens');
   });
 

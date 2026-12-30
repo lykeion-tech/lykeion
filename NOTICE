@@ -145,8 +145,8 @@ Icon: Mendeley logo, fetched from https://static.mendeley.com/md-stitch/releases
 Icon: Slack logo, fetched from https://storage-us-gcs.bfldr.com/logo_image_v3/brandfolder/op6f9hfynpza/20231205212541323604/slack-footer-icon.svg (signed URL; query string omitted) (Slack's official Brandfolder https://brandfolder.com/slack, linked from https://slack.com/media-kit), used to identify the Slack integration under the vendor's brand guidelines.
 Icon: GitHub logo, fetched from https://brand.github.com/GitHub_Logos.zip (GitHub Logos/SVG/GitHub_Invertocat_Black.svg) (linked from https://brand.github.com/foundations/logo), used to identify the GitHub integration under the vendor's brand guidelines.
 
-packages/model-catalog/catalog.json, the model details shown in the model picker, is
-taken from models.dev (https://github.com/anomalyco/models.dev).
+packages/model-catalog/catalog.json, the model details shown in the model picker, and
+server/internal/pricing/openrouter.gen.json, OpenRouter's prices, are taken from models.dev (https://github.com/anomalyco/models.dev).
 
 MIT License
 

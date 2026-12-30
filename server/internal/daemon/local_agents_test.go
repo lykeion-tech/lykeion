@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"lykeion/server/internal/agentfile"
 	"lykeion/server/internal/apiclient"
+	"lykeion/server/internal/testutil"
 )
 
 func noEnv(string) string { return "" }
@@ -162,6 +163,7 @@ func TestLocalAgentStaysInItsFolder(t *testing.T) {
 	if a, err := loadLocalAgent("claude", home, noEnv, "0/ok.md"); err != nil || a.Name != "ok" || a.Instructions != "Read closely." {
 		t.Fatalf("load: %+v %v", a, err)
 	}
+	testutil.ObeyPermissions(t)
 	if err := os.Chmod(dir, 0); err != nil {
 		t.Fatal(err)
 	}

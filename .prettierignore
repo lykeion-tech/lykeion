@@ -12,3 +12,4 @@ packages/plugins/generated/
 packages/model-catalog/
 apps/dashboard/public/plugins/icons/
 server/internal/plugins/apps.gen.json
+server/internal/pricing/openrouter.gen.json

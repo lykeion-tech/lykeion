@@ -16,7 +16,8 @@ type Usage struct {
 	// cost itself. A cost priced from the rate table is an estimate.
 	CostReported bool `json:"-"`
 	// Estimated is set by the server when the model had no list price and was
-	// priced at its provider's highest.
+	// priced at its provider's highest, or when OpenRouter's long-prompt price
+	// was applied to the whole run.
 	Estimated bool `json:"-"`
 }
 

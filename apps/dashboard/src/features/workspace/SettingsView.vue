@@ -254,26 +254,47 @@ const revoke = (id: string) =>
     if (own.current() && created.value?.id === id) created.value = null;
     await refreshAccount(own, keys.tokens);
   });
-const typesafeKey = ref('');
-const replacingKey = ref(false);
-const keySaved = computed(() => me.data.value?.typesafe_key_set === true);
-function saveTypesafeKey() {
-  const key = typesafeKey.value.trim();
-  if (!key) return;
+/** Personal provider keys: write-only, so the page knows only whether one is saved. */
+const providerKeys = ref(
+  (['TypeSafe', 'OpenRouter'] as const).map((provider) => ({
+    provider,
+    path: `/api/me/${provider.toLowerCase()}-key`,
+    placeholder: provider === 'OpenRouter' ? 'OpenRouter API key (sk-or-…)' : `${provider} API key`,
+    value: '',
+    replacing: false,
+  })),
+);
+type ProviderKey = (typeof providerKeys.value)[number];
+const keySaved = (key: ProviderKey) =>
+  (key.provider === 'TypeSafe'
+    ? me.data.value?.typesafe_key_set
+    : me.data.value?.openrouter_key_set) === true;
+const shownKeys = computed(() =>
+  providerKeys.value.filter((key) =>
+    key.provider === 'TypeSafe'
+      ? // A plan that includes Jev needs no key; a saved one stays visible so it can be removed.
+        keySaved(key) || !(plan.data.value?.on && plan.data.value.jev.available)
+      : // An older server keeps no OpenRouter key and says nothing of one.
+        me.data.value?.openrouter_key_set !== undefined,
+  ),
+);
+function saveKey(key: ProviderKey) {
+  const value = key.value.trim();
+  if (!value) return;
   return save(async (own) => {
-    await api('PUT', '/api/me/typesafe-key', { key });
+    await api('PUT', key.path, { key: value });
     if (own.current()) {
-      typesafeKey.value = '';
-      replacingKey.value = false;
+      key.value = '';
+      key.replacing = false;
     }
     await refreshAccount(own, keys.me);
-  }, 'TypeSafe key saved.');
+  }, `${key.provider} key saved.`);
 }
-const removeTypesafeKey = () =>
+const removeKey = (key: ProviderKey) =>
   save(async (own) => {
-    await api('DELETE', '/api/me/typesafe-key');
+    await api('DELETE', key.path);
     await refreshAccount(own, keys.me);
-  }, 'TypeSafe key removed.');
+  }, `${key.provider} key removed.`);
 const liveTokens = computed(() => (tokens.data.value ?? []).filter((t) => !t.revoked_at));
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -567,59 +588,66 @@ async function copySlug() {
         </template>
 
         <template v-else-if="section === 'tokens'">
-          <!-- A plan that includes Jev needs no key; a saved one stays visible so it can be removed. -->
-          <template v-if="keySaved || !(plan.data.value?.on && plan.data.value.jev.available)">
-            <h3>TypeSafe key</h3>
-            <p class="table-description typesafe-description">
-              <template v-if="plan.data.value?.on && plan.data.value.jev.on"
-                >Jev is on in this workspace. Your studies are reviewed without a key. If you save
-                your own, yours is used instead.</template
+          <template v-for="(key, i) in shownKeys" :key="key.provider">
+            <h3 :class="{ 'tokens-section-heading': i > 0 }">{{ key.provider }} key</h3>
+            <p class="table-description key-description">
+              <template v-if="key.provider === 'OpenRouter'"
+                >OpenCode uses this key for OpenRouter models on your own computers. It is encrypted
+                on the server and sent only to your computers. OpenRouter bills you
+                directly.</template
               ><template v-else
-                >Jev reviews the studies you own with your own TypeSafe key. Without one, you review
-                each stage yourself.</template
+                ><template v-if="plan.data.value?.on && plan.data.value.jev.on"
+                  >Jev is on in this workspace. Your studies are reviewed without a key. If you save
+                  your own, yours is used instead.</template
+                ><template v-else
+                  >Jev reviews the studies you own with your own TypeSafe key. Without one, you
+                  review each stage yourself.</template
+                >
+                The key is encrypted on the server and sent only to TypeSafe.</template
               >
-              The key is encrypted on the server and sent only to TypeSafe.
             </p>
-            <form class="setting-box typesafe-key" @submit.prevent="saveTypesafeKey">
+            <form class="setting-box provider-key" @submit.prevent="saveKey(key)">
               <div class="setting-row">
                 <div class="inline-setting">
-                  <template v-if="keySaved && !replacingKey"
+                  <template v-if="keySaved(key) && !key.replacing"
                     ><span class="muted">Key saved</span
                     ><button
                       type="button"
                       class="button compact"
+                      :aria-label="`Replace the ${key.provider} key`"
                       :disabled="busy"
-                      @click="replacingKey = true"
+                      @click="key.replacing = true"
                     >
                       Replace</button
                     ><button
                       type="button"
                       class="text-button danger-text"
+                      :aria-label="`Remove the ${key.provider} key`"
                       :disabled="busy"
-                      @click="removeTypesafeKey"
+                      @click="removeKey(key)"
                     >
                       Remove
                     </button></template
                   ><template v-else
                     ><input
-                      v-model="typesafeKey"
+                      v-model="key.value"
                       type="password"
                       autocomplete="off"
-                      aria-label="TypeSafe key"
-                      placeholder="TypeSafe API key"
+                      :aria-label="`${key.provider} key`"
+                      :placeholder="key.placeholder"
                     /><button
                       type="submit"
                       class="button compact"
-                      :disabled="busy || !typesafeKey.trim()"
+                      :disabled="busy || !key.value.trim()"
                     >
                       Save key</button
                     ><button
-                      v-if="replacingKey"
+                      v-if="key.replacing"
                       type="button"
                       class="text-button"
                       @click="
-                        replacingKey = false;
-                        typesafeKey = '';
+                        key.replacing = false;
+                        key.value = '';
                       "
                     >
                       Cancel
@@ -1321,18 +1349,18 @@ async function copySlug() {
   color: var(--muted);
   margin: 0;
 }
-.typesafe-description {
+.key-description {
   margin-bottom: 24px;
 }
-.typesafe-key .inline-setting {
+.provider-key .inline-setting {
   flex: 1;
   min-width: 0;
 }
-.typesafe-key .inline-setting input {
+.provider-key .inline-setting input {
   flex: 1;
   width: 0 !important;
 }
-.typesafe-key .inline-setting .muted {
+.provider-key .inline-setting .muted {
   margin-right: auto;
 }
 .table-description code {

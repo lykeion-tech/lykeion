@@ -28,7 +28,7 @@ Lykeion is a research lab where agents carry out scientific work and people stee
 | `apps/desktop/` | Electron shell, local daemon management and desktop integration |
 | `apps/web/` | Next.js landing page and public documentation |
 | `packages/cli-icons.ts`, `packages/providers.ts` | CLI icon paths and provider metadata, imported by relative path |
-| `packages/model-catalog/` | Open-weight flags, context sizes and list prices the model picker shows, from models.dev. Refresh with `npm run models:sync` before a release |
+| `packages/model-catalog/` | Open-weight flags, context sizes and list prices the model picker shows, from models.dev. The same script writes the prices the server charges for OpenRouter models when a CLI reports no cost (`server/internal/pricing/openrouter.gen.json`). Refresh both with `npm run models:sync` before a release |
 | `packages/plugins/` | The plugin catalog: app manifests, `catalog.json` and generated typed files. Edit `apps/*.json`, then run `npm run plugins:sync` |
 | `tests/`, `scripts/`, `deploy/` | Cross-cutting tests, development tooling and deployment |
 
@@ -38,7 +38,7 @@ Use `README.md`, `server/README.md`, `apps/desktop/README.md` and the relevant p
 
 - Scope workspace reads, writes, events and cache keys to the correct workspace. Keep membership and authorization checks at the server boundary; UI restrictions alone do not grant or deny access.
 - Preserve the workspace transaction and RLS model. The server's serving role must not own tables or bypass RLS; migrations use separate credentials. See `server/README.md` before changing database roles or migration handling.
-- Jev runs under the study owner's own TypeSafe key, or under the server's key for a Lab or Enterprise workspace whose owner turned Jev on; both stay on the server and never reach agents or clients. Connector secrets are sealed on the server. Never pass a person's own `lyk_` token to an agent, print credentials, or commit secrets.
+- Jev runs under the study owner's own TypeSafe key, or under the server's key for a Lab or Enterprise workspace whose owner turned Jev on; both stay on the server and never reach agents or clients. A person's OpenRouter key is sealed on the server too, and is the one key a daemon may fetch: only its owner's, only for the OpenCode process of their own runs, never for a guest's run, another CLI, the door's commands, a log or a page. Connector secrets are sealed on the server. Never pass a person's own `lyk_` token to an agent, print credentials, or commit secrets.
 - Preserve sandboxing, machine ownership, shared-run isolation and evidence boundaries. Do not widen access or weaken isolation as a convenience for a UI change.
 - Inspect data deletion, cancellation and revocation paths together. Avoid irreversible actions against the user's data or services without authorization.
 - Respect licenses when using third-party assets or code; check `NOTICE` and the upstream license before adding or copying material.

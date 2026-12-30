@@ -15,13 +15,13 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"lykeion/server/internal/coresearch"
 	"lykeion/server/internal/daemon/envs"
+	"lykeion/server/internal/testutil"
 )
 
 func TestRunSeedEnv(t *testing.T) {
@@ -270,6 +270,8 @@ func TestRunRevocationStopsProcess(t *testing.T) {
 			must(t, e)
 			pid, e := strconv.Atoi(strings.TrimSpace(string(data)))
 			must(t, e)
+			pid, e = testutil.HostPID(pid)
+			must(t, e)
 			lost.Store(true)
 			select {
 			case e := <-done:
@@ -279,7 +281,7 @@ func TestRunRevocationStopsProcess(t *testing.T) {
 			case <-time.After(8 * time.Second):
 				t.Fatal("run did not stop")
 			}
-			if syscall.Kill(pid, 0) == nil {
+			if testutil.Running(pid) {
 				t.Fatal("process alive", pid)
 			}
 			if len(*facts) != 0 {
@@ -567,6 +569,8 @@ func TestSetupRevocationStopsProcess(t *testing.T) {
 			must(t, e)
 			pid, e := strconv.Atoi(strings.TrimSpace(string(data)))
 			must(t, e)
+			pid, e = testutil.HostPID(pid)
+			must(t, e)
 			lost.Store(true)
 			select {
 			case e := <-done:
@@ -576,7 +580,7 @@ func TestSetupRevocationStopsProcess(t *testing.T) {
 			case <-time.After(8 * time.Second):
 				t.Fatal("setup did not stop")
 			}
-			if syscall.Kill(pid, 0) == nil {
+			if testutil.Running(pid) {
 				t.Fatal("setup process alive", pid)
 			}
 			if terminal.Load() != 0 {
