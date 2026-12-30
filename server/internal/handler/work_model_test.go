@@ -1,10 +1,16 @@
 package handler
 
 import (
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"lykeion/server/internal/flow"
+	"lykeion/server/internal/pack"
 	"lykeion/server/internal/service"
+	"lykeion/server/internal/store"
 )
 
 const openModel = "openrouter/vendor/open-model"
@@ -111,5 +117,139 @@ func TestTheMachineNoticeCountsTheWorkModelsCLI(t *testing.T) {
 		if code := f.s.call(t, "POST", "/api/cards", f.jwt, f.ws, map[string]any{"question": machine, "work_model": openModel, "machine": machine}, &body); code != 201 || body["machine_notice"] != want {
 			t.Fatalf("%s: %d %+v", machine, code, body)
 		}
+	}
+}
+
+// workStudy creates a study with in's fields and returns its path.
+func (f runtimeSkillFixture) workStudy(t *testing.T, jwt string, in map[string]any) (id, path string) {
+	t.Helper()
+	in["question"] = "q-" + uuid.NewString()
+	var c card
+	if code := f.s.call(t, "POST", "/api/cards", jwt, f.ws, in, &c); code != 201 {
+		t.Fatalf("create: %d", code)
+	}
+	return c.ID, "/api/cards/" + c.ID
+}
+
+func (f runtimeSkillFixture) wantWorkModel(t *testing.T, id, want string) {
+	t.Helper()
+	if n := f.s.count(t, "SELECT count(*) FROM card WHERE id = $1 AND work_model = $2", id, want); n != 1 {
+		t.Errorf("the study's work model isn't %q", want)
+	}
+}
+
+func TestOnlyTheOwnerChangesTheWorkModel(t *testing.T) {
+	f, guest, _ := machineStudy(t)
+	listModel(t, f, f.jwt, "skills-daemon", "claude", "opencode")
+	listModel(t, f, guest, "guest-daemon", "opencode")
+	stranger := f.s.signIn(t, "stranger@lab.org")
+	elsewhere := f.s.workspace(t, stranger, "elsewhere").ID
+	study, path := f.workStudy(t, f.jwt, map[string]any{"work_model": openModel})
+	proof := f.s.seedProof(t, f.jwt, f.ws, "Primes").ID
+	for name, tc := range map[string]struct {
+		jwt, ws, path, model string
+		code                 int
+		want                 string
+	}{
+		"colleague":         {guest, f.ws, path, openModel, 403, "only the study's owner changes its work model"},
+		"colleague clears":  {guest, f.ws, path, "", 403, "only the study's owner changes its work model"},
+		"another workspace": {stranger, elsewhere, path, "", 404, ""},
+		"not listed":        {f.jwt, f.ws, path, "openrouter/x/not-listed", 400, "OpenCode on your computers doesn't list this model. Choose another."},
+		"not openrouter":    {f.jwt, f.ws, path, "opencode/big-pickle", 400, "Choose an OpenRouter model for the work."},
+		"proof":             {f.jwt, f.ws, "/api/cards/" + proof, openModel, 400, "A proof takes no work model."},
+	} {
+		var out map[string]any
+		if code := f.s.call(t, "PATCH", tc.path+"/work-model", tc.jwt, tc.ws, map[string]any{"work_model": tc.model}, &out); code != tc.code || tc.want != "" && out["error"] != tc.want {
+			t.Errorf("%s: %d %+v", name, code, out)
+		}
+	}
+	f.wantWorkModel(t, study, openModel)
+	f.wantWorkModel(t, proof, "")
+	if n := f.s.count(t, "SELECT count(*) FROM event WHERE type = 'card.work_model_changed'"); n != 0 {
+		t.Errorf("%d events", n)
+	}
+}
+
+func TestChangeAndClearTheWorkModel(t *testing.T) {
+	f, _, _ := machineStudy(t)
+	f.s.H.Engine = &flow.Engine{Store: f.s.H.Store, AgentRuns: f.s.H.AgentRuns, Inline: true}
+	listModel(t, f, f.jwt, "skills-daemon", "claude", "opencode")
+	id, path := f.workStudy(t, f.jwt, map[string]any{})
+	for i, tc := range []struct {
+		model, harness string
+		own            bool
+	}{{openModel, "opencode", true}, {"", "claude", false}} {
+		var out map[string]any
+		if code := f.s.call(t, "PATCH", path+"/work-model", f.jwt, f.ws, map[string]any{"work_model": tc.model}, &out); code != 200 || out["work_model"] != tc.model || out["id"] != id {
+			t.Fatalf("%q: %d %+v", tc.model, code, out)
+		}
+		f.wantWorkModel(t, id, tc.model)
+		if n := f.s.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND status = 'queued' AND role = 'leader' AND harness = $2 AND requested_model = $3 AND own_machine = $4", id, tc.harness, tc.model, tc.own); n != 1 {
+			t.Errorf("%q: the queued leader didn't follow", tc.model)
+		}
+		if n := f.s.count(t, "SELECT count(*) FROM event WHERE card_id = $1 AND type = 'card.work_model_changed'", id); n != i+1 {
+			t.Errorf("%q: %d events", tc.model, n)
+		}
+	}
+	if n := f.s.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1", id); n != 1 {
+		t.Errorf("%d runs", n)
+	}
+}
+
+func TestAWorkModelKeepsAStudyOffColleaguesMachines(t *testing.T) {
+	const own = "A work model runs on your own computers. Choose one of yours."
+	f, guest, _ := machineStudy(t)
+	if code := f.s.call(t, "PUT", "/api/runtimes/"+f.rt+"/sharing", f.jwt, f.ws, map[string]any{"visibility": "workspace"}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	listModel(t, f, guest, "guest-daemon", "opencode")
+	id, path := f.workStudy(t, guest, map[string]any{"work_model": openModel})
+	patch := func(what string, value any, code int, want string) {
+		t.Helper()
+		var out map[string]any
+		if got := f.s.call(t, "PATCH", path+"/"+what, guest, f.ws, map[string]any{strings.ReplaceAll(what, "-", "_"): value}, &out); got != code || want != "" && out["error"] != want {
+			t.Errorf("%s %v: %d %+v", what, value, got, out)
+		}
+	}
+	patch("machine", "skills-daemon", 400, own)
+	if n := f.s.count(t, "SELECT count(*) FROM card WHERE id = $1 AND machine IS NULL", id); n != 1 {
+		t.Error("the refused machine was saved")
+	}
+	// A model no computer lists any more doesn't block the machine.
+	if _, err := f.s.Env.Owner.Exec(t.Context(), "UPDATE runtime SET models = '[]'"); err != nil {
+		t.Fatal(err)
+	}
+	patch("machine", "guest-daemon", 200, "")
+	patch("machine", "mine", 200, "")
+	patch("work-model", "", 200, "")
+	// A run that started under the cleared model still needs the owner's computers if it is retried.
+	if _, err := f.s.Env.Owner.Exec(t.Context(), `INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, kind, harness, prompt, own_machine, status)
+		SELECT workspace_id, id, owner_id, board_column, round, 'rerun', 'rerun', '', '', true, 'running' FROM card WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	patch("machine", "skills-daemon", 400, own)
+	patch("machine", "guest-daemon", 200, "")
+	if _, err := f.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET status = 'completed' WHERE card_id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	patch("machine", "skills-daemon", 200, "")
+	listModel(t, f, guest, "guest-daemon", "opencode")
+	patch("work-model", openModel, 400, own)
+	f.wantWorkModel(t, id, "")
+}
+
+// No route gives a proof a work model; the guard is for the next one that
+// could, as the engine would apply it.
+func TestAProofIsNeverCreatedWithAWorkModel(t *testing.T) {
+	f, _, _ := machineStudy(t)
+	f.s.H.Shipped = pack.Shipped()
+	ws := f.s.workspace(t, f.jwt, "proofs").ID
+	user := uuid.MustParse(f.s.userID(t, f.jwt))
+	err := f.s.H.Store.InWorkspace(t.Context(), uuid.MustParse(ws), user, func(tx *store.Tx) error {
+		r := httptest.NewRequest("POST", "/api/proofs", nil).WithContext(t.Context())
+		return f.s.H.createCardTx(r, tx, user, preparedCard{newCard: newCard{Question: "q", Title: "q", WorkModel: openModel}, kind: "proof"}, nil, &studyView{})
+	})
+	if err == nil || err.Error() != "A proof takes no work model." {
+		t.Fatalf("%v", err)
 	}
 }

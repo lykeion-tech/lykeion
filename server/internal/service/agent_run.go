@@ -519,13 +519,24 @@ func (s *AgentRuns) Enqueue(ctx context.Context, tx *store.Tx, owner uuid.UUID, 
 	return s.queued(ctx, tx, t)
 }
 
+// Retarget moves a queued run to another CLI and model; own says whether only
+// the study owner's own runtimes that list the model may take it.
+func (s *AgentRuns) Retarget(ctx context.Context, tx *store.Tx, run uuid.UUID, harness, model string, own bool) (db.AgentRun, error) {
+	t, err := tx.Q.RetargetRun(ctx, db.RetargetRunParams{WorkspaceID: tx.WS, ID: run, Harness: harness, RequestedModel: model, OwnMachine: own})
+	if err != nil {
+		return t, err
+	}
+	return s.queued(ctx, tx, t)
+}
+
 // queued tells of run t, queued in this transaction: its owner's daemons, and
-// the person who must bind its laboratory agent to a machine first.
+// the person who must bind its laboratory agent to a machine first. A report or
+// reply runs on its pinned machine, whatever its agent is bound to.
 func (s *AgentRuns) queued(ctx context.Context, tx *store.Tx, t db.AgentRun) (db.AgentRun, error) {
 	if err := s.NotifyQueued(ctx, tx, t); err != nil {
 		return t, err
 	}
-	if t.AgentID != nil && !t.OwnMachine {
+	if t.Kind == "role" && t.AgentID != nil && !t.OwnMachine {
 		a, err := tx.Q.GetAgent(ctx, db.GetAgentParams{WorkspaceID: tx.WS, ID: *t.AgentID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return t, err

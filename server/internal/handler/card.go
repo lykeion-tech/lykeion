@@ -1416,6 +1416,15 @@ func (h *H) setCardMachine(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		own, err := tx.Q.HasWorkModelRun(r.Context(), db.HasWorkModelRunParams{WorkspaceID: ws, CardID: id})
+		if err != nil {
+			return err
+		}
+		if own || c.WorkModel != "" {
+			if err := checkWorkMachine(r.Context(), tx, user, machine); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Q.SetCardMachine(r.Context(), db.SetCardMachineParams{WorkspaceID: ws, ID: id, Machine: machine}); err != nil {
 			return err
 		}

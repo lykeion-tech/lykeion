@@ -411,6 +411,25 @@ func accessInterrupted(r db.AgentRun) bool {
 		r.Status == "failed" && ptrOr(r.FailureReason) == "runtime_access_denied"
 }
 
+// runAgent is the agent a role runs as in the study's column, and the column's
+// Team manifest, if a Team works it.
+func (e *Engine) runAgent(ctx context.Context, tx *store.Tx, c db.Card, role string) (*pack.Manifest, db.Agent, error) {
+	if leads(role) {
+		_, m, a, err := e.worker(ctx, tx, c)
+		return m, a, err
+	}
+	packID, m, err := columnTeam(ctx, tx, c.ID, c.BoardColumn)
+	if err != nil {
+		return nil, db.Agent{}, err
+	}
+	member := role
+	if role == "auditor" {
+		member = m.Auditor.Name
+	}
+	a, err := teamAgent(ctx, tx, packID, c.OwnerID, member)
+	return m, a, err
+}
+
 // Resume restores the latest interrupted work for each role after its owner
 // chooses a machine. Later work for that role already supersedes the interruption.
 func (e *Engine) Resume(ctx context.Context, tx *store.Tx, c db.Card) error {
@@ -437,21 +456,7 @@ func (e *Engine) Resume(ctx context.Context, tx *store.Tx, c db.Card) error {
 		if !accessInterrupted(r) {
 			continue
 		}
-		var m *pack.Manifest
-		var a db.Agent
-		if leads(r.Role) {
-			_, m, a, err = e.worker(ctx, tx, c)
-		} else {
-			var packID uuid.UUID
-			packID, m, err = columnTeam(ctx, tx, c.ID, c.BoardColumn)
-			if err == nil {
-				member := r.Role
-				if r.Role == "auditor" {
-					member = m.Auditor.Name
-				}
-				a, err = teamAgent(ctx, tx, packID, c.OwnerID, member)
-			}
-		}
+		m, a, err := e.runAgent(ctx, tx, c, r.Role)
 		if err != nil {
 			return err
 		}

@@ -138,6 +138,10 @@ ORDER BY created_at, length(key), key;
 UPDATE card SET machine = sqlc.narg(machine), version = version + 1
 WHERE id = @id AND workspace_id = @workspace_id;
 
+-- name: SetCardWorkModel :execrows
+UPDATE card SET work_model = @work_model, version = version + 1
+WHERE id = @id AND workspace_id = @workspace_id;
+
 -- name: ReleaseStaleCommentReservations :exec
 DELETE FROM comment_reservation cr USING agent_run r
 WHERE cr.workspace_id = @workspace_id AND r.workspace_id = cr.workspace_id AND r.id = cr.agent_run_id

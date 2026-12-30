@@ -915,6 +915,25 @@ func (q *Queries) GetRuntime(ctx context.Context, arg GetRuntimeParams) (Runtime
 	return i, err
 }
 
+const hasWorkModelRun = `-- name: HasWorkModelRun :one
+SELECT EXISTS (SELECT 1 FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2::uuid AND kind IN ('role', 'rerun') AND own_machine AND status IN ('queued', 'dispatched', 'running'))
+`
+
+type HasWorkModelRunParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// Whether the study has an open run that only its owner's machines may take. One
+// that was running when the work model was cleared may still be queued again.
+func (q *Queries) HasWorkModelRun(ctx context.Context, arg HasWorkModelRunParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasWorkModelRun, arg.WorkspaceID, arg.CardID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const holdAgentRun = `-- name: HoldAgentRun :exec
 UPDATE agent_run SET retry_after = $1 WHERE id = $2 AND workspace_id = $3
 `
@@ -1552,6 +1571,97 @@ func (q *Queries) PrivatizeDepartingMemberRuntimes(ctx context.Context, arg Priv
 	return err
 }
 
+const queuedStudyRuns = `-- name: QueuedStudyRuns :many
+SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, own_machine FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2::uuid AND kind IN ('role', 'rerun', 'report', 'reply') AND status = 'queued'
+ORDER BY created_at, id FOR UPDATE
+`
+
+type QueuedStudyRunsParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// A study's queued runs, locked, for a change of its work model.
+func (q *Queries) QueuedStudyRuns(ctx context.Context, arg QueuedStudyRunsParams) ([]AgentRun, error) {
+	rows, err := q.db.Query(ctx, queuedStudyRuns, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AgentRun
+	for rows.Next() {
+		var i AgentRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.CardID,
+			&i.ResponsibleUserID,
+			&i.BoardColumn,
+			&i.Round,
+			&i.Role,
+			&i.Harness,
+			&i.Prompt,
+			&i.Skill,
+			&i.Status,
+			&i.QueueReason,
+			&i.RuntimeID,
+			&i.PrepareLeaseExpiresAt,
+			&i.DispatchedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.SessionID,
+			&i.ContinuityScope,
+			&i.ProfileMode,
+			&i.PolicyDigest,
+			&i.Model,
+			&i.Error,
+			&i.FailureReason,
+			&i.CostUsd,
+			&i.LateUsageAt,
+			&i.CreatedAt,
+			&i.HandoffNote,
+			&i.InputLeaseExpiresAt,
+			&i.InputFetchExpiresAt,
+			&i.InputFetchID,
+			&i.InputOutcomes,
+			&i.AddonHash,
+			&i.AddonMcp,
+			&i.Kind,
+			&i.RequesterID,
+			&i.RequestedModel,
+			&i.AgentID,
+			&i.Assignment,
+			&i.CancelReason,
+			&i.MachineName,
+			&i.MachineOwnerID,
+			&i.CoresearchChatID,
+			&i.CoresearchBuildID,
+			&i.RetryAfter,
+			&i.InfraFailures,
+			&i.AttachmentSnapshot,
+			&i.LabChatID,
+			&i.LabPurpose,
+			&i.PinnedRuntimeID,
+			&i.FirstStartedAt,
+			&i.LegacyUnverifiedStarted,
+			&i.RequiresOutputAttestation,
+			&i.RequiresLeanCheck,
+			&i.LeanOnly,
+			&i.OwnMachine,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordAgentRunProfile = `-- name: RecordAgentRunProfile :exec
 UPDATE agent_run SET profile_mode = $1, policy_digest = $2, model = $3
 WHERE id = $4 AND workspace_id = $5
@@ -1730,6 +1840,92 @@ type ResetRuntimeStreakParams struct {
 func (q *Queries) ResetRuntimeStreak(ctx context.Context, arg ResetRuntimeStreakParams) error {
 	_, err := q.db.Exec(ctx, resetRuntimeStreak, arg.ID, arg.WorkspaceID)
 	return err
+}
+
+const retargetRun = `-- name: RetargetRun :one
+UPDATE agent_run SET harness = $1, requested_model = $2, own_machine = $3
+WHERE workspace_id = $4 AND id = $5 AND status = 'queued'
+RETURNING id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, own_machine
+`
+
+type RetargetRunParams struct {
+	Harness        string    `json:"harness"`
+	RequestedModel string    `json:"requested_model"`
+	OwnMachine     bool      `json:"own_machine"`
+	WorkspaceID    uuid.UUID `json:"workspace_id"`
+	ID             uuid.UUID `json:"id"`
+}
+
+func (q *Queries) RetargetRun(ctx context.Context, arg RetargetRunParams) (AgentRun, error) {
+	row := q.db.QueryRow(ctx, retargetRun,
+		arg.Harness,
+		arg.RequestedModel,
+		arg.OwnMachine,
+		arg.WorkspaceID,
+		arg.ID,
+	)
+	var i AgentRun
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.CardID,
+		&i.ResponsibleUserID,
+		&i.BoardColumn,
+		&i.Round,
+		&i.Role,
+		&i.Harness,
+		&i.Prompt,
+		&i.Skill,
+		&i.Status,
+		&i.QueueReason,
+		&i.RuntimeID,
+		&i.PrepareLeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.SessionID,
+		&i.ContinuityScope,
+		&i.ProfileMode,
+		&i.PolicyDigest,
+		&i.Model,
+		&i.Error,
+		&i.FailureReason,
+		&i.CostUsd,
+		&i.LateUsageAt,
+		&i.CreatedAt,
+		&i.HandoffNote,
+		&i.InputLeaseExpiresAt,
+		&i.InputFetchExpiresAt,
+		&i.InputFetchID,
+		&i.InputOutcomes,
+		&i.AddonHash,
+		&i.AddonMcp,
+		&i.Kind,
+		&i.RequesterID,
+		&i.RequestedModel,
+		&i.AgentID,
+		&i.Assignment,
+		&i.CancelReason,
+		&i.MachineName,
+		&i.MachineOwnerID,
+		&i.CoresearchChatID,
+		&i.CoresearchBuildID,
+		&i.RetryAfter,
+		&i.InfraFailures,
+		&i.AttachmentSnapshot,
+		&i.LabChatID,
+		&i.LabPurpose,
+		&i.PinnedRuntimeID,
+		&i.FirstStartedAt,
+		&i.LegacyUnverifiedStarted,
+		&i.RequiresOutputAttestation,
+		&i.RequiresLeanCheck,
+		&i.LeanOnly,
+		&i.OwnMachine,
+	)
+	return i, err
 }
 
 const roleBlobExists = `-- name: RoleBlobExists :one

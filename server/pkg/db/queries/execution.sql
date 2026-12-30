@@ -154,6 +154,23 @@ SELECT * FROM agent_run WHERE id = @id AND workspace_id = @workspace_id;
 -- name: LockAgentRun :one
 SELECT * FROM agent_run WHERE id = @id AND workspace_id = @workspace_id FOR UPDATE;
 
+-- A study's queued runs, locked, for a change of its work model.
+-- name: QueuedStudyRuns :many
+SELECT * FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind IN ('role', 'rerun', 'report', 'reply') AND status = 'queued'
+ORDER BY created_at, id FOR UPDATE;
+
+-- Whether the study has an open run that only its owner's machines may take. One
+-- that was running when the work model was cleared may still be queued again.
+-- name: HasWorkModelRun :one
+SELECT EXISTS (SELECT 1 FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind IN ('role', 'rerun') AND own_machine AND status IN ('queued', 'dispatched', 'running'));
+
+-- name: RetargetRun :one
+UPDATE agent_run SET harness = @harness, requested_model = @requested_model, own_machine = @own_machine
+WHERE workspace_id = @workspace_id AND id = @id AND status = 'queued'
+RETURNING *;
+
 -- name: InsertAgentRunMessage :exec
 INSERT INTO agent_run_message (workspace_id, agent_run_id, attempt, seq, type, tool, content, raw_content)
 VALUES (@workspace_id, @agent_run_id, @attempt, @seq, @type, @tool, @content, sqlc.narg(raw_content))

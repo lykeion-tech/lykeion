@@ -75,6 +75,7 @@ var cardQueries = map[string]sorted{
 	"SaveCardFlow":                  {everyKind, 1},
 	"SetCardMachine":                {everyKind, 1},
 	"SetCardOrigin":                 {everyKind, 1},
+	"SetCardWorkModel":              {everyKind, 1},
 	"SetProofOwner":                 {everyKind, 1},
 	"SetGatingLease":                {everyKind, 1},
 	"StorageStudyLabels":            {everyKind, 1},

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -47,4 +48,61 @@ func checkWorkModel(ctx context.Context, tx *store.Tx, user uuid.UUID, model str
 		return cardInputError("OpenCode on your computers doesn't list this model. Choose another.")
 	}
 	return nil
+}
+
+// setCardWorkModel sets or clears a study's work model and moves its queued
+// runs with it.
+func (h *H) setCardWorkModel(w http.ResponseWriter, r *http.Request) {
+	id, ok := cardID(w, r)
+	if !ok {
+		return
+	}
+	var out studyView
+	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
+		if _, err := tx.Q.LockWorkspaceExecution(r.Context(), ws); err != nil {
+			return err
+		}
+		if err := tx.Q.WaitLockCard(r.Context(), id); err != nil {
+			return err
+		}
+		c, err := tx.Q.LockCard(r.Context(), db.LockCardParams{WorkspaceID: ws, ID: id})
+		if err != nil {
+			return err
+		}
+		if c.Kind == "proof" {
+			return cardInputError("A proof takes no work model.")
+		}
+		if c.OwnerID != user {
+			return forbidden("only the study's owner changes its work model")
+		}
+		var in struct {
+			WorkModel string `json:"work_model"`
+		}
+		if err := readJSON(r, &in); err != nil {
+			return cardInputError("invalid work model: " + err.Error())
+		}
+		if err := checkWorkModel(r.Context(), tx, user, in.WorkModel, c.Machine); err != nil {
+			return err
+		}
+		if _, err := tx.Q.SetCardWorkModel(r.Context(), db.SetCardWorkModelParams{WorkspaceID: ws, ID: id, WorkModel: in.WorkModel}); err != nil {
+			return err
+		}
+		c.WorkModel = in.WorkModel
+		if err := tx.Emit(r.Context(), "card.work_model_changed", &id, store.User(user), map[string]any{"work_model": in.WorkModel}); err != nil {
+			return err
+		}
+		if h.Engine != nil {
+			if err := h.Engine.ApplyWorkModel(r.Context(), tx, c); err != nil {
+				return err
+			}
+			if err := h.Engine.Resume(r.Context(), tx, c); err != nil {
+				return err
+			}
+		}
+		out, err = viewOf(r, tx, c)
+		return err
+	})
+	if answer(w, r, err) {
+		writeJSON(w, 200, out)
+	}
 }

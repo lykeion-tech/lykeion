@@ -456,6 +456,7 @@ func NewRouter(h *H) http.Handler {
 			r.Delete("/api/cards/{id}/reactions", h.studyReactions)
 			r.Patch("/api/cards/{id}/teams", h.setCardTeams)
 			r.Patch("/api/cards/{id}/machine", h.setCardMachine)
+			r.Patch("/api/cards/{id}/work-model", h.setCardWorkModel)
 			r.Delete("/api/cards/{id}", h.deleteCard)
 			r.Get("/api/cards/{id}/comments", h.listComments)
 			r.Post("/api/cards/{id}/comments", h.createComment)

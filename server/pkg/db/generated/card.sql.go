@@ -1147,6 +1147,25 @@ func (q *Queries) SetCardTeam(ctx context.Context, arg SetCardTeamParams) error 
 	return err
 }
 
+const setCardWorkModel = `-- name: SetCardWorkModel :execrows
+UPDATE card SET work_model = $1, version = version + 1
+WHERE id = $2 AND workspace_id = $3
+`
+
+type SetCardWorkModelParams struct {
+	WorkModel   string    `json:"work_model"`
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) SetCardWorkModel(ctx context.Context, arg SetCardWorkModelParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setCardWorkModel, arg.WorkModel, arg.ID, arg.WorkspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const transferCommentReservations = `-- name: TransferCommentReservations :exec
 UPDATE comment_reservation SET agent_run_id = $1, attempt = $2
 WHERE workspace_id = $3 AND agent_run_id = $4 AND acknowledged_at IS NULL
