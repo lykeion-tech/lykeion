@@ -12,6 +12,10 @@
 </p>
 
 <p align="center">
+  <strong>Use open models such as Qwen, DeepSeek, GLM, Kimi and Llama through <a href="#open-models-through-openrouter">OpenRouter</a>.</strong>
+</p>
+
+<p align="center">
   <a href="https://github.com/lykeion-tech/lykeion/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/lykeion-tech/lykeion?style=flat"></a>
   <a href="LICENSE"><img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat"></a>
   <a href="https://app.lykeion.tech/download/"><img alt="Platforms: macOS and Linux" src="https://img.shields.io/badge/desktop-macOS%20%C2%B7%20Linux-555?style=flat"></a>
@@ -117,6 +121,7 @@ _Which agent did this? What did it run? What is it based on? Open the study._
 _Your machines, your data, your rules._
 
 - **[Your own machine](https://app.lykeion.tech/docs/connect-machine/) →** Agents run on a computer you control, with the CLIs and sign-ins you already have.
+- **[Open models](#open-models-through-openrouter) →** Give an agent an open-weight model, such as Qwen, DeepSeek, GLM, Kimi or Llama, with your own OpenRouter key.
 - **A sandbox, always →** Agent CLIs run inside the operating system's sandbox (Seatbelt on macOS, bubblewrap on Linux). If there is no sandbox, nothing runs.
 - **Shared lab machines →** A lab computer can also work colleagues' studies, with shared runs kept isolated from its owner's own work.
 - **[Workspaces](https://app.lykeion.tech/docs/workspaces/) →** Each lab's studies, agents and settings stay separate, enforced by the database's row-level security.
@@ -164,7 +169,7 @@ ALIAS_DOMAINS=www.lab.example.org     # redirected to DOMAIN
 OWNER_DB_PASSWORD=...                 # database owner, used for migrations
 APP_DB_PASSWORD=...                   # the restricted role that serves requests
 JWT_SECRET=...                        # openssl rand -hex 32
-LYK_SECRET_KEY=...                    # openssl rand -base64 32; seals connector keys
+LYK_SECRET_KEY=...                    # openssl rand -base64 32; seals connector, TypeSafe and OpenRouter keys
 ```
 
 Optional settings turn on Google sign-in, sign-in emails over SMTP and an OpenAlex key. Jev review needs no server setting: each person can save their own TypeSafe key in Settings, sealed with `LYK_SECRET_KEY`. Then build and start it:
@@ -197,6 +202,16 @@ Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have a
 | Qwen Code      | `qwen`     | Agent Client Protocol | Seatbelt      | bubblewrap    |
 
 Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files; Hermes Agent is the exception, and lends only the configured provider's API key and model settings. Hermes loads your own Hermes setup, but runs can't call its MCP servers or personal tools.
+
+### Open models through OpenRouter
+
+Your agents can run on open-weight models from Qwen, DeepSeek, Z.ai (GLM), Mistral, Moonshot AI (Kimi), Meta (Llama) and others, through [OpenRouter](https://openrouter.ai) and the OpenCode CLI:
+
+1. Install [OpenCode](https://opencode.ai) on the computer that runs your agents.
+2. Create an API key in OpenRouter, with a credit limit, and save it in Lykeion under **Settings → API Tokens**.
+3. Create an agent with the **OpenCode** harness and choose its model. The list marks open-weight models and shows each model's context size and price.
+
+OpenRouter bills you directly. Lykeion encrypts the key on the server, sends it only to your own computers, and uses it only for your own OpenCode runs. An agent running in OpenCode can read the key, which is why it should have a credit limit. OpenRouter's proprietary models work the same way.
 
 Windows can't run agents yet, because the daemon has no Windows sandbox. Installing and checking a runtime: [Connect a machine](https://app.lykeion.tech/docs/connect-machine/) · [Troubleshooting](https://app.lykeion.tech/docs/troubleshooting/)
 
@@ -313,7 +328,7 @@ The server also applies migrations each time it starts.
 | `JWT_SECRET`                                                | Required, at least 32 bytes                                                                                                     |
 | `STORAGE`                                                   | `local:/abs/path` or `s3` (`S3_BUCKET`, `S3_REGION`, optional `S3_ENDPOINT` and AWS keys)                                       |
 | `PUBLIC_URL`                                                | Where people reach the dashboard. Used for invite links, sign-in redirects and the sources MCP URL                              |
-| `LYK_SECRET_KEY`                                            | Base64 of 32 bytes (`openssl rand -base64 32`). Seals connector keys and personal TypeSafe keys on the server                   |
+| `LYK_SECRET_KEY`                                            | Base64 of 32 bytes (`openssl rand -base64 32`). Seals connector keys and personal TypeSafe and OpenRouter keys on the server    |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                  | Google sign-in. The redirect URI is `PUBLIC_URL` + `/auth/google/callback`                                                      |
 | `SMTP_ADDR`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASS`          | Sign-in emails. Without SMTP, the server logs the codes instead                                                                 |
 | `OPENALEX_API_KEY`, `CONTACT_EMAIL`, `SOURCES_EXCLUDE_FILE` | Sources server settings                                                                                                         |
