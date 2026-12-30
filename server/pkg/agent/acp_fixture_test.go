@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -78,6 +79,17 @@ func acpFixture(scenario string) {
 	update := func(u map[string]any) {
 		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "s-new", "update": u}})
 	}
+	// "costs:1>0.25,1.25" reports a cost of 1 while a session loads, then the
+	// others during the turn.
+	costs, _ := strings.CutPrefix(scenario, "costs:")
+	loadCosts, turnCosts, _ := strings.Cut(costs, ">")
+	report := func(costs string) {
+		for _, c := range strings.Split(costs, ",") {
+			if amount, err := strconv.ParseFloat(c, 64); err == nil {
+				update(map[string]any{"sessionUpdate": "usage_update", "used": 200, "size": 1000, "cost": map[string]any{"amount": amount, "currency": "USD"}})
+			}
+		}
+	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(nil, 1<<20)
 	next := func() (fixtureMsg, bool) {
@@ -129,6 +141,7 @@ func acpFixture(scenario string) {
 				continue
 			}
 			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "replayed"}})
+			report(loadCosts)
 			reply(m.ID, nil)
 		case "session/set_model", "session/set_config_option":
 			if scenario == "hang-model" {
@@ -137,6 +150,7 @@ func acpFixture(scenario string) {
 			reply(m.ID, map[string]any{})
 		case "session/prompt":
 			prompts++
+			report(turnCosts)
 			switch scenario {
 			case "steer", "steer-die":
 				if prompts == 1 {

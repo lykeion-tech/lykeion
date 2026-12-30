@@ -3,6 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import type { RuntimeModel } from '../../../api/types';
 import CliIcon from '../CliIcon.vue';
 import { backendLabel } from '../../../lib/backends';
+import { LONG_MODEL_LIST, modelName } from '../../../lib/model-list';
+import ModelBrowser from './ModelBrowser.vue';
 const props = defineProps<{
   models: (RuntimeModel & { disabled?: boolean })[];
   modelValue: string;
@@ -25,6 +27,10 @@ const choices = computed(() =>
     ? props.models.map((model) => ({ ...model, label: defaultLabelFor(model.value) ?? model.label }))
     : [{ value: '', label: props.defaultLabel ?? 'Default' }],
 );
+// Stages, harnesses and projects share this menu; only models are searched.
+const long = computed(
+  () => !props.cliOnly && (props.label ?? 'Model') === 'Model' && choices.value.length > LONG_MODEL_LIST,
+);
 const open = ref(false),
   up = ref(false),
   upHeight = ref<number>(),
@@ -38,7 +44,7 @@ async function toggle() {
   const anchor = root.value?.getBoundingClientRect?.();
   const scrollFrame = root.value?.closest?.('.aristotle-scroll, dialog')?.getBoundingClientRect();
   upHeight.value = anchor
-    ? Math.max(0, Math.min(320, anchor.top - Math.max(0, scrollFrame?.top ?? 0) - 8))
+    ? Math.max(0, Math.min(long.value ? 440 : 320, anchor.top - Math.max(0, scrollFrame?.top ?? 0) - 8))
     : undefined;
   open.value = !open.value;
   await nextTick();
@@ -46,7 +52,9 @@ async function toggle() {
   const frame = root.value?.closest?.('.aristotle-chat')?.getBoundingClientRect();
   if (menu && menu.bottom > Math.min(window.innerHeight, frame?.bottom ?? window.innerHeight))
     up.value = true;
-  if (open.value && !props.cli) {
+  if (open.value && long.value) {
+    menuEl.value?.querySelector<HTMLInputElement>('[role="combobox"]')?.focus({ preventScroll: true });
+  } else if (open.value && !props.cli) {
     (menuEl.value?.querySelector<HTMLButtonElement>('[aria-selected="true"]:not(:disabled)') ??
       options()[0])?.focus();
   }
@@ -55,7 +63,7 @@ function options() {
   return Array.from(menuEl.value?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
 }
 function navigateOptions(event: KeyboardEvent) {
-  if (props.cli || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+  if (props.cli || long.value || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
   const items = options();
   const index = items.findIndex((item) => item === document.activeElement);
@@ -70,9 +78,17 @@ const label = computed(
     (props.modelValue || 'Default'),
 );
 // Some CLIs (Hermes) name a model "Provider · vendor/model"; the pill shows only the model.
+// OpenCode names it "Provider/Model".
 const pillLabel = computed(() =>
-  label.value.includes(' · ') ? label.value.split(' · ').pop()!.split('/').pop()! : label.value,
+  label.value.includes(' · ')
+    ? label.value.split(' · ').pop()!.split('/').pop()!
+    : modelName({ value: props.modelValue ?? '', label: label.value }),
 );
+function choose(value: string) {
+  emit('update:modelValue', value);
+  open.value = false;
+  trigger.value?.focus();
+}
 function outside(e: Event) {
   if (!root.value?.contains(e.target as Node)) open.value = false;
 }
@@ -139,8 +155,8 @@ onUnmounted(() => {
       v-if="open && !disabled"
       ref="menuEl"
       class="cli-menu"
-      :class="{ 'cli-menu--with-cli': cli }"
-      :role="cli ? 'dialog' : 'listbox'"
+      :class="{ 'cli-menu--with-cli': cli, 'cli-menu--long': long }"
+      :role="cli || long ? 'dialog' : 'listbox'"
       :aria-label="
         cli
           ? cliOnly
@@ -156,6 +172,7 @@ onUnmounted(() => {
               top: 'auto',
               bottom: 'calc(100% + 8px)',
               maxHeight: upHeight === undefined ? undefined : `${upHeight}px`,
+              height: long && upHeight !== undefined ? `${upHeight}px` : undefined,
               boxSizing: 'border-box',
               boxShadow: '0 -18px 48px rgba(0, 0, 0, 0.6)',
             }
@@ -182,11 +199,12 @@ onUnmounted(() => {
         </div>
         <div v-if="!cliOnly" class="cli-divider" />
       </template>
-      <div v-if="!cliOnly" class="cli-menu-head">
+      <ModelBrowser v-if="long" :models="choices" :model-value="modelValue" @choose="choose" />
+      <div v-if="!cliOnly && !long" class="cli-menu-head">
         <span class="cli-menu-eyebrow">{{ props.label || 'Model' }}</span>
       </div>
       <button
-        v-for="model in cliOnly ? [] : choices"
+        v-for="model in cliOnly || long ? [] : choices"
         :key="model.value"
         type="button"
         :role="cli ? undefined : 'option'"
@@ -196,11 +214,7 @@ onUnmounted(() => {
         :disabled="model.disabled"
         class="cli-row"
         :class="{ 'is-selected': model.value === modelValue }"
-        @click="
-          emit('update:modelValue', model.value);
-          open = false;
-          trigger?.focus();
-        "
+        @click="choose(model.value)"
       >
         <span class="cli-row-main"
           ><span class="cli-row-name">{{ model.label }}</span
@@ -228,6 +242,28 @@ onUnmounted(() => {
 </template>
 
 <style>
+/* Doubled to win over the widths its hosts give short menus. */
+.coresearch .cli-menu.cli-menu--long.cli-menu--long {
+  box-sizing: border-box;
+  width: min(var(--model-list-width, 420px), calc(100vw - 32px));
+  max-width: none;
+  height: min(52vh, 440px);
+  max-height: 440px;
+  background: var(--surface);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 28%) !important;
+  scrollbar-width: thin;
+}
+/* A narrow window has no room beside the field: the list becomes a sheet at the bottom. */
+@media (max-width: 560px) {
+  .coresearch .cli-menu.cli-menu--long.cli-menu--long {
+    position: fixed;
+    inset: auto 8px 8px !important;
+    width: auto;
+    height: min(640px, calc(100dvh - 16px)) !important;
+    max-height: none !important;
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 35%) !important;
+  }
+}
 .coresearch.agent-model-picker {
   height: auto;
   background: transparent;

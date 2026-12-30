@@ -195,8 +195,8 @@ var doorTools = []string{"ask_member", "call_tool", "check_lean", "check_proof",
 // Only a call of kind other (or none) is judged by its title; a standard
 // kind keeps its own policy whatever its title says. A provider's DoorTitle
 // decides when it has one, matching the whole title; otherwise the title must
-// be a door tool's name, bare or after exactly one lyk_door prefix. A title
-// that merely mentions lyk_door is not a door call.
+// be a door tool's name, bare or after exactly one lyk_door prefix (OpenCode
+// writes "lyk_door_<tool>"). A title that merely mentions lyk_door is not a door call.
 func acpDoorCall(p Provider, kind, title string) bool {
 	if kind != "other" && kind != "" {
 		return false
@@ -206,7 +206,7 @@ func acpDoorCall(p Provider, kind, title string) bool {
 		return loc != nil && loc[0] == 0 && loc[1] == len(title)
 	}
 	name := strings.TrimSpace(title)
-	for _, prefix := range []string{"mcp__lyk_door__", "lyk_door/", "lyk_door.", "lyk_door:"} {
+	for _, prefix := range []string{"mcp__lyk_door__", "lyk_door_", "lyk_door/", "lyk_door.", "lyk_door:"} {
 		if rest, ok := strings.CutPrefix(name, prefix); ok {
 			name = strings.TrimSpace(rest)
 			break

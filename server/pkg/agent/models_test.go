@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,7 +94,7 @@ read wait
 }
 
 func TestModelCatalogLimits(t *testing.T) {
-	for _, catalog := range [][]Model{{{Value: "x", Label: "X"}, {Value: "x", Label: "Duplicate"}}, {{Value: "x", Label: strings.Repeat("x", 257)}}, {{Value: "x", Label: "X", Description: strings.Repeat("x", 2049)}}, make([]Model, 257)} {
+	for _, catalog := range [][]Model{{{Value: "x", Label: "X"}, {Value: "x", Label: "Duplicate"}}, {{Value: "x", Label: strings.Repeat("x", 257)}}, {{Value: "x", Label: "X", Description: strings.Repeat("x", 2049)}}, make([]Model, MaxModels+1)} {
 		if ValidModels(catalog) {
 			t.Fatalf("accepted invalid catalog %d", len(catalog))
 		}
@@ -124,6 +126,40 @@ read wait
 		})
 		if (last != "" && e != nil) || len(got) != 0 {
 			t.Fatalf("failed catalog retained partial page: %v %v", got, e)
+		}
+	}
+}
+
+func TestFitModels(t *testing.T) {
+	if got := FitModels(nil, ""); len(got) != 0 {
+		t.Fatalf("empty catalog became %v", got)
+	}
+	// What can't be stored goes alone, and a catalog that fits is unchanged.
+	got := FitModels([]Model{{Value: "a", Label: "A", Description: "d"}, {Value: "a", Label: "Again"}, {Value: "", Label: "None"}, {Value: "long", Label: strings.Repeat("x", 257)}, {Value: "b", Label: "B"}}, "a")
+	if !slices.Equal(got, []Model{{Value: "a", Label: "A", Description: "d"}, {Value: "b", Label: "B"}}) {
+		t.Fatalf("%+v", got)
+	}
+	// Descriptions go before any model does.
+	var described []Model
+	for i := range 100 {
+		described = append(described, Model{Value: fmt.Sprintf("m%d", i), Label: "M", Description: strings.Repeat("d", 2000)})
+	}
+	if got := FitModels(described, ""); len(got) != 100 || got[0].Description != "" || !ValidModels(got) {
+		t.Fatalf("%d models kept", len(got))
+	}
+	// By count, then by bytes: the last vendor and the current model stay, in order.
+	for _, label := range []string{"M", strings.Repeat("l", 250)} {
+		var many []Model
+		for i := range 700 {
+			many = append(many, Model{Value: fmt.Sprintf("openrouter/big/m%03d", i), Label: label})
+		}
+		many = append(many, Model{Value: "openrouter/z-ai/glm", Label: "GLM"})
+		got := FitModels(many, "openrouter/big/m699")
+		if !ValidModels(got) || len(got) < 100 || len(got) > MaxModels {
+			t.Fatalf("%d models kept", len(got))
+		}
+		if n := len(got); got[n-1].Value != "openrouter/z-ai/glm" || got[n-2].Value != "openrouter/big/m699" || got[0].Value != "openrouter/big/m000" {
+			t.Fatalf("kept %s … %s, %s", got[0].Value, got[n-2].Value, got[n-1].Value)
 		}
 	}
 }

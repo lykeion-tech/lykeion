@@ -764,6 +764,8 @@ If no model is available, inspect [machine connection](/docs/connect-machine/) a
 
 A machine is a computer whose Lykeion daemon exposes agent CLI runtimes. The hosted app needs one to execute agent work. Use a macOS or Linux execution machine and install and sign in to a supported agent CLI there: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Qwen Code or Hermes Agent. Native Windows agent execution is not supported: the daemon has no Windows sandbox. Choose the desktop app for your own computer or the prebuilt CLI for a remote machine; neither path requires building Lykeion from source.
 
+For OpenCode, use version 1. Version 2 calls tools in a way studies do not allow yet. The models OpenCode offers, including those from OpenRouter once you connect it in OpenCode, appear when you choose a model; a very long list is shortened. You can search the list by name or maker, or show only open-weight models. Lykeion adds the context size and list price it knows for each; your provider sets what you pay.
+
 Driving agent CLIs you already use is what sets Lykeion apart from hosted workbenches. See how this compares with [Claude Science](/compare/claude-science/).
 
 Hermes Agent must be installed with its standard installer (the \`~/.hermes/hermes-agent\` checkout); other install methods show as missing. It loads your own Hermes setup (the active profile's config, skills and memory), but a study can't call its tools, MCP servers or memory, and besides its file, search and terminal tools only its todo list and session search are available; each run starts its own Hermes gateway, in studies-only mode with no messaging platforms or scheduled jobs.

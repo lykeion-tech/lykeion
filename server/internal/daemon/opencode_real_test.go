@@ -1,0 +1,196 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"lykeion/server/pkg/agent"
+)
+
+// scriptedModel is an OpenAI-compatible model on 127.0.0.1 that searches the
+// sources door, hands in {"a":"hello","b":1} and then says it is done.
+func scriptedModel(t *testing.T) (url string, tools func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var offered []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Messages []struct{ Role string }
+			Tools    []struct{ Function struct{ Name string } }
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		answered := 0 // the turn's tool results so far
+		for _, m := range in.Messages {
+			switch m.Role {
+			case "user":
+				answered = 0
+			case "tool":
+				answered++
+			}
+		}
+		names := make([]string, len(in.Tools))
+		for i, tool := range in.Tools {
+			names[i] = tool.Function.Name
+		}
+		if len(names) > 0 {
+			mu.Lock()
+			offered = names
+			mu.Unlock()
+		}
+		tool := func(suffix string) string {
+			for _, n := range names {
+				if strings.HasSuffix(n, suffix) {
+					return n
+				}
+			}
+			return suffix
+		}
+		delta, finish := map[string]any{"role": "assistant", "content": "Done."}, "stop"
+		call := func(name, args string) {
+			finish = "tool_calls"
+			delta = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_%d", len(in.Messages)), "type": "function",
+				"function": map[string]string{"name": name, "arguments": args}}}}
+		}
+		// A request without tools is the CLI naming its session.
+		if len(names) > 0 && answered == 0 {
+			call(tool("call_tool"), `{"server":"sources","tool":"search_literature","args":{"query":"metformin"}}`)
+		} else if len(names) > 0 && answered == 1 {
+			call(tool("submit_output"), `{"a":"hello","b":1}`)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, choice := range []map[string]any{{"index": 0, "delta": delta}, {"index": 0, "delta": map[string]any{}, "finish_reason": finish}} {
+			b, _ := json.Marshal(map[string]any{"id": "c", "object": "chat.completion.chunk", "model": "scripted", "choices": []any{choice},
+				"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
+			fmt.Fprintf(w, "data: %s\n\n", b)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, func() []string { mu.Lock(); defer mu.Unlock(); return offered }
+}
+
+// The installed OpenCode passes its preflight with an OpenRouter key set,
+// reports OpenRouter's models, and runs one sandboxed study turn whose door
+// calls stay inside the fence. The model is a local script and the key is
+// fake, so it needs no account and spends nothing.
+func TestRealOpenCodeStudy(t *testing.T) {
+	if os.Getenv("LYK_REAL_OPENCODE") != "1" {
+		t.Skip("set LYK_REAL_OPENCODE=1 to run the installed OpenCode against a scripted local model")
+	}
+	bin, err := exec.LookPath("opencode")
+	must(t, err)
+	model, offered := scriptedModel(t)
+	// Not under /tmp, which Linux's sandbox replaces with an empty one, nor in
+	// the account's own home, which a run with another HOME may not overlap.
+	home, err := os.MkdirTemp("/var/tmp", "lyk-opencode-")
+	must(t, err)
+	t.Cleanup(func() { os.RemoveAll(home) })
+	// Where OpenCode's installer puts it: a sandbox reads the home it is given
+	// and the system's folders, not wherever PATH found this copy.
+	installed := filepath.Join(home, ".opencode", "bin", "opencode")
+	must(t, os.MkdirAll(filepath.Dir(installed), 0o700))
+	bin, err = filepath.EvalSymlinks(bin)
+	must(t, err)
+	if out, err := exec.Command("cp", bin, installed).CombinedOutput(); err != nil {
+		t.Fatalf("install OpenCode: %v\n%s", err, out)
+	}
+	bin = installed
+	relay := filepath.Join(home, "bin", "lyk")
+	if out, err := exec.Command("go", "build", "-o", relay, "lykeion/server/cmd/lyk").CombinedOutput(); err != nil {
+		t.Fatalf("build lyk: %v\n%s", err, out)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-fake")
+	config := filepath.Join(home, ".config", "opencode")
+	must(t, os.MkdirAll(config, 0o700))
+	b, err := json.Marshal(map[string]any{"model": "local/scripted", "small_model": "local/scripted", "provider": map[string]any{"local": map[string]any{
+		"npm": "@ai-sdk/openai-compatible", "name": "Local", "options": map[string]string{"baseURL": model, "apiKey": "x"},
+		"models": map[string]any{"scripted": map[string]any{"name": "Scripted", "tool_call": true,
+			"limit": map[string]int{"context": 100000, "output": 1000}, "cost": map[string]int{"input": 1000, "output": 2000}}}}}})
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(config, "opencode.json"), b, 0o600))
+	// The person has used OpenCode before: a run may write its database but
+	// never create it.
+	setup := exec.Command(bin, "auth", "list")
+	setup.Dir = home
+	if out, err := setup.CombinedOutput(); err != nil {
+		t.Fatalf("set up OpenCode: %v\n%s", err, out)
+	}
+
+	l := newLykeion(t)
+	state := filepath.Join(home, ".lyk")
+	must(t, os.MkdirAll(state, 0o700))
+	d := &daemon{cfg: Config{Home: state, StateDir: filepath.Join(state, "state"), Server: l.URL, Harnesses: map[string]string{"opencode": bin}, NewBackend: agent.New}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	if reason, detail := d.preflight(ctx, "opencode"); reason != "" {
+		t.Fatalf("preflight failed: %s: %s", reason, detail)
+	}
+	routed := 0
+	for _, m := range d.models["opencode"] {
+		if strings.HasPrefix(m.Value, "openrouter/") {
+			routed++
+		}
+	}
+	t.Logf("%d models, %d through OpenRouter", len(d.models["opencode"]), routed)
+	if routed == 0 {
+		t.Error("no OpenRouter model reported")
+	}
+
+	run := t.TempDir()
+	path, err := runPath()
+	must(t, err)
+	private, err := d.privatePaths()
+	must(t, err)
+	var messages []agent.Message
+	opts := agent.ExecOptions{Dir: run, CacheDir: d.runCacheDir(""), Env: []string{"PATH=" + path}, OutputSchema: resumeSchema, RelayBin: relay, Model: "local/scripted",
+		OnMessage: func(m agent.Message) error { messages = append(messages, m); return nil }}
+	opts.Sandbox = d.cliSandbox(run, nil, false)
+	door := &Door{Server: l.URL, Sources: d.sourcesURL(), RunToken: "ltk_run", CallToken: "ltk_call", Harness: "opencode",
+		PrivatePaths: private, PrivateRoots: []string{state}, Submit: resumeSchema, Child: func() agent.ExecOptions { return opts }}
+	must(t, door.Start())
+	defer door.Close()
+	opts.DoorURL, opts.DoorToken, opts.Submitted = door.URL, door.Token, door.Submitted
+	backend, err := agent.New("opencode", bin)
+	must(t, err)
+	for _, turn := range []string{"first", "resumed"} {
+		messages = nil
+		sess, err := backend.Execute(ctx, "Search the literature for metformin, then hand in.", opts)
+		must(t, err)
+		res := <-sess.Done
+		doorCalls := 0
+		for _, m := range messages {
+			if m.Type == "tool_use" && m.Server == "lyk_door" {
+				doorCalls++
+			}
+			if breach, what := agent.FencedRun("opencode", m, opts); breach {
+				t.Errorf("%s turn: fence breach: %s", turn, what)
+			}
+		}
+		if res.Err != nil {
+			t.Fatalf("%s turn failed: %v (tools offered: %v)", turn, res.Err, offered())
+		}
+		if doorCalls != 2 || res.Output != `{"a":"hello","b":1}` {
+			t.Fatalf("%s turn: %d door calls, output %q (tools offered: %v)", turn, doorCalls, res.Output, offered())
+		}
+		// OpenCode prices the turn itself: three requests at $0.02, and a
+		// resumed session is charged only for its new ones.
+		if len(res.Usage) != 1 || res.Usage[0].CostUSD == nil || math.Abs(*res.Usage[0].CostUSD-0.06) > 1e-9 {
+			t.Errorf("%s turn's usage is not $0.06: %+v", turn, res.Usage)
+		}
+		if opts.Resume, opts.ClaudeBaseline = res.SessionID, res.ClaudeSnapshot; opts.Resume == "" {
+			t.Fatal("the turn named no session")
+		}
+	}
+}

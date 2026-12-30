@@ -26,7 +26,8 @@
     "dev:stack": "node scripts/dev-stack.mjs",
     "desktop:package": "node scripts/desktop-package.mjs",
     "plugins:sync": "node scripts/sync-plugins-catalog.mjs",
-    "plugins:check": "node scripts/sync-plugins-catalog.mjs --check"
+    "plugins:check": "node scripts/sync-plugins-catalog.mjs --check",
+    "models:sync": "node scripts/sync-model-catalog.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",

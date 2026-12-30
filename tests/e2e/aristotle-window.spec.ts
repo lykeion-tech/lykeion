@@ -66,7 +66,7 @@ test('long model menus scroll and stay inside a 375px-high viewport after moving
     }
     await model.click();
     const menu = page.locator('.lab-window .menu');
-    await expect(menu.getByRole('button', { name: 'Model 31', exact: true })).toBeAttached();
+    await expect(menu.getByRole('option', { name: 'Model 31', exact: true })).toBeAttached();
     const m = (await menu.boundingBox())!,
       a = (await model.boundingBox())!;
     expect(m.y).toBeGreaterThanOrEqual(5);
@@ -74,7 +74,7 @@ test('long model menus scroll and stay inside a 375px-high viewport after moving
     if (side === 'above') expect(m.y + m.height).toBeLessThan(a.y);
     else expect(m.y).toBeGreaterThan(a.y + a.height);
     expect(await menu.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
-    await menu.getByRole('button', { name: 'Model 31', exact: true }).scrollIntoViewIfNeeded();
+    await menu.getByRole('option', { name: 'Model 31', exact: true }).scrollIntoViewIfNeeded();
     await page.keyboard.press('Escape');
     await expect(model).toBeFocused();
   }

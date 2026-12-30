@@ -139,11 +139,29 @@ type acpRun struct {
 	mu                                     sync.Mutex
 	replay                                 bool // a session/load is replaying history
 	text                                   strings.Builder
-	cost                                   *float64
+	cost                                   *float64 // what this run is charged
+	total                                  float64  // with SessionCost, the session's cost as last known
 	usage                                  Usage
 	sessionID                              string
 	pending                                []string
 	inflight, cancelled, closed, usageSeen bool
+}
+
+// acpBaseline is an ACP session's usage baseline: what it had cost in all,
+// as the CLI last reported it, when a run on it ended.
+type acpBaseline struct {
+	CostUSD float64 `json:"cost_usd"`
+}
+
+// acpPriorCost is what the session o resumes had cost before this run. A
+// missing or unreadable baseline counts as nothing, so spend is never
+// understated.
+func acpPriorCost(o ExecOptions) float64 {
+	var b acpBaseline
+	if o.Resume == "" || json.Unmarshal(o.ClaudeBaseline, &b) != nil {
+		return 0
+	}
+	return max(0, b.CostUSD)
 }
 
 func (a ACP) bin() string {
@@ -267,7 +285,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	defer stdin.Close()
 	cmd.Stdin = stdin
-	r = &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}}
+	r = &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}, total: acpPriorCost(o)}
 	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.flushChunks
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {
@@ -278,9 +296,16 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		out := <-outcome
 		res.SessionID, res.Model, res.Output, res.ResumeRefused, res.Pending = out.SessionID, out.Model, out.Output, out.ResumeRefused, out.Pending
 		r.mu.Lock()
-		if r.usageSeen || r.cost != nil {
+		cost := r.cost
+		res.ClaudeSnapshot = o.ClaudeBaseline
+		if cost != nil {
+			if a.Provider.SessionCost {
+				res.ClaudeSnapshot, _ = json.Marshal(acpBaseline{CostUSD: r.total})
+			}
+		}
+		if r.usageSeen || cost != nil {
 			u := r.usage
-			u.Model, u.CostUSD = out.Model, r.cost
+			u.Model, u.CostUSD = out.Model, cost
 			if u.Model == "" {
 				u.Model = "unknown"
 			}
@@ -339,7 +364,7 @@ func ACPProbe(ctx context.Context, p Provider, bin string, o ExecOptions) (model
 		if err := r.startCall(ctx, "session/new", map[string]any{"cwd": r.o.Dir, "mcpServers": servers}, &s); err != nil {
 			return r.failed(ctx, err)
 		}
-		models = s.models()
+		models = FitModels(s.models(), s.current())
 		return Result{}
 	})
 	if err != nil {
@@ -348,9 +373,6 @@ func ACPProbe(ctx context.Context, p Provider, bin string, o ExecOptions) (model
 	res := <-s.Done
 	if res.Err != nil {
 		return nil, res.Reason, res.Err
-	}
-	if !ValidModels(models) {
-		models = nil
 	}
 	return models, "", nil
 }
@@ -651,6 +673,9 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 	r.mu.Lock()
 	replay := r.replay
 	r.mu.Unlock()
+	if u.SessionUpdate == "usage_update" && u.Cost != nil && u.Cost.Currency == "USD" {
+		r.addCost(u.Cost.Amount)
+	}
 	if replay {
 		return
 	}
@@ -698,14 +723,36 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 		if running && (u.Status == "completed" || u.Status == "failed") {
 			emit(Message{Type: "tool_result", Content: append(json.RawMessage(nil), params...)})
 		}
-	case "usage_update":
-		if c := u.Cost; c != nil && c.Currency == "USD" {
-			r.mu.Lock()
-			amount := c.Amount // cumulative for the session
-			r.cost = &amount
-			r.mu.Unlock()
-		}
 	}
+}
+
+// addCost takes in one cost report. Where it is the session's running total,
+// the run is charged what each report adds to the one before, the first to
+// what earlier runs were charged; a lower total means the CLI's count
+// restarted, so all of it is new. A total reported while the session loads
+// was spent before this run: it only shows such a restart.
+func (r *acpRun) addCost(amount float64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	amount = max(0, amount)
+	if !r.a.Provider.SessionCost {
+		if !r.replay {
+			r.cost = &amount
+		}
+		return
+	}
+	if r.replay {
+		r.total = min(r.total, amount)
+		return
+	}
+	added := amount
+	if amount >= r.total {
+		added -= r.total
+	}
+	if r.cost != nil {
+		added += *r.cost
+	}
+	r.cost, r.total = &added, amount
 }
 
 // flushChunks emits the buffered chunks as one message.
@@ -779,7 +826,9 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //   - Its cache is the run's own (acpRunCache), never the owner's, which
 //     the person's own CLI would later load code from.
 //   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
-//     each MCP server the person declared there is turned off.
+//     each MCP server the person declared there is turned off. It reads no
+//     config or instructions from the run folder: a run could plant them,
+//     and OpenCode stops when it can't write to the .opencode placeholder.
 //   - Hermes loads its tools from the owner's own folder; its home is the
 //     run's own (hermes_home.go).
 func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
@@ -814,6 +863,15 @@ func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
 	off, err := openCodeMCPOff(configs)
 	if err != nil {
 		return nil, err
+	}
+	env = append(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1")
+	// The run's cache starts empty, and OpenCode would offer only the models it
+	// was built with. It reads the list the person's own OpenCode last fetched.
+	// ponytail: only as fresh as that; have the daemon fetch it if people use
+	// OpenCode through Lykeion alone.
+	list := filepath.Join(home, ".cache", "opencode", "models.json")
+	if fi, err := os.Stat(list); err == nil && fi.Mode().IsRegular() {
+		env = append(env, "OPENCODE_MODELS_PATH="+list)
 	}
 	if off != "" {
 		env = append(env, "OPENCODE_CONFIG_CONTENT="+off)

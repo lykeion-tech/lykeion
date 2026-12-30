@@ -2,12 +2,14 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"lykeion/server/internal/coresearch"
 	"lykeion/server/internal/service"
+	"lykeion/server/pkg/agent"
 )
 
 func TestComputeOnlyOwnKernels(t *testing.T) {
@@ -201,6 +203,27 @@ func TestHeartbeatInvalidTelemetryDoesNotBlockLiveness(t *testing.T) {
 	var metrics []byte
 	if e := s.Env.Owner.QueryRow(t.Context(), `SELECT status,metrics FROM runtime WHERE id=$1`, ref.RuntimeID).Scan(&status, &metrics); e != nil || status != "online" || len(metrics) != 0 {
 		t.Fatalf("%s %s %v", status, metrics, e)
+	}
+}
+
+// The largest catalogs a daemon sends fit the runtime row: the most models,
+// and the most bytes.
+func TestHeartbeatStoresTheLargestCatalog(t *testing.T) {
+	s, a, _, _, ws, _ := csFixture(t)
+	ref := csRegister(t, s, a, ws, "router", "opencode")
+	for _, label := range []int{20, 250} {
+		var models []agent.Model
+		for i := range 700 {
+			models = append(models, agent.Model{Value: fmt.Sprintf("openrouter/vendor/model-%03d", i), Label: strings.Repeat("l", label)})
+		}
+		models = agent.FitModels(models, "")
+		if code := s.call(t, "POST", "/api/daemon/heartbeat", s.personalToken(t, a), "", map[string]any{"runtimes": []service.RuntimeRef{ref}, "models": map[string]any{"opencode": models}}, nil); code != 200 {
+			t.Fatalf("%d models: %d", len(models), code)
+		}
+		var stored int
+		if e := s.Env.Owner.QueryRow(t.Context(), `SELECT jsonb_array_length(models) FROM runtime WHERE id=$1`, ref.RuntimeID).Scan(&stored); e != nil || stored != len(models) || stored < 100 {
+			t.Fatalf("stored %d of %d models: %v", stored, len(models), e)
+		}
 	}
 }
 

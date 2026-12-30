@@ -160,6 +160,29 @@ test('New agent opens the Create Agent form, and /agents/new opens it directly',
   await expect(page).toHaveURL(/#\/agents$/);
 });
 
+for (const theme of ['ash', 'midnight', 'dawn', 'pale']) {
+  test(`${theme}: Skills and Connectors have the background of the other fields`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (theme) => localStorage.setItem('lykeion.preferences', JSON.stringify({ theme })),
+      theme,
+    );
+    await inFixture(page);
+    await page.goto('/#/agents/new');
+    const dialog = page.getByRole('dialog', { name: 'Create Agent', exact: true });
+    const field = await dialog
+      .getByRole('button', { name: /^Harness:/ })
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    for (const name of [/^Skills/, /^Connectors/]) {
+      const choice = dialog.getByRole('button', { name });
+      await expect(choice).toBeEnabled();
+      await expect(choice).toHaveCSS('background-color', field);
+    }
+    await dialog.screenshot({ path: `${artifacts}/agent-create-${theme}.png` });
+  });
+}
+
 test('creates an agent with the skills chosen in the form, also in a narrow window', async ({
   page,
 }) => {

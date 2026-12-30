@@ -154,6 +154,11 @@ func prepareACPHome(o *ExecOptions, p Provider, dir string) error {
 	if err != nil {
 		return err
 	}
+	if p.Key == "opencode" {
+		if err := prepareOpenCodeState(p, owner); err != nil {
+			return err
+		}
+	}
 	o.CLIPaths, err = SandboxPaths(p.Key, owner, dir, o.Resume, runtime.GOOS)
 	return err
 }
