@@ -25,7 +25,17 @@ type Conn = {
   value: string;
   env: string;
 };
-type Slot = { name: string; agent: string; role: string; skills: string[]; connectors: Conn[] };
+type Slot = {
+  name: string;
+  agent: string;
+  role: string;
+  skills: string[];
+  connectors: Conn[];
+  /** The skills that came with the chosen agent, which leave with it. */
+  copied: string[];
+  loading: boolean;
+  notice: string;
+};
 
 const MAX_MEMBERS = 12;
 const MAX_CRITERIA = 10;
@@ -51,7 +61,16 @@ const domain = ref('');
 const stage = ref('');
 const leader = ref({ agent: '', role: '' });
 const auditor = ref({ agent: '', role: '' });
-const blank = (): Slot => ({ name: '', agent: '', role: '', skills: [], connectors: [] });
+const blank = (): Slot => ({
+  name: '',
+  agent: '',
+  role: '',
+  skills: [],
+  connectors: [],
+  copied: [],
+  loading: false,
+  notice: '',
+});
 const members = ref<Slot[]>([blank()]);
 const criteria = ref<string[]>([]);
 const steps = ref(12);
@@ -110,6 +129,7 @@ const problem = computed(() => {
     )
       return `The member name ${m.name} is used twice.`;
     if (!m.agent || !m.role.trim()) return `${m.name} needs an agent and a role.`;
+    if (m.loading) return `Loading ${m.name}'s skills…`;
     if (m.skills.some((name) => !skills.data.value?.some((item) => item.name === name)))
       return `Check ${m.name}'s unavailable skills.`;
     if (m.connectors.some((c) => connectorProblem(c))) return `Check ${m.name}'s connectors.`;
@@ -123,6 +143,39 @@ const canCreate = computed(() => !problem.value && !busy.value);
 
 const label = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
 const harnessName = backendLabel;
+
+// Starts a member with its agent's skills, as the agent's Customize page shows them.
+async function copySkills(m: Slot) {
+  const id = m.agent;
+  // Another agent was chosen, or this one was chosen twice and has its answer.
+  const stale = () => m.agent !== id || !m.loading;
+  m.skills = m.skills.filter((s) => !m.copied.includes(s));
+  m.copied = [];
+  m.notice = '';
+  m.loading = true;
+  try {
+    const [own] = await Promise.all([
+      api<{ skills: string[]; teams: { skills: string[] | null }[] }>(
+        'GET',
+        `/api/agents/${id}/customize`,
+      ),
+      skills.data.value ? undefined : skills.refetch(),
+    ]);
+    if (stale()) return;
+    const library = skills.data.value;
+    if (!library) throw new Error('no skill library');
+    const names = (own.teams[0] ? own.teams[0].skills : own.skills) ?? [];
+    // A Team's own skills are not in the library, so another Team can't select them.
+    const missing = names.filter((n) => !library.some((s) => s.name === n));
+    m.copied = names.filter((n) => !missing.includes(n) && !m.skills.includes(n));
+    m.skills.push(...m.copied);
+    if (missing.length) m.notice = `Not in the skill library, so not added: ${missing.join(', ')}.`;
+  } catch {
+    if (!stale()) m.notice = "Could not load this agent's skills. Add them below.";
+  } finally {
+    if (m.agent === id) m.loading = false;
+  }
+}
 
 function addConnector(m: Slot, pick: string) {
   if (!pick) return;
@@ -262,7 +315,7 @@ async function create() {
               maxlength="32"
             />
             <SelectPicker align="end"
-              ><select v-model="m.agent" aria-label="Member agent">
+              ><select v-model="m.agent" aria-label="Member agent" @change="copySkills(m)">
                 <option value="" disabled>Choose an agent</option>
                 <option v-for="a in usable" :key="a.id" :value="a.id">{{ a.name }}</option>
               </select></SelectPicker
@@ -313,6 +366,9 @@ async function create() {
               {{ s }} ×
             </button>
           </div>
+          <small v-if="m.loading || m.notice" role="status">{{
+            m.loading ? "Loading this agent's skills…" : m.notice
+          }}</small>
           <div class="row chips">
             <span class="muted">Connectors</span>
             <SelectPicker
