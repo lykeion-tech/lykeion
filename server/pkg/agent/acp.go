@@ -305,6 +305,9 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 	if key != "" {
 		cmd.Env = append(cmd.Env, openRouterKeyEnv+"="+key)
 	}
+	if meter != nil {
+		cmd.Env = append(cmd.Env, meterNoProxy(cmd.Env)...)
+	}
 	stdin, input, err := os.Pipe()
 	if err != nil {
 		return fail(err)

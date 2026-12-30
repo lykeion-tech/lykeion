@@ -174,9 +174,12 @@ func TestRealOpenCodeStudy(t *testing.T) {
 		messages = nil
 		metered := turn == "OpenRouter"
 		if metered {
-			// Were it to miss the meter, a dead proxy keeps it from OpenRouter.
+			// The meter is reached past the person's web proxy, dead here. Were a
+			// request to miss the meter, the proxy keeps it from OpenRouter.
 			opts.Model, opts.Resume, opts.ClaudeBaseline = routerModel, "", nil
-			opts.Env = append(opts.Env, "HTTPS_PROXY=http://127.0.0.1:1", "https_proxy=http://127.0.0.1:1")
+			for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY"} {
+				opts.Env = append(opts.Env, k+"=http://127.0.0.1:1")
+			}
 		}
 		sess, err := backend.Execute(ctx, "Search the literature for metformin, then hand in.", opts)
 		must(t, err)

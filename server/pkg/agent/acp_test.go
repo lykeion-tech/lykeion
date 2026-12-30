@@ -27,6 +27,8 @@ type acpRecord struct {
 	Argv             []string        `json:"argv"`
 	OpenRouter       string          `json:"openrouter"`
 	OpenCodeConfig   string          `json:"opencode_config"`
+	NoProxy          string          `json:"no_proxy"`
+	NoProxyUpper     string          `json:"no_proxy_upper"`
 	HermesHome       string          `json:"hermes_home"`
 	HermesRuntimeDir string          `json:"hermes_runtime_dir"`
 	HermesConfig     string          `json:"hermes_config"`
@@ -787,6 +789,41 @@ func TestACPOpenRouterNotMetered(t *testing.T) {
 			want := routerReported
 			want.Model = c.model
 			checkUsage(t, res, want, 1.25)
+		})
+	}
+}
+
+// A person's web proxy would read the key in a request to the meter: whichever
+// variable the CLI goes by exempts it, and still exempts what the person did.
+func TestACPOpenRouterMeterSkipsProxy(t *testing.T) {
+	for name, c := range map[string]struct {
+		lower, upper, run    string // the daemon's variables, and the run's own NO_PROXY
+		model                string
+		wantLower, wantUpper string
+	}{
+		"neither set":     {"", "", "", "openrouter/a/b", "127.0.0.1", "127.0.0.1"},
+		"uppercase only":  {"", "localhost", "", "openrouter/a/b", "localhost,127.0.0.1", "localhost,127.0.0.1"},
+		"both, differing": {"a.org, b.org", "b.org,.c.org", "", "openrouter/a/b", "a.org,b.org,.c.org,127.0.0.1", "a.org,b.org,.c.org,127.0.0.1"},
+		"already there":   {"127.0.0.1,localhost", "", "", "openrouter/a/b", "127.0.0.1,localhost", "127.0.0.1,localhost"},
+		"everything":      {"localhost", "*", "", "openrouter/a/b", "*", "*"},
+		"the run's own":   {"", "a.org", "run.org", "openrouter/a/b", "run.org,127.0.0.1", "run.org,127.0.0.1"},
+		"not metered":     {"a.org", "b.org", "", "anthropic/c", "a.org", "b.org"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o, out, _ := routerRun(t, "", routerUsage)
+			o.Model = c.model
+			t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+			t.Setenv("no_proxy", c.lower)
+			t.Setenv("NO_PROXY", c.upper)
+			if c.run != "" {
+				o.Env = append(o.Env, "NO_PROXY="+c.run)
+			}
+			if _, res := runACPFixture(t, "opencode", "router", o); res.Err != nil {
+				t.Fatal(res.Err)
+			}
+			if r := acpRecords(t, out)[0]; r.NoProxy != c.wantLower || r.NoProxyUpper != c.wantUpper {
+				t.Errorf("no_proxy=%q NO_PROXY=%q, want %q and %q", r.NoProxy, r.NoProxyUpper, c.wantLower, c.wantUpper)
+			}
 		})
 	}
 }
