@@ -35,6 +35,9 @@ type Provider struct {
 	SkillsDir  string         // relative to the run folder; "" = skills through the door
 	DoorTitle  *regexp.Regexp // matches this CLI's title for a lyk_door tool call; nil = server name in content only
 	MinVersion string
+	// SessionCost says the cost this CLI reports is its session's running
+	// total, checked in its source; any other CLI's is charged as reported.
+	SessionCost bool
 }
 
 // Providers lists claude, codex, then the ACP batch. Launch args come from
@@ -57,8 +60,10 @@ var Providers = []Provider{
 	{Key: "codex", Name: "Codex", Bin: "codex", Protocol: ProtocolCodex},
 	{
 		Key: "opencode", Name: "OpenCode", Bin: "opencode", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/opencode",
-		State:  []string{".local/share/opencode/storage", ".local/share/opencode/log", ".local/state/opencode", ".local/share/opencode/opencode.db"},
-		Hidden: []string{".config/opencode/AGENTS.md", ".config/opencode/agent", ".config/opencode/agents", ".config/opencode/command", ".config/opencode/commands", ".config/opencode/plugin", ".config/opencode/plugins", ".config/opencode/skills"},
+		// ACPUsage.totalSessionCost sums the session's stored messages (1.19.6).
+		SessionCost: true,
+		State:       []string{".local/share/opencode/storage", ".local/share/opencode/log", ".local/state/opencode", ".local/share/opencode/opencode.db"},
+		Hidden:      []string{".config/opencode/AGENTS.md", ".config/opencode/agent", ".config/opencode/agents", ".config/opencode/command", ".config/opencode/commands", ".config/opencode/plugin", ".config/opencode/plugins", ".config/opencode/skills"},
 	},
 	{
 		Key: "kimi", Name: "Kimi Code", Bin: "kimi", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kimi-code",

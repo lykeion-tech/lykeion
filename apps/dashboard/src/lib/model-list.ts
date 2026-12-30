@@ -67,6 +67,15 @@ const contextSize = (tokens: number) =>
       : String(tokens);
 // Two decimals, or three where a price under ten cents needs them.
 const price = (usd: number) => `$${usd < 0.1 ? usd.toFixed(3).replace(/0$/, '') : usd.toFixed(2)}`;
+// A side the catalog does not know is left out, never shown as free.
+const prices = (input: number, output: number) =>
+  input && output
+    ? `${price(input)} / ${price(output)}`
+    : input
+      ? `${price(input)} input`
+      : output
+        ? `${price(output)} output`
+        : '';
 
 export interface ListedModel {
   value: string;
@@ -91,17 +100,17 @@ export function listModels(
     const id = model.value.slice(slash + 1);
     const [open, context, input, output] =
       known && Object.hasOwn(known, id) ? known[id]! : [0, 0, 0, 0];
-    const priced = input > 0 || output > 0;
     const facts = [
       context ? `${contextSize(context)} context` : '',
-      priced ? `${price(input)} / ${price(output)}` : '',
+      prices(input, output),
+      model.description ?? '',
     ].filter(Boolean);
     return {
       value: model.value,
       name,
-      detail: model.description || facts.join(' · '),
+      detail: facts.join(' · '),
       open: !!open,
-      priced: priced && !model.description,
+      priced: input > 0 || output > 0,
       disabled: !!model.disabled,
       // The provider is worth naming only where there are several.
       group: maker && providers.size > 1 ? `${provider} · ${maker}` : maker || provider,

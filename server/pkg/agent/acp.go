@@ -139,7 +139,8 @@ type acpRun struct {
 	mu                                     sync.Mutex
 	replay                                 bool // a session/load is replaying history
 	text                                   strings.Builder
-	cost                                   *float64
+	cost                                   *float64 // what this run is charged
+	total                                  float64  // with SessionCost, the session's cost as last known
 	usage                                  Usage
 	sessionID                              string
 	pending                                []string
@@ -284,7 +285,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	defer stdin.Close()
 	cmd.Stdin = stdin
-	r = &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}}
+	r = &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}, total: acpPriorCost(o)}
 	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.flushChunks
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {
@@ -298,13 +299,9 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 		cost := r.cost
 		res.ClaudeSnapshot = o.ClaudeBaseline
 		if cost != nil {
-			// The session's earlier runs were charged already.
-			added := *cost
-			if prior := acpPriorCost(o); prior <= added { // else the CLI's count restarted
-				added -= prior
+			if a.Provider.SessionCost {
+				res.ClaudeSnapshot, _ = json.Marshal(acpBaseline{CostUSD: r.total})
 			}
-			res.ClaudeSnapshot, _ = json.Marshal(acpBaseline{CostUSD: *cost})
-			cost = &added
 		}
 		if r.usageSeen || cost != nil {
 			u := r.usage
@@ -676,6 +673,9 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 	r.mu.Lock()
 	replay := r.replay
 	r.mu.Unlock()
+	if u.SessionUpdate == "usage_update" && u.Cost != nil && u.Cost.Currency == "USD" {
+		r.addCost(u.Cost.Amount)
+	}
 	if replay {
 		return
 	}
@@ -723,14 +723,36 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 		if running && (u.Status == "completed" || u.Status == "failed") {
 			emit(Message{Type: "tool_result", Content: append(json.RawMessage(nil), params...)})
 		}
-	case "usage_update":
-		if c := u.Cost; c != nil && c.Currency == "USD" {
-			r.mu.Lock()
-			amount := c.Amount // cumulative for the session
-			r.cost = &amount
-			r.mu.Unlock()
-		}
 	}
+}
+
+// addCost takes in one cost report. Where it is the session's running total,
+// the run is charged what each report adds to the one before, the first to
+// what earlier runs were charged; a lower total means the CLI's count
+// restarted, so all of it is new. A total reported while the session loads
+// was spent before this run: it only shows such a restart.
+func (r *acpRun) addCost(amount float64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	amount = max(0, amount)
+	if !r.a.Provider.SessionCost {
+		if !r.replay {
+			r.cost = &amount
+		}
+		return
+	}
+	if r.replay {
+		r.total = min(r.total, amount)
+		return
+	}
+	added := amount
+	if amount >= r.total {
+		added -= r.total
+	}
+	if r.cost != nil {
+		added += *r.cost
+	}
+	r.cost, r.total = &added, amount
 }
 
 // flushChunks emits the buffered chunks as one message.

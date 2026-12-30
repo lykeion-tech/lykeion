@@ -60,6 +60,11 @@ func TestPrepareOpenCodeState(t *testing.T) {
 		if !slices.Contains(c.WriteData, path) {
 			t.Errorf("%s not writable in place", path)
 		}
+		replaceable := c
+		replaceable.WriteData = nil // in place is all it may be written
+		if writable(replaceable, path) {
+			t.Errorf("%s may be replaced", path)
+		}
 	}
 	if writable(c, ignore) {
 		t.Error(".gitignore writable")
@@ -78,6 +83,27 @@ func TestPrepareOpenCodeState(t *testing.T) {
 	}
 	if _, err := os.Lstat(outside); !os.IsNotExist(err) {
 		t.Error("created through a link")
+	}
+	if c, err = SandboxPaths("opencode", home, t.TempDir(), "", "linux"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(c.WriteData, db) || slices.Contains(c.WriteData, db+"-shm") || slices.Contains(c.WriteData, outside) || writable(c, db+"-shm") || writable(c, outside) {
+		t.Errorf("a linked side file changed the grants: %+v", c)
+	}
+
+	// Nor is a linked installer folder written into.
+	linked := t.TempDir()
+	if err := os.RemoveAll(installed); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(linked, installed); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareOpenCodeState(p, home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(linked, ".gitignore")); !os.IsNotExist(err) {
+		t.Error("wrote through a linked installer folder")
 	}
 
 	// Nor is anything made beside a database that is itself a link.

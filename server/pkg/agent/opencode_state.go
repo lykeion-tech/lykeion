@@ -43,8 +43,8 @@ func prepareOpenCodeState(p Provider, home string) error {
 		return err
 	}
 	installed := filepath.Join(home, ".opencode")
-	if fi, err := os.Stat(installed); err != nil || !fi.IsDir() {
-		return nil // OpenCode reads it only where it exists
+	if fi, err := os.Lstat(installed); err != nil || !fi.IsDir() {
+		return nil // absent, or a link, which is left as it is
 	}
 	return createAbsent(filepath.Join(installed, ".gitignore"), openCodeGitignore)
 }

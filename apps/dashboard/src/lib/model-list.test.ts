@@ -16,6 +16,8 @@ const catalog: ModelCatalog = {
       'openai/gpt-6.2-sol': [0, 1050000, 2, 10],
       'qwen/tiny': [1, 512, 0.075, 0.06],
       'nobody/unpriced': [0, 131072, 0, 0],
+      'nobody/half': [0, 1000000, 0.04, 0],
+      'nobody/other': [0, 0, 0, 3],
     },
   },
 };
@@ -31,6 +33,8 @@ const list = [
   model('openrouter/~z-ai/glm-latest', 'OpenRouter/GLM Latest'),
   model('openrouter/qwen/tiny', 'OpenRouter/Tiny'),
   model('openrouter/nobody/unpriced', 'OpenRouter/Unpriced'),
+  model('openrouter/nobody/half', 'OpenRouter/Half'),
+  model('openrouter/nobody/other', 'OpenRouter/Other'),
 ];
 
 describe('model lists', () => {
@@ -43,6 +47,8 @@ describe('model lists', () => {
       ['GLM Latest', '', false],
       ['Tiny', '512 context · $0.075 / $0.06', true],
       ['Unpriced', '131K context', false],
+      ['Half', '1M context · $0.04 input', false],
+      ['Other', '$3.00 output', false],
     ]);
     expect(listModels(list).every((m) => !m.open && !m.detail)).toBe(true);
     // An id that is also a property of every object is not a known model.
@@ -57,7 +63,7 @@ describe('model lists', () => {
       [model('openrouter/z-ai/glm-5.3', 'OpenRouter/GLM-5.3', 'Fast')],
       catalog,
     );
-    expect([row!.detail, row!.priced]).toEqual(['Fast', false]);
+    expect([row!.detail, row!.priced]).toEqual(['1M context · $0.45 / $2.00 · Fast', true]);
     expect(modelName(model('gpt-5.5', 'GPT/5.5'))).toBe('GPT/5.5');
     expect(modelName(model('a/b', 'Plain'))).toBe('Plain');
     expect(modelName(model('m', ''))).toBe('m');
@@ -70,7 +76,7 @@ describe('model lists', () => {
       ['Z.ai', 2],
       ['OpenAI', 1],
       ['Qwen', 1],
-      ['Nobody', 1],
+      ['Nobody', 3],
     ]);
     expect(titles([list[1]!, model('groq/llama', 'Groq/Llama')])).toEqual([
       ['OpenRouter · Z.ai', 1],
