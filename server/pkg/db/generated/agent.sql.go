@@ -758,7 +758,7 @@ func (q *Queries) ReassignLaboratoryAgents(ctx context.Context, arg ReassignLabo
 
 const retargetLaboratoryRuns = `-- name: RetargetLaboratoryRuns :exec
 UPDATE agent_run SET harness = $1, requested_model = $2
-WHERE workspace_id = $3 AND agent_id = $4 AND kind = 'role' AND status = 'queued' AND harness <> $1
+WHERE workspace_id = $3 AND agent_id = $4 AND kind = 'role' AND status = 'queued' AND harness <> $1 AND NOT own_machine
 `
 
 type RetargetLaboratoryRunsParams struct {
@@ -768,7 +768,8 @@ type RetargetLaboratoryRunsParams struct {
 	AgentID        *uuid.UUID `json:"agent_id"`
 }
 
-// A laboratory agent's queued runs follow it to a runtime with another CLI.
+// A laboratory agent's queued runs follow it to a runtime with another CLI,
+// except those under a study's work model.
 func (q *Queries) RetargetLaboratoryRuns(ctx context.Context, arg RetargetLaboratoryRunsParams) error {
 	_, err := q.db.Exec(ctx, retargetLaboratoryRuns,
 		arg.Harness,

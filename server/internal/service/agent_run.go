@@ -180,6 +180,8 @@ type NewAgentRun struct {
 	RequiresOutputAttestation bool
 	RequiresLeanCheck         bool
 	LeanOnly                  bool // a rerun of the Lean checks alone
+	// OwnMachine: only the study owner's own runtimes that list Model may take the run.
+	OwnMachine bool
 }
 
 type WorkspaceConnectorClaim struct {
@@ -509,15 +511,22 @@ func (s *AgentRuns) Enqueue(ctx context.Context, tx *store.Tx, owner uuid.UUID, 
 		Harness: n.Harness, Prompt: n.Prompt, Skill: n.Skill, MaxAttempts: n.MaxAttempts,
 		ContinuityScope: scope, RequestedModel: n.Model,
 		AgentID: n.Agent, Assignment: n.Assignment, Kind: n.kind, RequiresOutputAttestation: n.RequiresOutputAttestation, RequiresLeanCheck: n.RequiresLeanCheck, LeanOnly: n.LeanOnly,
+		OwnMachine: n.OwnMachine || (n.kind == "rerun" && card.WorkModel != ""),
 	})
 	if err != nil {
 		return t, err
 	}
+	return s.queued(ctx, tx, t)
+}
+
+// queued tells of run t, queued in this transaction: its owner's daemons, and
+// the person who must bind its laboratory agent to a machine first.
+func (s *AgentRuns) queued(ctx context.Context, tx *store.Tx, t db.AgentRun) (db.AgentRun, error) {
 	if err := s.NotifyQueued(ctx, tx, t); err != nil {
 		return t, err
 	}
-	if n.Agent != nil {
-		a, err := tx.Q.GetAgent(ctx, db.GetAgentParams{WorkspaceID: tx.WS, ID: *n.Agent})
+	if t.AgentID != nil && !t.OwnMachine {
+		a, err := tx.Q.GetAgent(ctx, db.GetAgentParams{WorkspaceID: tx.WS, ID: *t.AgentID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return t, err
 		}

@@ -75,9 +75,9 @@ SELECT * FROM report_check WHERE workspace_id = @workspace_id AND card_id = @car
 -- card owner on the runtime that ran the study's final run.
 -- name: InsertReportAgentRun :one
 INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness,
-  pinned_runtime_id, prompt, skill, continuity_scope)
+  pinned_runtime_id, prompt, skill, continuity_scope, requested_model, own_machine)
 SELECT c.workspace_id, 'report', c.id, c.owner_id, sqlc.narg(agent_id), @board_column, @round, 'reporter', @harness,
-  @pinned_runtime_id, @prompt, @skill, 'report:' || c.id::text
+  @pinned_runtime_id, @prompt, @skill, 'report:' || c.id::text, @requested_model, @own_machine
 FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @card_id
 RETURNING *;
 
@@ -85,9 +85,9 @@ RETURNING *;
 -- owner on the runtime the study's newest leading run used.
 -- name: InsertReplyAgentRun :one
 INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness,
-  pinned_runtime_id, prompt, skill, continuity_scope)
+  pinned_runtime_id, prompt, skill, continuity_scope, requested_model, own_machine)
 SELECT c.workspace_id, 'reply', c.id, c.owner_id, sqlc.narg(agent_id), @board_column, @round, 'replier', @harness,
-  @pinned_runtime_id, @prompt, @skill, 'reply:' || c.id::text
+  @pinned_runtime_id, @prompt, @skill, 'reply:' || c.id::text, @requested_model, @own_machine
 FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @card_id
 RETURNING *;
 

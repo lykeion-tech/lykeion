@@ -50,8 +50,8 @@ WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
 DELETE FROM runtime WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
 
 -- name: EnqueueAgentRun :one
-INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, max_attempts, continuity_scope, requested_model, agent_id, assignment, kind, requires_output_attestation, requires_lean_check, lean_only)
-VALUES (@workspace_id, @card_id, @responsible_user_id, @board_column, @round, @role, @harness, @prompt, @skill, @max_attempts, @continuity_scope, @requested_model, sqlc.narg(agent_id), @assignment, COALESCE(NULLIF(@kind::text, ''), 'role'), @requires_output_attestation, @requires_lean_check, @lean_only)
+INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, max_attempts, continuity_scope, requested_model, agent_id, assignment, kind, requires_output_attestation, requires_lean_check, lean_only, own_machine)
+VALUES (@workspace_id, @card_id, @responsible_user_id, @board_column, @round, @role, @harness, @prompt, @skill, @max_attempts, @continuity_scope, @requested_model, sqlc.narg(agent_id), @assignment, COALESCE(NULLIF(@kind::text, ''), 'role'), @requires_output_attestation, @requires_lean_check, @lean_only, @own_machine)
 RETURNING *;
 
 -- name: ClaimAgentRun :one
@@ -78,6 +78,10 @@ WHERE id = (
                OR NOT EXISTS(SELECT 1 FROM runtime o WHERE o.workspace_id=t.workspace_id AND o.owner_id=r.owner_id AND o.harness=r.harness
                              AND o.status='online' AND (t.kind <> 'aristotle' OR (o.unhealthy_reason IS NULL AND o.last_seen_at>now()-interval '60 seconds'))
                              AND o.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
+    -- a run under the study's work model runs only on its owner's own computer,
+    -- and only where the CLI lists that model
+    AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
+      OR r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model)))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
     AND (t.responsible_user_id = r.owner_id OR (@guest_isolation::boolean AND r.os = 'linux'))
     AND (

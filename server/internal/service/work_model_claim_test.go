@@ -1,0 +1,303 @@
+package service
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"lykeion/server/internal/board"
+	"lykeion/server/internal/store"
+	db "lykeion/server/pkg/db/generated"
+)
+
+const (
+	openModel    = "openrouter/deepseek/deepseek-v4.1-flash"
+	waitsForOpen = "Waiting for OpenCode with deepseek/deepseek-v4.1-flash on one of your computers."
+)
+
+// workRun queues the leader's run on the member's study under a work model.
+func (l *labFixture) workRun(t *testing.T, model string) db.AgentRun {
+	t.Helper()
+	var run db.AgentRun
+	if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.member, func(tx *store.Tx) (err error) {
+		run, err = l.T.Enqueue(t.Context(), tx, l.member, NewAgentRun{Card: l.study, Column: board.Grounding, Round: 1, Role: "leader",
+			Harness: "opencode", Model: model, OwnMachine: true, Prompt: "p", Agent: &l.leader.ID})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+// lists makes a runtime's CLI list openModel, or nothing.
+func (l *labFixture) lists(t *testing.T, ref RuntimeRef, listed bool) {
+	t.Helper()
+	models := `[]`
+	if listed {
+		models = `[{"value":"openrouter/deepseek/deepseek-v4.1-flash","label":"OpenRouter/DeepSeek V4.1 Flash"}]`
+	}
+	l.exec(t, `UPDATE runtime SET models = $2 WHERE id = $1`, ref.RuntimeID, models)
+}
+
+// waits is what the study says its queued run waits for, empty for nothing.
+func (l *labFixture) waits(t *testing.T, run uuid.UUID) (s string) {
+	t.Helper()
+	if err := l.Env.Owner.QueryRow(t.Context(), `SELECT COALESCE(card_run_waiting(workspace_id, id), '') FROM agent_run WHERE id = $1`, run).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestAWorkModelRunGoesOnlyToItsOwnersListingRuntime(t *testing.T) {
+	l := newLabFixture(t)
+	bound := l.register(t, l.Owner, "owner-bound", "claude", "linux")
+	l.bind(t, bound)
+	shared := l.register(t, l.Owner, "owner-shared", "opencode", "linux")
+	l.exec(t, `UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, shared.RuntimeID)
+	l.lists(t, shared, true)
+	other := l.register(t, l.member, "member-other", "opencode", "darwin")
+	own := l.register(t, l.member, "member-own", "opencode", "darwin")
+	l.lists(t, own, true)
+	run := l.workRun(t, openModel)
+	// A study may already name the shared machine: that opens it to no marked run.
+	for _, machine := range []*string{ptr("owner-shared"), nil} {
+		l.exec(t, `UPDATE card SET machine = $2 WHERE id = $1`, l.study, machine)
+		for name, c := range map[string]struct {
+			user uuid.UUID
+			ref  RuntimeRef
+		}{"the bound machine": {l.Owner, bound}, "a shared machine": {l.Owner, shared}, "a runtime that doesn't list the model": {l.member, other}} {
+			if got := l.claims(t, c.user, c.ref, guest); len(got) != 0 {
+				t.Fatalf("%s claimed the run", name)
+			}
+			if s := l.status(t, run.ID); s != "queued" {
+				t.Fatalf("after %s asked, the run is %s", name, s)
+			}
+		}
+	}
+	got := l.claims(t, l.member, own)
+	if len(got) != 1 || got[0].AgentRun.ID != run.ID || got[0].AgentRun.Harness != "opencode" || got[0].AgentRun.RequestedModel != openModel {
+		t.Fatalf("the owner's listing runtime claims %+v", got)
+	}
+}
+
+func TestAWorkModelRerunGoesToTheOwnersMachine(t *testing.T) {
+	l := newLabFixture(t)
+	bound := l.register(t, l.Owner, "owner-bound", "claude", "linux")
+	l.bind(t, bound)
+	own := l.register(t, l.member, "member-own", "codex", "darwin")
+	l.exec(t, `UPDATE card SET board_column = 'validation', work_model = $2 WHERE id = $1`, l.study, openModel)
+	var rerun db.AgentRun
+	if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.member, func(tx *store.Tx) error {
+		// The leader of the round, whose machine an unmarked rerun would go to.
+		if _, err := l.T.Enqueue(t.Context(), tx, l.member, NewAgentRun{Card: l.study, Column: board.Validation, Round: 1, Role: "leader",
+			Harness: "opencode", Model: openModel, OwnMachine: true, Prompt: "p", Agent: &l.leader.ID}); err != nil {
+			return err
+		}
+		var err error
+		rerun, err = l.T.EnqueueRerun(t.Context(), tx, l.member, l.study, 1, false, false, false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !rerun.OwnMachine {
+		t.Fatal("the rerun of a study with a work model isn't marked")
+	}
+	if got := l.claims(t, l.Owner, bound, guest); len(got) != 0 {
+		t.Fatalf("the bound machine claims %+v", got)
+	}
+	got := l.claims(t, l.member, own)
+	if len(got) != 1 || got[0].AgentRun.ID != rerun.ID {
+		t.Fatalf("the owner's machine claims %+v", got)
+	}
+	// Interrupted, it waits for that machine by name, as any rerun does.
+	if _, err := l.T.Fail(t.Context(), l.member, own, rerun.ID, Report{FailureReason: "runtime_offline"}); err != nil {
+		t.Fatal(err)
+	}
+	l.exec(t, `UPDATE runtime SET status = 'offline' WHERE id = $1`, own.RuntimeID)
+	if s := l.waits(t, rerun.ID); s != "Waiting for member-own: it is offline." {
+		t.Fatalf("%q", s)
+	}
+}
+
+func TestRebindingTheLabLeavesWorkModelRunsAlone(t *testing.T) {
+	l := newLabFixture(t)
+	l.bind(t, l.register(t, l.Owner, "owner-bound", "claude", "linux"))
+	codex := l.register(t, l.Owner, "owner-codex", "codex", "linux")
+	marked, plain := l.workRun(t, openModel), l.run(t, l.leader.ID, "claude")
+	if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.Owner, func(tx *store.Tx) error {
+		rt, err := tx.Q.GetRuntime(t.Context(), db.GetRuntimeParams{WorkspaceID: l.WS, ID: codex.RuntimeID})
+		if err != nil {
+			return err
+		}
+		return BindLaboratoryRuntime(t.Context(), tx, l.leader, rt)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(id uuid.UUID) (harness, model string) {
+		t.Helper()
+		if err := l.Env.Owner.QueryRow(t.Context(), `SELECT harness, requested_model FROM agent_run WHERE id = $1`, id).Scan(&harness, &model); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if h, m := read(marked.ID); h != "opencode" || m != openModel {
+		t.Fatalf("the marked run moved to %s %s", h, m)
+	}
+	if h, _ := read(plain.ID); h != "codex" {
+		t.Fatalf("the unmarked run stayed on %s", h)
+	}
+}
+
+func TestAWorkModelRunSaysWhatItWaitsFor(t *testing.T) {
+	l := newLabFixture(t)
+	run := l.workRun(t, openModel) // the leader is unbound
+	var n int
+	if err := l.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM inbox_item WHERE workspace_id = $1 AND kind = 'waiting_for_machine'`, l.WS).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("%d notices about a machine the run doesn't need", n)
+	}
+	want := func(when, text string) {
+		t.Helper()
+		if got := l.waits(t, run.ID); got != text {
+			t.Fatalf("%s: %q, want %q", when, got, text)
+		}
+	}
+	want("no OpenCode runtime", waitsForOpen)
+	shared := l.register(t, l.Owner, "owner-shared", "opencode", "linux")
+	l.exec(t, `UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, shared.RuntimeID)
+	l.lists(t, shared, true)
+	l.exec(t, `UPDATE card SET machine = 'owner-shared' WHERE id = $1`, l.study)
+	want("a colleague's machine lists it", waitsForOpen)
+	l.exec(t, `UPDATE card SET machine = NULL WHERE id = $1`, l.study)
+	own := l.register(t, l.member, "member-own", "opencode", "darwin")
+	want("online, not listing it", waitsForOpen)
+	l.lists(t, own, true)
+	want("listing it, online", "")
+	l.exec(t, `UPDATE runtime SET status = 'offline' WHERE id = $1`, own.RuntimeID)
+	want("listing it, offline", "Waiting for member-own: it is offline.")
+
+	l.exec(t, `UPDATE runtime SET status = 'online' WHERE id = $1`, own.RuntimeID)
+	if got := l.claims(t, l.member, own); len(got) != 1 {
+		t.Fatalf("claims %d", len(got))
+	}
+	if got, err := l.T.Fail(t.Context(), l.member, own, run.ID, Report{FailureReason: "runtime_offline"}); err != nil || got.Status != "queued" {
+		t.Fatalf("requeue: %s %v", got.Status, err)
+	}
+	want("requeued, still listing it", "")
+	l.lists(t, own, false)
+	want("requeued, no longer listing it", waitsForOpen)
+}
+
+// A marked report or reply run is pinned to its owner's runtime, whichever
+// machine the study names, and takes the work model there or waits.
+func TestAWorkModelReportOrReplyWaitsForItsModel(t *testing.T) {
+	for _, kind := range []string{"report", "reply"} {
+		t.Run(kind, func(t *testing.T) {
+			l := newLabFixture(t)
+			own := l.register(t, l.member, "member-own", "opencode", "darwin")
+			l.exec(t, `UPDATE card SET machine = 'elsewhere' WHERE id = $1`, l.study)
+			var run db.AgentRun
+			if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.member, func(tx *store.Tx) (err error) {
+				if kind == "report" {
+					run, err = tx.Q.InsertReportAgentRun(t.Context(), db.InsertReportAgentRunParams{WorkspaceID: l.WS, CardID: l.study, BoardColumn: board.Grounding, Round: 1,
+						Harness: "opencode", PinnedRuntimeID: &own.RuntimeID, RequestedModel: openModel, OwnMachine: true})
+					return err
+				}
+				run, err = tx.Q.InsertReplyAgentRun(t.Context(), db.InsertReplyAgentRunParams{WorkspaceID: l.WS, CardID: l.study, BoardColumn: board.Grounding, Round: 1,
+					Harness: "opencode", PinnedRuntimeID: &own.RuntimeID, RequestedModel: openModel, OwnMachine: true})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if run.RequestedModel != openModel || !run.OwnMachine {
+				t.Fatalf("queued as %q, own machine %v", run.RequestedModel, run.OwnMachine)
+			}
+			if s := l.waits(t, run.ID); s != waitsForOpen {
+				t.Fatalf("not listing it: %q", s)
+			}
+			claim := func() (ok bool) {
+				t.Helper()
+				if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.member, func(tx *store.Tx) error {
+					n, err := tx.Q.ClaimAgentRun(t.Context(), db.ClaimAgentRunParams{WorkspaceID: l.WS, RuntimeID: &own.RuntimeID})
+					if errors.Is(err, pgx.ErrNoRows) {
+						return nil
+					}
+					ok = n.ID == run.ID
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return ok
+			}
+			if claim() {
+				t.Fatal("claimed without the model")
+			}
+			l.lists(t, own, true)
+			if s := l.waits(t, run.ID); s != "" {
+				t.Fatalf("listing it: %q", s)
+			}
+			l.exec(t, `UPDATE runtime SET status = 'offline' WHERE id = $1`, own.RuntimeID)
+			if s := l.waits(t, run.ID); s != "Waiting for member-own: it is offline." {
+				t.Fatalf("offline: %q", s)
+			}
+			l.exec(t, `UPDATE runtime SET status = 'online' WHERE id = $1`, own.RuntimeID)
+			if !claim() {
+				t.Fatal("its runtime lists the model but didn't take it")
+			}
+		})
+	}
+}
+
+func TestMigration0117RoundTrips(t *testing.T) {
+	l := newLabFixture(t)
+	bound := l.register(t, l.Owner, "owner-bound", "claude", "linux")
+	l.bind(t, bound)
+	run := l.run(t, l.leader.ID, "claude")
+	migrate := func(name string) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("..", "..", "migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.exec(t, string(b))
+	}
+	columns := func() (n int) {
+		t.Helper()
+		if err := l.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns
+			WHERE (table_name, column_name) IN (('card', 'work_model'), ('agent_run', 'own_machine'))`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	goesToBound := func() {
+		t.Helper()
+		var rt uuid.UUID
+		if err := l.Env.Owner.QueryRow(t.Context(), `SELECT runtime_id FROM agent_run_laboratory($1, $2)`, l.WS, run.ID).Scan(&rt); err != nil || rt != bound.RuntimeID {
+			t.Fatalf("the built-in agent's run goes to %v, %v", rt, err)
+		}
+		if s := l.waits(t, run.ID); s != "" {
+			t.Fatalf("it waits: %q", s)
+		}
+	}
+	migrate("0117_study_work_model.down.sql")
+	if n := columns(); n != 0 {
+		t.Fatalf("%d columns after down", n)
+	}
+	goesToBound()
+	migrate("0117_study_work_model.up.sql")
+	var model string
+	var own bool
+	if err := l.Env.Owner.QueryRow(t.Context(), `SELECT c.work_model, t.own_machine FROM agent_run t JOIN card c ON c.id = t.card_id WHERE t.id = $1`, run.ID).Scan(&model, &own); err != nil {
+		t.Fatal(err)
+	}
+	if model != "" || own {
+		t.Fatalf("an existing study has work model %q, its run's mark is %v", model, own)
+	}
+	goesToBound()
+}
