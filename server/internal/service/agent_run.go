@@ -657,7 +657,7 @@ func BindLaboratoryRuntime(ctx context.Context, tx *store.Tx, a db.Agent, rt db.
 	if _, err := tx.Q.BindAgentRuntime(ctx, db.BindAgentRuntimeParams{WorkspaceID: tx.WS, ID: a.ID, RuntimeID: &rt.ID}); err != nil {
 		return err
 	}
-	if err := tx.Q.RetargetLaboratoryRuns(ctx, db.RetargetLaboratoryRunsParams{WorkspaceID: tx.WS, AgentID: &a.ID, Harness: rt.Harness, RequestedModel: model}); err != nil {
+	if err := tx.Q.RetargetLaboratoryRuns(ctx, db.RetargetLaboratoryRunsParams{WorkspaceID: tx.WS, AgentID: &a.ID, Harness: rt.Harness, RequestedModel: model, ParkLimit: ParkLimit}); err != nil {
 		return err
 	}
 	if err := tx.Q.ResolveLaboratoryWait(ctx, db.ResolveLaboratoryWaitParams{WorkspaceID: tx.WS, Cause: unboundCause(a.ID)}); err != nil {

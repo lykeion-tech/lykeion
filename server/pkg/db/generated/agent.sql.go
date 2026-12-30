@@ -757,23 +757,27 @@ func (q *Queries) ReassignLaboratoryAgents(ctx context.Context, arg ReassignLabo
 }
 
 const retargetLaboratoryRuns = `-- name: RetargetLaboratoryRuns :exec
-UPDATE agent_run SET harness = $1, requested_model = $2
-WHERE workspace_id = $3 AND agent_id = $4 AND kind = 'role' AND status = 'queued' AND harness <> $1 AND NOT own_machine
+UPDATE agent_run SET harness = $1, requested_model = $2,
+  retry_after = CASE WHEN infra_failures >= $3 THEN retry_after END, failure_reason = NULL
+WHERE workspace_id = $4 AND agent_id = $5 AND kind = 'role' AND status = 'queued' AND harness <> $1 AND NOT own_machine
 `
 
 type RetargetLaboratoryRunsParams struct {
 	Harness        string     `json:"harness"`
 	RequestedModel string     `json:"requested_model"`
+	ParkLimit      int32      `json:"park_limit"`
 	WorkspaceID    uuid.UUID  `json:"workspace_id"`
 	AgentID        *uuid.UUID `json:"agent_id"`
 }
 
 // A laboratory agent's queued runs follow it to a runtime with another CLI,
-// except those under a study's work model.
+// except those under a study's work model. As in RetargetRun, the new CLI is a
+// fresh start.
 func (q *Queries) RetargetLaboratoryRuns(ctx context.Context, arg RetargetLaboratoryRunsParams) error {
 	_, err := q.db.Exec(ctx, retargetLaboratoryRuns,
 		arg.Harness,
 		arg.RequestedModel,
+		arg.ParkLimit,
 		arg.WorkspaceID,
 		arg.AgentID,
 	)

@@ -126,13 +126,11 @@ func TestAWorkModelRerunGoesToTheOwnersMachine(t *testing.T) {
 	}
 }
 
-func TestRebindingTheLabLeavesWorkModelRunsAlone(t *testing.T) {
-	l := newLabFixture(t)
-	l.bind(t, l.register(t, l.Owner, "owner-bound", "claude", "linux"))
-	codex := l.register(t, l.Owner, "owner-codex", "codex", "linux")
-	marked, plain := l.workRun(t, openModel), l.run(t, l.leader.ID, "claude")
+// rebind binds the leader to another runtime with its queued runs.
+func (l *labFixture) rebind(t *testing.T, ref RuntimeRef) {
+	t.Helper()
 	if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.Owner, func(tx *store.Tx) error {
-		rt, err := tx.Q.GetRuntime(t.Context(), db.GetRuntimeParams{WorkspaceID: l.WS, ID: codex.RuntimeID})
+		rt, err := tx.Q.GetRuntime(t.Context(), db.GetRuntimeParams{WorkspaceID: l.WS, ID: ref.RuntimeID})
 		if err != nil {
 			return err
 		}
@@ -140,6 +138,14 @@ func TestRebindingTheLabLeavesWorkModelRunsAlone(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRebindingTheLabLeavesWorkModelRunsAlone(t *testing.T) {
+	l := newLabFixture(t)
+	l.bind(t, l.register(t, l.Owner, "owner-bound", "claude", "linux"))
+	codex := l.register(t, l.Owner, "owner-codex", "codex", "linux")
+	marked, plain := l.workRun(t, openModel), l.run(t, l.leader.ID, "claude")
+	l.rebind(t, codex)
 	read := func(id uuid.UUID) (harness, model string) {
 		t.Helper()
 		if err := l.Env.Owner.QueryRow(t.Context(), `SELECT harness, requested_model FROM agent_run WHERE id = $1`, id).Scan(&harness, &model); err != nil {
@@ -405,6 +411,31 @@ func TestAHeldRunIsFreeOnceItsCLIChanges(t *testing.T) {
 	}
 	if out := l.breach(t, l.member, own, run.ID, 3); out.RetryAfter.Equal(HeldUntil) {
 		t.Fatal("OpenCode's first breach held the run")
+	}
+}
+
+// Binding the lab to another CLI frees its held runs, but not one that waits
+// for its study's owner.
+func TestRebindingTheLabFreesItsHeldRuns(t *testing.T) {
+	l := newLabFixture(t)
+	flagged := l.register(t, l.Owner, "claude-box", "claude", "linux")
+	l.bind(t, flagged)
+	run := l.run(t, l.leader.ID, "claude")
+	l.hold(t, l.Owner, flagged, run.ID, guest)
+	codex := l.register(t, l.Owner, "codex-box", "codex", "linux")
+	l.rebind(t, codex)
+	if out := l.breach(t, l.Owner, codex, run.ID, 3, guest); out.RetryAfter.Equal(HeldUntil) {
+		t.Fatal("Codex's first breach held the run")
+	}
+	l.exec(t, `UPDATE agent_run SET harness = 'claude', retry_after = $2, infra_failures = $3 WHERE id = $1`, run.ID, HeldUntil, ParkLimit)
+	l.rebind(t, codex)
+	var held bool
+	var reason *string
+	if err := l.Env.Owner.QueryRow(t.Context(), `SELECT COALESCE(retry_after = $2, false), failure_reason FROM agent_run WHERE id = $1 AND harness = 'codex'`, run.ID, HeldUntil).Scan(&held, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if !held || reason != nil {
+		t.Fatalf("waiting for the owner: held %v, reason %v", held, reason)
 	}
 }
 

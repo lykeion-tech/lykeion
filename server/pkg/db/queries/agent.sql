@@ -115,9 +115,11 @@ SELECT t.member, p.manifest FROM team_agent t JOIN field_pack p ON p.workspace_i
 WHERE t.workspace_id = @workspace_id AND t.agent_id = @agent_id AND t.user_id IS NULL LIMIT 1;
 
 -- A laboratory agent's queued runs follow it to a runtime with another CLI,
--- except those under a study's work model.
+-- except those under a study's work model. As in RetargetRun, the new CLI is a
+-- fresh start.
 -- name: RetargetLaboratoryRuns :exec
-UPDATE agent_run SET harness = @harness, requested_model = @requested_model
+UPDATE agent_run SET harness = @harness, requested_model = @requested_model,
+  retry_after = CASE WHEN infra_failures >= @park_limit THEN retry_after END, failure_reason = NULL
 WHERE workspace_id = @workspace_id AND agent_id = @agent_id AND kind = 'role' AND status = 'queued' AND harness <> @harness AND NOT own_machine;
 
 -- name: AgentIsBuiltIn :one
