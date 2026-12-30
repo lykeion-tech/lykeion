@@ -683,7 +683,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			}
 			return next
 		}
-		res, handInProblems, handInErr = d.handIn(runCtx, c, res, reask, sink, door)
+		res, handInProblems, handInErr = d.handIn(runCtx, c, res, reask, sink, door, opts.OpenRouterKey)
 	}
 	final = res
 	if final.Err == nil && streamErr != nil {

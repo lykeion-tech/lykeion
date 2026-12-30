@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -72,5 +73,27 @@ func TestOpenRouterKeyIsBlankedFromModelNames(t *testing.T) {
 	res := <-blankKeyInResult(testRouterKey, &Session{Done: done}).Done
 	if res.Model != "m/"+openRouterKeyBlank || res.Usage[0].Model != "u/"+openRouterKeyBlank {
 		t.Fatalf("%+v", res)
+	}
+}
+
+func TestHoldsOpenRouterKey(t *testing.T) {
+	pad := func(n int) string { return strings.Repeat("x", n) }
+	for name, tc := range map[string]struct {
+		text, key string
+		want      bool
+	}{
+		"plain":            {"a " + testRouterKey + " b", testRouterKey, true},
+		"at the end":       {pad(200<<10) + testRouterKey, testRouterKey, true},
+		"across two reads": {pad(64<<10+len(testRouterKey)-5) + testRouterKey + pad(9), testRouterKey, true},
+		"cut short":        {pad(70<<10) + testRouterKey[:len(testRouterKey)-1], testRouterKey, false},
+		"empty file":       {"", testRouterKey, false},
+		"no key":           {"anything", "", false},
+	} {
+		f := strings.NewReader(tc.text)
+		held, err := HoldsOpenRouterKey(f, tc.key)
+		rest, _ := io.ReadAll(f)
+		if err != nil || held != tc.want || string(rest) != tc.text {
+			t.Errorf("%s: %v %v, %d of %d bytes left to send", name, held, err, len(rest), len(tc.text))
+		}
 	}
 }

@@ -79,7 +79,7 @@ func TestHandInSnapshotsEnvironmentOnEverySubmission(t *testing.T) {
 	_, _, err := d.handIn(context.Background(), c, agent.Result{Output: `{}`}, func(string, string) agent.Result {
 		door.setEnvironmentFailure("python", false)
 		return agent.Result{Output: `{}`}
-	}, func(agent.Message) error { return nil }, door)
+	}, func(agent.Message) error { return nil }, door, "")
 	var unsent *unsentHandIn
 	if !errors.As(err, &unsent) {
 		t.Fatalf("expected retryable unsent hand-in, got %v", err)

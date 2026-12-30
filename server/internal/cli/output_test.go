@@ -235,3 +235,22 @@ func TestOutputCommandsNeedAnAgentRunToken(t *testing.T) {
 		}
 	}
 }
+
+// An agent's shell has the key in its environment, and so does the lyk it runs.
+func TestSavesRefuseTheOpenRouterKey(t *testing.T) {
+	const key = "sk-or-v1-fixture0123456789"
+	t.Setenv("OPENROUTER_API_KEY", key)
+	srv, sent := outputServer(t)
+	dir := inRun(t, srv)
+	writeFile(t, filepath.Join(dir, "env.txt"), "KEY="+key)
+	_, _, err := runLyk("output", "put", "env.txt")
+	if err == nil || !strings.Contains(err.Error(), "contains your OpenRouter key") || strings.Contains(err.Error(), key) || len(sent()) != 0 {
+		t.Fatalf("output put: %v, sent %+v", err, sent())
+	}
+	work := coresearchServer(t, func(_ http.ResponseWriter, r *http.Request) { t.Errorf("sent %s %s", r.Method, r.URL.Path) })
+	writeFile(t, filepath.Join(work, "env.txt"), "KEY="+key)
+	_, err = coresearchExecute("", "file", "save", "env.txt")
+	if err == nil || !strings.Contains(err.Error(), "contains your OpenRouter key") || strings.Contains(err.Error(), key) {
+		t.Fatalf("file save: %v", err)
+	}
+}

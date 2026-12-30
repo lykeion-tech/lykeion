@@ -289,7 +289,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	cmd.Env = append(cmd.Env, extra...)
 	if key != "" {
-		cmd.Env = append(cmd.Env, "OPENROUTER_API_KEY="+key)
+		cmd.Env = append(cmd.Env, openRouterKeyEnv+"="+key)
 	}
 	stdin, input, err := os.Pipe()
 	if err != nil {

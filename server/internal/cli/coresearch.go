@@ -24,6 +24,7 @@ import (
 	"lykeion/server/internal/coresearch/localfiles"
 	"lykeion/server/internal/daemon/kernels"
 	"lykeion/server/internal/fence"
+	"lykeion/server/pkg/agent"
 )
 
 const coresearchAPI = "/api/run/coresearch"
@@ -331,6 +332,11 @@ func coresearchFileCmd(e *env) *cobra.Command {
 		n, _ := file.ReadAt(head, 0)
 		if coresearch.IsText(head[:n]) && info.Size() > coresearch.MaxTextBytes {
 			return errors.New("a text file can be at most 1 MiB")
+		}
+		if held, err := agent.HoldsOpenRouterKey(file, agent.OpenRouterKeyInEnv()); err != nil {
+			return err
+		} else if held {
+			return fmt.Errorf("%s was not saved: %s", name, agent.OpenRouterKeyProblem)
 		}
 		chosenBase := base
 		if !cmd.Flags().Changed("base") {
