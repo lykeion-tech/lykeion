@@ -345,6 +345,32 @@ it('picks a harness without closing the menu, then a model with its description'
   await t.tryDraft(starter);
   expect(t.calls.find((c) => c.path.endsWith('/questions'))?.body).toMatchObject({ harness: 'codex', model: 'gpt-x' });
 });
+it('searches a long model list, and asks with the one chosen', async () => {
+  const t = await mount();
+  t.client.setQueryData(keys.runtimes('lab'), [
+    {
+      owner_id: 'me',
+      harness: 'opencode',
+      status: 'online',
+      models: Array.from({ length: 20 }, (_, i) => ({
+        value: `openrouter/acme/m-${i}`,
+        label: `OpenRouter/Acme ${i}`,
+      })),
+    },
+  ]);
+  await t.click('Ask Aristotle');
+  await t.click('Select model');
+  expect(textOf(t.root)).toContain('20 models');
+  await t.click('Acme 7');
+  expect(textOf(t.root)).not.toContain('20 models');
+  (t.composer().props.onFocus as Function)();
+  await settle();
+  await t.tryDraft(starter);
+  expect(t.calls.find((c) => c.path.endsWith('/questions'))?.body).toMatchObject({
+    harness: 'opencode',
+    model: 'openrouter/acme/m-7',
+  });
+});
 it('offers canonical text and binary file records and excludes detached or mismatched attachments', () => {
   const card = { attachments: [{ id: 'file', record_key: 'c1', name: 'Protocol' }] } as Card;
   const row: StudyRecord = {

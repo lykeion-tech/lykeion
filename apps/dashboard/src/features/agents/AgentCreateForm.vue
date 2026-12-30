@@ -521,6 +521,8 @@ async function save() {
   --type-body: 14px;
   --type-small: 13px;
   --type-meta: 12px;
+  /* The dialog clips what is wider than its fields. */
+  --model-list-width: 388px;
 }
 .new-agent-model-picker :deep(.cli-switcher),
 .new-agent-model-picker :deep(.cli-pill) {

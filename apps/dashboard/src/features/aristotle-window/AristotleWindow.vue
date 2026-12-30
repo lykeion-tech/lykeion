@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { ArrowUp, Brain, Check, ChevronDown, CircleDot, GripVertical, Minus, Plus, Trash2, X } from '@lucide/vue';
 import Aristotle from '../coresearch/Aristotle.vue';
 import { modelChoices, ownOnlineClis } from '../coresearch/api';
+import ModelBrowser from '../coresearch/cowrite/ModelBrowser.vue';
+import { LONG_MODEL_LIST } from '../../lib/model-list';
 import { backendLabel } from '../../lib/backends';
 import { useRuntimes } from '../../api/queries';
 import { workspaceId } from '../../api/session';
@@ -177,10 +179,12 @@ watch(clis, (list) => {
   if (!list.includes(harness.value) && list.length) { harness.value = list[0]!; model.value = ''; }
 }, { immediate: true });
 const choices = computed(() => modelChoices(harness.value, models.value));
+const longList = computed(() => choices.value.length > LONG_MODEL_LIST);
 // Switching harness keeps the menu open, since its models change with it.
 function chooseHarness(cli: string) {
   if (cli !== harness.value) model.value = '';
   harness.value = cli;
+  void nextTick(placeMenu); // a long list takes more room
 }
 function chooseModel(id: string) {
   model.value = id;
@@ -197,16 +201,17 @@ function placeMenu() {
   const a = anchor.getBoundingClientRect(),
     p = host.getBoundingClientRect(),
     gap = 6,
-    margin = 8;
+    margin = 8,
+    tallest = menu.value === 'model' && longList.value ? 440 : 300;
   const above = a.top - gap - margin,
     below = window.innerHeight - a.bottom - gap - margin;
   menuStyle.value =
     above >= below
       ? {
           bottom: p.bottom - a.top + gap + 'px',
-          maxHeight: Math.max(0, Math.min(300, above)) + 'px',
+          maxHeight: Math.max(0, Math.min(tallest, above)) + 'px',
         }
-      : { top: a.bottom - p.top + gap + 'px', maxHeight: Math.max(0, Math.min(300, below)) + 'px' };
+      : { top: a.bottom - p.top + gap + 'px', maxHeight: Math.max(0, Math.min(tallest, below)) + 'px' };
   if (menu.value === 'model' && !clis.value.length && menuBox.value) {
     const width = menuBox.value.getBoundingClientRect().width;
     menuStyle.value.right = Math.max(margin, Math.min(p.width - width - margin, p.right - a.left - a.width / 2 - width / 2)) + 'px';
@@ -573,7 +578,7 @@ onUnmounted(() => {
         <ArrowUp :size="17" />
       </button>
     </form>
-    <div v-if="menu" class="menu" :class="{ 'context-menu': menu === 'context', 'chat-menu': menu === 'chats', 'model-menu': menu === 'model', 'empty-model-menu': menu === 'model' && !clis.length }" ref="menuBox" tabindex="-1" :style="menuStyle">
+    <div v-if="menu" class="menu" :class="{ 'context-menu': menu === 'context', 'chat-menu': menu === 'chats', 'model-menu': menu === 'model', 'long-model-menu': menu === 'model' && longList, 'empty-model-menu': menu === 'model' && !clis.length }" ref="menuBox" tabindex="-1" :style="menuStyle">
       <template v-if="menu === 'options'">
         <button
           @click="
@@ -635,9 +640,10 @@ onUnmounted(() => {
             <span class="model-main"><span class="model-name">{{ backendLabel(cli) }}</span></span>
             <Check v-if="harness === cli" :size="14" class="model-check" />
           </button>
-          <small class="model-head">Model</small>
+          <ModelBrowser v-if="longList" :models="choices" :model-value="model" @choose="chooseModel" />
+          <small v-else class="model-head">Model</small>
           <button
-            v-for="m in choices"
+            v-for="m in longList ? [] : choices"
             :key="m.value"
             class="model-row"
             :class="{ selected: m.value === model }"
@@ -925,6 +931,11 @@ header {
 }
 .menu.model-menu::-webkit-scrollbar {
   display: none;
+}
+.menu.model-menu.long-model-menu {
+  width: calc(100% - 20px);
+  max-height: min(440px, calc(100dvh - 16px));
+  scrollbar-width: thin;
 }
 .menu.empty-model-menu {
   width: max-content;

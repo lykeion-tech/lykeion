@@ -140,6 +140,10 @@ const modelChoices = computed(() => {
   const models = runtime?.models ?? [];
   const current = general.value.model;
   return [
+    // OpenCode, for one, reports no default of its own.
+    ...(models.some((m) => m.value === '' || m.value === 'default')
+      ? []
+      : [{ value: '', label: 'Default' }]),
     ...(current && !models.some((m) => m.value === current)
       ? [{ value: current, label: current }]
       : []),

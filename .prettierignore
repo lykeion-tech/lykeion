@@ -9,5 +9,6 @@ contracts/
 package-lock.json
 apps/dashboard/src/data/emoji-data.ts
 packages/plugins/generated/
+packages/model-catalog/
 apps/dashboard/public/plugins/icons/
 server/internal/plugins/apps.gen.json
