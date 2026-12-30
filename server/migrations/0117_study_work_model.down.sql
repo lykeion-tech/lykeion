@@ -1,3 +1,10 @@
+-- Without its mark, a run under a work model could go to someone else's machine.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM agent_run WHERE own_machine AND status IN ('queued', 'dispatched', 'running')) THEN
+    RAISE EXCEPTION 'finish or cancel the open runs of studies with a work model before rolling back';
+  END IF;
+END $$;
+
 -- As 0113 left it.
 CREATE OR REPLACE FUNCTION agent_run_laboratory(ws uuid, run uuid)
 RETURNS TABLE (id uuid, owner_id uuid, runtime_id uuid, name text) LANGUAGE sql STABLE AS $$
@@ -61,7 +68,6 @@ RETURNS text LANGUAGE sql STABLE AS $$
   )
 $$;
 
--- Runs still queued under a work model become ordinary runs: finish or cancel them before rolling back.
 ALTER TABLE agent_run DROP COLUMN own_machine;
 ALTER TABLE card DROP COLUMN work_model;
 ALTER TABLE runtime DROP COLUMN work_models;
