@@ -7,9 +7,9 @@ import { absoluteUrl, githubUrl } from '../../seo';
 export const dynamic = 'force-static';
 
 // llmstxt.org format. The docs, comparison and guide lists are generated from the same content as the pages so they
-// cannot drift. Every docs article is also available as plain Markdown at /docs/<slug>/markdown/.
+// cannot drift. Every docs article is also available as plain Markdown at /docs/<slug>/markdown.
 export function GET() {
-  const docs = articles.map(a => `- [${a.title}](${absoluteUrl(`/docs/${a.slug}/markdown/`)}): ${a.description}`);
+  const docs = articles.map(a => `- [${a.title}](${absoluteUrl(`/docs/${a.slug}/markdown`)}): ${a.description}`);
   const compare = [
     `- [${compareIndex.title}](${absoluteUrl('/compare/')}): ${compareIndex.intro}`,
     ...Object.entries(comparisons).map(([slug, c]) => `- [${c.name} vs. Lykeion](${absoluteUrl(`/compare/${slug}/`)}): ${c.intro} Updated ${c.modified}.`),

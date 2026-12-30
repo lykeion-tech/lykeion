@@ -125,8 +125,8 @@ test('article actions copy exact Markdown and links, and report clipboard denial
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await actions.getByRole('button', { name: 'Copy Markdown link' }).click();
-  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe('https://app.lykeion.tech/docs/welcome/markdown/');
-  await expect(actions.getByRole('link', { name: 'View Markdown' })).toHaveAttribute('href', 'https://app.lykeion.tech/docs/welcome/markdown/');
+  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe('https://app.lykeion.tech/docs/welcome/markdown');
+  await expect(actions.getByRole('link', { name: 'View Markdown' })).toHaveAttribute('href', 'https://app.lykeion.tech/docs/welcome/markdown');
   const prompt = 'Read https://app.lykeion.tech/docs/welcome/ so I can ask questions about it.';
   for (const [name, host, path] of [['Open in ChatGPT', 'chatgpt.com', '/'], ['Open in Claude', 'claude.ai', '/new']] as const) {
     const link = actions.getByRole('link', { name });
@@ -282,6 +282,8 @@ test.describe('isolated documentation deployment', () => {
       const markdown = await request.get(`${origin}/docs/${article.slug}/markdown/`);
       expect(markdown.status()).toBe(200);
       expect(markdown.headers()['content-type']).toMatch(/^text\/markdown(?:;|$)/);
+      expect(markdown.headers()['x-robots-tag']).toBe('noindex');
+      expect(response?.headers()['x-robots-tag']).toBeUndefined();
       expect(await markdown.text()).toBe(article.markdown);
       expect(markdown.url()).toBe(`${origin}/docs/${article.slug}/markdown`);
     }
