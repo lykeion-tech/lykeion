@@ -422,6 +422,28 @@ test.describe('new study', () => {
     expect(study.teams).toEqual({});
   });
 
+  test('the study buttons stay in one row', async ({ page }) => {
+    const headers = { 'X-Workspace-ID': await labWorkspace(page.request) };
+    const name = 'Sleep and memory consolidation in older adults';
+    const made = await page.request.post('/api/researches', { headers, data: { name } });
+    expect(made.status(), await made.text()).toBe(201);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const dialog = await composer(page);
+    const oneRow = async () => {
+      const tops = await dialog
+        .locator('.property-line .property-pill')
+        .evaluateAll((pills) =>
+          pills.map((pill) => Math.round(pill.getBoundingClientRect().top)),
+        );
+      expect(new Set(tops).size, String(tops)).toBe(1);
+    };
+    await oneRow();
+    await dialog.getByRole('button', { name: 'No project' }).click();
+    await dialog.getByRole('menuitemradio', { name }).click();
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
+    await oneRow();
+  });
+
   test('the chips sit on one row and stay reachable when narrow', async ({ page }, testInfo) => {
     const agent = await soloAgent(page);
     await page.setViewportSize({ width: 1280, height: 800 });

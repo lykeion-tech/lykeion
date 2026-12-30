@@ -121,7 +121,7 @@ const showsReport = computed(() => !props.coresearchDraft && !todo.value);
 const reportOptions = [
   {
     value: true,
-    label: 'Draft paper',
+    label: 'Draft',
     hint: 'Writes the study report at the end, ready to draft a paper in Cowrite.',
   },
   { value: false, label: 'No paper', hint: 'The study ends with its last stage.' },
@@ -583,19 +583,19 @@ onUnmounted(() => {
             <button
               type="button"
               class="property-pill"
-              aria-label="Draft paper"
+              aria-label="Draft"
               :aria-expanded="menu === 'report'"
               @click="openMenu('report')"
             >
               <Icon name="file" :size="14" /><span>{{
-                writesReport ? 'Draft paper' : 'No paper'
+                writesReport ? 'Draft' : 'No paper'
               }}</span>
             </button>
             <div
               v-if="menu === 'report'"
               class="composer-menu compact-menu hint-menu"
               role="menu"
-              aria-label="Draft paper"
+              aria-label="Draft"
             >
               <button
                 v-for="option in reportOptions"

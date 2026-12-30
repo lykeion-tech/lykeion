@@ -53,7 +53,7 @@ it('creates a study with its priority, project, dates and no paper', async () =>
   await assign(/Reader$/);
   await press('Study priority');
   await press(one('[role="menuitemradio"]', /Urgent/));
-  await press('Draft paper');
+  await press('Draft');
   await press(one('[role="menuitemradio"]', /^No paper/));
   await press(one('.project-pill'));
   await press(one('.project-menu button', 'Memory'));
