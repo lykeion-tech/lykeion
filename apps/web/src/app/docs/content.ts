@@ -698,6 +698,8 @@ After submission, inspect Activity to see the actual members' contributions and 
 
 ## Check capability availability
 
+When you create a Team, each member starts with the skills of the agent you choose for it, and you can add or remove them. Skills that belong to another Team and are not in the workspace's library are not copied. Later changes to the agent's skills do not reach the Team.
+
 Team skills provide reusable instructions; they do not supply credentials or create a connected runtime. If a needed capability is unavailable, inspect [skills](/docs/skills/), [connectors](/docs/connectors/) and the selected machine before retrying.
 
 You have a suitable assignment when the Team's stage and roles match the study and its first run produces an inspectable hand-in or a clear blocker.
