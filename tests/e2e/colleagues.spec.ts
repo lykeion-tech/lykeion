@@ -242,6 +242,9 @@ for (const action of ['invite', 'role', 'revoke', 'remove'] as const) {
         const ws = await labWorkspace(page.request);
         const other = await labFixture(page.request);
         const email = `lifecycle-${action}-${outcome}@lab.test`;
+        // A refused revoke's person is already a member, so its pending invite needs its own address.
+        const invited =
+          action === 'revoke' ? `lifecycle-revoke-${outcome}-pending@lab.test` : email;
         const person = await browser.newContext({ storageState: { cookies: [], origins: [] } });
         let personId = '',
           invitationId = '';
@@ -274,7 +277,7 @@ for (const action of ['invite', 'role', 'revoke', 'remove'] as const) {
           if (action === 'revoke') {
             const res = await page.request.post(`/api/workspaces/${ws}/invitations`, {
               headers: headers(ws),
-              data: { email, role: 'member' },
+              data: { email: invited, role: 'member' },
             });
             expect(res.status()).toBe(201);
             invitationId = (await res.json()).id;
@@ -314,7 +317,7 @@ for (const action of ['invite', 'role', 'revoke', 'remove'] as const) {
           } else if (action === 'revoke') {
             await pending(page)
               .getByRole('row')
-              .filter({ hasText: email })
+              .filter({ hasText: invited })
               .getByRole('button', { name: 'Revoke' })
               .click();
           } else {
@@ -334,7 +337,7 @@ for (const action of ['invite', 'role', 'revoke', 'remove'] as const) {
           if (action === 'remove')
             await expect(roster(page).getByRole('row').filter({ hasText: email })).toBeVisible();
           if (action === 'revoke')
-            await expect(pending(page).getByRole('row').filter({ hasText: email })).toBeVisible();
+            await expect(pending(page).getByRole('row').filter({ hasText: invited })).toBeVisible();
           dispatch();
           expect(await held).toBe(outcome === 'refused' ? 403 : action === 'invite' ? 201 : 204);
           if (destination === 'return') {
@@ -406,7 +409,7 @@ for (const action of ['invite', 'role', 'revoke', 'remove'] as const) {
             else expect(stored?.role).toBe(outcome === 'accepted' ? 'admin' : 'member');
           }
           expect(
-            (await invitations(page.request, other.workspace_id)).some((x) => x.email === email),
+            (await invitations(page.request, other.workspace_id)).some((x) => x.email === invited),
           ).toBe(false);
         } finally {
           dispatch();
@@ -414,7 +417,7 @@ for (const action of ['invite', 'role', 'revoke', 'remove'] as const) {
           if (handled) await drained;
           await page.unroute('**/api/workspaces/**');
           for (const inv of await invitations(page.request, ws))
-            if (inv.email === email)
+            if (inv.email === invited)
               await page.request.delete(`/api/workspaces/${ws}/invitations/${inv.id}`, {
                 headers: headers(ws),
               });

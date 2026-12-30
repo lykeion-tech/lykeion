@@ -28,6 +28,8 @@ var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,38}$`)
 
 const inviteTTL = 7 * 24 * time.Hour
 
+var errAlreadyMember = errors.New("This person is already a member of this workspace.")
+
 var errLastOwner = errors.New("a workspace needs at least one owner")
 
 var prefixRe = regexp.MustCompile(`^([A-Z]{2,6})?$`)
@@ -464,6 +466,15 @@ func (h *H) createInvitation(w http.ResponseWriter, r *http.Request) {
 	plain, hash, _ := auth.NewToken("inv_")
 	var inv db.CreateInvitationRow
 	err := h.inWS(r, func(tx *store.Tx, ws, user uuid.UUID) error {
+		members, err := tx.Q.ListMembers(r.Context(), ws)
+		if err != nil {
+			return err
+		}
+		for _, m := range members {
+			if normEmail(m.Email) == email {
+				return errAlreadyMember
+			}
+		}
 		st, err := h.Plan.State(r.Context(), tx)
 		if err != nil {
 			return err
@@ -489,6 +500,10 @@ func (h *H) createInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		return tx.Emit(r.Context(), "invitation.created", nil, store.User(user), map[string]string{"email": email, "role": in.Role})
 	})
+	if errors.Is(err, errAlreadyMember) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, plan.ErrFull) {
 		writePlanErr(w, "plan_full", "This workspace has as many people as its plan allows.")
 		return

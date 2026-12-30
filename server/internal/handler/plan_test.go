@@ -167,7 +167,7 @@ func TestExistingMemberAcceptsWhenFull(t *testing.T) {
 	s := newServer(t)
 	tok, ws := s.planLab(t)
 	a := s.member(t, tok, ws, "a@new.test", "member")
-	again := s.invite(t, tok, ws, "a@new.test", "member")
+	again := s.legacyInvitation(t, tok, ws, "a@new.test", "member")
 	s.plans(t, ws, plan.Group, 2)
 	if code, _ := s.accept(t, a, again); code != 200 {
 		t.Fatalf("existing member: %d", code)
