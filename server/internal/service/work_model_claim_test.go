@@ -362,6 +362,33 @@ func (l *labFixture) retarget(t *testing.T, run uuid.UUID, harness, model string
 	return out
 }
 
+// breach has a runtime claim the run and break the fence with it.
+func (l *labFixture) breach(t *testing.T, user uuid.UUID, ref RuntimeRef, run uuid.UUID, attempt int32, opts ...ClaimOptions) db.AgentRun {
+	t.Helper()
+	if got := l.claims(t, user, ref, opts...); len(got) != 1 || got[0].AgentRun.ID != run {
+		t.Fatalf("attempt %d: claimed %+v", attempt, got)
+	}
+	ref.Attempt = attempt
+	if err := l.T.Start(t.Context(), user, ref, run); err != nil {
+		t.Fatal(err)
+	}
+	out, err := l.T.Fail(t.Context(), user, ref, run, Report{FailureReason: agent.ReasonFenceBreach, Error: "used x, which is outside Lykeion's sources"})
+	if err != nil || out.Status != "queued" || out.RetryAfter == nil {
+		t.Fatalf("attempt %d: %+v %v", attempt, out, err)
+	}
+	return out
+}
+
+// hold has a runtime break the fence twice with the run, which holds it.
+func (l *labFixture) hold(t *testing.T, user uuid.UUID, ref RuntimeRef, run uuid.UUID, opts ...ClaimOptions) {
+	t.Helper()
+	l.breach(t, user, ref, run, 1, opts...)
+	l.exec(t, `UPDATE agent_run SET retry_after = NULL WHERE id = $1`, run)
+	if out := l.breach(t, user, ref, run, 2, opts...); !out.RetryAfter.Equal(HeldUntil) {
+		t.Fatalf("two breaches hold the run until %v", out.RetryAfter)
+	}
+}
+
 // Two fence breaches hold a run for the machine it ran on. Moved to another
 // CLI it is free, and the next breach is that CLI's first.
 func TestAHeldRunIsFreeOnceItsCLIChanges(t *testing.T) {
@@ -371,32 +398,47 @@ func TestAHeldRunIsFreeOnceItsCLIChanges(t *testing.T) {
 	own := l.register(t, l.member, "member-own", "opencode", "darwin")
 	l.lists(t, own, true)
 	run := l.run(t, l.leader.ID, "claude")
-	breach := func(user uuid.UUID, ref RuntimeRef, attempt int32, opts ...ClaimOptions) db.AgentRun {
-		t.Helper()
-		if got := l.claims(t, user, ref, opts...); len(got) != 1 || got[0].AgentRun.ID != run.ID {
-			t.Fatalf("attempt %d: claimed %+v", attempt, got)
-		}
-		ref.Attempt = attempt
-		if err := l.T.Start(t.Context(), user, ref, run.ID); err != nil {
-			t.Fatal(err)
-		}
-		out, err := l.T.Fail(t.Context(), user, ref, run.ID, Report{FailureReason: agent.ReasonFenceBreach, Error: "used x, which is outside Lykeion's sources"})
-		if err != nil || out.Status != "queued" || out.RetryAfter == nil {
-			t.Fatalf("attempt %d: %+v %v", attempt, out, err)
-		}
-		return out
-	}
-	breach(l.Owner, bound, 1, guest)
-	l.exec(t, `UPDATE agent_run SET retry_after = NULL WHERE id = $1`, run.ID)
-	if out := breach(l.Owner, bound, 2, guest); !out.RetryAfter.Equal(HeldUntil) {
-		t.Fatalf("two breaches hold the run until %v", out.RetryAfter)
-	}
+	l.hold(t, l.Owner, bound, run.ID, guest)
 	l.retarget(t, run.ID, "opencode", openModel, true)
 	if s := l.waits(t, run.ID); s != "" {
 		t.Fatalf("free, it waits: %q", s)
 	}
-	if out := breach(l.member, own, 3); out.RetryAfter.Equal(HeldUntil) {
+	if out := l.breach(t, l.member, own, run.ID, 3); out.RetryAfter.Equal(HeldUntil) {
 		t.Fatal("OpenCode's first breach held the run")
+	}
+}
+
+// Another model frees a held run too, but not for the machine flagged by it.
+func TestAHeldRunIsFreeOnceItsModelChanges(t *testing.T) {
+	const other = "openrouter/qwen/qwen4-coder"
+	l := newLabFixture(t)
+	flagged := l.register(t, l.member, "flagged-box", "opencode", "darwin")
+	l.lists(t, flagged, true)
+	run := l.workRun(t, openModel)
+	l.hold(t, l.member, flagged, run.ID)
+	l.retarget(t, run.ID, "opencode", other, true)
+	refused := func(when, want string) {
+		t.Helper()
+		if got := l.claims(t, l.member, flagged); len(got) != 0 {
+			t.Fatalf("%s, the flagged machine claimed %+v", when, got)
+		}
+		if s := l.waits(t, run.ID); s != want {
+			t.Errorf("%s: %q, want %q", when, s, want)
+		}
+	}
+	refused("no machine lists the model", "Waiting for OpenCode with qwen/qwen4-coder on one of your computers.")
+	l.exec(t, `UPDATE runtime SET models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, flagged.RuntimeID, other)
+	refused("only the flagged machine lists it", "Waiting for flagged-box: A run on flagged-box used x, which is outside Lykeion's sources, so its work was discarded. Check OpenCode's apps and plugins on that machine.")
+	healthy := l.register(t, l.member, "healthy-box", "opencode", "darwin")
+	l.exec(t, `UPDATE runtime SET models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, healthy.RuntimeID, other)
+	// Off its last machine's list, the run waits for the one that has the model.
+	l.lists(t, flagged, true)
+	l.exec(t, `UPDATE runtime SET status = 'offline' WHERE id = $1`, healthy.RuntimeID)
+	refused("the only one listing it is offline", "Waiting for healthy-box: it is offline.")
+	l.exec(t, `UPDATE runtime SET status = 'online' WHERE id = $1`, healthy.RuntimeID)
+	refused("a healthy machine lists it", "")
+	if out := l.breach(t, l.member, healthy, run.ID, 3); out.RetryAfter.Equal(HeldUntil) {
+		t.Fatal("the new model's first breach held the run")
 	}
 }
 
@@ -404,18 +446,19 @@ func TestRetargetKeepsTheHoldsThatStillApply(t *testing.T) {
 	l := newLabFixture(t)
 	run := l.workRun(t, openModel)
 	for name, tc := range map[string]struct {
-		harness      string
-		failures     int
-		held, reason bool
+		harness, model string
+		failures       int
+		held, reason   bool
 	}{
-		"another CLI":                     {"claude", 2, false, false},
-		"another model, same CLI":         {"opencode", 2, true, true},
-		"another CLI, waiting for owner":  {"claude", ParkLimit, true, false},
-		"same CLI, waiting for the owner": {"opencode", ParkLimit, true, true},
+		"another CLI":                          {"claude", "", 2, false, false},
+		"another model":                        {"opencode", "openrouter/x/other", 2, false, false},
+		"only the mark":                        {"opencode", openModel, 2, true, true},
+		"another CLI, waiting for the owner":   {"claude", "", ParkLimit, true, false},
+		"another model, waiting for the owner": {"opencode", "openrouter/x/other", ParkLimit, true, false},
 	} {
 		l.exec(t, `UPDATE agent_run SET harness = 'opencode', requested_model = $2, own_machine = true, retry_after = $3, infra_failures = $4, failure_reason = 'fence_breach' WHERE id = $1`,
 			run.ID, openModel, HeldUntil, tc.failures)
-		out := l.retarget(t, run.ID, tc.harness, "", false)
+		out := l.retarget(t, run.ID, tc.harness, tc.model, false)
 		if held := out.RetryAfter != nil && out.RetryAfter.Equal(HeldUntil); held != tc.held || (out.FailureReason != nil) != tc.reason || int(out.InfraFailures) != tc.failures {
 			t.Errorf("%s: retry after %v, reason %v, %d failures", name, out.RetryAfter, out.FailureReason, out.InfraFailures)
 		}

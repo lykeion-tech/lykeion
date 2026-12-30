@@ -166,13 +166,14 @@ ORDER BY created_at, id FOR UPDATE;
 SELECT EXISTS (SELECT 1 FROM agent_run
 WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind IN ('role', 'rerun') AND own_machine AND status IN ('queued', 'dispatched', 'running'));
 
--- On another CLI the run leaves the machine that failed it, and with it the hold
--- or backoff and the breach that machine caused; a run parked too often still
--- waits for its study's owner.
+-- Another CLI or model is a fresh start, as the old one may have caused the
+-- failure: the run loses its hold or backoff and its last failure. A flagged
+-- machine still doesn't claim it, and a run parked too often still waits for its
+-- study's owner.
 -- name: RetargetRun :one
 UPDATE agent_run SET harness = @harness, requested_model = @requested_model, own_machine = @own_machine,
-  retry_after = CASE WHEN harness = @harness OR infra_failures >= @park_limit THEN retry_after END,
-  failure_reason = CASE WHEN harness = @harness THEN failure_reason END
+  retry_after = CASE WHEN (harness = @harness AND requested_model = @requested_model) OR infra_failures >= @park_limit THEN retry_after END,
+  failure_reason = CASE WHEN harness = @harness AND requested_model = @requested_model THEN failure_reason END
 WHERE workspace_id = @workspace_id AND id = @id AND status = 'queued'
 RETURNING *;
 
