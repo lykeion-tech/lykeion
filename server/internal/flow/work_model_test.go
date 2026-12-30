@@ -207,7 +207,7 @@ func TestWorkModelReplySaysWhatItWaitsFor(t *testing.T) {
 				})
 			}
 			want("online, not listing the model", tc.waiting)
-			l.exec(t, `UPDATE runtime SET models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, rt, openModel)
+			l.exec(t, `UPDATE runtime SET work_models = true, models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, rt, openModel)
 			want("listing it", "")
 			l.exec(t, `UPDATE runtime SET status = 'offline' WHERE id = $1`, rt)
 			want("offline", "Waiting for open-box: it is offline.")

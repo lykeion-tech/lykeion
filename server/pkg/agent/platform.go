@@ -18,6 +18,10 @@ const LeanCheckProtocol = "lean-check-v1"
 // their recheck.
 const ProofProtocol = "proof-v1"
 
+// WorkModelProtocol advertises that the daemon can run a study's work model:
+// OpenCode without its own tools, and its real cost counted.
+const WorkModelProtocol = "work-model-v1"
+
 // Platform is what a daemon reports about the machine its runtimes run on,
 // for people reading a run. An empty field was not detected; none is guessed.
 type Platform struct {

@@ -28,7 +28,7 @@ func listModel(t *testing.T, f runtimeSkillFixture, jwt, daemon string, harnesse
 			continue
 		}
 		ref := map[string]any{"workspace_id": f.ws, "runtime_id": rt.ID}
-		if code := f.s.call(t, "POST", "/api/daemon/heartbeat", token, "", map[string]any{"runtimes": []any{ref}, "models": map[string]any{"opencode": []map[string]string{{"value": openModel, "label": "Open"}}}}, nil); code != 200 {
+		if code := f.s.call(t, "POST", "/api/daemon/heartbeat", token, "", map[string]any{"runtimes": []any{ref}, "work_models": "work-model-v1", "models": map[string]any{"opencode": []map[string]string{{"value": openModel, "label": "Open"}}}}, nil); code != 200 {
 			t.Fatal(code)
 		}
 		return rt.ID
@@ -283,4 +283,15 @@ func TestAWorkModelChangeStartsNothingOnAStudyThatStopped(t *testing.T) {
 			t.Errorf("%s: %d runs, %d %s on %s; want one", name, all, same, tc.status, harness)
 		}
 	}
+}
+
+// OpenRouter starts the ids of its "latest" models with ~.
+func TestAWorkModelMayBeALatestOne(t *testing.T) {
+	const latest = "openrouter/~vendor/model-latest"
+	f, _, _ := machineStudy(t)
+	rt := listModel(t, f, f.jwt, "skills-daemon", "claude", "opencode")
+	if _, err := f.s.Env.Owner.Exec(t.Context(), `UPDATE runtime SET models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, rt, latest); err != nil {
+		t.Fatal(err)
+	}
+	f.workStudy(t, f.jwt, map[string]any{"question": "q", "work_model": latest})
 }

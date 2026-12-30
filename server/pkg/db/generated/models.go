@@ -1156,6 +1156,7 @@ type Runtime struct {
 	LeanPairs       json.RawMessage `json:"lean_pairs"`
 	Proofs          bool            `json:"proofs"`
 	AgentImport     bool            `json:"agent_import"`
+	WorkModels      bool            `json:"work_models"`
 }
 
 type RuntimeShare struct {

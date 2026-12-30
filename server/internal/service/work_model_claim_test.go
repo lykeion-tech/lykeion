@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,14 +37,14 @@ func (l *labFixture) workRun(t *testing.T, model string) db.AgentRun {
 	return run
 }
 
-// lists makes a runtime's CLI list openModel, or nothing.
+// lists makes a runtime's CLI list openModel, or nothing, on a current daemon.
 func (l *labFixture) lists(t *testing.T, ref RuntimeRef, listed bool) {
 	t.Helper()
 	models := `[]`
 	if listed {
 		models = `[{"value":"openrouter/deepseek/deepseek-v4.1-flash","label":"OpenRouter/DeepSeek V4.1 Flash"}]`
 	}
-	l.exec(t, `UPDATE runtime SET models = $2 WHERE id = $1`, ref.RuntimeID, models)
+	l.exec(t, `UPDATE runtime SET models = $2, work_models = true WHERE id = $1`, ref.RuntimeID, models)
 }
 
 // waits is what the study says its queued run waits for, empty for nothing.
@@ -302,6 +303,44 @@ func TestAWorkModelReportOrReplyWaitsForItsModel(t *testing.T) {
 	}
 }
 
+// A daemon from before work models would discard the run, so it takes none, and
+// the study says which computer to update.
+func TestAnOldDaemonNeverClaimsAWorkModelRun(t *testing.T) {
+	const update = "Update Lykeion on member-own to run this model."
+	l := newLabFixture(t)
+	run := l.workRun(t, openModel)
+	own := l.register(t, l.member, "member-own", "opencode", "darwin")
+	models := map[string]json.RawMessage{"opencode": json.RawMessage(`[{"value":"` + openModel + `","label":"Open"}]`)}
+	beat := func(current bool) {
+		t.Helper()
+		if _, err := l.T.Heartbeat(t.Context(), l.member, []RuntimeRef{own}, nil, RuntimeTelemetry{Models: models, WorkModels: current}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(when string) {
+		t.Helper()
+		if got := l.claims(t, l.member, own); len(got) != 0 {
+			t.Fatalf("%s: it took %d runs", when, len(got))
+		}
+		if got := l.waits(t, run.ID); got != update {
+			t.Fatalf("%s: waits %q, want %q", when, got, update)
+		}
+	}
+	beat(false)
+	refused("an old daemon")
+	beat(true)
+	if got := l.waits(t, run.ID); got != "" {
+		t.Fatalf("updated, still waits %q", got)
+	}
+	// Going back to the old one registers again before it asks for work.
+	l.register(t, l.member, "member-own", "opencode", "darwin")
+	refused("downgraded")
+	beat(true)
+	if got := l.claims(t, l.member, own); len(got) != 1 {
+		t.Fatalf("updated, it took %d runs", len(got))
+	}
+}
+
 func TestMigration0117RoundTrips(t *testing.T) {
 	l := newLabFixture(t)
 	bound := l.register(t, l.Owner, "owner-bound", "claude", "linux")
@@ -318,7 +357,7 @@ func TestMigration0117RoundTrips(t *testing.T) {
 	columns := func() (n int) {
 		t.Helper()
 		if err := l.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns
-			WHERE (table_name, column_name) IN (('card', 'work_model'), ('agent_run', 'own_machine'))`).Scan(&n); err != nil {
+			WHERE (table_name, column_name) IN (('card', 'work_model'), ('agent_run', 'own_machine'), ('runtime', 'work_models'))`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -348,7 +387,7 @@ func TestMigration0117RoundTrips(t *testing.T) {
 		t.Fatalf("an existing study has work model %q, its run's mark is %v", model, own)
 	}
 	goesToBound()
-	for model, ok := range map[string]bool{"": true, openModel: true, "openrouter/bad model": false, "-flag": false} {
+	for model, ok := range map[string]bool{"": true, openModel: true, "openrouter/~deepseek/deepseek-flash-latest": true, "openrouter/bad model": false, "-flag": false} {
 		_, err := l.Env.Owner.Exec(t.Context(), `UPDATE card SET work_model = $2 WHERE id = $1`, l.study, model)
 		if (err == nil) != ok {
 			t.Errorf("work model %q: %v", model, err)
@@ -458,10 +497,10 @@ func TestAHeldRunIsFreeOnceItsModelChanges(t *testing.T) {
 		}
 	}
 	refused("no machine lists the model", "Waiting for OpenCode with qwen/qwen4-coder on one of your computers.")
-	l.exec(t, `UPDATE runtime SET models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, flagged.RuntimeID, other)
+	l.exec(t, `UPDATE runtime SET work_models = true, models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, flagged.RuntimeID, other)
 	refused("only the flagged machine lists it", "Waiting for flagged-box: A run on flagged-box used x, which is outside Lykeion's sources, so its work was discarded. Check OpenCode's apps and plugins on that machine.")
 	healthy := l.register(t, l.member, "healthy-box", "opencode", "darwin")
-	l.exec(t, `UPDATE runtime SET models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, healthy.RuntimeID, other)
+	l.exec(t, `UPDATE runtime SET work_models = true, models = jsonb_build_array(jsonb_build_object('value', $2::text)) WHERE id = $1`, healthy.RuntimeID, other)
 	// Off its last machine's list, the run waits for the one that has the model.
 	l.lists(t, flagged, true)
 	l.exec(t, `UPDATE runtime SET status = 'offline' WHERE id = $1`, healthy.RuntimeID)

@@ -64,3 +64,4 @@ $$;
 -- Runs still queued under a work model become ordinary runs: finish or cancel them before rolling back.
 ALTER TABLE agent_run DROP COLUMN own_machine;
 ALTER TABLE card DROP COLUMN work_model;
+ALTER TABLE runtime DROP COLUMN work_models;

@@ -99,6 +99,8 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 		// once it has read them, even when there are none.
 		Proofs    string          `json:"proofs"`
 		LeanPairs json.RawMessage `json:"lean_pairs"`
+		// WorkModels is the protocol of a daemon that can run a study's work model.
+		WorkModels string `json:"work_models"`
 	}
 	if err := readJSON(r, &in); err != nil || len(in.Runtimes) == 0 || len(in.Runtimes) > 64 {
 		writeErr(w, 400, "runtimes required (1-64)")
@@ -124,7 +126,7 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.Proofs == agent.ProofProtocol || in.LeanPairs != nil}
+	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.Proofs == agent.ProofProtocol || in.LeanPairs != nil, WorkModels: in.WorkModels == agent.WorkModelProtocol}
 	if in.LeanPairs != nil {
 		telemetry.LeanPairs, _ = json.Marshal(proof.ReadyVersions(in.LeanPairs))
 	}
