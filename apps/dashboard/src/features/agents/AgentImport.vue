@@ -133,7 +133,7 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
 }
 </script>
 <template>
-  <Modal title="Import Agent" @close="emit('close')">
+  <Modal title="Import Agent" class="agent-import" @close="emit('close')">
     <form class="directory-form agent-form" @submit.prevent="next">
       <div class="agent-form-heading">
         <div>
@@ -242,6 +242,10 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
 </template>
 <style scoped src="./agent-form.css"></style>
 <style scoped>
+/* Found agents show descriptions and paths, which need the usual width. */
+.modal.agent-import:not(:has(.import-agents)) {
+  width: 320px;
+}
 .import-note {
   margin: 0;
   color: var(--muted);
