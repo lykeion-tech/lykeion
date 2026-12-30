@@ -359,6 +359,30 @@ func TestHermesLaunchStartsOwnGateway(t *testing.T) {
 	hermesRunEnded(t, g)
 }
 
+// Hermes's token totals live in its gateway, and a run counts them from zero:
+// a gateway that outlived its run would charge that run again to the next.
+func TestHermesRunsShareNoGateway(t *testing.T) {
+	o, out, first := hermesRun(t, "sock", nil)
+	if first.Err != nil {
+		t.Fatal(first.Err)
+	}
+	before := hermesGateway(t, out)
+	hermesRunEnded(t, before)
+	s, err := acpFixtureProvider("hermes", "hermes-gateway").Execute(t.Context(), "do the next thing", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, second := collectWithin(t, s, 10*time.Second)
+	if second.Err != nil {
+		t.Fatal(second.Err)
+	}
+	after := hermesGateway(t, out)
+	if after.PID == before.PID || after.Home == before.Home {
+		t.Fatalf("the next run used the gateway of the last: %+v, %+v", before, after)
+	}
+	hermesRunEnded(t, after)
+}
+
 func TestHermesGatewayNeverReady(t *testing.T) {
 	_, out, res := hermesRun(t, "never", nil)
 	if res.Err == nil || !strings.Contains(res.Err.Error(), "no socket for you") {

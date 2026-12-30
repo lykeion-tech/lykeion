@@ -136,13 +136,16 @@ type acpRun struct {
 	chunk     strings.Builder
 	chunkType string // "text" or "thinking"
 
-	mu                                     sync.Mutex
-	replay                                 bool // a session/load is replaying history
-	text                                   strings.Builder
-	cost                                   *float64 // what this run is charged
-	total                                  float64  // with SessionCost, the session's cost as last known
-	usage                                  Usage
-	counted                                Usage // with RunningTokens, the agent's totals already in usage
+	mu     sync.Mutex
+	replay bool // a session/load is replaying history
+	text   strings.Builder
+	cost   *float64 // what this run is charged
+	total  float64  // with SessionCost, the session's cost as last known
+	usage  Usage
+	// counted is, with RunningTokens, the agent's totals already in usage. It
+	// starts at zero because each Hermes run starts its own gateway, which
+	// holds the totals (TestHermesRunsShareNoGateway).
+	counted                                Usage
 	sessionID                              string
 	pending                                []string
 	inflight, cancelled, closed, usageSeen bool
@@ -608,10 +611,16 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 	return resp.StopReason, err
 }
 
-// newTokens is what an agent's token totals add to those counted before; a
-// count that went down means the agent started over, so all of it is new.
-// Hermes leaves cache writes out, but its overall total holds them. Call with
-// mu held.
+// newTokens is what an agent's token totals add to those counted before. A
+// count that went down means the agent started over, so all of it is new. An
+// agent that starts over and is past every earlier count by the end of its
+// next turn goes unnoticed, and the run is undercounted.
+//
+// Hermes leaves cache writes out (acp_adapter/gateway_session_meta.py:175
+// turn_usage), but its total holds them: input, cache reads and writes and
+// output, never reasoning apart from output (agent/usage_pricing.py:90-95
+// CanonicalUsage.prompt_tokens and total_tokens, 840fdbe1). Through Codex it
+// is Codex's own total (agent/codex_runtime.py:209). Call with mu held.
 func (r *acpRun) newTokens(t Usage, total int64) Usage {
 	if t.CacheWriteTokens == 0 {
 		t.CacheWriteTokens = max(0, total-t.InputTokens-t.OutputTokens-t.CacheReadTokens)

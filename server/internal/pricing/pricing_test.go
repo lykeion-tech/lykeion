@@ -64,6 +64,10 @@ func TestUnknownModelUsesProvidersHighestPrice(t *testing.T) {
 func TestOpenRouterPrices(t *testing.T) {
 	old := openRouter
 	t.Cleanup(func() { openRouter = old })
+	var logged bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	openRouter = map[string][][]float64{
 		"z-ai/glm":  {{0.5, 2, 0.1, 0.5}},
 		"x/long":    {{1, 4, 0.1, 1}, {200000, 2, 8, 0.2, 2}, {400000, 3, 12, 0.3, 3}},
@@ -73,17 +77,23 @@ func TestOpenRouterPrices(t *testing.T) {
 		model                      string
 		input, output, read, write int64
 		want                       float64
+		upper                      bool
 	}{
-		{"openrouter:z-ai/glm", 1e6, 1e6, 1e6, 1e6, 3.1},
-		{"openrouter/z-ai/glm", 1e6, 1e6, 0, 0, 2.5},
-		{"openrouter:x/it:free", 1e6, 1e6, 1e6, 0, 0},
-		// The band counts the whole prompt, cached or not.
-		{"openrouter:x/long", 100000, 1e6, 60000, 40000, 4.146},
-		{"openrouter:x/long", 100001, 1e6, 60000, 40000, 8.292002},
-		{"openrouter:x/long", 400001, 1e6, 0, 0, 13.200003},
+		{"openrouter:z-ai/glm", 1e6, 1e6, 1e6, 1e6, 3.1, false},
+		{"openrouter/z-ai/glm", 1e6, 1e6, 0, 0, 2.5, false},
+		{"openrouter:x/it:free", 1e6, 1e6, 1e6, 0, 0, false},
+		// The band counts the whole prompt, cached or not. Its price for all of
+		// the run's tokens is an upper bound: estimated, with a warning.
+		{"openrouter:x/long", 100000, 1e6, 60000, 40000, 4.146, false},
+		{"openrouter:x/long", 100001, 1e6, 60000, 40000, 8.292002, true},
+		{"openrouter:x/long", 400001, 1e6, 0, 0, 13.200003, true},
 	} {
-		if got, est := CostFor("", tc.model, tc.input, tc.output, tc.read, tc.write); est || math.Abs(got-tc.want) > 1e-9 {
+		logged.Reset()
+		if got, est := CostFor("", tc.model, tc.input, tc.output, tc.read, tc.write); est != tc.upper || math.Abs(got-tc.want) > 1e-9 {
 			t.Errorf("%+v: cost %v, estimated %v", tc, got, est)
+		}
+		if strings.Contains(logged.String(), "conservative upper bound") != tc.upper {
+			t.Errorf("%+v: warning %q", tc, logged.String())
 		}
 	}
 	// A model with no known price, or named with another provider or none, is
