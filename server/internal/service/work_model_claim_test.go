@@ -384,6 +384,22 @@ func TestMigration0117RoundTrips(t *testing.T) {
 			t.Fatalf("it waits: %q", s)
 		}
 	}
+	// Unmarked, a run under a work model could go to someone else's machine, so
+	// going back waits until none is left.
+	down, err := os.ReadFile(filepath.Join("..", "..", "migrations", "0117_study_work_model.down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"queued", "dispatched", "running"} {
+		l.exec(t, `UPDATE agent_run SET own_machine = true, status = $2 WHERE id = $1`, run.ID, status)
+		if _, err := l.Env.Owner.Exec(t.Context(), string(down)); err == nil || !strings.Contains(err.Error(), "finish or cancel") {
+			t.Fatalf("down with a %s run under a work model: %v", status, err)
+		}
+		if n := columns(); n != 3 {
+			t.Fatalf("%d columns left after a refused down", n)
+		}
+	}
+	l.exec(t, `UPDATE agent_run SET own_machine = false, status = 'queued' WHERE id = $1`, run.ID)
 	migrate("0117_study_work_model.down.sql")
 	if n := columns(); n != 0 {
 		t.Fatalf("%d columns after down", n)
