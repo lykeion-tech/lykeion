@@ -239,9 +239,14 @@ const agentsWorking = computed(
 const finished = computed(() => c.value?.state === 'done' || !!c.value?.ending);
 // A proof has none, and an older server sends no work_model.
 const workModel = computed(() => (c.value?.kind === 'proof' ? undefined : c.value?.work_model));
+// A finished study's report or reply can still wait for its model, so its owner can change it.
 const choosesModel = computed(
   () =>
-    workModel.value !== undefined && !finished.value && c.value?.owner_id === me.data.value?.id,
+    workModel.value !== undefined &&
+    c.value?.owner_id === me.data.value?.id &&
+    (!finished.value ||
+      (!!workModel.value &&
+        !!runs.data.value?.some((run) => run.status === 'queued' && run.waiting))),
 );
 const workModelName = computed(() => {
   const value = workModel.value;
@@ -744,7 +749,9 @@ function pin() {
                 working
               />
               <p
-                v-else-if="(!entry.comment.delivery || entry.comment.cancelled) && commentLine(entry.comment)"
+                v-else-if="
+                  (!entry.comment.delivery || entry.comment.cancelled) && commentLine(entry.comment)
+                "
                 class="delivery type-caption"
                 :class="{ mine: entry.comment.author_id === me.data.value?.id }"
               >

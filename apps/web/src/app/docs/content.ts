@@ -339,11 +339,11 @@ To add a study to a workspace project, open the card's three-dot menu and choose
 
 By default, a study's agents run on their own models. To have one OpenRouter model do the work instead, open **Agents' own models** in New study and pick one. The list starts on open-weight models; choose **All** to see the rest.
 
-- **What uses it**: the leader and members, or the study's one agent. They keep their own instructions and skills. The auditor keeps its own model and machine, so a cheaper model's work still gets the usual review.
+- **What uses it**: the leader and members, or the study's one agent. They keep their own instructions and skills. The auditor keeps its own model and machine, so a cheaper model's work still gets the usual review. Validation's second reviewer also stays on Claude Code or Codex when one is online.
 - **Where it runs**: in OpenCode on your own computer, never on a shared machine. Keep that computer online: the work waits while it is off.
-- **Who pays**: you do, through your OpenRouter key. The auditor's cost stays where it was.
+- **Who pays**: you do, through your OpenRouter key. The auditor's cost stays where it was. To record what OpenRouter really charges, Lykeion on your computer passes OpenCode's requests on to OpenRouter and reads the cost in each answer.
 
-This needs OpenCode on one of your computers and an OpenRouter key. If either is missing, the menu shows how to add it. See [connect a machine](/docs/connect-machine/).
+This needs OpenCode and an up-to-date Lykeion on one of your computers, and an OpenRouter key. If OpenCode or the key is missing, the menu shows how to add it. A built-in Team's auditor still needs Claude Code or Codex on the lab's machine. See [connect a machine](/docs/connect-machine/).
 
 If none of your computers can run the model, the study says it is waiting for OpenCode with that model. It never switches to another model by itself.
 

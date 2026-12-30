@@ -124,6 +124,23 @@ it('only names the model of a finished study', async () => {
   }
 });
 
+it('lets the owner of a finished study change a model its reply waits for', async () => {
+  const reply = {
+    id: 'n1',
+    kind: 'reply',
+    created_at: me.created_at,
+    role: 'leader',
+    status: 'queued',
+  };
+  const done = { state: 'done', work_model: glm.value } as const;
+  const waiting = 'Waiting for OpenCode with z-ai/glm-5.3 on one of your computers.';
+  await openStudy(done, { 'GET /api/cards/c1/runs': [{ ...reply, waiting }] });
+  expect(shown()).toBe('Work model: GLM-5.3');
+  closeLab();
+  await openStudy(done, { 'GET /api/cards/c1/runs': [reply] });
+  expect(row()!.querySelector('button')).toBeNull();
+});
+
 it('lets the owner of a blocked study choose another model', async () => {
   await openStudy({ state: 'blocked', block_kind: 'low_score', work_model: glm.value });
   expect(shown()).toBe('Work model: GLM-5.3');
