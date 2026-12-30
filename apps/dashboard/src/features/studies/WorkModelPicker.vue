@@ -5,7 +5,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import Icon from '../../ui/Icon.vue';
 import ModelBrowser from '../coresearch/cowrite/ModelBrowser.vue';
 import { useMe, useRuntimes } from '../../api/queries';
-import { modelName } from '../../lib/model-list';
+import { modelName, offersOpenRouterKey } from '../../lib/model-list';
 
 const props = defineProps<{ modelValue: string; open: boolean; team: boolean }>();
 const emit = defineEmits<{
@@ -126,13 +126,16 @@ function escape(event: KeyboardEvent) {
           >Connect OpenCode on one of your computers</RouterLink
         >
         <button
-          v-else-if="me.data.value.openrouter_key_set === false"
+          v-else-if="offersOpenRouterKey('opencode', me.data.value.openrouter_key_set, models)"
           type="button"
           @click="addKey"
         >
           Add an OpenRouter key…
         </button>
-        <p v-else>OpenRouter models appear here within a minute or two.</p>
+        <p v-else-if="me.data.value.openrouter_key_set">
+          OpenRouter models appear here within a minute or two.
+        </p>
+        <p v-else>OpenCode lists no OpenRouter models.</p>
       </template>
     </div>
   </div>
@@ -152,13 +155,6 @@ function escape(event: KeyboardEvent) {
   display: block;
   padding: 8px;
   color: var(--primary-text);
-}
-/* Where the buttons stand in one row, a menu from the left edge would run off the form. */
-@media (min-width: 848px) {
-  .work-model-menu {
-    left: auto !important;
-    right: 0;
-  }
 }
 /* A narrow window has no room beside the button: the menu becomes a sheet at the bottom. */
 @media (max-width: 560px) {

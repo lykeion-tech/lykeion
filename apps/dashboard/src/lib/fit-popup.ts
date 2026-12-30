@@ -1,4 +1,4 @@
-// Keeps the menu open under a pill inside the window.
+// Keeps the menu open under a pill inside the window and the row of its form.
 export function fitPopup(anchor: HTMLElement) {
   const popup = anchor.querySelector<HTMLElement>('.composer-menu, .composer-calendar');
   if (!popup) return;
@@ -8,8 +8,10 @@ export function fitPopup(anchor: HTMLElement) {
   popup.style.maxWidth = `${Math.max(0, window.innerWidth - 16)}px`;
   popup.style.overflowY = 'auto';
   popup.style.left = '0px';
-  const right = popup.getBoundingClientRect().right;
-  if (right > window.innerWidth - 8) popup.style.left = `${window.innerWidth - 8 - right}px`;
+  const row = anchor.closest('.property-line')?.getBoundingClientRect();
+  const edge = Math.min(window.innerWidth - 8, row?.right ?? Infinity);
+  const left = Math.min(bounds.left, edge - popup.getBoundingClientRect().width);
+  popup.style.left = `${Math.max(8, left) - bounds.left}px`;
 }
 
 export async function fitPropertyMenu(event: MouseEvent) {

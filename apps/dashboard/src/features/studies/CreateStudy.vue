@@ -236,7 +236,7 @@ function switchMode() {
 function outside(event: PointerEvent) {
   if (!(event.target as HTMLElement).closest('.property-anchor')) closeMenu();
 }
-// The page a link leads to would open behind this window.
+// The page the picker links to would open behind this window.
 function followLink(event: MouseEvent) {
   if (event.defaultPrevented && (event.target as HTMLElement).closest('a')) emit('close');
 }
@@ -434,7 +434,6 @@ onUnmounted(() => {
       ref="form"
       :inert="todo && busy"
       @submit.prevent="submit"
-      @click="followLink"
       @keydown="keysDown"
       @keydown.meta.enter.prevent="submit"
       @keydown.ctrl.enter.prevent="submit"
@@ -603,6 +602,7 @@ onUnmounted(() => {
             @toggle="openMenu('model')"
             @close="closeMenu"
             @add-key="addingKey = true"
+            @click="followLink"
           />
           <div v-if="showsReport" class="property-anchor">
             <button

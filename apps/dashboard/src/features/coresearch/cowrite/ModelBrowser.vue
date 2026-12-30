@@ -70,11 +70,16 @@ const revealSelected = () => reveal(rows.value.findIndex((m) => m.value === prop
 onMounted(async () => {
   revealSelected();
   catalog.value = await loadModelCatalog();
+  // The filter now leaves rows out: the highlighted one may have moved or gone.
+  if (openOnly.value) highlightFirst();
   // The rows grew by a line.
   if (!query.value && active.value < 0) revealSelected();
 });
-watch([query, filter, () => props.models], () => {
+function highlightFirst() {
   active.value = query.value.trim() ? rows.value.findIndex((m) => !m.disabled) : -1;
+}
+watch([query, filter, () => props.models], () => {
+  highlightFirst();
   reveal(Math.max(0, active.value));
 });
 function move(step: number) {

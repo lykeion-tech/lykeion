@@ -427,10 +427,13 @@ test.describe('new study', () => {
     const name = 'Sleep and memory consolidation in older adults';
     const made = await page.request.post('/api/researches', { headers, data: { name } });
     expect(made.status(), await made.text()).toBe(201);
-    const model = {
-      value: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b',
-      label: 'OpenRouter/Nemotron 3 Ultra 550B A55B',
-    };
+    const models = [
+      {
+        value: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b',
+        label: 'OpenRouter/Nemotron 3 Ultra 550B A55B',
+      },
+      { value: 'openrouter/z-ai/glm-5.3', label: 'OpenRouter/GLM-5.3' },
+    ];
     await page.route('**/api/runtimes', async (route) => {
       const runtimes = await (await route.fetch()).json();
       await route.fulfill({
@@ -439,7 +442,7 @@ test.describe('new study', () => {
           harness: 'opencode',
           status: 'online',
           unhealthy_reason: '',
-          models: [model],
+          models,
         })),
       });
     });
@@ -458,14 +461,16 @@ test.describe('new study', () => {
       expect(boxes.at(-1)!.right).toBeLessThanOrEqual(line.x + line.width + 0.5);
     };
     const pill = dialog.getByRole('button', { name: /^Work model:/ });
-    // The menu is fitted to the window a frame after it opens.
-    const menuInside = () =>
+    // A menu is fitted a frame after it opens: inside the window, and inside the form from 848px up.
+    const menuInside = (menu = dialog.getByRole('dialog', { name: 'Work model' })) =>
       expect(async () => {
-        const box = (await dialog.getByRole('dialog', { name: 'Work model' }).boundingBox())!;
+        const box = (await menu.boundingBox())!;
         const view = page.viewportSize()!;
-        expect(box.x).toBeGreaterThanOrEqual(0);
+        const form = (await dialog.boundingBox())!;
+        const wide = view.width >= 848;
+        expect(box.x).toBeGreaterThanOrEqual(wide ? form.x : 8);
         expect(box.y).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+        expect(box.x + box.width).toBeLessThanOrEqual(wide ? form.x + form.width : view.width - 8);
         expect(box.y + box.height).toBeLessThanOrEqual(view.height);
       }).toPass({ timeout: 5_000 });
     await oneRow();
@@ -476,6 +481,19 @@ test.describe('new study', () => {
     await expect(pill).toBeFocused();
     await expect(pill).toHaveAccessibleName('Work model: Nemotron 3 Ultra 550B A55B');
     await oneRow();
+    // The shortest buttons, where the menu has least room on its left.
+    await pill.click();
+    await dialog.getByRole('option', { name: /^GLM-5.3/ }).click();
+    await dialog.getByRole('button', { name: 'Study priority' }).click();
+    await dialog.getByRole('menuitemradio', { name: 'Low' }).click();
+    for (const width of [848, 960, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await pill.click();
+      await menuInside();
+      await page.keyboard.press('Escape');
+    }
+    await pill.click();
+    await dialog.getByRole('option', { name: /^Nemotron 3 Ultra 550B A55B/ }).click();
     await dialog.getByRole('button', { name: 'Assignees', exact: true }).click();
     await dialog.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
     await oneRow();
@@ -489,6 +507,16 @@ test.describe('new study', () => {
       await menuInside();
       await page.keyboard.press('Escape');
       await expect(dialog).toBeVisible();
+      // The row's other menus are fitted the same way.
+      await dialog.getByRole('button', { name, exact: true }).click();
+      await menuInside(dialog.getByRole('menu', { name: 'Choose project' }));
+      await dialog.getByRole('button', { name: 'More study properties' }).click();
+      await dialog.getByRole('menuitem', { name: /Set due date/ }).click();
+      await menuInside(dialog.getByRole('dialog', { name: 'Choose due date' }));
+      await page.keyboard.press('Escape');
+      await dialog.getByRole('button', { name: /^Assignee:/ }).click();
+      await menuInside(dialog.locator('.assignee-menu'));
+      await page.keyboard.press('Escape');
     }
     // Tapping beside the narrow window's sheet closes the sheet, not the study being written.
     await pill.click();

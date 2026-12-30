@@ -119,6 +119,13 @@ it('says models are on their way after the key is saved', async () => {
   expect(hasButton('Add an OpenRouter key…')).toBe(false);
 });
 
+it('promises no models when the server says nothing of a key', async () => {
+  await open([openCode({ models: [pickle] })], {
+    'GET /api/me': { ...me, openrouter_key_set: undefined },
+  });
+  expect(menu().textContent!.trim()).toBe('OpenCode lists no OpenRouter models.');
+});
+
 it('asks for OpenCode when none is online', async () => {
   const { router } = await open([runtime(), openCode({ status: 'offline' })]);
   const link = one<HTMLAnchorElement>('a', 'Connect OpenCode on one of your computers');

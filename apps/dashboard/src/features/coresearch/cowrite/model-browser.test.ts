@@ -15,12 +15,15 @@ import {
 import ModelBrowser from './ModelBrowser.vue';
 import ModelSwitcher from './ModelSwitcher.vue';
 
-const catalog = vi.hoisted(() => ({ lost: false }));
+const catalog = vi.hoisted(() => ({ lost: false, arrives: Promise.resolve() }));
 vi.mock('../../../lib/model-list', async (original) => {
   const real = await original<typeof import('../../../lib/model-list')>();
   return {
     ...real,
-    loadModelCatalog: async () => (catalog.lost ? undefined : real.loadModelCatalog()),
+    loadModelCatalog: async () => {
+      await catalog.arrives;
+      return catalog.lost ? undefined : real.loadModelCatalog();
+    },
   };
 });
 
@@ -62,6 +65,7 @@ async function open(props: Record<string, unknown> = {}) {
 afterEach(() => {
   app?.unmount();
   catalog.lost = false;
+  catalog.arrives = Promise.resolve();
   document.body.innerHTML = '';
 });
 const options = () =>
@@ -191,6 +195,22 @@ describe('a model list that starts on open-weight models', () => {
     await browse();
     expect(options()).toHaveLength(models.length);
     expect(hasButton('Open-weight')).toBe(false);
+  });
+
+  it('starts its highlight again when the catalog shortens the list', async () => {
+    let arrive = () => {};
+    catalog.arrives = new Promise<void>((resolve) => (arrive = resolve));
+    let picked = '';
+    await browse({ onChoose: (value: string) => (picked = value) });
+    for (let i = 0; i < 10; i++) await key(search(), 'ArrowDown');
+    expect(search().getAttribute('aria-activedescendant')).toBeTruthy();
+    arrive();
+    await vi.waitFor(() => expect(options()).toEqual(['Default', 'GLM-5.3']));
+    expect(search().getAttribute('aria-activedescendant')).toBeNull();
+    await key(search(), 'ArrowDown');
+    await key(search(), 'ArrowDown');
+    await key(search(), 'Enter');
+    expect(picked).toBe('openrouter/z-ai/glm-5.3');
   });
 
   it('starts on All when the chosen model is not open-weight', async () => {
