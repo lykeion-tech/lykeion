@@ -49,7 +49,8 @@ const saves = (study: Card) => ({
     return saved;
   },
 });
-const row = () => allOf('.property-row').find((r) => r.querySelector('small')?.textContent === 'Work model');
+const row = () =>
+  allOf('.property-row').find((r) => r.querySelector('small')?.textContent === 'Work model');
 const pill = () => button(/^Work model:/);
 const shown = () => pill().getAttribute('aria-label');
 const choose = (name: string) =>
@@ -60,7 +61,10 @@ it("changes the work model, and goes back to the agents' own", async () => {
   answer(saves(study));
   expect(row()!.previousElementSibling!.textContent).toContain('Runs on');
   expect(shown()).toBe("Work model: Agents' own models");
-  const reads = ['/api/cards', '/api/cards/c1/runs'].map((path) => [path, sent('GET', path).length]);
+  const reads = ['/api/cards', '/api/cards/c1/runs'].map((path) => [
+    path,
+    sent('GET', path).length,
+  ]);
   await press(pill());
   await choose('DeepSeek');
   expect(sent('PATCH', '/api/cards/c1/work-model').map((r) => r.body)).toEqual([

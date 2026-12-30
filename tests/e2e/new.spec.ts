@@ -334,9 +334,7 @@ test.describe('new study', () => {
       'placeholder',
       'Describe what you want to do, in your own words',
     );
-    await expect(
-      dialog.getByRole('button', { name: 'Stages', exact: true }),
-    ).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Stages', exact: true })).toBeEnabled();
   });
 
   test('the picker lists Teams and Team sets', async ({ page }) => {
@@ -538,6 +536,14 @@ test.describe('new study', () => {
       }
       await page.keyboard.press('Escape');
     }
+    // A phone turned on its side: the sheet becomes a menu at its button.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const dialog = await composer(page);
+    const menu = dialog.getByRole('dialog', { name: 'Work model' });
+    await dialog.getByRole('button', { name: /^Work model:/ }).click();
+    await expect(menu.locator('.model-browser-foot')).toBeInViewport();
+    await page.setViewportSize({ width: 844, height: 600 });
+    await expect(menu.getByRole('combobox')).toBeInViewport({ ratio: 1 });
   });
 
   test('the chips sit on one row and stay reachable when narrow', async ({ page }, testInfo) => {

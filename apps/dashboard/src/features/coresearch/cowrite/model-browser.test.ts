@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, ref, type App } from 'vue';
+import { createApp, h, nextTick, reactive, ref, type App } from 'vue';
 import {
   button,
   fill,
@@ -129,6 +129,22 @@ describe('a long model list', () => {
     expect(options()).toHaveLength(models.length);
   });
 
+  it('keeps its place when the same models are read again', async () => {
+    const props = reactive({ models });
+    await open(props);
+    const active = () => search().getAttribute('aria-activedescendant');
+    await key(search(), 'ArrowDown');
+    await key(search(), 'ArrowDown');
+    const before = active();
+    expect(before).toBeTruthy();
+    props.models = models.map((m) => ({ ...m }));
+    await settle();
+    expect(active()).toBe(before);
+    props.models = models.slice(0, -1);
+    await settle();
+    expect(active()).toBeNull();
+  });
+
   it('skips a model that is not available', async () => {
     await open({ models: [models[0], { ...models[1], disabled: true }, ...models.slice(2)] });
     await key(search(), 'ArrowDown');
@@ -167,7 +183,9 @@ describe('a long model list', () => {
 
 describe('a model list that starts on open-weight models', () => {
   async function browse(props: Record<string, unknown> = {}) {
-    app = createApp({ render: () => h(ModelBrowser, { models, modelValue: '', openFirst: true, ...props }) });
+    app = createApp({
+      render: () => h(ModelBrowser, { models, modelValue: '', openFirst: true, ...props }),
+    });
     app.mount(document.body.appendChild(document.createElement('div')));
     await settle();
   }

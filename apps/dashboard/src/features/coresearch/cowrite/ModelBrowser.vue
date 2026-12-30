@@ -80,7 +80,9 @@ onMounted(async () => {
 function highlightFirst() {
   active.value = query.value.trim() ? rows.value.findIndex((m) => !m.disabled) : -1;
 }
-watch([query, filter, () => props.models], () => {
+// The computers are read again often: only a change in what they list starts the list over.
+const offered = computed(() => JSON.stringify(props.models.map((m) => [m.value, m.disabled])));
+watch([query, filter, offered], () => {
   highlightFirst();
   reveal(Math.max(0, active.value));
 });

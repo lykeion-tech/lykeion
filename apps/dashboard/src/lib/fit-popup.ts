@@ -7,14 +7,14 @@ export function fitPopup(anchor: HTMLElement) {
   const bounds = anchor.getBoundingClientRect();
   popup.style.boxSizing = 'border-box';
   const fixed = getComputedStyle(popup).position === 'fixed';
-  const below = Math.max(0, window.innerHeight - bounds.bottom - 14);
-  const above = bounds.top - 14;
+  // The pill may be scrolled out of the window, with its fixed menu still open.
+  const seen = (y: number) => (fixed ? Math.min(Math.max(y, 2), window.innerHeight - 2) : y);
+  const below = Math.max(0, window.innerHeight - seen(bounds.bottom) - 14);
+  const above = seen(bounds.top) - 14;
   const up = fixed && below < 280 && above > below;
   popup.style.maxHeight = `${up ? above : below}px`;
-  if (fixed) {
-    popup.style.top = up ? 'auto' : `${Math.max(8, bounds.bottom + 6)}px`;
-    popup.style.bottom = up ? `${window.innerHeight - bounds.top + 6}px` : 'auto';
-  }
+  popup.style.top = !fixed ? '' : up ? 'auto' : `${seen(bounds.bottom) + 6}px`;
+  popup.style.bottom = !fixed ? '' : up ? `${window.innerHeight - seen(bounds.top) + 6}px` : 'auto';
   popup.style.maxWidth = `${Math.max(0, window.innerWidth - 16)}px`;
   popup.style.overflowY = 'auto';
   popup.style.left = '0px';
