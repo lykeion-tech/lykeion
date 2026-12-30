@@ -96,6 +96,16 @@ func TestRealOpenCodeStudy(t *testing.T) {
 	home, err := os.MkdirTemp("/var/tmp", "lyk-opencode-")
 	must(t, err)
 	t.Cleanup(func() { os.RemoveAll(home) })
+	// Where OpenCode's installer puts it: a sandbox reads the home it is given
+	// and the system's folders, not wherever PATH found this copy.
+	installed := filepath.Join(home, ".opencode", "bin", "opencode")
+	must(t, os.MkdirAll(filepath.Dir(installed), 0o700))
+	bin, err = filepath.EvalSymlinks(bin)
+	must(t, err)
+	if out, err := exec.Command("cp", bin, installed).CombinedOutput(); err != nil {
+		t.Fatalf("install OpenCode: %v\n%s", err, out)
+	}
+	bin = installed
 	relay := filepath.Join(home, "bin", "lyk")
 	if out, err := exec.Command("go", "build", "-o", relay, "lykeion/server/cmd/lyk").CombinedOutput(); err != nil {
 		t.Fatalf("build lyk: %v\n%s", err, out)

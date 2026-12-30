@@ -865,6 +865,14 @@ func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
 		return nil, err
 	}
 	env = append(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1")
+	// The run's cache starts empty, and OpenCode would offer only the models it
+	// was built with. It reads the list the person's own OpenCode last fetched.
+	// ponytail: only as fresh as that; have the daemon fetch it if people use
+	// OpenCode through Lykeion alone.
+	list := filepath.Join(home, ".cache", "opencode", "models.json")
+	if fi, err := os.Stat(list); err == nil && fi.Mode().IsRegular() {
+		env = append(env, "OPENCODE_MODELS_PATH="+list)
+	}
 	if off != "" {
 		env = append(env, "OPENCODE_CONFIG_CONTENT="+off)
 	}

@@ -134,3 +134,36 @@ func TestPrepareOpenCodeStateFails(t *testing.T) {
 		t.Error("a file in place of the data folder accepted")
 	}
 }
+
+// A run's cache starts empty, so without the person's own model list OpenCode
+// offers only the models it was built with.
+func TestOpenCodeModelList(t *testing.T) {
+	home := t.TempDir()
+	p, _ := ProviderByKey("opencode")
+	list := filepath.Join(home, ".cache", "opencode", "models.json")
+	named := func() bool {
+		env, err := acpEnv(p, home, "/cache", "/runs/a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.Contains(env, "OPENCODE_MODELS_PATH="+list)
+	}
+	if named() {
+		t.Error("an absent model list is named")
+	}
+	if err := os.MkdirAll(list, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if named() {
+		t.Error("a folder is named as the model list")
+	}
+	if err := os.Remove(list); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(list, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !named() {
+		t.Error("the person's model list is not used")
+	}
+}
