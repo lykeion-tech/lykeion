@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 
 	"lykeion/server/internal/board"
 	"lykeion/server/internal/store"
+	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -345,5 +347,109 @@ func TestMigration0117RoundTrips(t *testing.T) {
 		if (err == nil) != ok {
 			t.Errorf("work model %q: %v", model, err)
 		}
+	}
+}
+
+// retarget moves a queued run as a change of its study's work model does.
+func (l *labFixture) retarget(t *testing.T, run uuid.UUID, harness, model string, own bool) (out db.AgentRun) {
+	t.Helper()
+	if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.member, func(tx *store.Tx) (err error) {
+		out, err = l.T.Retarget(t.Context(), tx, run, harness, model, own)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Two fence breaches hold a run for the machine it ran on. Moved to another
+// CLI it is free, and the next breach is that CLI's first.
+func TestAHeldRunIsFreeOnceItsCLIChanges(t *testing.T) {
+	l := newLabFixture(t)
+	bound := l.register(t, l.Owner, "owner-bound", "claude", "linux")
+	l.bind(t, bound)
+	own := l.register(t, l.member, "member-own", "opencode", "darwin")
+	l.lists(t, own, true)
+	run := l.run(t, l.leader.ID, "claude")
+	breach := func(user uuid.UUID, ref RuntimeRef, attempt int32, opts ...ClaimOptions) db.AgentRun {
+		t.Helper()
+		if got := l.claims(t, user, ref, opts...); len(got) != 1 || got[0].AgentRun.ID != run.ID {
+			t.Fatalf("attempt %d: claimed %+v", attempt, got)
+		}
+		ref.Attempt = attempt
+		if err := l.T.Start(t.Context(), user, ref, run.ID); err != nil {
+			t.Fatal(err)
+		}
+		out, err := l.T.Fail(t.Context(), user, ref, run.ID, Report{FailureReason: agent.ReasonFenceBreach, Error: "used x, which is outside Lykeion's sources"})
+		if err != nil || out.Status != "queued" || out.RetryAfter == nil {
+			t.Fatalf("attempt %d: %+v %v", attempt, out, err)
+		}
+		return out
+	}
+	breach(l.Owner, bound, 1, guest)
+	l.exec(t, `UPDATE agent_run SET retry_after = NULL WHERE id = $1`, run.ID)
+	if out := breach(l.Owner, bound, 2, guest); !out.RetryAfter.Equal(HeldUntil) {
+		t.Fatalf("two breaches hold the run until %v", out.RetryAfter)
+	}
+	l.retarget(t, run.ID, "opencode", openModel, true)
+	if s := l.waits(t, run.ID); s != "" {
+		t.Fatalf("free, it waits: %q", s)
+	}
+	if out := breach(l.member, own, 3); out.RetryAfter.Equal(HeldUntil) {
+		t.Fatal("OpenCode's first breach held the run")
+	}
+}
+
+func TestRetargetKeepsTheHoldsThatStillApply(t *testing.T) {
+	l := newLabFixture(t)
+	run := l.workRun(t, openModel)
+	for name, tc := range map[string]struct {
+		harness      string
+		failures     int
+		held, reason bool
+	}{
+		"another CLI":                     {"claude", 2, false, false},
+		"another model, same CLI":         {"opencode", 2, true, true},
+		"another CLI, waiting for owner":  {"claude", ParkLimit, true, false},
+		"same CLI, waiting for the owner": {"opencode", ParkLimit, true, true},
+	} {
+		l.exec(t, `UPDATE agent_run SET harness = 'opencode', requested_model = $2, own_machine = true, retry_after = $3, infra_failures = $4, failure_reason = 'fence_breach' WHERE id = $1`,
+			run.ID, openModel, HeldUntil, tc.failures)
+		out := l.retarget(t, run.ID, tc.harness, "", false)
+		if held := out.RetryAfter != nil && out.RetryAfter.Equal(HeldUntil); held != tc.held || (out.FailureReason != nil) != tc.reason || int(out.InfraFailures) != tc.failures {
+			t.Errorf("%s: retry after %v, reason %v, %d failures", name, out.RetryAfter, out.FailureReason, out.InfraFailures)
+		}
+	}
+}
+
+// A run moved back to its agent's CLI waits for that CLI's machine, not for
+// the one its last attempt ran on.
+func TestAClearedRunSaysWhatItsNewCLIWaitsFor(t *testing.T) {
+	l := newLabFixture(t)
+	bound := l.register(t, l.Owner, "claude-box", "claude", "linux")
+	l.bind(t, bound)
+	open := l.register(t, l.member, "open-box", "opencode", "darwin")
+	l.lists(t, open, true)
+	run := l.workRun(t, openModel)
+	if got := l.claims(t, l.member, open); len(got) != 1 {
+		t.Fatalf("claimed %+v", got)
+	}
+	if _, err := l.T.Fail(t.Context(), l.member, open, run.ID, Report{FailureReason: agent.ReasonRuntimeOffline}); err != nil {
+		t.Fatal(err)
+	}
+	l.retarget(t, run.ID, "claude", "", false)
+	for _, tc := range []struct{ claude, opencode, want string }{
+		{"online", "offline", ""},
+		{"offline", "online", "Waiting for claude-box: it is offline."},
+	} {
+		l.exec(t, `UPDATE runtime SET status = $2 WHERE id = $1`, bound.RuntimeID, tc.claude)
+		l.exec(t, `UPDATE runtime SET status = $2 WHERE id = $1`, open.RuntimeID, tc.opencode)
+		if s := l.waits(t, run.ID); s != tc.want {
+			t.Errorf("claude-box %s, open-box %s: %q, want %q", tc.claude, tc.opencode, s, tc.want)
+		}
+	}
+	l.exec(t, `UPDATE agent SET runtime_id = NULL WHERE id = $1`, l.leader.ID)
+	if s := l.waits(t, run.ID); !strings.Contains(s, "is not bound to one yet") {
+		t.Errorf("unbound: %q", s)
 	}
 }

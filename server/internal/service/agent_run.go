@@ -522,7 +522,7 @@ func (s *AgentRuns) Enqueue(ctx context.Context, tx *store.Tx, owner uuid.UUID, 
 // Retarget moves a queued run to another CLI and model; own says whether only
 // the study owner's own runtimes that list the model may take it.
 func (s *AgentRuns) Retarget(ctx context.Context, tx *store.Tx, run uuid.UUID, harness, model string, own bool) (db.AgentRun, error) {
-	t, err := tx.Q.RetargetRun(ctx, db.RetargetRunParams{WorkspaceID: tx.WS, ID: run, Harness: harness, RequestedModel: model, OwnMachine: own})
+	t, err := tx.Q.RetargetRun(ctx, db.RetargetRunParams{WorkspaceID: tx.WS, ID: run, Harness: harness, RequestedModel: model, OwnMachine: own, ParkLimit: ParkLimit})
 	if err != nil {
 		return t, err
 	}

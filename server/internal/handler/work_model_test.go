@@ -253,3 +253,34 @@ func TestAProofIsNeverCreatedWithAWorkModel(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// A flagged or ended study takes the change, and nothing starts because of it.
+func TestAWorkModelChangeStartsNothingOnAStudyThatStopped(t *testing.T) {
+	f, _, _ := machineStudy(t)
+	f.s.H.Engine = &flow.Engine{Store: f.s.H.Store, AgentRuns: f.s.H.AgentRuns, Inline: true}
+	listModel(t, f, f.jwt, "skills-daemon", "claude", "opencode")
+	for name, tc := range map[string]struct{ set, status string }{
+		"flagged": {"flag = 'needs_you'", "queued"},
+		"ended":   {"board_column = 'done', state = 'stopped', ending = 'stopped'", "cancelled"},
+	} {
+		id, path := f.workStudy(t, f.jwt, map[string]any{})
+		if _, err := f.s.Env.Owner.Exec(t.Context(), "UPDATE card SET "+tc.set+" WHERE id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+		// An interrupted run is what a change resumes on a working study.
+		if tc.status == "cancelled" {
+			if _, err := f.s.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET status = 'cancelled', cancel_reason = 'runtime_access_revoked' WHERE card_id = $1", id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		harness := map[string]string{"queued": "opencode", "cancelled": "claude"}[tc.status]
+		if code := f.s.call(t, "PATCH", path+"/work-model", f.jwt, f.ws, map[string]any{"work_model": openModel}, nil); code != 200 {
+			t.Fatalf("%s: %d", name, code)
+		}
+		f.wantWorkModel(t, id, openModel)
+		if all, same := f.s.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1", id),
+			f.s.count(t, "SELECT count(*) FROM agent_run WHERE card_id = $1 AND status = $2 AND harness = $3", id, tc.status, harness); all != 1 || same != 1 {
+			t.Errorf("%s: %d runs, %d %s on %s; want one", name, all, same, tc.status, harness)
+		}
+	}
+}

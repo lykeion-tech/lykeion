@@ -37,12 +37,15 @@ func (e *Engine) ApplyWorkModel(ctx context.Context, tx *store.Tx, c db.Card) er
 		case r.Role == "objector" || r.Kind != "role":
 			lead := r
 			if !r.OwnMachine && r.Harness == "opencode" {
-				// Clearing an earlier work model took the run's mark: its lead still has it.
+				// Clearing an earlier work model took the run's mark: its lead, for
+				// a pinned run the one that ran on that machine, still has it.
 				ran, err := tx.Q.StudyLeadCandidates(ctx, db.StudyLeadCandidatesParams{WorkspaceID: tx.WS, CardID: c.ID})
 				if err != nil {
 					return err
 				}
-				if i := slices.IndexFunc(ran, func(x db.AgentRun) bool { return leads(x.Role) }); i >= 0 {
+				if i := slices.IndexFunc(ran, func(x db.AgentRun) bool {
+					return leads(x.Role) && (r.PinnedRuntimeID == nil || *x.RuntimeID == *r.PinnedRuntimeID)
+				}); i >= 0 {
 					lead = ran[i]
 				}
 			}

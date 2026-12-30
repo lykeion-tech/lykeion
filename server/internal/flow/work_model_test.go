@@ -369,3 +369,31 @@ func TestAResumedAuditorKeepsItsOwnCLIUnderAWorkModel(t *testing.T) {
 	}
 	wantRun(t, resumed, "codex", m.Auditor.Agent.Models["codex"], false)
 }
+
+// A pinned run follows the lead that ran on its machine, not a later one
+// elsewhere, whose model that machine may not have.
+func TestAPinnedReplyFollowsTheLeadOfItsMachine(t *testing.T) {
+	l := newLab(t)
+	c, lead := l.ledStudy(t)
+	l.ranOnOpenCode(t, lead, false)
+	l.say(t, c, l.owner, "Why?")
+	other := l.register(t, "other-box", "opencode")["opencode"]
+	l.in(t, func(tx *store.Tx) error {
+		_, err := l.e.AgentRuns.Enqueue(t.Context(), tx, l.owner, service.NewAgentRun{Card: c.ID, Column: c.BoardColumn, Round: c.Round + 1,
+			Role: "leader", Harness: "opencode", Model: openModel, OwnMachine: true, Prompt: "p"})
+		return err
+	})
+	later := l.latestRun(t, c.ID, "leader")
+	l.exec(t, `UPDATE agent_run SET status = 'completed', runtime_id = $2 WHERE id = $1`, later.ID, other)
+	l.changeWork(t, c.ID, openModel)
+	wantRun(t, l.latestRun(t, c.ID, "replier"), "opencode", "", false)
+}
+
+func TestAQueuedMemberMovesWithTheWorkModel(t *testing.T) {
+	l := newLab(t)
+	m, leader, member, _ := l.builtInRuns(t, "")
+	l.changeWork(t, *leader.CardID, openModel)
+	wantRun(t, l.latestRun(t, *leader.CardID, member.Role), "opencode", openModel, true)
+	l.changeWork(t, *leader.CardID, "")
+	wantRun(t, l.latestRun(t, *leader.CardID, member.Role), "codex", m.Members[0].Agent.Models["codex"], false)
+}

@@ -21,7 +21,8 @@ RETURNS TABLE (id uuid, owner_id uuid, runtime_id uuid, name text) LANGUAGE sql 
 $$;
 
 -- A marked run waits only for machines that may take it. A marked report or
--- reply waits for its pinned one, whichever machine the study names.
+-- reply waits for its pinned one, whichever machine the study names. A run moved
+-- to another CLI no longer waits for the machine of its last attempt.
 CREATE OR REPLACE FUNCTION agent_run_waiting(ws uuid, run uuid)
 RETURNS text LANGUAGE sql STABLE AS $$
   WITH t AS (
@@ -30,7 +31,8 @@ RETURNS text LANGUAGE sql STABLE AS $$
     SELECT r.* FROM t
     JOIN agent_run_receipt rc ON rc.workspace_id = t.workspace_id AND rc.agent_run_id = t.id AND rc.attempt = t.attempt
     JOIN runtime r ON r.workspace_id = rc.workspace_id AND r.id = rc.runtime_id
-    WHERE NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun' OR r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
+    WHERE (t.kind = 'rerun' OR r.harness = t.harness)
+      AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun' OR r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model)))))
   ), candidates AS (
     SELECT r.* FROM t
     JOIN card c ON c.workspace_id = t.workspace_id AND c.id = t.card_id
