@@ -299,29 +299,19 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
   -webkit-line-clamp: 2;
 }
 .import-or {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   color: var(--muted);
   font-size: 13px;
 }
-.import-or::before,
-.import-or::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
 /* The two ways to import are the same size; a long computer name can still widen its own. */
 .agent-form .import-choice {
-  align-self: center;
+  align-self: flex-start;
   min-width: 160px;
   font-size: 13px;
 }
 .import-file {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   color: var(--muted);
   font-size: 13px;

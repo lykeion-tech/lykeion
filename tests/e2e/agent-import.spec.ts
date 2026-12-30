@@ -1,5 +1,5 @@
 import { selectPicker } from './select-picker';
-import { expect, test, type Page } from './test';
+import { expect, test, type Locator, type Page } from './test';
 import { labWorkspace } from './lab';
 
 // The lab's own daemon answers from the agent files uilab_test.go writes.
@@ -20,6 +20,13 @@ const from = (page: Page) => page.getByRole('combobox', { name: 'Import from', e
 
 test('imports an agent found on a computer, with its skills', async ({ page }) => {
   const { dialog, headers } = await openImport(page);
+  const left = async (item: Locator) => (await item.boundingBox())!.x;
+  const edge = await left(dialog.getByText('or', { exact: true }));
+  expect(await left(from(page))).toBeCloseTo(edge, 0);
+  expect(await left(dialog.getByRole('button', { name: 'Choose an agent file' }))).toBeCloseTo(
+    edge,
+    0,
+  );
   await selectPicker(from(page), COMPUTER);
   await expect(dialog.getByText('~/.claude/agents/scout.md')).toBeVisible();
   await expect(dialog.getByRole('radio', { name: /^broken\.md/ })).toBeDisabled();
