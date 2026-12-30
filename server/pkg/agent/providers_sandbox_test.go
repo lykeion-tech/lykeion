@@ -216,15 +216,15 @@ func TestOpenCodeMCPOff(t *testing.T) {
 		for _, b := range c.in {
 			in = append(in, []byte(b))
 		}
-		got, err := openCodeMCPOff(in)
+		got, err := openCodeMCPOff(in, ExecOptions{Coresearch: true})
 		if err != nil || got != c.want {
 			t.Errorf("%s: got %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp": // comment`)}); err == nil {
+	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp": // comment`)}, ExecOptions{}); err == nil {
 		t.Error("unparsable config accepted")
 	}
-	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp":{"servers":{"x":{"type":"local"}}}}`)}); err == nil {
+	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp":{"servers":{"x":{"type":"local"}}}}`)}, ExecOptions{}); err == nil {
 		t.Error("server without a command accepted")
 	}
 }
@@ -236,19 +236,20 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	config := filepath.Join(home, ".config/opencode")
 	writeFiles(t, config, "opencode.json", "config.json")
-	if err := os.WriteFile(filepath.Join(config, "opencode.json"), []byte(`{"mcp":{"jira":{"type":"local","command":["j"]}}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(config, "opencode.json"), []byte(`{"mcp":{"jira":{"type":"local","command":["j"]}},"tools":{"todowrite":true}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(config, "config.json"), []byte(`{"mcp":{"old":{"type":"local","command":["o"]}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := ProviderByKey("opencode")
-	env, err := acpEnv(p, home, "/cache", "/runs/a")
+	o := ExecOptions{CacheDir: "/cache", Dir: "/runs/a"}
+	env, err := acpEnv(p, home, o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`OPENCODE_CONFIG_CONTENT={"mcp":{"jira":{"enabled":false},"old":{"enabled":false}}}`,
+		`OPENCODE_CONFIG_CONTENT={"mcp":{"jira":{"enabled":false},"old":{"enabled":false}},` + openCodeToolsOff + `}`,
 		"OPENCODE_DISABLE_PROJECT_CONFIG=1",
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local/share"),
@@ -263,14 +264,49 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "opencode.jsonc"), []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acpEnv(p, home, "/cache", "/runs/a"); err == nil {
+	if _, err := acpEnv(p, home, o); err == nil {
 		t.Fatal("opencode.jsonc accepted")
 	}
-	env, err = acpEnv(testKimi(), home, "", "/runs/a")
+	env, err = acpEnv(testKimi(), home, ExecOptions{Dir: "/runs/a"})
 	if err != nil || slices.ContainsFunc(env, func(e string) bool {
 		return strings.HasPrefix(e, "OPENCODE_") || strings.HasPrefix(e, "XDG_CACHE_HOME=")
 	}) {
 		t.Fatalf("kimi env %v, %v", env, err)
+	}
+}
+
+const openCodeToolsOff = `"tools":{"question":false,"skill":false,"task":false,"todowrite":false,"webfetch":false,"websearch":false}`
+
+func TestOpenCodeToolsOff(t *testing.T) {
+	p, _ := ProviderByKey("opencode")
+	// The value of OPENCODE_CONFIG_CONTENT, "" when it isn't set.
+	content := func(o ExecOptions) string {
+		t.Helper()
+		env, err := acpEnv(p, t.TempDir(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range env {
+			if v, ok := strings.CutPrefix(e, "OPENCODE_CONFIG_CONTENT="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	web := `{"tools":{"question":false,"skill":false,"task":false,"todowrite":false}}`
+	for name, c := range map[string]struct {
+		o    ExecOptions
+		want string
+	}{
+		"study run":         {ExecOptions{}, "{" + openCodeToolsOff + "}"},
+		"web search":        {ExecOptions{WebSearch: true}, web},
+		"read-only run":     {ExecOptions{WebSearch: true, ReadOnly: true}, "{" + openCodeToolsOff + "}"},
+		"Coresearch chat":   {ExecOptions{Coresearch: true}, ""},
+		"Coresearch on web": {ExecOptions{Coresearch: true, WebSearch: true}, ""},
+	} {
+		if got := content(c.o); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
 	}
 }
 

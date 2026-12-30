@@ -218,7 +218,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
 		if err == nil && !o.Guest {
-			extra, err = acpEnv(a.Provider, owner, o.CacheDir, o.Dir)
+			extra, err = acpEnv(a.Provider, owner, o)
 		}
 		if err != nil {
 			return fail(err)
@@ -867,13 +867,14 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //   - Its cache is the run's own (acpRunCache), never the owner's, which
 //     the person's own CLI would later load code from.
 //   - OpenCode merges OPENCODE_CONFIG_CONTENT over its global config, so
-//     each MCP server the person declared there is turned off. It reads no
+//     each MCP server the person declared there is turned off, and so are
+//     its own tools the fence would discard the run for. It reads no
 //     config or instructions from the run folder: a run could plant them,
 //     and OpenCode stops when it can't write to the .opencode placeholder.
 //   - Hermes loads its tools from the owner's own folder; its home is the
 //     run's own (hermes_home.go).
-func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
-	cache := acpRunCache(cacheDir, p.Key, runDir)
+func acpEnv(p Provider, home string, o ExecOptions) ([]string, error) {
+	cache := acpRunCache(o.CacheDir, p.Key, o.Dir)
 	env := []string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state")}
 	if cache != "" {
 		env = append(env, "XDG_CACHE_HOME="+cache)
@@ -901,7 +902,7 @@ func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
 		}
 		configs = append(configs, b)
 	}
-	off, err := openCodeMCPOff(configs)
+	off, err := openCodeMCPOff(configs, o)
 	if err != nil {
 		return nil, err
 	}
@@ -924,8 +925,11 @@ func acpEnv(p Provider, home, cacheDir, runDir string) ([]string, error) {
 // declare, in shapes https://opencode.ai/config.json accepts: a legacy
 // mcp.<name> entry as {"enabled":false}, an mcp.servers.<name> one with its
 // type and command or url and "disabled":true. Nothing else is carried
-// over, environments and headers included. "" when there are none.
-func openCodeMCPOff(configs [][]byte) (string, error) {
+// over, environments and headers included. Outside a Coresearch chat, which
+// has no fence, it also removes OpenCode's tools a run may not use from the
+// model's list: one call to them discards the run. "" when there is nothing
+// to turn off.
+func openCodeMCPOff(configs [][]byte, o ExecOptions) (string, error) {
 	legacy := map[string]any{}
 	servers := map[string]any{}
 	for _, b := range configs {
@@ -967,10 +971,21 @@ func openCodeMCPOff(configs [][]byte) (string, error) {
 	if len(servers) > 0 {
 		legacy["servers"] = servers
 	}
-	if len(legacy) == 0 {
+	off := map[string]any{}
+	if len(legacy) > 0 {
+		off["mcp"] = legacy
+	}
+	if !o.Coresearch {
+		tools := map[string]bool{"todowrite": false, "task": false, "question": false, "skill": false}
+		if !o.nativeWebSearch() {
+			tools["webfetch"], tools["websearch"] = false, false
+		}
+		off["tools"] = tools
+	}
+	if len(off) == 0 {
 		return "", nil
 	}
-	out, err := json.Marshal(map[string]any{"mcp": legacy})
+	out, err := json.Marshal(off)
 	return string(out), err
 }
 

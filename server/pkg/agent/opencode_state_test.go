@@ -142,7 +142,7 @@ func TestOpenCodeModelList(t *testing.T) {
 	p, _ := ProviderByKey("opencode")
 	list := filepath.Join(home, ".cache", "opencode", "models.json")
 	named := func() bool {
-		env, err := acpEnv(p, home, "/cache", "/runs/a")
+		env, err := acpEnv(p, home, ExecOptions{CacheDir: "/cache", Dir: "/runs/a"})
 		if err != nil {
 			t.Fatal(err)
 		}
