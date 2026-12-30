@@ -284,7 +284,7 @@ func openCodeOff(mcp string, names ...string) string {
 		deny = append(deny, `"`+n+`":"deny"`)
 	}
 	off := `"permission":{` + strings.Join(deny, ",") + `},"tools":{` + strings.Join(tools, ",") + `}`
-	return `{"agent":{"build":{` + off + `}},"default_agent":"build",` + mcp + off + `}`
+	return `{"agent":{"build":{"disable":false,` + off + `}},"default_agent":"build",` + mcp + off + `}`
 }
 
 var openCodeHidden = []string{"question", "skill", "task", "todowrite", "webfetch", "websearch"}

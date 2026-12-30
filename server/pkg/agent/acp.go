@@ -930,7 +930,8 @@ func acpEnv(p Provider, home string, o ExecOptions) ([]string, error) {
 // model's list: one call to them discards the run. A top-level "tools" alone
 // loses to the person's "permission" and to their agent's own settings, so
 // the names are also denied, both ways again on the build agent, which is
-// made the default over one of theirs. "" when there is nothing to turn off.
+// made the default over one of theirs and kept on: OpenCode won't start with
+// a disabled default. "" when there is nothing to turn off.
 func openCodeMCPOff(configs [][]byte, o ExecOptions) (string, error) {
 	legacy := map[string]any{}
 	servers := map[string]any{}
@@ -988,7 +989,7 @@ func openCodeMCPOff(configs [][]byte, o ExecOptions) (string, error) {
 		}
 		off["tools"], off["permission"] = tools, deny
 		off["default_agent"] = "build"
-		off["agent"] = map[string]any{"build": map[string]any{"tools": tools, "permission": deny}}
+		off["agent"] = map[string]any{"build": map[string]any{"disable": false, "tools": tools, "permission": deny}}
 	}
 	if len(off) == 0 {
 		return "", nil
