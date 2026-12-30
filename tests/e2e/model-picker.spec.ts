@@ -1,15 +1,8 @@
-import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
-import { labFixture } from './lab';
+import { labFixture, openRouterModels as models } from './lab';
 import { installAristotleFixture } from './aristotle-fixture';
 
 const artifacts = 'test-results/ui-lab/model-picker';
-const catalog = JSON.parse(readFileSync('packages/model-catalog/catalog.json', 'utf8'));
-// A list as long as OpenCode's with OpenRouter connected.
-const models = Object.keys(catalog.providers.openrouter).map((id) => ({
-  value: `openrouter/${id}`,
-  label: `OpenRouter/${id.split('/')[1]}`,
-}));
 
 async function inside(page: Page, selector: string) {
   const box = (await page.locator(selector).boundingBox())!;

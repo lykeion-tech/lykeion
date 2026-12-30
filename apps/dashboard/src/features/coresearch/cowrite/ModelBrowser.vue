@@ -66,7 +66,9 @@ function reveal(n: number) {
       ?.scrollIntoView?.({ block: 'nearest' }),
   );
 }
-const revealSelected = () => reveal(rows.value.findIndex((m) => m.value === props.modelValue));
+// The menu around the list is fitted to the window a frame after it opens.
+const revealSelected = () =>
+  requestAnimationFrame(() => reveal(rows.value.findIndex((m) => m.value === props.modelValue)));
 onMounted(async () => {
   revealSelected();
   catalog.value = await loadModelCatalog();

@@ -7,6 +7,7 @@ import {
   request as apiRequest,
   type APIRequestContext,
   type Browser,
+  type Locator,
   type Page,
   type WebSocketRoute,
 } from '@playwright/test';
@@ -17,6 +18,45 @@ export const EMAIL = 'ana@lab.test';
 export async function openStudyDetails(page: Page) {
   const toggle = page.getByRole('button', { name: 'Toggle details', exact: true });
   if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+}
+
+const catalog = JSON.parse(readFileSync('packages/model-catalog/catalog.json', 'utf8'));
+/** A list as long as OpenCode's with OpenRouter connected. */
+export const openRouterModels = Object.keys(catalog.providers.openrouter).map((id) => ({
+  value: `openrouter/${id}`,
+  label: `OpenRouter/${id.split('/')[1]}`,
+}));
+export const openWeightModels = openRouterModels.filter(
+  (m) => catalog.providers.openrouter[m.value.slice('openrouter/'.length)][0],
+);
+
+/** Plays every computer of the lab as an online OpenCode that lists these models. */
+export async function playOpenCode(page: Page, models: { value: string; label: string }[]) {
+  await page.route('**/api/runtimes', async (route) => {
+    const runtimes = await (await route.fetch()).json();
+    await route.fulfill({
+      json: runtimes.map((r: object) => ({
+        ...r,
+        harness: 'opencode',
+        status: 'online',
+        unhealthy_reason: '',
+        models,
+      })),
+    });
+  });
+}
+
+/** The chosen model's row is on screen, between the menu's search and its foot. */
+export async function chosenModelShows(menu: Locator) {
+  await expect(async () => {
+    const [head, row, foot] = await Promise.all(
+      ['-head', '-row.is-selected', '-foot'].map((part) =>
+        menu.locator(`.model-browser${part}`).boundingBox(),
+      ),
+    );
+    expect(row!.y).toBeGreaterThanOrEqual(head!.y + head!.height - 1);
+    expect(row!.y + row!.height).toBeLessThanOrEqual(foot!.y + 1);
+  }).toPass({ timeout: 5_000 });
 }
 
 export async function chooseCompact(page: Page, label: string, choice: string | number) {

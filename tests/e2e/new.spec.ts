@@ -1,5 +1,13 @@
 import { expect, test } from './test';
-import { chooseCompact, labPack, labTeam, labWorkspace } from './lab';
+import {
+  chooseCompact,
+  chosenModelShows,
+  labPack,
+  labTeam,
+  labWorkspace,
+  openWeightModels,
+  playOpenCode,
+} from './lab';
 
 const artifacts = '.superpowers/sdd/2026-10-15-ui1-frontend-wiring/task-14-artifacts';
 const shots = 'test-results/teams-scoring';
@@ -427,25 +435,13 @@ test.describe('new study', () => {
     const name = 'Sleep and memory consolidation in older adults';
     const made = await page.request.post('/api/researches', { headers, data: { name } });
     expect(made.status(), await made.text()).toBe(201);
-    const models = [
+    await playOpenCode(page, [
       {
         value: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b',
         label: 'OpenRouter/Nemotron 3 Ultra 550B A55B',
       },
       { value: 'openrouter/z-ai/glm-5.3', label: 'OpenRouter/GLM-5.3' },
-    ];
-    await page.route('**/api/runtimes', async (route) => {
-      const runtimes = await (await route.fetch()).json();
-      await route.fulfill({
-        json: runtimes.map((r: object) => ({
-          ...r,
-          harness: 'opencode',
-          status: 'online',
-          unhealthy_reason: '',
-          models,
-        })),
-      });
-    });
+    ]);
     await page.setViewportSize({ width: 1280, height: 800 });
     const dialog = await composer(page);
     const row = dialog.locator('.property-line');
@@ -523,6 +519,25 @@ test.describe('new study', () => {
     await page.mouse.click(195, 20);
     await expect(dialog.getByRole('dialog', { name: 'Work model' })).toHaveCount(0);
     await expect(dialog).toBeVisible();
+  });
+
+  test('the chosen work model shows when its menu reopens', async ({ page }) => {
+    await playOpenCode(page, openWeightModels);
+    for (const width of [1280, 848]) {
+      await page.setViewportSize({ width, height: 800 });
+      const dialog = await composer(page);
+      const pill = dialog.getByRole('button', { name: /^Work model:/ });
+      const menu = dialog.getByRole('dialog', { name: 'Work model' });
+      for (const n of [6, 10, 20]) {
+        await pill.click();
+        await expect(menu.locator('.model-browser-foot')).toBeVisible();
+        await menu.getByRole('option').nth(n).click();
+        await pill.click();
+        await chosenModelShows(menu);
+        await page.keyboard.press('Escape');
+      }
+      await page.keyboard.press('Escape');
+    }
   });
 
   test('the chips sit on one row and stay reachable when narrow', async ({ page }, testInfo) => {
