@@ -7,11 +7,22 @@ import {
   field,
   hasButton,
   key,
+  one,
   page,
   press,
   settle,
 } from '../../../../../../tests/lab';
+import ModelBrowser from './ModelBrowser.vue';
 import ModelSwitcher from './ModelSwitcher.vue';
+
+const catalog = vi.hoisted(() => ({ lost: false }));
+vi.mock('../../../lib/model-list', async (original) => {
+  const real = await original<typeof import('../../../lib/model-list')>();
+  return {
+    ...real,
+    loadModelCatalog: async () => (catalog.lost ? undefined : real.loadModelCatalog()),
+  };
+});
 
 const fillers = Array.from({ length: 12 }, (_, i) => ({
   value: `openrouter/acme/model-${i}`,
@@ -50,6 +61,7 @@ async function open(props: Record<string, unknown> = {}) {
 }
 afterEach(() => {
   app?.unmount();
+  catalog.lost = false;
   document.body.innerHTML = '';
 });
 const options = () =>
@@ -146,5 +158,47 @@ describe('a long model list', () => {
     app!.unmount();
     await open({ label: 'Project' });
     expect(document.querySelector('.model-browser')).toBeNull();
+  });
+});
+
+describe('a model list that starts on open-weight models', () => {
+  async function browse(props: Record<string, unknown> = {}) {
+    app = createApp({ render: () => h(ModelBrowser, { models, modelValue: '', openFirst: true, ...props }) });
+    app.mount(document.body.appendChild(document.createElement('div')));
+    await settle();
+  }
+  const pressed = (name: string) => button(name).getAttribute('aria-pressed');
+
+  it('lists them and the default, and can show the rest', async () => {
+    await browse();
+    await vi.waitFor(() => expect(options()).toEqual(['Default', 'GLM-5.3']));
+    expect(pressed('Open-weight')).toBe('true');
+    await press('All');
+    expect(options()).toHaveLength(models.length);
+    expect(pressed('All')).toBe('true');
+  });
+
+  it('lists every model where none is known to be open-weight', async () => {
+    await browse({ models: [models[0], models[2], ...fillers] });
+    // The catalog is in: it knows the price of one of them.
+    await vi.waitFor(() => expect(page()).toContain('List prices per million tokens'));
+    expect(options()).toHaveLength(models.length - 1);
+    expect(hasButton('Open-weight')).toBe(false);
+  });
+
+  it('lists every model when the catalog cannot load', async () => {
+    catalog.lost = true;
+    await browse();
+    expect(options()).toHaveLength(models.length);
+    expect(hasButton('Open-weight')).toBe(false);
+  });
+
+  it('starts on All when the chosen model is not open-weight', async () => {
+    await browse({ modelValue: 'openrouter/anthropic/claude-opus-5.6' });
+    await vi.waitFor(() => expect(pressed('All')).toBe('true'));
+    expect(options()).toHaveLength(models.length);
+    expect(one('[role="option"][aria-selected="true"]').textContent).toContain('Claude Opus 5.6');
+    await press('Open-weight');
+    expect(options()).toEqual(['Default', 'GLM-5.3']);
   });
 });

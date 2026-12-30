@@ -27,6 +27,8 @@ import { coversStage, studyNumber, type Picked, type Range } from '../../lib/stu
 import { notify } from '../../state/notice';
 import type { Assignee } from '../../state/study-composer';
 import AssignPicker from '../../ui/AssignPicker.vue';
+import WorkModelPicker from './WorkModelPicker.vue';
+import OpenRouterKeyDialog from '../agents/OpenRouterKeyDialog.vue';
 import { startCoresearchStudy, type CoresearchStudyDraft } from '../../api/coresearch-study';
 
 const props = defineProps<{
@@ -129,6 +131,13 @@ const reportOptions = [
 const sendsReport = computed(() =>
   showsReport.value && !writesReport.value ? { report: false } : {},
 );
+// Kept while To-do or "Create with agent" hides it, but not sent.
+const workModel = ref('');
+const modelPicker = ref<InstanceType<typeof WorkModelPicker>>();
+const showsModel = computed(
+  () => mode.value === 'manual' && !todo.value && !props.coresearchDraft,
+);
+const addingKey = ref(false);
 const proposalStage = computed(() => {
   switch (range.value.from) {
     case 'hypotheses':
@@ -226,6 +235,10 @@ function switchMode() {
 }
 function outside(event: PointerEvent) {
   if (!(event.target as HTMLElement).closest('.property-anchor')) closeMenu();
+}
+// The page a link leads to would open behind this window.
+function followLink(event: MouseEvent) {
+  if (event.defaultPrevented && (event.target as HTMLElement).closest('a')) emit('close');
 }
 function keysDown(event: KeyboardEvent) {
   if (event.key === 'Escape' && menu.value) {
@@ -369,6 +382,7 @@ async function submit() {
     ...(assignee.value ? { assignee: assignee.value } : {}),
     ...(sendsRange.value ? { scope: range.value } : {}),
     ...sendsReport.value,
+    ...(showsModel.value && workModel.value ? { work_model: workModel.value } : {}),
   };
   try {
     const created = await api<Card>('POST', '/api/cards', fields, undefined, { workspace });
@@ -420,6 +434,7 @@ onUnmounted(() => {
       ref="form"
       :inert="todo && busy"
       @submit.prevent="submit"
+      @click="followLink"
       @keydown="keysDown"
       @keydown.meta.enter.prevent="submit"
       @keydown.ctrl.enter.prevent="submit"
@@ -579,6 +594,16 @@ onUnmounted(() => {
             @picked="(last) => (usedLastSet = last)"
           >
           </AssignPicker>
+          <WorkModelPicker
+            v-if="showsModel"
+            ref="modelPicker"
+            v-model="workModel"
+            :open="menu === 'model'"
+            :team="assignee?.type !== 'agent'"
+            @toggle="openMenu('model')"
+            @close="closeMenu"
+            @add-key="addingKey = true"
+          />
           <div v-if="showsReport" class="property-anchor">
             <button
               type="button"
@@ -686,6 +711,7 @@ onUnmounted(() => {
             <ComposerCalendar v-if="menu === 'deadline'" v-model="deadline" kind="due" @close="closeMenu" />
           </div>
         </div>
+        <p v-if="modelPicker?.note" class="work-model-note" role="status">{{ modelPicker.note }}</p>
         <details v-if="mode === 'manual'" class="composer-tips">
           <summary>Best practices</summary>
           <ul>
@@ -782,6 +808,7 @@ onUnmounted(() => {
       </footer>
     </form>
   </Modal>
+  <OpenRouterKeyDialog v-if="addingKey" @close="addingKey = false" />
 </template>
 <style scoped src="../../ui/composer-menu.css"></style>
 <style scoped src="../../ui/composer.css"></style>
@@ -963,7 +990,9 @@ onUnmounted(() => {
 .created-by > button:hover > .icon:last-child {
   opacity: 1;
 }
-.composer-tips {
+.composer-tips,
+.work-model-note {
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
 }

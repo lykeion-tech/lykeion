@@ -427,21 +427,74 @@ test.describe('new study', () => {
     const name = 'Sleep and memory consolidation in older adults';
     const made = await page.request.post('/api/researches', { headers, data: { name } });
     expect(made.status(), await made.text()).toBe(201);
+    const model = {
+      value: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b',
+      label: 'OpenRouter/Nemotron 3 Ultra 550B A55B',
+    };
+    await page.route('**/api/runtimes', async (route) => {
+      const runtimes = await (await route.fetch()).json();
+      await route.fulfill({
+        json: runtimes.map((r: object) => ({
+          ...r,
+          harness: 'opencode',
+          status: 'online',
+          unhealthy_reason: '',
+          models: [model],
+        })),
+      });
+    });
     await page.setViewportSize({ width: 1280, height: 800 });
     const dialog = await composer(page);
+    const row = dialog.locator('.property-line');
     const oneRow = async () => {
-      const tops = await dialog
-        .locator('.property-line .property-pill')
-        .evaluateAll((pills) =>
-          pills.map((pill) => Math.round(pill.getBoundingClientRect().top)),
-        );
-      expect(new Set(tops).size, String(tops)).toBe(1);
+      const boxes = await row.locator('.property-pill').evaluateAll((pills) =>
+        pills.map((pill) => {
+          const { top, right } = pill.getBoundingClientRect();
+          return { top: Math.round(top), right };
+        }),
+      );
+      expect(new Set(boxes.map((b) => b.top)).size, JSON.stringify(boxes)).toBe(1);
+      const line = (await row.boundingBox())!;
+      expect(boxes.at(-1)!.right).toBeLessThanOrEqual(line.x + line.width + 0.5);
     };
+    const pill = dialog.getByRole('button', { name: /^Work model:/ });
+    // The menu is fitted to the window a frame after it opens.
+    const menuInside = () =>
+      expect(async () => {
+        const box = (await dialog.getByRole('dialog', { name: 'Work model' }).boundingBox())!;
+        const view = page.viewportSize()!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+      }).toPass({ timeout: 5_000 });
+    await oneRow();
+    await pill.click();
+    await expect(dialog.getByRole('combobox', { name: 'Search models' })).toBeFocused();
+    await menuInside();
+    await dialog.getByRole('option', { name: /^Nemotron 3 Ultra 550B A55B/ }).click();
+    await expect(pill).toBeFocused();
+    await expect(pill).toHaveAccessibleName('Work model: Nemotron 3 Ultra 550B A55B');
+    await oneRow();
+    await dialog.getByRole('button', { name: 'Assignees', exact: true }).click();
+    await dialog.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
     await oneRow();
     await dialog.getByRole('button', { name: 'No project' }).click();
     await dialog.getByRole('menuitemradio', { name }).click();
     await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
     await oneRow();
+    for (const width of [848, 700, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await pill.click();
+      await menuInside();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+    }
+    // Tapping beside the narrow window's sheet closes the sheet, not the study being written.
+    await pill.click();
+    await page.mouse.click(195, 20);
+    await expect(dialog.getByRole('dialog', { name: 'Work model' })).toHaveCount(0);
+    await expect(dialog).toBeVisible();
   });
 
   test('the chips sit on one row and stay reachable when narrow', async ({ page }, testInfo) => {

@@ -89,15 +89,14 @@
 .property-line :deep(.property-pill:hover:not(:disabled)) {
   background: var(--fill-chip);
 }
-.property-line :deep(.assignee-pill) {
+.property-line :deep(:is(.assignee-pill, .model-pill)) {
   max-width: 180px;
   border-radius: 7px;
 }
 .project-pill {
   max-width: 180px;
 }
-.project-pill span,
-.model-pill span {
+.project-pill span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
