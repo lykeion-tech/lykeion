@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -442,6 +443,30 @@ func command(ctx context.Context, bin, prompt string, o ExecOptions, args ...str
 	}
 	cmd.Dir = o.Dir
 	cmd.Env = childEnv(o, o.CacheDir)
+	cmd.Env = append(cmd.Env, noLoopbackProxy(cmd.Env)...)
 	cmd.Stdin = strings.NewReader(prompt)
 	return cmd, nil
+}
+
+// noLoopbackProxy keeps the CLI's requests to 127.0.0.1 off a person's web
+// proxy: those to the run's door carry its token, those to the OpenRouter meter
+// the person's key, and both are plain http, which the proxy could read. Which
+// variable a CLI goes by differs, so each gets what either exempted.
+func noLoopbackProxy(env []string) []string {
+	values := map[string]string{}
+	for _, e := range env {
+		k, v, _ := strings.Cut(e, "=")
+		values[k] = v
+	}
+	var hosts []string
+	for _, h := range strings.FieldsFunc(values["no_proxy"]+","+values["NO_PROXY"]+",127.0.0.1", func(r rune) bool { return r == ',' || r == ' ' }) {
+		if !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	list := strings.Join(hosts, ",")
+	if slices.Contains(hosts, "*") {
+		list = "*" // some CLIs read it as every host only when it is alone
+	}
+	return []string{"no_proxy=" + list, "NO_PROXY=" + list}
 }

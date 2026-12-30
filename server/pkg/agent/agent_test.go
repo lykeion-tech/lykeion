@@ -1626,3 +1626,29 @@ func TestClaudeRunGetsItsRoleAsSystemPrompt(t *testing.T) {
 		t.Fatalf("roleless run got a system prompt: %s", a)
 	}
 }
+
+// Claude Code and Codex would send the door's token through a person's web
+// proxy, a private lab question's run included.
+func TestTheDoorSkipsAWebProxy(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	t.Setenv("NO_PROXY", "localhost")
+	t.Setenv("no_proxy", "")
+	for _, lab := range []bool{false, true} {
+		want := "localhost,127.0.0.1"
+		if lab {
+			want = "127.0.0.1" // it gets none of the person's proxy settings
+		}
+		cmd, err := command(t.Context(), "cli", "", ExecOptions{Sandbox: testSandbox, Dir: t.TempDir(), Lab: lab})
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := map[string]string{}
+		for _, e := range cmd.Env {
+			k, v, _ := strings.Cut(e, "=")
+			last[k] = v // the last one counts
+		}
+		if last["NO_PROXY"] != want || last["no_proxy"] != want {
+			t.Errorf("lab %v: NO_PROXY=%q no_proxy=%q, want %q", lab, last["NO_PROXY"], last["no_proxy"], want)
+		}
+	}
+}
