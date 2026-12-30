@@ -12,7 +12,7 @@ export default function PrivacyPage() {
           {'Lykeion'}
         </Link>
         <h1>{'Privacy Policy'}</h1>
-        <p className="updated">{'Last updated: 30 December 2026'}</p>
+        <p className="updated">{'Last updated: 14 December 2026'}</p>
         <h2>{'Who is responsible'}</h2>
         <p>
           {
@@ -34,7 +34,7 @@ export default function PrivacyPage() {
           <li>
             <strong>{'Account:'}</strong>
             {
-              ' your email address, the name you give, your time zone and, if you sign in with\n          Google, your Google account ID, name and email. If you use Apple sign-in in the iPhone app, your Apple account ID,\n          name and email (or the relay address Apple gives us). We never receive your Google or Apple password. If you save a\n          TypeSafe key, we store it encrypted and use it only to ask Jev about studies you own. If you save an\n          OpenRouter key, we store it encrypted and send it only to your own computers, for OpenCode to use.\n        '
+              ' your email address, the name you give, your time zone and, if you sign in with\n          Google, your Google account ID, name and email. If you use Apple sign-in in the iPhone app, your Apple account ID,\n          name and email (or the relay address Apple gives us). We never receive your Google or Apple password. If you save a\n          TypeSafe key, we store it encrypted and use it only to ask Jev about studies you own.\n        '
             }
           </li>
           <li>
