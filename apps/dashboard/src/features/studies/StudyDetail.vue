@@ -16,6 +16,8 @@ import { useRoute } from 'vue-router';
 import { Square } from '@lucide/vue';
 import Icon from '../../ui/Icon.vue';
 import StudyPullRequests from './StudyPullRequests.vue';
+import WorkModelPicker from './WorkModelPicker.vue';
+import OpenRouterKeyDialog from '../agents/OpenRouterKeyDialog.vue';
 import SurfacePane from '../../ui/SurfacePane.vue';
 import StudyOutputs from './StudyOutputs.vue';
 import StudyFileThumbnail from './StudyFileThumbnail.vue';
@@ -40,6 +42,8 @@ import { api } from '../../api/client';
 import { formatSize } from '../../lib/attachments';
 import { studyDisplayTitle } from '../../lib/studies';
 import { agentDisplayName } from '../../lib/agent-name';
+import { fitPopup } from '../../lib/fit-popup';
+import { modelName } from '../../lib/model-list';
 import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import {
@@ -190,12 +194,16 @@ const studySurfaces = [
   { id: 'properties', label: 'Properties', icon: 'settings' },
 ];
 const propertyBusy = ref(false);
-async function saveProperty(body: Record<string, unknown>) {
+async function saveProperty(
+  body: Record<string, unknown>,
+  route: 'properties' | 'work-model' = 'properties',
+) {
   const scope = mutationScope();
   propertyBusy.value = true;
+  modelOpen.value = false;
   error.value = '';
   try {
-    const saved = await api<Card>('PATCH', `/api/cards/${scope.id}/properties`, body);
+    const saved = await api<Card>('PATCH', `/api/cards/${scope.id}/${route}`, body);
     if (!scope.current()) return;
     // The PATCH answer lacks the Teams' names, so keep them.
     client.setQueryData<Card>(keys.card(scope.workspace, scope.id), (old) => ({
@@ -203,7 +211,12 @@ async function saveProperty(body: Record<string, unknown>) {
       ...saved,
     }));
     await client.invalidateQueries({ queryKey: keys.cards(scope.workspace) });
-    await client.invalidateQueries({ queryKey: keys.researches(scope.workspace) });
+    await client.invalidateQueries({
+      queryKey:
+        route === 'work-model'
+          ? keys.runs(scope.workspace, scope.id)
+          : keys.researches(scope.workspace),
+    });
   } catch (e) {
     if (scope.current()) error.value = (e as Error).message;
   } finally {
@@ -223,6 +236,43 @@ const agentsWorking = computed(
     c.value?.state === 'working' &&
     !!cards.data.value?.find((item) => item.id === c.value!.id)?.agent_running,
 );
+const finished = computed(() => c.value?.state === 'done' || !!c.value?.ending);
+// A proof has none, and an older server sends no work_model.
+const workModel = computed(() => (c.value?.kind === 'proof' ? undefined : c.value?.work_model));
+const choosesModel = computed(
+  () =>
+    workModel.value !== undefined && !finished.value && c.value?.owner_id === me.data.value?.id,
+);
+const workModelName = computed(() => {
+  const value = workModel.value;
+  if (!value) return '';
+  const listed = (runtimes.data.value ?? []).flatMap((r) => r.models ?? []);
+  return modelName(listed.find((m) => m.value === value) ?? { value, label: value });
+});
+const agentRunning = computed(() => runs.data.value?.some((run) => run.status === 'running'));
+const modelPicker = ref<InstanceType<typeof WorkModelPicker>>();
+const modelOpen = ref(false);
+const addingKey = ref(false);
+watch(modelOpen, (open, _, onCleanup) => {
+  if (!open) return;
+  const inside = (event: Event) => modelPicker.value?.$el.contains(event.target);
+  const fit = () => modelPicker.value && fitPopup(modelPicker.value.$el);
+  const outside = (event: Event) => {
+    if (!inside(event)) modelOpen.value = false;
+  };
+  const scrolled = (event: Event) => {
+    if (!inside(event)) fit();
+  };
+  requestAnimationFrame(fit);
+  document.addEventListener('pointerdown', outside);
+  document.addEventListener('scroll', scrolled, true);
+  window.addEventListener('resize', fit);
+  onCleanup(() => {
+    document.removeEventListener('pointerdown', outside);
+    document.removeEventListener('scroll', scrolled, true);
+    window.removeEventListener('resize', fit);
+  });
+});
 const propertyStateLabel = computed(() => {
   const current = c.value;
   if (!current) return '';
@@ -330,7 +380,7 @@ const { justSaved, saved } = useJustSaved();
 function commentLine(comment: Comment) {
   return deliveryLine(comment.delivery, {
     working: working.value,
-    unavailable: c.value?.state === 'done' || c.value?.ending ? undefined : composerUnavailable.value,
+    unavailable: finished.value ? undefined : composerUnavailable.value,
     cancelled: comment.cancelled,
     reply: comment.reply,
     justSaved: comment.id === justSaved.value,
@@ -358,9 +408,7 @@ const composerUnavailable = computed(() =>
     runtimes.data.value ?? [],
   ),
 );
-const composerHint = computed(() =>
-  c.value?.state === 'done' || !!c.value?.ending ? undefined : composerUnavailable.value,
-);
+const composerHint = computed(() => (finished.value ? undefined : composerUnavailable.value));
 const showMeta = ref(false);
 let attachmentRequest = 0;
 async function previewAttachment(attachment: { id: string }) {
@@ -435,6 +483,7 @@ watch(
     notebookRun.value = null;
     paneFocused.value = false;
     propertyBusy.value = false;
+    addingKey.value = false;
     comment.value = '';
     commentFiles.clear();
     cancellingComment.value = '';
@@ -953,6 +1002,33 @@ function pin() {
               <p v-if="c.machine_notice" role="status">{{ c.machine_notice }}</p>
             </div>
           </div>
+          <div v-if="choosesModel || workModelName" class="property-row property-model">
+            <small>Work model</small>
+            <div class="v">
+              <WorkModelPicker
+                v-if="choosesModel"
+                ref="modelPicker"
+                :model-value="workModel!"
+                :open="modelOpen"
+                :team="c.assignee_type !== 'agent'"
+                :aria-busy="propertyBusy"
+                @update:model-value="saveProperty({ work_model: $event }, 'work-model')"
+                @toggle="modelOpen = !propertyBusy && !modelOpen"
+                @close="modelOpen = false"
+                @add-key="addingKey = true"
+                @vue:before-unmount="modelOpen = false"
+                ><Icon name="down" :size="13"
+              /></WorkModelPicker>
+              <template v-else>
+                <span class="property-icon"><Icon name="sparkles" :size="13" /></span
+                >{{ workModelName }}
+              </template>
+            </div>
+            <div v-if="choosesModel" class="property-notes" role="status">
+              <p v-if="modelPicker?.note">{{ modelPicker.note }}</p>
+              <p v-if="agentRunning">A running agent finishes on its current model.</p>
+            </div>
+          </div>
           <div
             v-for="read in [
               { query: members, label: 'members' },
@@ -1038,6 +1114,7 @@ function pin() {
         />
       </template>
     </SurfacePane>
+    <OpenRouterKeyDialog v-if="addingKey" @close="addingKey = false" />
   </section>
 </template>
 <style scoped>
@@ -2153,6 +2230,50 @@ function pin() {
 }
 .property-assignee .v {
   align-items: flex-start;
+}
+/* The work model reads like the project, with room for its whole name. Its menu is wider than the pane, which would cut it off. */
+.property-model {
+  align-items: baseline;
+}
+.property-model > small {
+  white-space: nowrap;
+}
+.property-model .property-anchor {
+  min-width: 0;
+}
+.property-model :deep(.model-pill) {
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: 4px;
+  border-color: transparent;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+}
+.property-model :deep(.model-pill:hover) {
+  background: var(--hover);
+}
+.property-model :deep(.work-model-menu) {
+  position: fixed;
+}
+@media (max-width: 560px) {
+  .property-model {
+    row-gap: 4px;
+  }
+  .property-model .v {
+    grid-column: 1 / -1;
+  }
+}
+.property-notes {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.property-notes p {
+  margin: 4px 0 0;
 }
 .property-row select {
   border: 0;

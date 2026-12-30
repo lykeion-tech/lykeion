@@ -106,6 +106,8 @@ function queriesFor(ws: string, e: LykEvent): QueryKey[] {
         keys.decisionCount(ws),
         ...proofs,
         ...own(keys.card, keys.events),
+        // Its queued runs moved to that model, and may now wait for a computer.
+        ...(e.type === 'card.work_model_changed' ? own(keys.runs) : []),
         keys.researches(ws),
         ...(researchIds.length
           ? researchIds.map((id) => keys.research(ws, id))

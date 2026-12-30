@@ -102,7 +102,7 @@ function escape(event: KeyboardEvent) {
       :title="name"
       @click="emit('toggle')"
     >
-      <Icon name="sparkles" :size="14" /><span>{{ name }}</span>
+      <Icon name="sparkles" :size="14" /><span>{{ name }}</span><slot />
     </button>
     <div
       v-if="open"
@@ -142,7 +142,7 @@ function escape(event: KeyboardEvent) {
 </template>
 <style scoped src="../../ui/composer-menu.css"></style>
 <style scoped>
-.model-pill > .icon {
+.model-pill > :deep(.icon) {
   flex: none;
 }
 .work-model-menu {

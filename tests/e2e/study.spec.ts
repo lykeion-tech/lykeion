@@ -1,5 +1,12 @@
 import { expect, test } from './test';
-import { newStudy, openAgentTranscript, openStudyDetails } from './lab';
+import {
+  chosenModelShows,
+  newStudy,
+  openAgentTranscript,
+  openStudyDetails,
+  openWeightModels,
+  playOpenCode,
+} from './lab';
 
 test('the study opens with its description and identifiable runs, keeping the question in its assignment', async ({
   page,
@@ -910,4 +917,72 @@ test('a study one agent works names the agent without an auditor chip', async ({
   await openSurface(page, 'Properties');
   await expect(page.locator('.property-row', { hasText: 'Assignee' })).toContainText('Team');
   await expect(page.getByText('No auditor', { exact: true })).toHaveCount(0);
+});
+
+test("a study's work model changes from its properties, in a menu inside the window", async ({
+  page,
+}) => {
+  const study = await unassigned(page);
+  await playOpenCode(page, openWeightModels);
+  // No computer of the lab lists these models, so the server's part is played.
+  let work_model = '';
+  const played = async (response: import('@playwright/test').APIResponse) => ({
+    json: { ...(await response.json()), state: 'working', work_model },
+  });
+  await page.route(`**/api/cards/${study.id}`, async (route) =>
+    route.fulfill(await played(await route.fetch())),
+  );
+  await page.route(`**/api/cards/${study.id}/work-model`, async (route) => {
+    ({ work_model } = route.request().postDataJSON());
+    const url = route.request().url().replace('/work-model', '');
+    await route.fulfill(await played(await route.fetch({ url, method: 'GET', postData: '' })));
+  });
+  for (const palette of ['ash', 'midnight']) {
+    work_model = '';
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/#/studies/${study.id}`);
+    await page.evaluate(
+      (theme) => localStorage.setItem('lykeion.preferences', JSON.stringify({ theme })),
+      palette,
+    );
+    await page.reload();
+    await openSurface(page, 'Properties');
+    const pane = page.getByLabel('Right pane', { exact: true }); // a dialog in a narrow window
+    const pill = pane.getByRole('button', { name: /^Work model:/ });
+    const menu = pane.getByRole('dialog', { name: 'Work model' });
+    await pill.click();
+    await expect(menu.getByRole('combobox', { name: 'Search models' })).toBeFocused();
+    await expect(menu.locator('.model-browser-foot')).toBeVisible();
+    await menu.getByRole('option').nth(20).click();
+    await expect(pill).not.toHaveAccessibleName("Work model: Agents' own models");
+    await expect(pill).toBeFocused();
+    for (const [width, height] of [
+      [1280, 800],
+      [1280, 480],
+      [390, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await pill.scrollIntoViewIfNeeded();
+      await pill.click();
+      await chosenModelShows(menu);
+      const box = (await menu.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(8);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+      expect(box.height).toBeGreaterThan(180);
+      // The pane doesn't cut it off.
+      const whole = await menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left + 4, r.right - 4].every((x) =>
+          el.contains(document.elementFromPoint(x, r.top + r.height / 2)),
+        );
+      });
+      expect(whole).toBe(true);
+      if (width === 390) await page.mouse.click(195, 20);
+      else await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(pane).toBeVisible();
+    }
+  }
 });
