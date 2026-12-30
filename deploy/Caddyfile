@@ -21,6 +21,8 @@
 		header @catalog Content-Type "application/ai-catalog+json"
 		@markdown path /docs/*/markdown /docs/*/markdown/
 		header @markdown Content-Type "text/markdown; charset=utf-8"
+		# Copies of the docs pages, for people and agents: search engines should index the pages.
+		header @markdown X-Robots-Tag noindex
 		@pages path / /app/ /privacy/ /terms/
 		header @pages Cache-Control "no-cache"
 		redir /app /app/
@@ -28,8 +30,8 @@
 		redir /terms /terms/
 		redir /docs/workflows /docs/studies/ permanent
 		redir /docs/workflows/ /docs/studies/ permanent
-		redir /docs/workflows/markdown /docs/studies/markdown/ permanent
-		redir /docs/workflows/markdown/ /docs/studies/markdown/ permanent
+		redir /docs/workflows/markdown /docs/studies/markdown permanent
+		redir /docs/workflows/markdown/ /docs/studies/markdown permanent
 		redir /compare/openscience /compare/ permanent
 		redir /compare/openscience/ /compare/ permanent
 		redir /compare/multica /compare/ permanent
