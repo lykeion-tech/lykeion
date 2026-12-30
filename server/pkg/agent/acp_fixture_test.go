@@ -106,6 +106,10 @@ func acpFixture(scenario string) {
 			"sessionId": "s-new", "toolCall": map[string]string{"toolCallId": "p1", "kind": kind, "title": title}, "options": options}})
 		next() // the answer, recorded
 	}
+	// The turn's token counts, as "tokens" scenarios report them: totals so far.
+	usage := func(input, output, cached, total int) map[string]any {
+		return map[string]any{"stopReason": "end_turn", "usage": map[string]int{"inputTokens": input, "outputTokens": output, "cachedReadTokens": cached, "totalTokens": total}}
+	}
 	prompts := 0
 	for {
 		m, ok := next()
@@ -152,6 +156,15 @@ func acpFixture(scenario string) {
 			prompts++
 			report(turnCosts)
 			switch scenario {
+			case "tokens":
+				if prompts == 1 {
+					for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
+					}
+					reply(m.ID, usage(1000, 10, 5000, 6110))
+				} else {
+					reply(m.ID, usage(1500, 30, 9000, 10630))
+				}
+				continue
 			case "steer", "steer-die":
 				if prompts == 1 {
 					// Hold the turn until the client cancels it.

@@ -28,7 +28,7 @@ Lykeion is a research lab where agents carry out scientific work and people stee
 | `apps/desktop/` | Electron shell, local daemon management and desktop integration |
 | `apps/web/` | Next.js landing page and public documentation |
 | `packages/cli-icons.ts`, `packages/providers.ts` | CLI icon paths and provider metadata, imported by relative path |
-| `packages/model-catalog/` | Open-weight flags, context sizes and list prices the model picker shows, from models.dev. Refresh with `npm run models:sync` before a release |
+| `packages/model-catalog/` | Open-weight flags, context sizes and list prices the model picker shows, from models.dev. The same script writes the prices the server charges for OpenRouter models when a CLI reports no cost (`server/internal/pricing/openrouter.gen.json`). Refresh both with `npm run models:sync` before a release |
 | `packages/plugins/` | The plugin catalog: app manifests, `catalog.json` and generated typed files. Edit `apps/*.json`, then run `npm run plugins:sync` |
 | `tests/`, `scripts/`, `deploy/` | Cross-cutting tests, development tooling and deployment |
 

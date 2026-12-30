@@ -485,6 +485,53 @@ func TestACPSteering(t *testing.T) {
 	}
 }
 
+// Hermes counts tokens for its whole process, cached ones apart from input: a
+// message sent during a run must not count the turn before it again.
+func TestACPRunningTokens(t *testing.T) {
+	for running, want := range map[bool]Usage{
+		true:  {Model: "m1", InputTokens: 1500, OutputTokens: 30, CacheReadTokens: 9000, CacheWriteTokens: 100},
+		false: {Model: "m1", InputTokens: 2500, OutputTokens: 40, CacheReadTokens: 14000},
+	} {
+		o, _ := acpOptions(t)
+		in := make(chan string, 1)
+		in <- "also check the appendix"
+		o.Input = in
+		a := acpFixtureProvider("opencode", "tokens")
+		a.Provider.RunningTokens = running
+		s, err := a.Execute(t.Context(), "p", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, res := collectWithin(t, s, 10*time.Second); res.Err != nil || len(res.Usage) != 1 || res.Usage[0] != want {
+			t.Errorf("running %v: %+v, want %+v", running, res, want)
+		}
+	}
+	for _, p := range Providers {
+		if p.RunningTokens != (p.Key == "hermes") {
+			t.Errorf("%s: RunningTokens %v", p.Key, p.RunningTokens)
+		}
+	}
+}
+
+func TestACPNewTokens(t *testing.T) {
+	r := &acpRun{}
+	for i, c := range []struct {
+		totals Usage
+		total  int64
+		want   Usage
+	}{
+		{Usage{InputTokens: 10, OutputTokens: 2, CacheReadTokens: 5}, 17, Usage{InputTokens: 10, OutputTokens: 2, CacheReadTokens: 5}},
+		{Usage{InputTokens: 10, OutputTokens: 2, CacheReadTokens: 5}, 17, Usage{}}, // nothing new
+		{Usage{InputTokens: 12, OutputTokens: 3, CacheReadTokens: 9}, 31, Usage{InputTokens: 2, OutputTokens: 1, CacheReadTokens: 4, CacheWriteTokens: 7}},
+		{Usage{InputTokens: 20, OutputTokens: 1, CacheReadTokens: 9}, 30, Usage{InputTokens: 20, OutputTokens: 1, CacheReadTokens: 9}}, // the agent started over
+		{Usage{InputTokens: 21, OutputTokens: 1, CacheReadTokens: 9, CacheWriteTokens: 4}, 0, Usage{InputTokens: 1, CacheWriteTokens: 4}},
+	} {
+		if got := r.newTokens(c.totals, c.total); got != c.want {
+			t.Errorf("%d: %+v, want %+v", i, got, c.want)
+		}
+	}
+}
+
 func TestACPHandIn(t *testing.T) {
 	o, _ := acpOptions(t)
 	o.OutputSchema = `{"type":"object"}`

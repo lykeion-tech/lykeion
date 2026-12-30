@@ -142,6 +142,7 @@ type acpRun struct {
 	cost                                   *float64 // what this run is charged
 	total                                  float64  // with SessionCost, the session's cost as last known
 	usage                                  Usage
+	counted                                Usage // with RunningTokens, the agent's totals already in usage
 	sessionID                              string
 	pending                                []string
 	inflight, cancelled, closed, usageSeen bool
@@ -575,6 +576,7 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 			Output     int64 `json:"outputTokens"`
 			CacheRead  int64 `json:"cachedReadTokens"`
 			CacheWrite int64 `json:"cachedWriteTokens"`
+			Total      int64 `json:"totalTokens"`
 		} `json:"usage"`
 	}
 	err = r.c.await(ctx, ch, &resp)
@@ -589,19 +591,41 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 	defer r.mu.Unlock()
 	r.inflight = false
 	if u := resp.Usage; err == nil && u != nil {
-		// Usage counts input apart from cached input, where ACP's input
-		// tokens hold it.
-		input := u.Input
-		if u.CacheRead >= 0 && u.CacheWrite >= 0 && u.CacheRead+u.CacheWrite <= input {
-			input -= u.CacheRead + u.CacheWrite
+		t := Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite}
+		if r.a.Provider.RunningTokens {
+			t = r.newTokens(t, u.Total)
+		} else if u.CacheRead >= 0 && u.CacheWrite >= 0 && u.CacheRead+u.CacheWrite <= u.Input {
+			// Usage counts input apart from cached input, where ACP's input
+			// tokens hold it.
+			t.InputTokens -= u.CacheRead + u.CacheWrite
 		}
-		r.usage.InputTokens += input
-		r.usage.OutputTokens += u.Output
-		r.usage.CacheReadTokens += u.CacheRead
-		r.usage.CacheWriteTokens += u.CacheWrite
+		r.usage.InputTokens += t.InputTokens
+		r.usage.OutputTokens += t.OutputTokens
+		r.usage.CacheReadTokens += t.CacheReadTokens
+		r.usage.CacheWriteTokens += t.CacheWriteTokens
 		r.usageSeen = true
 	}
 	return resp.StopReason, err
+}
+
+// newTokens is what an agent's token totals add to those counted before; a
+// count that went down means the agent started over, so all of it is new.
+// Hermes leaves cache writes out, but its overall total holds them. Call with
+// mu held.
+func (r *acpRun) newTokens(t Usage, total int64) Usage {
+	if t.CacheWriteTokens == 0 {
+		t.CacheWriteTokens = max(0, total-t.InputTokens-t.OutputTokens-t.CacheReadTokens)
+	}
+	was := r.counted
+	r.counted = t
+	if t.InputTokens < was.InputTokens || t.OutputTokens < was.OutputTokens || t.CacheReadTokens < was.CacheReadTokens || t.CacheWriteTokens < was.CacheWriteTokens {
+		return t
+	}
+	t.InputTokens -= was.InputTokens
+	t.OutputTokens -= was.OutputTokens
+	t.CacheReadTokens -= was.CacheReadTokens
+	t.CacheWriteTokens -= was.CacheWriteTokens
+	return t
 }
 
 // cancelTurn marks the turn in flight cancelled, reporting whether the
