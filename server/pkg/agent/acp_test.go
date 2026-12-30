@@ -13,9 +13,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"lykeion/server/internal/testutil"
 )
 
 type acpRecord struct {
@@ -575,7 +576,7 @@ func TestACPKillsProcessGroup(t *testing.T) {
 	if members, err := processGroupMembers(owner.PID); err != nil || slices.ContainsFunc(members, func(m groupMember) bool { return !m.exited }) {
 		t.Fatalf("group survived: %+v %v", members, err)
 	}
-	if err := syscall.Kill(pid, 0); err == nil {
+	if testutil.Running(pid) {
 		t.Fatalf("child %d survived", pid)
 	}
 }

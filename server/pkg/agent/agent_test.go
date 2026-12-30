@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lykeion/server/internal/testutil"
 )
 
 // TestMain points HOME at an empty folder, so no test copies the developer's
@@ -381,9 +383,13 @@ wait`)
 	case <-time.After(5 * time.Second):
 		t.Fatal("cancel did not stop the agent")
 	}
-	pid, _ := os.ReadFile(pidfile)
+	data, _ := os.ReadFile(pidfile)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(200 * time.Millisecond)
-	if exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run() == nil {
+	if testutil.Running(pid) {
 		t.Fatal("the agent's child process survived cancel")
 	}
 }

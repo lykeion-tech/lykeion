@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -29,6 +28,7 @@ import (
 	"lykeion/server/internal/coresearch/localfiles"
 	"lykeion/server/internal/daemon/kernels"
 	"lykeion/server/internal/service"
+	"lykeion/server/internal/testutil"
 	"lykeion/server/internal/toolroute"
 	"lykeion/server/pkg/agent"
 )
@@ -553,6 +553,8 @@ func TestCoresearchRevocationStopsSubmittedCell(t *testing.T) {
 	must(t, json.Unmarshal(raw, &host))
 	pid, e := strconv.Atoi(host["PID"])
 	must(t, e)
+	pid, e = testutil.HostPID(pid)
+	must(t, e)
 	f.revoked.Store(true)
 	select {
 	case e := <-done:
@@ -562,7 +564,7 @@ func TestCoresearchRevocationStopsSubmittedCell(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("revoked cell still executing")
 	}
-	if syscall.Kill(pid, 0) == nil {
+	if testutil.Running(pid) {
 		t.Fatal("revoked bridge process is still alive")
 	}
 	if f.finishes.Load() != 0 {
@@ -655,6 +657,8 @@ func TestCoresearchRevocationStopsActualCLI(t *testing.T) {
 	must(t, e)
 	pid, e := strconv.Atoi(string(raw))
 	must(t, e)
+	pid, e = testutil.HostPID(pid)
+	must(t, e)
 	f.revoked.Store(true)
 	select {
 	case e := <-done:
@@ -662,7 +666,7 @@ func TestCoresearchRevocationStopsActualCLI(t *testing.T) {
 	case <-time.After(7 * time.Second):
 		t.Fatal("revoked CLI did not exit")
 	}
-	if syscall.Kill(pid, 0) == nil {
+	if testutil.Running(pid) {
 		t.Fatal("revoked CLI process is still alive")
 	}
 }
@@ -691,6 +695,8 @@ func TestCoresearchCancelledWorkRetiresCell(t *testing.T) {
 	must(t, json.Unmarshal(raw, &host))
 	pid, e := strconv.Atoi(host["PID"])
 	must(t, e)
+	pid, e = testutil.HostPID(pid)
+	must(t, e)
 	f.cancelled.Store(true)
 	select {
 	case e := <-done:
@@ -700,7 +706,7 @@ func TestCoresearchCancelledWorkRetiresCell(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("cancelled cell still running")
 	}
-	if syscall.Kill(pid, 0) == nil || f.finishes.Load() != 0 {
+	if testutil.Running(pid) || f.finishes.Load() != 0 {
 		t.Fatal("cancelled process or output survived")
 	}
 	f.mu.Lock()
@@ -1485,6 +1491,7 @@ func TestCoresearchReaperRetriesPendingDirectoryCleanup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(child, "item"), []byte("synthetic"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	testutil.ObeyPermissions(t)
 	if err := os.Chmod(parent, 0500); err != nil {
 		t.Fatal(err)
 	}

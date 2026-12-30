@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"lykeion/server/internal/testutil"
 )
 
 func TestClaudeProjectDirMatchesClaude(t *testing.T) {
@@ -134,6 +136,7 @@ func TestCodexAgentsFolderStaysListableOnMacOS(t *testing.T) {
 
 	// A folder whose contents can't be listed can't be hidden entry by entry,
 	// and Codex won't start with it hidden whole: no run.
+	testutil.ObeyPermissions(t)
 	if err := os.Chmod(filepath.Join(linked, "agents"), 0); err != nil {
 		t.Fatal(err)
 	}
