@@ -2540,12 +2540,11 @@ func (q *Queries) UndoClaimAttempt(ctx context.Context, arg UndoClaimAttemptPara
 }
 
 const upsertRuntime = `-- name: UpsertRuntime :one
-INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, status, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'online', now())
+INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, work_models, status, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now(),
-    work_models = false -- until its heartbeat says so: the daemon may have been downgraded
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, work_models = EXCLUDED.work_models, status = 'online', last_seen_at = now()
   WHERE runtime.owner_id = EXCLUDED.owner_id
 RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models
 `
@@ -2562,6 +2561,7 @@ type UpsertRuntimeParams struct {
 	Kernel        string    `json:"kernel"`
 	Language      string    `json:"language"`
 	CodexSteering bool      `json:"codex_steering"`
+	WorkModels    bool      `json:"work_models"`
 }
 
 func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (Runtime, error) {
@@ -2577,6 +2577,7 @@ func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (R
 		arg.Kernel,
 		arg.Language,
 		arg.CodexSteering,
+		arg.WorkModels,
 	)
 	var i Runtime
 	err := row.Scan(

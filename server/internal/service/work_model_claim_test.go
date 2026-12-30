@@ -335,7 +335,19 @@ func TestAnOldDaemonNeverClaimsAWorkModelRun(t *testing.T) {
 	// Going back to the old one registers again before it asks for work.
 	l.register(t, l.member, "member-own", "opencode", "darwin")
 	refused("downgraded")
-	beat(true)
+	// A study kept to another computer isn't helped by updating this one.
+	l.exec(t, `UPDATE card SET machine = 'study-box' WHERE id = $1`, l.study)
+	if got := l.waits(t, run.ID); got == update {
+		t.Fatalf("kept to another computer, it waits %q", got)
+	}
+	l.exec(t, `UPDATE card SET machine = NULL WHERE id = $1`, l.study)
+	// An updated one says so when it registers, before its first heartbeat.
+	if _, err := l.T.Register(t.Context(), l.member, l.WS, "member-own", "member-own", []string{"opencode"}, nil, agent.Platform{OS: "darwin", WorkModels: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.waits(t, run.ID); got != "" {
+		t.Fatalf("updated again, still waits %q", got)
+	}
 	if got := l.claims(t, l.member, own); len(got) != 1 {
 		t.Fatalf("updated, it took %d runs", len(got))
 	}
