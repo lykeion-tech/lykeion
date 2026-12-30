@@ -335,6 +335,22 @@ For a first attempt, prefer a small question with a deliverable you can inspect.
 
 To add a study to a workspace project, open the card's three-dot menu and choose **Add to project**. Search for an existing project or choose **New project** to create and link one. You can also move the study to another project or remove the link.
 
+## Choose the model for the work
+
+By default, a study's agents run on their own models. To have one OpenRouter model do the work instead, open **Agents' own models** in New study and pick one. The list starts on open-weight models; choose **All** to see the rest.
+
+- **What uses it**: the leader and members, or the study's one agent. They keep their own instructions and skills. The auditor keeps its own model and machine, so a cheaper model's work still gets the usual review.
+- **Where it runs**: in OpenCode on your own computer, never on a shared machine. Keep that computer online: the work waits while it is off.
+- **Who pays**: you do, through your OpenRouter key. The auditor's cost stays where it was.
+
+This needs OpenCode on one of your computers and an OpenRouter key. If either is missing, the menu shows how to add it. See [connect a machine](/docs/connect-machine/).
+
+If none of your computers can run the model, the study says it is waiting for OpenCode with that model. It never switches to another model by itself.
+
+To change the model later, or go back to the agents' own, open the study's **Properties** and use **Work model**. Only the study's owner can, until the study ends. A running agent finishes on its current model, and later runs use the new one. If a model's work keeps being sent back, try a stronger one here.
+
+The choice isn't available for proofs, To-dos or **Create with agent**.
+
 ## Save a study for later
 
 Open **New study**, describe the work, and choose one agent or Team. Set its stage if prompted, and optionally select a project. Select **To-do** from the stage picker. **Create To-do** shares the proposal with the workspace. Open the proposal to edit it. **Close** saves valid edits, and **Start study** saves them and starts work. Workspace members can use **Add to project** or **Delete** in the three-dot menu on any To-do or study.
