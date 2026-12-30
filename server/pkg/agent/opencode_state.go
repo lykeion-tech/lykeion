@@ -31,9 +31,10 @@ var emptyDatabase = func() string {
 // its last user closes it, and the .gitignore of its config folders: its own
 // and ~/.opencode, where its installer puts the CLI. The run is granted
 // nothing more: it still writes the existing files in place only. An existing
-// file, or a link in its place, is left as it is. Beside a "storage" folder
-// an absent database stays absent: older releases imported that folder's
-// sessions only while there was none.
+// file, or a link in its place, is left as it is. An absent database stays
+// absent beside a "storage" folder, whose sessions older releases imported
+// only while there was none, and beside a leftover journal, which SQLite
+// would replay into a new one.
 func prepareOpenCodeState(p Provider, home string) error {
 	for _, rel := range p.State {
 		db := filepath.Join(home, rel)
@@ -46,6 +47,11 @@ func prepareOpenCodeState(p Provider, home string) error {
 			if _, err := os.Lstat(filepath.Join(data, "storage")); err == nil {
 				continue
 			} else if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			if wal, err := os.Lstat(db + "-wal"); err == nil && (!wal.Mode().IsRegular() || wal.Size() > 0) {
+				continue
+			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 			if err := os.MkdirAll(data, 0o700); err != nil {

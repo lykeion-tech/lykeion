@@ -178,6 +178,35 @@ func TestPrepareOpenCodeStateNewInstall(t *testing.T) {
 			t.Errorf("%s made through or beside a dangling link: %v", path, err)
 		}
 	}
+
+	// SQLite would replay a journal left by a removed database into the new
+	// one, so none is made beside it. A linked journal counts too.
+	for name, leave := range map[string]func(wal string) error{
+		"journal": func(wal string) error { return os.WriteFile(wal, []byte("pages"), 0o600) },
+		"link":    func(wal string) error { return os.Symlink("nowhere", wal) },
+	} {
+		home = t.TempDir()
+		db = filepath.Join(home, ".local/share/opencode/opencode.db")
+		if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := leave(db + "-wal"); err != nil {
+			t.Fatal(err)
+		}
+		if err := prepareOpenCodeState(p, home); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{db, db + "-shm"} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Errorf("%s: %s made: %v", name, path, err)
+			}
+		}
+		if name == "journal" {
+			if b, err := os.ReadFile(db + "-wal"); err != nil || string(b) != "pages" {
+				t.Errorf("journal is now %q, %v", b, err)
+			}
+		}
+	}
 }
 
 func TestPrepareOpenCodeStateFails(t *testing.T) {
