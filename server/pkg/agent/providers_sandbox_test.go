@@ -236,7 +236,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	config := filepath.Join(home, ".config/opencode")
 	writeFiles(t, config, "opencode.json", "config.json")
-	if err := os.WriteFile(filepath.Join(config, "opencode.json"), []byte(`{"mcp":{"jira":{"type":"local","command":["j"]}},"tools":{"todowrite":true}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(config, "opencode.json"), []byte(`{"mcp":{"jira":{"type":"local","command":["j"]}},"tools":{"todowrite":true},"permission":{"websearch":"allow"},"agent":{"build":{"tools":{"todowrite":true},"permission":{"task":"allow"}}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(config, "config.json"), []byte(`{"mcp":{"old":{"type":"local","command":["o"]}}}`), 0600); err != nil {
@@ -249,7 +249,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`OPENCODE_CONFIG_CONTENT={"mcp":{"jira":{"enabled":false},"old":{"enabled":false}},` + openCodeToolsOff + `}`,
+		"OPENCODE_CONFIG_CONTENT=" + openCodeOff(`"mcp":{"jira":{"enabled":false},"old":{"enabled":false}},`, openCodeHidden...),
 		"OPENCODE_DISABLE_PROJECT_CONFIG=1",
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local/share"),
@@ -275,7 +275,19 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	}
 }
 
-const openCodeToolsOff = `"tools":{"question":false,"skill":false,"task":false,"todowrite":false,"webfetch":false,"websearch":false}`
+// openCodeOff is OPENCODE_CONFIG_CONTENT hiding names, after the mcp member
+// (or "") which sorts between default_agent and permission.
+func openCodeOff(mcp string, names ...string) string {
+	var tools, deny []string
+	for _, n := range names {
+		tools = append(tools, `"`+n+`":false`)
+		deny = append(deny, `"`+n+`":"deny"`)
+	}
+	off := `"permission":{` + strings.Join(deny, ",") + `},"tools":{` + strings.Join(tools, ",") + `}`
+	return `{"agent":{"build":{` + off + `}},"default_agent":"build",` + mcp + off + `}`
+}
+
+var openCodeHidden = []string{"question", "skill", "task", "todowrite", "webfetch", "websearch"}
 
 func TestOpenCodeToolsOff(t *testing.T) {
 	p, _ := ProviderByKey("opencode")
@@ -293,14 +305,15 @@ func TestOpenCodeToolsOff(t *testing.T) {
 		}
 		return ""
 	}
-	web := `{"tools":{"question":false,"skill":false,"task":false,"todowrite":false}}`
+	all := openCodeOff("", openCodeHidden...)
+	web := openCodeOff("", openCodeHidden[:4]...)
 	for name, c := range map[string]struct {
 		o    ExecOptions
 		want string
 	}{
-		"study run":         {ExecOptions{}, "{" + openCodeToolsOff + "}"},
+		"study run":         {ExecOptions{}, all},
 		"web search":        {ExecOptions{WebSearch: true}, web},
-		"read-only run":     {ExecOptions{WebSearch: true, ReadOnly: true}, "{" + openCodeToolsOff + "}"},
+		"read-only run":     {ExecOptions{WebSearch: true, ReadOnly: true}, all},
 		"Coresearch chat":   {ExecOptions{Coresearch: true}, ""},
 		"Coresearch on web": {ExecOptions{Coresearch: true, WebSearch: true}, ""},
 	} {

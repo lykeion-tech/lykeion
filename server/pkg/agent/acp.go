@@ -927,8 +927,10 @@ func acpEnv(p Provider, home string, o ExecOptions) ([]string, error) {
 // type and command or url and "disabled":true. Nothing else is carried
 // over, environments and headers included. Outside a Coresearch chat, which
 // has no fence, it also removes OpenCode's tools a run may not use from the
-// model's list: one call to them discards the run. "" when there is nothing
-// to turn off.
+// model's list: one call to them discards the run. A top-level "tools" alone
+// loses to the person's "permission" and to their agent's own settings, so
+// the names are also denied, both ways again on the build agent, which is
+// made the default over one of theirs. "" when there is nothing to turn off.
 func openCodeMCPOff(configs [][]byte, o ExecOptions) (string, error) {
 	legacy := map[string]any{}
 	servers := map[string]any{}
@@ -976,11 +978,17 @@ func openCodeMCPOff(configs [][]byte, o ExecOptions) (string, error) {
 		off["mcp"] = legacy
 	}
 	if !o.Coresearch {
-		tools := map[string]bool{"todowrite": false, "task": false, "question": false, "skill": false}
+		names := []string{"todowrite", "task", "question", "skill"}
 		if !o.nativeWebSearch() {
-			tools["webfetch"], tools["websearch"] = false, false
+			names = append(names, "webfetch", "websearch")
 		}
-		off["tools"] = tools
+		tools, deny := map[string]bool{}, map[string]string{}
+		for _, n := range names {
+			tools[n], deny[n] = false, "deny"
+		}
+		off["tools"], off["permission"] = tools, deny
+		off["default_agent"] = "build"
+		off["agent"] = map[string]any{"build": map[string]any{"tools": tools, "permission": deny}}
 	}
 	if len(off) == 0 {
 		return "", nil
