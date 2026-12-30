@@ -6,13 +6,17 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +26,7 @@ import (
 type acpRecord struct {
 	Argv             []string        `json:"argv"`
 	OpenRouter       string          `json:"openrouter"`
+	OpenCodeConfig   string          `json:"opencode_config"`
 	HermesHome       string          `json:"hermes_home"`
 	HermesRuntimeDir string          `json:"hermes_runtime_dir"`
 	HermesConfig     string          `json:"hermes_config"`
@@ -656,5 +661,159 @@ func TestACPInstructionsPrepended(t *testing.T) {
 	if len(params.Prompt) == 0 || !strings.HasPrefix(params.Prompt[0].Text, "<instructions>\nYou are the reviewer.\n</instructions>\n\ndo the thing") ||
 		!strings.HasSuffix(params.Prompt[0].Text, "Finish by calling the lyk_door tool submit_output with your final answer.") {
 		t.Fatalf("prompt %+v", params.Prompt)
+	}
+}
+
+// routerRun is an OpenCode run on an OpenRouter model whose person's config is
+// config, against an OpenRouter that answers each call with usage.
+func routerRun(t *testing.T, config, usage string) (o ExecOptions, out string, calls *atomic.Int32) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if config != "" {
+		dir := filepath.Join(home, ".config/opencode")
+		writeFiles(t, dir, "opencode.json")
+		if err := os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls = new(atomic.Int32)
+	fakeOpenRouter(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: {\"usage\":%s}\n\ndata: [DONE]\n\n", usage)
+	})
+	o, out = acpOptions(t)
+	o.Model = "openrouter/a/b"
+	return o, out, calls
+}
+
+const routerUsage = `{"prompt_tokens":100,"completion_tokens":20,"cost":0.5,"prompt_tokens_details":{"cached_tokens":40,"cache_write_tokens":10}}`
+
+// What routerRun's two calls came to, and what the fake OpenCode says of them.
+var (
+	routerSpent    = Usage{Model: "openrouter/a/b", InputTokens: 100, OutputTokens: 40, CacheReadTokens: 80, CacheWriteTokens: 20}
+	routerReported = Usage{InputTokens: 10, OutputTokens: 5}
+)
+
+func checkUsage(t *testing.T, res Result, want Usage, cost float64) {
+	t.Helper()
+	if len(res.Usage) != 1 || res.Usage[0].CostUSD == nil || *res.Usage[0].CostUSD != cost {
+		t.Fatalf("usage %+v, want cost %v", res.Usage, cost)
+	}
+	got := res.Usage[0]
+	if got.CostUSD = nil; got != want {
+		t.Fatalf("usage %+v, want %+v", got, want)
+	}
+}
+
+// OpenRouter's own figures replace OpenCode's, whose session total stays the
+// baseline, and the meter goes with the run.
+func TestACPOpenRouterMetered(t *testing.T) {
+	o, out, calls := routerRun(t, "", routerUsage)
+	o.Resume, o.ClaudeBaseline = "s1", []byte(`{"cost_usd":1}`)
+	_, res := runACPFixture(t, "opencode", "router", o)
+	if res.Err != nil || calls.Load() != 2 {
+		t.Fatalf("%v, %d calls", res.Err, calls.Load())
+	}
+	checkUsage(t, res, routerSpent, 1)
+	if string(res.ClaudeSnapshot) != `{"cost_usd":1.25}` {
+		t.Errorf("baseline %s", res.ClaudeSnapshot)
+	}
+	base := regexp.MustCompile(`127\.0\.0\.1:\d+`).FindString(acpRecords(t, out)[0].OpenCodeConfig)
+	if conn, err := net.Dial("tcp", base); err == nil {
+		conn.Close()
+		t.Errorf("the meter at %q outlived its run", base)
+	}
+
+	// Without a charge from OpenRouter, OpenCode's estimate of this run stands.
+	o, _, _ = routerRun(t, "", `{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":40,"cache_write_tokens":10}}`)
+	o.Resume, o.ClaudeBaseline = "s1", []byte(`{"cost_usd":1}`)
+	_, res = runACPFixture(t, "opencode", "router", o)
+	checkUsage(t, res, routerSpent, 0.25)
+}
+
+// A run stopped in the middle of its turn, which OpenCode reports nothing for,
+// still records what it spent.
+func TestACPOpenRouterStoppedRun(t *testing.T) {
+	breach := errors.New("fence breach")
+	for name, want := range map[string]error{"cancelled": context.Canceled, "fenced": breach} {
+		t.Run(name, func(t *testing.T) {
+			o, _, _ := routerRun(t, "", routerUsage)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			o.OnMessage = func(m Message) error {
+				if m.Type != "tool_use" {
+					return nil
+				}
+				if want == breach {
+					return breach
+				}
+				cancel()
+				return nil
+			}
+			s, err := acpFixtureProvider("opencode", "router-hang").Execute(ctx, "p", o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, res := collectWithin(t, s, 30*time.Second)
+			if !errors.Is(res.Err, want) {
+				t.Errorf("ended with %v", res.Err)
+			}
+			checkUsage(t, res, routerSpent, 1)
+		})
+	}
+}
+
+func TestACPOpenRouterNotMetered(t *testing.T) {
+	for name, c := range map[string]struct {
+		config, model string
+		guest         bool
+	}{
+		"guest":            {"", "openrouter/a/b", true},
+		"another provider": {"", "anthropic/c", false},
+		"own address":      {`{"provider":{"openrouter":{"options":{"baseURL":"http://127.0.0.1:1"}}}}`, "openrouter/a/b", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o, out, calls := routerRun(t, c.config, routerUsage)
+			o.Model, o.Guest = c.model, c.guest
+			if c.guest {
+				o.ConfigHome = t.TempDir()
+			}
+			_, res := runACPFixture(t, "opencode", "router", o)
+			if config := acpRecords(t, out)[0].OpenCodeConfig; res.Err != nil || calls.Load() != 0 || strings.Contains(config, `"provider"`) {
+				t.Fatalf("%v, %d calls, config %s", res.Err, calls.Load(), config)
+			}
+			want := routerReported
+			want.Model = c.model
+			checkUsage(t, res, want, 1.25)
+		})
+	}
+}
+
+// The check that lists a machine's models sends no prompt, and must not make
+// OpenCode offer OpenRouter's.
+func TestACPProbeNotMetered(t *testing.T) {
+	o, out, _ := routerRun(t, `{"model":"openrouter/a/b"}`, routerUsage)
+	o.Model = ""
+	if _, _, err := ACPProbe(t.Context(), acpFixtureProvider("opencode", "ok").Provider, os.Args[0], o); err != nil {
+		t.Fatal(err)
+	}
+	if config := acpRecords(t, out)[0].OpenCodeConfig; strings.Contains(config, `"provider"`) {
+		t.Errorf("the probe's config %s", config)
+	}
+	// The same run with a prompt is metered.
+	o, _, calls := routerRun(t, `{"model":"openrouter/a/b"}`, routerUsage)
+	o.Model = ""
+	if _, res := runACPFixture(t, "opencode", "router", o); res.Err != nil || calls.Load() != 2 {
+		t.Errorf("%v, %d calls", res.Err, calls.Load())
+	}
+}
+
+func TestACPOpenRouterMeterFails(t *testing.T) {
+	o, _, _ := routerRun(t, "", routerUsage)
+	openRouterUpstream = "://" // restored by routerRun
+	if _, err := acpFixtureProvider("opencode", "router").Execute(t.Context(), "p", o); err == nil {
+		t.Fatal("a run started without its meter")
 	}
 }

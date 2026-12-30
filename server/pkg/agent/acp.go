@@ -189,8 +189,9 @@ func (a ACP) args(o ExecOptions) []string {
 
 // launch starts the agent through the sandbox and supervisor and runs drive
 // beside it. drive's Result decides the run's outcome; the agent's own exit
-// only reports a failure drive saw as a lost agent.
-func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive func(context.Context, *acpRun) Result) (*Session, error) {
+// only reports a failure drive saw as a lost agent. metered lets OpenCode's
+// OpenRouter calls be counted (openRouterMeter).
+func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered bool, drive func(context.Context, *acpRun) Result) (*Session, error) {
 	key := ""
 	if a.Provider.Key == "opencode" && !o.Guest {
 		key = o.OpenRouterKey
@@ -202,8 +203,21 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	}
 	// The run's context outlives ctx so a cancel can reach the agent first.
 	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
-	// release ends what runs beside the agent: Hermes's gateway and home.
+	// release ends what runs beside the agent: Hermes's gateway and home, or
+	// OpenCode's meter.
 	release := func() {}
+	var meter *openRouterMeter
+	var startMeter func() (string, error)
+	if metered {
+		startMeter = func() (string, error) {
+			m, err := startOpenRouterMeter()
+			if err != nil {
+				return "", err
+			}
+			meter, release = m, m.close
+			return m.url(), nil
+		}
+	}
 	fail := func(err error) (*Session, error) {
 		release()
 		kill()
@@ -218,7 +232,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
 		if err == nil && !o.Guest {
-			extra, err = acpEnv(a.Provider, owner, o)
+			extra, err = acpEnv(a.Provider, owner, o, startMeter)
 		}
 		if err != nil {
 			return fail(err)
@@ -315,9 +329,20 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 				res.ClaudeSnapshot, _ = json.Marshal(acpBaseline{CostUSD: r.total})
 			}
 		}
-		if r.usageSeen || cost != nil {
-			u := r.usage
-			u.Model, u.CostUSD = out.Model, cost
+		u := r.usage
+		u.CostUSD = cost
+		counted := false
+		if meter != nil {
+			var spent Usage
+			if spent, counted = meter.usage(); counted {
+				u = spent
+				if u.CostUSD == nil {
+					u.CostUSD = cost
+				}
+			}
+		}
+		if r.usageSeen || cost != nil || counted {
+			u.Model = out.Model
 			if u.Model == "" {
 				u.Model = "unknown"
 			}
@@ -356,14 +381,14 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, drive fun
 }
 
 func (a ACP) Execute(ctx context.Context, prompt string, o ExecOptions) (*Session, error) {
-	return a.launch(ctx, o, a.args(o), func(ctx context.Context, r *acpRun) Result { return r.drive(ctx, prompt) })
+	return a.launch(ctx, o, a.args(o), true, func(ctx context.Context, r *acpRun) Result { return r.drive(ctx, prompt) })
 }
 
 // ACPProbe is the no-prompt health check: initialize + session/new + close.
 func ACPProbe(ctx context.Context, p Provider, bin string, o ExecOptions) (models []Model, reason string, err error) {
 	a := ACP{Provider: p, Bin: bin}
 	o.OnMessage = func(Message) error { return nil }
-	s, err := a.launch(ctx, o, a.args(o), func(ctx context.Context, r *acpRun) Result {
+	s, err := a.launch(ctx, o, a.args(o), false, func(ctx context.Context, r *acpRun) Result {
 		init, err := r.initialize(ctx)
 		if err != nil {
 			return r.failed(ctx, err)
@@ -873,7 +898,10 @@ func (r *acpRun) permit(method string, params json.RawMessage) (any, *rpcError) 
 //     and OpenCode stops when it can't write to the .opencode placeholder.
 //   - Hermes loads its tools from the owner's own folder; its home is the
 //     run's own (hermes_home.go).
-func acpEnv(p Provider, home string, o ExecOptions) ([]string, error) {
+//
+// meter, if given, starts the run's OpenRouter meter and returns its address;
+// it is called only for a run openCodeMCPOff sends there.
+func acpEnv(p Provider, home string, o ExecOptions, meter func() (string, error)) ([]string, error) {
 	cache := acpRunCache(o.CacheDir, p.Key, o.Dir)
 	env := []string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state")}
 	if cache != "" {
@@ -902,7 +930,7 @@ func acpEnv(p Provider, home string, o ExecOptions) ([]string, error) {
 		}
 		configs = append(configs, b)
 	}
-	off, err := openCodeMCPOff(configs, o)
+	off, err := openCodeMCPOff(configs, o, meter)
 	if err != nil {
 		return nil, err
 	}
@@ -931,16 +959,42 @@ func acpEnv(p Provider, home string, o ExecOptions) ([]string, error) {
 // loses to the person's "permission" and to their agent's own settings, so
 // the names are also denied, both ways again on the build agent, which is
 // made the default over one of theirs and kept on: OpenCode won't start with
-// a disabled default. "" when there is nothing to turn off.
-func openCodeMCPOff(configs [][]byte, o ExecOptions) (string, error) {
+// a disabled default. A run sure to use OpenRouter, at its usual address, is
+// sent to its meter; no other run gets the entry, as OpenCode offers the
+// models of every provider its config names, key or not. "" when there is
+// nothing to say.
+func openCodeMCPOff(configs [][]byte, o ExecOptions, meter func() (string, error)) (string, error) {
 	legacy := map[string]any{}
 	servers := map[string]any{}
+	model, elsewhere := "", false // the person's default; OpenRouter at another address
 	for _, b := range configs {
 		var c struct {
-			MCP map[string]json.RawMessage `json:"mcp"`
+			MCP      map[string]json.RawMessage `json:"mcp"`
+			Model    *string                    `json:"model"`
+			Provider struct {
+				OpenRouter struct {
+					API     string `json:"api"`
+					Options struct {
+						BaseURL string `json:"baseURL"`
+					} `json:"options"`
+					Models map[string]struct {
+						Provider struct {
+							API string `json:"api"`
+						} `json:"provider"`
+					} `json:"models"`
+				} `json:"openrouter"`
+			} `json:"provider"`
 		}
 		if err := json.Unmarshal(b, &c); err != nil {
 			return "", fmt.Errorf("OpenCode config: %w", err)
+		}
+		if c.Model != nil {
+			model = *c.Model // a later file wins
+		}
+		router := c.Provider.OpenRouter
+		elsewhere = elsewhere || router.API != "" || router.Options.BaseURL != ""
+		for _, m := range router.Models {
+			elsewhere = elsewhere || m.Provider.API != ""
 		}
 		for name, raw := range c.MCP {
 			switch name {
@@ -990,6 +1044,16 @@ func openCodeMCPOff(configs [][]byte, o ExecOptions) (string, error) {
 		off["tools"], off["permission"] = tools, deny
 		off["default_agent"] = "build"
 		off["agent"] = map[string]any{"build": map[string]any{"disable": false, "tools": tools, "permission": deny}}
+	}
+	if o.Model != "" {
+		model = o.Model
+	}
+	if meter != nil && !elsewhere && strings.HasPrefix(model, "openrouter/") {
+		address, err := meter()
+		if err != nil {
+			return "", err
+		}
+		off["provider"] = map[string]any{"openrouter": map[string]any{"options": map[string]string{"baseURL": address}}}
 	}
 	if len(off) == 0 {
 		return "", nil

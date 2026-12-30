@@ -14,13 +14,21 @@ import (
 	"sync"
 	"testing"
 	"time"
+	_ "unsafe" // for go:linkname
 
 	"lykeion/server/internal/apiclient"
 	"lykeion/server/pkg/agent"
 )
 
+// openRouterUpstream is where a run's meter sends OpenRouter's requests. The
+// agent package offers no way to change it, as the person's key goes there.
+//
+//go:linkname openRouterUpstream lykeion/server/pkg/agent.openRouterUpstream
+var openRouterUpstream string
+
 // scriptedModel is an OpenAI-compatible model on 127.0.0.1 that searches the
-// sources door, hands in {"a":"hello","b":1} and then says it is done.
+// sources door, hands in {"a":"hello","b":1} and then says it is done. As
+// OpenRouter does, it says what each answer cost.
 func scriptedModel(t *testing.T) (url string, tools func() []string) {
 	t.Helper()
 	var mu sync.Mutex
@@ -72,7 +80,7 @@ func scriptedModel(t *testing.T) (url string, tools func() []string) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, choice := range []map[string]any{{"index": 0, "delta": delta}, {"index": 0, "delta": map[string]any{}, "finish_reason": finish}} {
 			b, _ := json.Marshal(map[string]any{"id": "c", "object": "chat.completion.chunk", "model": "scripted", "choices": []any{choice},
-				"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
+				"usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "cost": 0.25}})
 			fmt.Fprintf(w, "data: %s\n\n", b)
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
@@ -83,9 +91,9 @@ func scriptedModel(t *testing.T) (url string, tools func() []string) {
 
 // The installed OpenCode, never used in this home, passes its preflight with
 // an OpenRouter key set, reports OpenRouter's models, and runs a sandboxed
-// study turn whose door calls stay inside the fence, then a second one. The
-// model is a local script and the key is fake, so it needs no account and
-// spends nothing.
+// study turn whose door calls stay inside the fence, a second one, and one on
+// an OpenRouter model that records what the calls really cost. The model is a
+// local script and the key is fake, so it needs no account and spends nothing.
 func TestRealOpenCodeStudy(t *testing.T) {
 	if os.Getenv("LYK_REAL_OPENCODE") != "1" {
 		t.Skip("set LYK_REAL_OPENCODE=1 to run the installed OpenCode against a scripted local model")
@@ -131,15 +139,16 @@ func TestRealOpenCodeStudy(t *testing.T) {
 	if reason, detail := d.preflight(ctx, "opencode"); reason != "" {
 		t.Fatalf("preflight failed: %s: %s", reason, detail)
 	}
-	routed := 0
+	routed, routerModel := 0, ""
 	for _, m := range d.models["opencode"] {
 		if strings.HasPrefix(m.Value, "openrouter/") {
 			routed++
+			routerModel = m.Value
 		}
 	}
 	t.Logf("%d models, %d through OpenRouter", len(d.models["opencode"]), routed)
 	if routed == 0 {
-		t.Error("no OpenRouter model reported")
+		t.Fatal("no OpenRouter model reported")
 	}
 
 	run := t.TempDir()
@@ -158,8 +167,17 @@ func TestRealOpenCodeStudy(t *testing.T) {
 	opts.DoorURL, opts.DoorToken, opts.Submitted = door.URL, door.Token, door.Submitted
 	backend, err := agent.New("opencode", bin)
 	must(t, err)
-	for _, turn := range []string{"first", "resumed"} {
+	upstream := openRouterUpstream
+	t.Cleanup(func() { openRouterUpstream = upstream })
+	openRouterUpstream = model
+	for _, turn := range []string{"first", "resumed", "OpenRouter"} {
 		messages = nil
+		metered := turn == "OpenRouter"
+		if metered {
+			// Were it to miss the meter, a dead proxy keeps it from OpenRouter.
+			opts.Model, opts.Resume, opts.ClaudeBaseline = routerModel, "", nil
+			opts.Env = append(opts.Env, "HTTPS_PROXY=http://127.0.0.1:1", "https_proxy=http://127.0.0.1:1")
+		}
 		sess, err := backend.Execute(ctx, "Search the literature for metformin, then hand in.", opts)
 		must(t, err)
 		res := <-sess.Done
@@ -177,6 +195,13 @@ func TestRealOpenCodeStudy(t *testing.T) {
 		}
 		if doorCalls != 2 || res.Output != `{"a":"hello","b":1}` {
 			t.Fatalf("%s turn: %d door calls, output %q (tools offered: %v)", turn, doorCalls, res.Output, offered())
+		}
+		// The scripted model asked $0.25 for each of the turn's three requests.
+		if metered {
+			if len(res.Usage) != 1 || res.Usage[0].CostUSD == nil || *res.Usage[0].CostUSD != 0.75 || res.Usage[0].InputTokens != 30 || res.Usage[0].OutputTokens != 15 || res.Usage[0].Model != routerModel {
+				t.Errorf("%s turn's usage is not three requests at $0.25: %+v", turn, res.Usage)
+			}
+			break
 		}
 		// OpenCode prices the turn itself: three requests at $0.02, and a
 		// resumed session is charged only for its new ones.

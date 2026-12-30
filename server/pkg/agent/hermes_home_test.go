@@ -168,7 +168,7 @@ func TestHermesProfileRootActiveProfile(t *testing.T) {
 func TestACPEnvHermes(t *testing.T) {
 	owner := t.TempDir()
 	p, _ := ProviderByKey("hermes")
-	env, err := acpEnv(p, owner, ExecOptions{CacheDir: t.TempDir(), Dir: "/runs/a"})
+	env, err := acpEnv(p, owner, ExecOptions{CacheDir: t.TempDir(), Dir: "/runs/a"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

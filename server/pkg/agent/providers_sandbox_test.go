@@ -216,15 +216,15 @@ func TestOpenCodeMCPOff(t *testing.T) {
 		for _, b := range c.in {
 			in = append(in, []byte(b))
 		}
-		got, err := openCodeMCPOff(in, ExecOptions{Coresearch: true})
+		got, err := openCodeMCPOff(in, ExecOptions{Coresearch: true}, nil)
 		if err != nil || got != c.want {
 			t.Errorf("%s: got %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp": // comment`)}, ExecOptions{}); err == nil {
+	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp": // comment`)}, ExecOptions{}, nil); err == nil {
 		t.Error("unparsable config accepted")
 	}
-	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp":{"servers":{"x":{"type":"local"}}}}`)}, ExecOptions{}); err == nil {
+	if _, err := openCodeMCPOff([][]byte{[]byte(`{"mcp":{"servers":{"x":{"type":"local"}}}}`)}, ExecOptions{}, nil); err == nil {
 		t.Error("server without a command accepted")
 	}
 }
@@ -244,7 +244,7 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	}
 	p, _ := ProviderByKey("opencode")
 	o := ExecOptions{CacheDir: "/cache", Dir: "/runs/a"}
-	env, err := acpEnv(p, home, o)
+	env, err := acpEnv(p, home, o, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,10 +264,10 @@ func TestACPEnvTurnsOffPersonalMCP(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "opencode.jsonc"), []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acpEnv(p, home, o); err == nil {
+	if _, err := acpEnv(p, home, o, nil); err == nil {
 		t.Fatal("opencode.jsonc accepted")
 	}
-	env, err = acpEnv(testKimi(), home, ExecOptions{Dir: "/runs/a"})
+	env, err = acpEnv(testKimi(), home, ExecOptions{Dir: "/runs/a"}, nil)
 	if err != nil || slices.ContainsFunc(env, func(e string) bool {
 		return strings.HasPrefix(e, "OPENCODE_") || strings.HasPrefix(e, "XDG_CACHE_HOME=")
 	}) {
@@ -294,7 +294,7 @@ func TestOpenCodeToolsOff(t *testing.T) {
 	// The value of OPENCODE_CONFIG_CONTENT, "" when it isn't set.
 	content := func(o ExecOptions) string {
 		t.Helper()
-		env, err := acpEnv(p, t.TempDir(), o)
+		env, err := acpEnv(p, t.TempDir(), o, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -319,6 +319,45 @@ func TestOpenCodeToolsOff(t *testing.T) {
 	} {
 		if got := content(c.o); got != c.want {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A run is metered only when it is sure to use OpenRouter, and never when the
+// person sends OpenRouter's requests elsewhere: OpenCode offers OpenRouter's
+// models to whoever's config names the provider, key or not.
+func TestOpenCodeMetered(t *testing.T) {
+	const routed = `{"model":"openrouter/a/b"}`
+	for name, c := range map[string]struct {
+		model   string
+		configs []string
+		want    bool
+	}{
+		"an OpenRouter model":           {"openrouter/a/b", nil, true},
+		"over the person's own model":   {"openrouter/a/b", []string{`{"model":"anthropic/c"}`}, true},
+		"with the person's own options": {"openrouter/a/b", []string{`{"provider":{"openrouter":{"options":{"timeout":5,"baseURL":""},"models":{"a/b":{"provider":{"npm":"x"}}}},"local":{"api":"http://x"}}}`}, true},
+		"another provider's model":      {"anthropic/c", []string{routed}, false},
+		"no model, nor in the config":   {"", []string{`{}`}, false},
+		"no model, one in config.json":  {"", []string{routed, `{}`}, true},
+		"no model, opencode.json wins":  {"", []string{`{"model":"anthropic/c"}`, routed}, true},
+		"no model, overridden":          {"", []string{routed, `{"model":"anthropic/c"}`}, false},
+		"no model, unset again":         {"", []string{routed, `{"model":""}`}, false},
+		"own options.baseURL":           {"openrouter/a/b", []string{`{"provider":{"openrouter":{"options":{"baseURL":"https://x"}}}}`, `{}`}, false},
+		"own api":                       {"openrouter/a/b", []string{`{"provider":{"openrouter":{"api":"https://x"}}}`}, false},
+		"a model's own api":             {"openrouter/a/b", []string{`{"provider":{"openrouter":{"models":{"c/d":{"provider":{"api":"https://x"}}}}}}`}, false},
+		"own api, model in the config":  {"", []string{`{"provider":{"openrouter":{"api":"https://x"}}}`, routed}, false},
+	} {
+		var in [][]byte
+		for _, b := range c.configs {
+			in = append(in, []byte(b))
+		}
+		started, want := 0, ""
+		if c.want {
+			want = `{"provider":{"openrouter":{"options":{"baseURL":"http://127.0.0.1:9/api/v1"}}}}`
+		}
+		got, err := openCodeMCPOff(in, ExecOptions{Coresearch: true, Model: c.model}, func() (string, error) { started++; return "http://127.0.0.1:9/api/v1", nil })
+		if err != nil || got != want || started > 1 || (started == 1) != c.want {
+			t.Errorf("%s: got %q, %v, %d meters; want %q", name, got, err, started, want)
 		}
 	}
 }
