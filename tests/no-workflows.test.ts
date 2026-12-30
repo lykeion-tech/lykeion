@@ -51,6 +51,6 @@ describe('Workflows are gone from the dashboard, the website and the README', ()
     for (const from of ['/docs/workflows', '/docs/workflows/'])
       expect(caddy).toContain('redir ' + from + ' /docs/studies/ permanent');
     for (const from of ['/docs/workflows/markdown', '/docs/workflows/markdown/'])
-      expect(caddy).toContain('redir ' + from + ' /docs/studies/markdown/ permanent');
+      expect(caddy).toContain('redir ' + from + ' /docs/studies/markdown permanent');
   });
 });

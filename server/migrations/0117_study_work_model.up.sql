@@ -71,7 +71,9 @@ RETURNS text LANGUAGE sql STABLE AS $$
      LEFT JOIN runtime b ON b.workspace_id = t.workspace_id AND b.id = la.runtime_id
      WHERE t.kind = 'role' AND NOT EXISTS (SELECT 1 FROM machines)),
     (SELECT 'Update Lykeion on ' || COALESCE(r.custom_name, r.device_name) || ' to run this model.'
-     FROM t JOIN runtime r ON r.workspace_id = t.workspace_id AND r.owner_id = t.responsible_user_id AND r.harness = t.harness
+     FROM t JOIN card c ON c.workspace_id = t.workspace_id AND c.id = t.card_id
+     JOIN runtime r ON r.workspace_id = t.workspace_id AND r.owner_id = t.responsible_user_id AND r.harness = t.harness
+       AND (t.kind <> 'role' OR c.machine IS NULL OR c.machine = r.daemon_id)
        AND r.status = 'online' AND NOT r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))
        AND (t.pinned_runtime_id IS NULL OR r.id = t.pinned_runtime_id)
      WHERE t.own_machine AND t.kind <> 'rerun' AND NOT EXISTS (SELECT 1 FROM machines) ORDER BY r.created_at LIMIT 1),

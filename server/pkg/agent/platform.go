@@ -35,6 +35,9 @@ type Platform struct {
 	// turn (LYK_CODEX_STEERING=1); the server then counts such a turn as
 	// taking its owner's messages itself.
 	CodexSteering bool `json:"codex_steering,omitempty"`
+	// WorkModels says the daemon can run a study's work model. It comes in the
+	// URL, not here: an older server refuses a field it doesn't know.
+	WorkModels bool `json:"-"`
 }
 
 // DetectPlatform reads the machine's platform once, at daemon start.
@@ -53,7 +56,7 @@ func DetectPlatform(ctx context.Context) Platform {
 
 // Clean caps each field at what the server stores.
 func (p Platform) Clean() Platform {
-	return Platform{OS: capRunes(p.OS, 32), Arch: capRunes(p.Arch, 32), Kernel: VersionLine(p.Kernel), Language: VersionLine(p.Language), CodexSteering: p.CodexSteering}
+	return Platform{OS: capRunes(p.OS, 32), Arch: capRunes(p.Arch, 32), Kernel: VersionLine(p.Kernel), Language: VersionLine(p.Language), CodexSteering: p.CodexSteering, WorkModels: p.WorkModels}
 }
 
 func capRunes(s string, n int) string {

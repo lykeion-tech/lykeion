@@ -28,7 +28,7 @@ func listModel(t *testing.T, f runtimeSkillFixture, jwt, daemon string, harnesse
 			continue
 		}
 		ref := map[string]any{"workspace_id": f.ws, "runtime_id": rt.ID}
-		if code := f.s.call(t, "POST", "/api/daemon/heartbeat", token, "", map[string]any{"runtimes": []any{ref}, "work_models": "work-model-v1", "models": map[string]any{"opencode": []map[string]string{{"value": openModel, "label": "Open"}}}}, nil); code != 200 {
+		if code := f.s.call(t, "POST", "/api/daemon/heartbeat?work_models=work-model-v1", token, "", map[string]any{"runtimes": []any{ref}, "models": map[string]any{"opencode": []map[string]string{{"value": openModel, "label": "Open"}}}}, nil); code != 200 {
 			t.Fatal(code)
 		}
 		return rt.ID
@@ -294,4 +294,22 @@ func TestAWorkModelMayBeALatestOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.workStudy(t, f.jwt, map[string]any{"question": "q", "work_model": latest})
+}
+
+func TestADaemonSaysInTheURLThatItRunsWorkModels(t *testing.T) {
+	f, _, _ := machineStudy(t)
+	token := f.s.personalToken(t, f.jwt)
+	for _, tc := range []struct {
+		flag string
+		want bool
+	}{{"?work_models=work-model-v1", true}, {"", false}, {"?work_models=work-model-v0", false}} {
+		var runtimes []struct{ ID string }
+		if code := f.s.call(t, "POST", "/api/daemon/register"+tc.flag, token, "", map[string]any{"workspace_id": f.ws, "daemon_id": "flagged", "harnesses": []string{"opencode"}}, &runtimes); code != 200 || len(runtimes) != 1 {
+			t.Fatalf("%q: %d %v", tc.flag, code, runtimes)
+		}
+		var got bool
+		if err := f.s.Env.Owner.QueryRow(t.Context(), `SELECT work_models FROM runtime WHERE id = $1`, runtimes[0].ID).Scan(&got); err != nil || got != tc.want {
+			t.Errorf("registered with %q: %v, %v", tc.flag, got, err)
+		}
+	}
 }

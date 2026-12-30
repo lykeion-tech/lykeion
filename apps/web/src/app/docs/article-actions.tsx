@@ -7,7 +7,7 @@ import type { DocArticle } from './content';
 
 export function ArticleActions({ article }: { article: DocArticle }) {
   const [status, setStatus] = useState('');
-  const markdownUrl = `https://app.lykeion.tech/docs/${encodeURIComponent(article.slug)}/markdown/`;
+  const markdownUrl = `https://app.lykeion.tech/docs/${encodeURIComponent(article.slug)}/markdown`;
   const prompt = encodeURIComponent(`Read https://app.lykeion.tech/docs/${encodeURIComponent(article.slug)}/ so I can ask questions about it.`);
   async function copy(text: string, success: string) {
     try {

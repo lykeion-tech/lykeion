@@ -1206,6 +1206,11 @@ func TestTheDaemonSendsBaseStates(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
+		// Not in the body, where a server from before work models would refuse
+		// it and count the machine offline.
+		if _, sent := body["work_models"]; sent || r.URL.Query().Get("work_models") != agent.WorkModelProtocol {
+			t.Errorf("work_models in the body: %v, in the URL: %q", sent, r.URL.RawQuery)
+		}
 		mu.Lock()
 		bodies = append(bodies, body)
 		mu.Unlock()
@@ -1224,8 +1229,8 @@ func TestTheDaemonSendsBaseStates(t *testing.T) {
 	// Lean pairs are named, even when there are none, once they were read: the
 	// first heartbeat only starts reading them.
 	for i, b := range bodies {
-		if pairs, sent := b["lean_pairs"]; string(b["proofs"]) != `"proof-v1"` || string(b["work_models"]) != `"work-model-v1"` || sent && string(pairs) != "[]" || i == 0 && sent || i == 2 && !sent {
-			t.Fatalf("heartbeat %d: proofs %s, work_models %s, lean_pairs %s", i, b["proofs"], b["work_models"], pairs)
+		if pairs, sent := b["lean_pairs"]; string(b["proofs"]) != `"proof-v1"` || sent && string(pairs) != "[]" || i == 0 && sent || i == 2 && !sent {
+			t.Fatalf("heartbeat %d: proofs %s, lean_pairs %s", i, b["proofs"], pairs)
 		}
 	}
 	if len(bodies) != 3 {
