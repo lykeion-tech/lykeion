@@ -1224,8 +1224,8 @@ func TestTheDaemonSendsBaseStates(t *testing.T) {
 	// Lean pairs are named, even when there are none, once they were read: the
 	// first heartbeat only starts reading them.
 	for i, b := range bodies {
-		if pairs, sent := b["lean_pairs"]; string(b["proofs"]) != `"proof-v1"` || sent && string(pairs) != "[]" || i == 0 && sent || i == 2 && !sent {
-			t.Fatalf("heartbeat %d: proofs %s, lean_pairs %s", i, b["proofs"], pairs)
+		if pairs, sent := b["lean_pairs"]; string(b["proofs"]) != `"proof-v1"` || string(b["work_models"]) != `"work-model-v1"` || sent && string(pairs) != "[]" || i == 0 && sent || i == 2 && !sent {
+			t.Fatalf("heartbeat %d: proofs %s, work_models %s, lean_pairs %s", i, b["proofs"], b["work_models"], pairs)
 		}
 	}
 	if len(bodies) != 3 {

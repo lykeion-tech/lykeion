@@ -1,10 +1,12 @@
 -- The one OpenRouter model a study's owner picked for the agents that do its
 -- work; empty leaves each agent its own.
-ALTER TABLE card ADD COLUMN work_model text NOT NULL DEFAULT '' CHECK (work_model ~ '^([A-Za-z0-9][A-Za-z0-9._:/@-]{0,199})?$');
+ALTER TABLE card ADD COLUMN work_model text NOT NULL DEFAULT '' CHECK (work_model ~ '^([A-Za-z0-9][A-Za-z0-9._:/@~-]{0,199})?$');
 -- Set on a run queued under a work model: only the study owner's own runtimes
 -- that list its model may take it. The study's setting can change while runs
 -- exist, so placement reads this mark alone.
 ALTER TABLE agent_run ADD COLUMN own_machine boolean NOT NULL DEFAULT false;
+-- Whether the machine's daemon can run a work model; an older one would discard the run.
+ALTER TABLE runtime ADD COLUMN work_models boolean NOT NULL DEFAULT false;
 
 -- A marked run doesn't go to the laboratory agent's machine.
 CREATE OR REPLACE FUNCTION agent_run_laboratory(ws uuid, run uuid)
@@ -32,7 +34,7 @@ RETURNS text LANGUAGE sql STABLE AS $$
     JOIN agent_run_receipt rc ON rc.workspace_id = t.workspace_id AND rc.agent_run_id = t.id AND rc.attempt = t.attempt
     JOIN runtime r ON r.workspace_id = rc.workspace_id AND r.id = rc.runtime_id
     WHERE (t.kind = 'rerun' OR r.harness = t.harness)
-      AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun' OR r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model)))))
+      AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun' OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
   ), candidates AS (
     SELECT r.* FROM t
     JOIN card c ON c.workspace_id = t.workspace_id AND c.id = t.card_id
@@ -41,7 +43,7 @@ RETURNS text LANGUAGE sql STABLE AS $$
     WHERE NOT EXISTS (SELECT 1 FROM last)
       AND (t.kind = 'role' OR (t.own_machine AND t.kind IN ('report', 'reply') AND r.id = t.pinned_runtime_id))
       AND t.responsible_user_id = c.owner_id AND (t.kind = 'reply' OR (c.flag = '' AND c.ending = ''))
-      AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
+      AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
       AND (t.responsible_user_id = r.owner_id OR r.os = 'linux')
       AND (t.kind <> 'role' OR (la.id IS NOT NULL AND r.id = la.runtime_id AND (r.owner_id = la.owner_id OR (r.os = 'linux' AND (r.visibility = 'workspace'
           OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.workspace_id = r.workspace_id AND s.runtime_id = r.id AND s.user_id = la.owner_id)))))
@@ -68,6 +70,11 @@ RETURNS text LANGUAGE sql STABLE AS $$
      FROM t CROSS JOIN agent_run_laboratory(t.workspace_id, t.id) la
      LEFT JOIN runtime b ON b.workspace_id = t.workspace_id AND b.id = la.runtime_id
      WHERE t.kind = 'role' AND NOT EXISTS (SELECT 1 FROM machines)),
+    (SELECT 'Update Lykeion on ' || COALESCE(r.custom_name, r.device_name) || ' to run this model.'
+     FROM t JOIN runtime r ON r.workspace_id = t.workspace_id AND r.owner_id = t.responsible_user_id AND r.harness = t.harness
+       AND r.status = 'online' AND NOT r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))
+       AND (t.pinned_runtime_id IS NULL OR r.id = t.pinned_runtime_id)
+     WHERE t.own_machine AND t.kind <> 'rerun' AND NOT EXISTS (SELECT 1 FROM machines) ORDER BY r.created_at LIMIT 1),
     (SELECT 'Waiting for OpenCode with ' || regexp_replace(t.requested_model, '^openrouter/', '') || ' on one of your computers.'
      FROM t WHERE t.own_machine AND t.kind <> 'rerun' AND NOT EXISTS (SELECT 1 FROM machines)),
     (SELECT 'Waiting for ' || CASE t.harness WHEN 'claude' THEN 'Claude Code' WHEN 'codex' THEN 'Codex' WHEN 'opencode' THEN 'OpenCode' WHEN 'kimi' THEN 'Kimi Code' WHEN 'kiro' THEN 'Kiro' WHEN 'devin' THEN 'Devin' WHEN 'copilot' THEN 'GitHub Copilot' WHEN 'antigravity' THEN 'Antigravity' WHEN 'qwen' THEN 'Qwen Code' WHEN 'hermes' THEN 'Hermes Agent' ELSE t.harness END || ': connect this CLI on the selected machine.'

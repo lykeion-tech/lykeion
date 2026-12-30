@@ -282,9 +282,9 @@ WHERE id = (
                              AND o.status='online' AND (t.kind <> 'aristotle' OR (o.unhealthy_reason IS NULL AND o.last_seen_at>now()-interval '60 seconds'))
                              AND o.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
     -- a run under the study's work model runs only on its owner's own computer,
-    -- and only where the CLI lists that model
+    -- and only where the daemon knows work models and the CLI lists that one
     AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
-      OR r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model)))))
+      OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
     AND (t.responsible_user_id = r.owner_id OR ($7::boolean AND r.os = 'linux'))
     AND (
@@ -873,7 +873,7 @@ func (q *Queries) GetAgentRun(ctx context.Context, arg GetAgentRunParams) (Agent
 }
 
 const getRuntime = `-- name: GetRuntime :one
-SELECT id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import FROM runtime WHERE id = $1 AND workspace_id = $2
+SELECT id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models FROM runtime WHERE id = $1 AND workspace_id = $2
 `
 
 type GetRuntimeParams struct {
@@ -911,6 +911,7 @@ func (q *Queries) GetRuntime(ctx context.Context, arg GetRuntimeParams) (Runtime
 		&i.LeanPairs,
 		&i.Proofs,
 		&i.AgentImport,
+		&i.WorkModels,
 	)
 	return i, err
 }
@@ -1147,7 +1148,7 @@ func (q *Queries) ListRecords(ctx context.Context, arg ListRecordsParams) ([]Rec
 }
 
 const listRuntimes = `-- name: ListRuntimes :many
-SELECT r.id, r.workspace_id, r.owner_id, r.daemon_id, r.harness, r.device_name, r.custom_name, r.status, r.last_seen_at, r.max_concurrent, r.created_at, r.cli_version, r.os, r.arch, r.kernel, r.language, r.bases, r.visibility, r.models, r.metrics, r.unhealthy_reason, r.infra_streak, r.codex_steering, r.lean_pairs, r.proofs, r.agent_import, (SELECT count(*) FROM agent_run t WHERE t.workspace_id = r.workspace_id AND t.runtime_id = r.id
+SELECT r.id, r.workspace_id, r.owner_id, r.daemon_id, r.harness, r.device_name, r.custom_name, r.status, r.last_seen_at, r.max_concurrent, r.created_at, r.cli_version, r.os, r.arch, r.kernel, r.language, r.bases, r.visibility, r.models, r.metrics, r.unhealthy_reason, r.infra_streak, r.codex_steering, r.lean_pairs, r.proofs, r.agent_import, r.work_models, (SELECT count(*) FROM agent_run t WHERE t.workspace_id = r.workspace_id AND t.runtime_id = r.id
   AND t.status IN ('dispatched', 'running'))::int AS active_runs,
   COALESCE((SELECT array_agg(s.user_id ORDER BY s.user_id) FROM runtime_share s
     WHERE s.runtime_id = r.id AND s.workspace_id = r.workspace_id), '{}'::uuid[])::uuid[] AS shared_with
@@ -1181,6 +1182,7 @@ type ListRuntimesRow struct {
 	LeanPairs       json.RawMessage `json:"lean_pairs"`
 	Proofs          bool            `json:"proofs"`
 	AgentImport     bool            `json:"agent_import"`
+	WorkModels      bool            `json:"work_models"`
 	ActiveRuns      int32           `json:"active_runs"`
 	SharedWith      []uuid.UUID     `json:"shared_with"`
 }
@@ -1222,6 +1224,7 @@ func (q *Queries) ListRuntimes(ctx context.Context, workspaceID uuid.UUID) ([]Li
 			&i.LeanPairs,
 			&i.Proofs,
 			&i.AgentImport,
+			&i.WorkModels,
 			&i.ActiveRuns,
 			&i.SharedWith,
 		); err != nil {
@@ -2351,34 +2354,6 @@ func (q *Queries) SetRuntimeName(ctx context.Context, arg SetRuntimeNameParams) 
 	return result.RowsAffected(), nil
 }
 
-const setRuntimeProofs = `-- name: SetRuntimeProofs :execrows
-UPDATE runtime SET proofs = $1, lean_pairs = COALESCE($2::jsonb, lean_pairs)
-WHERE id = $3 AND workspace_id = $4 AND owner_id = $5
-  AND (proofs, lean_pairs) IS DISTINCT FROM ($1, COALESCE($2::jsonb, lean_pairs))
-`
-
-type SetRuntimeProofsParams struct {
-	Proofs      bool      `json:"proofs"`
-	LeanPairs   []byte    `json:"lean_pairs"`
-	ID          uuid.UUID `json:"id"`
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	OwnerID     uuid.UUID `json:"owner_id"`
-}
-
-func (q *Queries) SetRuntimeProofs(ctx context.Context, arg SetRuntimeProofsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setRuntimeProofs,
-		arg.Proofs,
-		arg.LeanPairs,
-		arg.ID,
-		arg.WorkspaceID,
-		arg.OwnerID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const setRuntimeRevokedReason = `-- name: SetRuntimeRevokedReason :exec
 UPDATE agent_run SET cancel_reason = 'runtime_access_revoked' WHERE workspace_id = $1 AND id = $2
 `
@@ -2408,6 +2383,36 @@ type SetRuntimeSharingParams struct {
 func (q *Queries) SetRuntimeSharing(ctx context.Context, arg SetRuntimeSharingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setRuntimeSharing,
 		arg.Visibility,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.OwnerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRuntimeSupport = `-- name: SetRuntimeSupport :execrows
+UPDATE runtime SET work_models = $1, proofs = $2, lean_pairs = COALESCE($3::jsonb, lean_pairs)
+WHERE id = $4 AND workspace_id = $5 AND owner_id = $6
+  AND (work_models, proofs, lean_pairs) IS DISTINCT FROM ($1, $2, COALESCE($3::jsonb, lean_pairs))
+`
+
+type SetRuntimeSupportParams struct {
+	WorkModels  bool      `json:"work_models"`
+	Proofs      bool      `json:"proofs"`
+	LeanPairs   []byte    `json:"lean_pairs"`
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	OwnerID     uuid.UUID `json:"owner_id"`
+}
+
+func (q *Queries) SetRuntimeSupport(ctx context.Context, arg SetRuntimeSupportParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRuntimeSupport,
+		arg.WorkModels,
+		arg.Proofs,
+		arg.LeanPairs,
 		arg.ID,
 		arg.WorkspaceID,
 		arg.OwnerID,
@@ -2539,9 +2544,10 @@ INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cl
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now()
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now(),
+    work_models = false -- until its heartbeat says so: the daemon may have been downgraded
   WHERE runtime.owner_id = EXCLUDED.owner_id
-RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import
+RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models
 `
 
 type UpsertRuntimeParams struct {
@@ -2600,6 +2606,7 @@ func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (R
 		&i.LeanPairs,
 		&i.Proofs,
 		&i.AgentImport,
+		&i.WorkModels,
 	)
 	return i, err
 }

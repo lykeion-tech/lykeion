@@ -178,3 +178,15 @@ func TestOpenRouterMeterPassesOn(t *testing.T) {
 		t.Error("the port still answers after close")
 	}
 }
+
+// An outage reaches OpenCode in words that park the run, not in a bare 502
+// that would count against the agent.
+func TestOpenRouterMeterSaysOpenRouterIsOut(t *testing.T) {
+	m := testMeter(t, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	if code, body := postMeter(t, m); code != 502 || classify(body) != ReasonProviderNetwork {
+		t.Fatalf("%d %q: %s", code, body, classify(body))
+	}
+	if _, ok := m.usage(); ok {
+		t.Fatal("an outage was counted")
+	}
+}

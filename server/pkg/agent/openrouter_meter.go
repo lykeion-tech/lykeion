@@ -58,6 +58,12 @@ func startOpenRouterMeter() (*openRouterMeter, error) {
 		ModifyResponse: m.read,
 		FlushInterval:  -1,
 		ErrorLog:       quiet,
+		// In words classify knows, so an outage doesn't count against the agent.
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			io.WriteString(w, `{"error":{"code":502,"message":"connection error: could not reach OpenRouter"}}`)
+		},
 	}
 	m.srv = &http.Server{ErrorLog: quiet, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Cleaned, so that ".." can't lead out, encoded or not.

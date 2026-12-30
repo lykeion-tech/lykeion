@@ -801,6 +801,8 @@ type RuntimeTelemetry struct {
 	// ready on its machine, or nil when it hasn't read them yet.
 	Proofs    bool
 	LeanPairs json.RawMessage
+	// WorkModels says the daemon can run a study's work model.
+	WorkModels bool
 }
 
 func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []RuntimeRef, bases map[string]string, telemetry ...RuntimeTelemetry) (int, error) {
@@ -816,6 +818,7 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 	if len(telemetry) > 0 && telemetry[0].Proofs {
 		proofs, pairs = true, telemetry[0].LeanPairs
 	}
+	workModels := len(telemetry) > 0 && telemetry[0].WorkModels
 	n := 0
 	err := s.runtimeBatch(ctx, user, refs, func(tx *store.Tx, refs []RuntimeRef) error {
 		changed := map[uuid.UUID]bool{}
@@ -848,13 +851,13 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 					}
 				}
 			}
-			moved, err := tx.Q.SetRuntimeProofs(ctx, db.SetRuntimeProofsParams{Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
+			moved, err := tx.Q.SetRuntimeSupport(ctx, db.SetRuntimeSupportParams{WorkModels: workModels, Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
 			if err != nil {
 				return err
 			}
 			if moved > 0 && !changed[ref.WorkspaceID] {
 				changed[ref.WorkspaceID] = true
-				if err := tx.Emit(ctx, "runtime.updated", nil, store.User(user), map[string]any{"action": "proofs"}); err != nil {
+				if err := tx.Emit(ctx, "runtime.updated", nil, store.User(user), map[string]any{"action": "support"}); err != nil {
 					return err
 				}
 			}

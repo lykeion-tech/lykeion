@@ -3,14 +3,18 @@ package handler
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/store"
 	db "lykeion/server/pkg/db/generated"
 )
+
+// workModelPattern follows card.work_model's CHECK. OpenRouter starts the ids
+// of its "latest" models with ~.
+var workModelPattern = regexp.MustCompile(`^openrouter/[A-Za-z0-9._:/@~-]{1,189}$`)
 
 // checkWorkMachine refuses a study machine that isn't the person's own: a run
 // on the study's work model is claimed only by its owner's computers.
@@ -34,7 +38,7 @@ func checkWorkModel(ctx context.Context, tx *store.Tx, user uuid.UUID, model str
 	if model == "" {
 		return nil
 	}
-	if !strings.HasPrefix(model, "openrouter/") || !agentModelPattern.MatchString(model) {
+	if !workModelPattern.MatchString(model) {
 		return cardInputError("Choose an OpenRouter model for the work.")
 	}
 	if err := checkWorkMachine(ctx, tx, user, machine); err != nil {

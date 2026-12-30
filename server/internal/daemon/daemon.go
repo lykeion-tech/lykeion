@@ -494,7 +494,7 @@ func (d *daemon) heartbeat(ctx context.Context) {
 		bases["sandbox"] = envs.Failed(err)
 	}
 	for i := 0; i < len(refs); i += 64 {
-		body := map[string]any{"runtimes": refs[i:min(i+64, len(refs))], "models": models, "proofs": agent.ProofProtocol}
+		body := map[string]any{"runtimes": refs[i:min(i+64, len(refs))], "models": models, "proofs": agent.ProofProtocol, "work_models": agent.WorkModelProtocol}
 		if pairs != nil {
 			body["lean_pairs"] = pairs
 		}

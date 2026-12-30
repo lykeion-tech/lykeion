@@ -7,14 +7,15 @@ INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cl
 VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, @codex_steering, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now()
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now(),
+    work_models = false -- until its heartbeat says so: the daemon may have been downgraded
   WHERE runtime.owner_id = EXCLUDED.owner_id
 RETURNING *;
 
--- name: SetRuntimeProofs :execrows
-UPDATE runtime SET proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs)
+-- name: SetRuntimeSupport :execrows
+UPDATE runtime SET work_models = @work_models, proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs)
 WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id
-  AND (proofs, lean_pairs) IS DISTINCT FROM (@proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
+  AND (work_models, proofs, lean_pairs) IS DISTINCT FROM (@work_models, @proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
 
 -- name: SetRuntimeAgentImport :exec
 UPDATE runtime SET agent_import = @agent_import WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
@@ -79,9 +80,9 @@ WHERE id = (
                              AND o.status='online' AND (t.kind <> 'aristotle' OR (o.unhealthy_reason IS NULL AND o.last_seen_at>now()-interval '60 seconds'))
                              AND o.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
     -- a run under the study's work model runs only on its owner's own computer,
-    -- and only where the CLI lists that model
+    -- and only where the daemon knows work models and the CLI lists that one
     AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
-      OR r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model)))))
+      OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
     AND (t.responsible_user_id = r.owner_id OR (@guest_isolation::boolean AND r.os = 'linux'))
     AND (
