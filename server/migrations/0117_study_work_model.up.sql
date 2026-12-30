@@ -1,6 +1,6 @@
 -- The one OpenRouter model a study's owner picked for the agents that do its
 -- work; empty leaves each agent its own.
-ALTER TABLE card ADD COLUMN work_model text NOT NULL DEFAULT '';
+ALTER TABLE card ADD COLUMN work_model text NOT NULL DEFAULT '' CHECK (work_model ~ '^([A-Za-z0-9][A-Za-z0-9._:/@-]{0,199})?$');
 -- Set on a run queued under a work model: only the study owner's own runtimes
 -- that list its model may take it. The study's setting can change while runs
 -- exist, so placement reads this mark alone.

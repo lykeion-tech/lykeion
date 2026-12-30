@@ -581,6 +581,9 @@ SELECT r.id, r.owner_id, COALESCE(r.custom_name, r.device_name)::text AS machine
 FROM runtime r
 JOIN agent_run t ON t.workspace_id = r.workspace_id AND t.status = 'queued' AND t.kind IN ('role', 'rerun', 'report', 'reply')
   AND (t.harness = r.harness OR t.kind = 'rerun')
+  -- a run under a work model waits only for its owner's machines that list it, as in the claim
+  AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
+    OR r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model)))))
 JOIN card c ON c.id = t.card_id AND c.workspace_id = t.workspace_id
 LEFT JOIN agent_run_laboratory(t.workspace_id, t.id) AS la(id, owner_id, runtime_id, name) ON true
 WHERE r.workspace_id = $1 AND r.status = 'offline'

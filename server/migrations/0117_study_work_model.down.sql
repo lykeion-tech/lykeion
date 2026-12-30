@@ -61,5 +61,6 @@ RETURNS text LANGUAGE sql STABLE AS $$
   )
 $$;
 
+-- Runs still queued under a work model become ordinary runs: finish or cancel them before rolling back.
 ALTER TABLE agent_run DROP COLUMN own_machine;
 ALTER TABLE card DROP COLUMN work_model;

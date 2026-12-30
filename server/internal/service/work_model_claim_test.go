@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -194,6 +195,45 @@ func TestAWorkModelRunSaysWhatItWaitsFor(t *testing.T) {
 	want("requeued, no longer listing it", waitsForOpen)
 }
 
+// Only a machine that may take a marked run is reported as holding it up.
+func TestOfflineNoticesNameTheWorkModelsMachine(t *testing.T) {
+	l := newLabFixture(t)
+	other := l.register(t, l.member, "member-other", "opencode", "darwin")
+	own := l.register(t, l.member, "member-own", "opencode", "darwin")
+	l.lists(t, own, true)
+	shared := l.register(t, l.Owner, "owner-shared", "opencode", "linux")
+	l.exec(t, `UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, shared.RuntimeID)
+	l.lists(t, shared, true)
+	run := l.workRun(t, openModel)
+	l.exec(t, `UPDATE runtime SET status = 'offline' WHERE workspace_id = $1`, l.WS)
+	holding := func() (ids []uuid.UUID) {
+		t.Helper()
+		if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.member, func(tx *store.Tx) error {
+			rows, err := tx.Q.OfflineRuntimesWithQueuedRuns(t.Context(), l.WS)
+			for _, r := range rows {
+				ids = append(ids, r.ID)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if got := holding(); len(got) != 1 || got[0] != own.RuntimeID {
+		t.Fatalf("holding up the run: %v, want only %v", got, own.RuntimeID)
+	}
+	l.exec(t, `UPDATE card SET machine = 'owner-shared' WHERE id = $1`, l.study)
+	if got := holding(); len(got) != 0 {
+		t.Fatalf("a colleague's machine holds up the run: %v", got)
+	}
+	l.exec(t, `UPDATE card SET machine = NULL WHERE id = $1`, l.study)
+	// A rerun has no model, so any of the owner's machines may take it.
+	l.exec(t, `UPDATE agent_run SET kind = 'rerun', harness = '', requested_model = '' WHERE id = $1`, run.ID)
+	if got := holding(); len(got) != 2 || !slices.Contains(got, own.RuntimeID) || !slices.Contains(got, other.RuntimeID) {
+		t.Fatalf("holding up the rerun: %v", got)
+	}
+}
+
 // A marked report or reply run is pinned to its owner's runtime, whichever
 // machine the study names, and takes the work model there or waits.
 func TestAWorkModelReportOrReplyWaitsForItsModel(t *testing.T) {
@@ -300,4 +340,10 @@ func TestMigration0117RoundTrips(t *testing.T) {
 		t.Fatalf("an existing study has work model %q, its run's mark is %v", model, own)
 	}
 	goesToBound()
+	for model, ok := range map[string]bool{"": true, openModel: true, "openrouter/bad model": false, "-flag": false} {
+		_, err := l.Env.Owner.Exec(t.Context(), `UPDATE card SET work_model = $2 WHERE id = $1`, l.study, model)
+		if (err == nil) != ok {
+			t.Errorf("work model %q: %v", model, err)
+		}
+	}
 }
