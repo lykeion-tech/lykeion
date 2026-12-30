@@ -676,6 +676,7 @@ async function save() {
   gap: 10px;
   width: 100%;
   padding: 10px;
+  background: var(--input);
   text-align: left;
   font-size: 13px;
 }
@@ -684,7 +685,7 @@ async function save() {
   border-top: 1px solid var(--border);
 }
 .agent-form-choice:hover:not(:disabled) {
-  background: var(--input);
+  background: color-mix(in srgb, var(--text) 6%, var(--input));
 }
 .agent-form-choice:focus-visible {
   outline-offset: -2px;
