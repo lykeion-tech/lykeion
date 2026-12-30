@@ -956,6 +956,7 @@ test("a study's work model changes from its properties, in a menu inside the win
     await menu.getByRole('option').nth(20).click();
     await expect(pill).not.toHaveAccessibleName("Work model: Agents' own models");
     await expect(pill).toBeFocused();
+    await expect(pane.locator('.property-model [aria-busy="true"]')).toHaveCount(0); // saved
     for (const [width, height] of [
       [1280, 800],
       [1280, 480],
