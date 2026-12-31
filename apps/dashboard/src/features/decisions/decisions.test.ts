@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { all, createTreeApp, node, textOf } from '../../../../../tests/daemon-tree';
 import DecisionRail from './DecisionRail.vue';
+import { collapseOfflineHistory } from './offlineHistory';
 import DecisionFilters from './DecisionFilters.vue';
 import { decisionFilters } from './decisionFilters';
 import DecisionOptions from './DecisionOptions.vue';
@@ -629,4 +630,109 @@ it('counts only pending questions in the Questions filter (BUG-012)', () => {
   const root = mount(DecisionFilters, {});
   const count = all(root).find((n) => n.props.class === 'count');
   expect(textOf(count!).trim()).toBe('1');
+});
+
+function offlineHistoryItem(
+  n: number,
+  minute: number,
+  over: Partial<DecisionItem> = {},
+): DecisionItem {
+  const at = (m: number) => new Date(Date.UTC(2026, 10, 3, 0, m)).toISOString();
+  return item({
+    id: 'off' + n,
+    kind: 'machine_offline',
+    card_id: null,
+    runtime_id: 'mac',
+    options: null,
+    text: 'Mac-mini-di-Diego.local is offline and a queued run waits for it.',
+    status: 'dismissed',
+    created_at: at(minute),
+    resolved_at: at(minute + 2),
+    read_at: at(minute + 1),
+    ...over,
+  });
+}
+const railLinks = (root: ReturnType<typeof node>) =>
+  all(root).filter(
+    (n) =>
+      typeof n.props.to === 'string' &&
+      n.props.to.startsWith('/decisions/') &&
+      n.props.to !== '/decisions/new',
+  );
+it('collapses repeated resolved machine-offline entries in History, keeping every stored item', async () => {
+  const repeats = Array.from({ length: 12 }, (_, n) => offlineHistoryItem(n, n * 5));
+  rows.value = [
+    ...repeats,
+    offlineHistoryItem(20, 58, { id: 'other-machine', runtime_id: 'lab', text: 'lab is offline' }),
+    item({
+      id: 'report',
+      kind: 'done',
+      options: null,
+      status: 'dismissed',
+      text: 'finished',
+      created_at: new Date(Date.UTC(2026, 10, 3, 0, 30)).toISOString(),
+      resolved_at: new Date(Date.UTC(2026, 10, 3, 0, 31)).toISOString(),
+      read_at: new Date(Date.UTC(2026, 10, 3, 0, 31)).toISOString(),
+    }),
+  ];
+  rows.value[0] = { ...rows.value[0]!, read_at: null };
+  const root = mount(DecisionRail, {});
+  const links = railLinks(root);
+  expect(links.map((n) => n.props.to)).toEqual([
+    '/decisions/other-machine',
+    '/decisions/off11',
+    '/decisions/report',
+  ]);
+  expect(textOf(links[1]!)).toContain('×12');
+  expect(textOf(links[1]!)).toContain('Mac-mini-di-Diego.local');
+  expect(textOf(links[0]!)).not.toContain('×');
+  expect(rows.value).toHaveLength(14);
+  const wraps = all(root).filter((n) => n.props.class === 'decision-row-wrap');
+  expect(all(wraps[1]!).some((n) => n.props.class === 'unread')).toBe(true);
+
+  api.mockResolvedValue(undefined);
+  const archive = all(wraps[1]!).find((n) => n.props['aria-label'] === 'Archive 12 decisions');
+  await click(archive);
+  expect(api).toHaveBeenCalledTimes(12);
+  expect(new Set(api.mock.calls.map((c) => c[1]))).toEqual(
+    new Set(repeats.map((r) => '/api/decisions/' + r.id + '/archive')),
+  );
+});
+
+it('keeps open, archived and separate machine-offline episodes out of a History group', () => {
+  const open = offlineHistoryItem(3, 20, { status: 'open', resolved_at: null });
+  const archived = offlineHistoryItem(4, 18, { archived_at: '2026-11-03T01:00:00Z' });
+  const recent = offlineHistoryItem(2, 10);
+  const boundary = offlineHistoryItem(1, 0, { resolved_at: offlineHistoryItem(9, -50).created_at });
+  const earlier = offlineHistoryItem(0, -120);
+  const noRuntime = offlineHistoryItem(5, 9, { runtime_id: null });
+  rows.value = [open, archived, recent, boundary, earlier, noRuntime];
+
+  const collapsed = collapseOfflineHistory([recent, boundary, noRuntime, earlier]);
+  expect(collapsed.items.map((i) => i.id)).toEqual(['off2', 'off5', 'off0']);
+  expect(collapsed.groups.get('off2')?.map((i) => i.id)).toEqual(['off2', 'off1']);
+
+  const root = mount(DecisionRail, {});
+  expect(railLinks(root).map((n) => n.props.to)).toEqual([
+    '/decisions/off3',
+    '/decisions/off2',
+    '/decisions/off5',
+    '/decisions/off0',
+  ]);
+  expect(textOf(root)).toContain('×2');
+});
+
+it('does not merge history entries that are not automatically closed machine notices', () => {
+  const newest = offlineHistoryItem(5, 50);
+  const decided = offlineHistoryItem(4, 45, { status: 'decided' });
+  const otherUser = offlineHistoryItem(3, 44, { user_id: 'other' });
+  const older = offlineHistoryItem(2, 40);
+  const unresolved = offlineHistoryItem(1, 35, { status: 'open', resolved_at: null });
+  const archived = offlineHistoryItem(0, 30, { archived_at: '2026-11-03T01:00:00Z' });
+  const waiting = offlineHistoryItem(6, 55, { kind: 'waiting_for_machine' });
+  const invalid = offlineHistoryItem(7, 20, { resolved_at: 'invalid' });
+  const input = [waiting, newest, decided, otherUser, older, unresolved, archived, invalid];
+  const result = collapseOfflineHistory(input);
+  expect(result.items).toEqual(input);
+  expect(result.groups.size).toBe(0);
 });

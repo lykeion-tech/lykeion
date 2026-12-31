@@ -2156,6 +2156,11 @@ func CancelCardRuns(ctx context.Context, tx *store.Tx, user, card uuid.UUID) err
 	return nil
 }
 
+// machineOfflineReopenWindow is how long after a machine returns that going
+// offline again continues the same notice. An hour covers reconnects and short
+// network drops; a machine that stayed online longer starts a new notice.
+const machineOfflineReopenWindow = time.Hour
+
 // tellOfflineOwners tells the owner of each machine that is offline with
 // studies queued for it, once until it comes back.
 func tellOfflineOwners(ctx context.Context, tx *store.Tx) error {
@@ -2168,12 +2173,20 @@ func tellOfflineOwners(ctx context.Context, tx *store.Tx) error {
 		if m.Queued == 1 {
 			text = fmt.Sprintf("%s is offline and a queued run waits for it. It continues once the machine is back online.", m.Machine)
 		}
-		ids, err := tx.Q.InsertMachineOffline(ctx, db.InsertMachineOfflineParams{WorkspaceID: tx.WS, UserID: m.OwnerID, RuntimeID: &m.ID, Text: text})
+		items, err := tx.Q.InsertMachineOffline(ctx, db.InsertMachineOfflineParams{
+			WorkspaceID: tx.WS, UserID: m.OwnerID, RuntimeID: &m.ID, Text: text,
+			ReopenWindow: pgtype.Interval{Microseconds: machineOfflineReopenWindow.Microseconds(), Valid: true},
+		})
 		if err != nil {
 			return err
 		}
-		for _, id := range ids {
-			if err := tx.Emit(ctx, "inbox.created", nil, store.System, map[string]any{"inbox_item_id": id}); err != nil {
+		for _, item := range items {
+			// A reopened notice refreshes open pages without sending another push.
+			event := "inbox.created"
+			if item.Reopened {
+				event = "inbox.updated"
+			}
+			if err := tx.Emit(ctx, event, nil, store.System, map[string]any{"inbox_item_id": item.ID}); err != nil {
 				return err
 			}
 		}

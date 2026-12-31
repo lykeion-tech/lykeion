@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const activeDuplicate = `-- name: ActiveDuplicate :one
@@ -388,40 +389,75 @@ func (q *Queries) InsertInboxItem(ctx context.Context, arg InsertInboxItemParams
 }
 
 const insertMachineOffline = `-- name: InsertMachineOffline :many
-INSERT INTO inbox_item (workspace_id, user_id, kind, text, runtime_id, cause)
-SELECT $1, $2, 'machine_offline', $3, $4, 'offline'
-WHERE NOT EXISTS (SELECT 1 FROM inbox_item WHERE workspace_id = $1 AND runtime_id = $4
-  AND kind = 'machine_offline' AND resolved_at IS NULL)
-RETURNING id
+WITH reopened AS (
+  UPDATE inbox_item i
+  SET resolved_at = NULL, status = 'open', text = $1, created_at = now(),
+      touched_at = now(), snoozed_until = NULL
+  WHERE i.workspace_id = $2 AND i.runtime_id = $3
+    AND i.kind = 'machine_offline'
+    AND i.id = (
+      SELECT l.id FROM inbox_item l
+      WHERE l.workspace_id = $2 AND l.runtime_id = $3 AND l.kind = 'machine_offline'
+      ORDER BY l.created_at DESC, l.id DESC
+      LIMIT 1
+    )
+    AND i.user_id = $4 AND i.status = 'dismissed'
+    AND i.resolved_at >= now() - $5::interval
+    AND i.archived_at IS NULL AND i.decided_by IS NULL
+    AND NOT EXISTS (SELECT 1 FROM inbox_item o WHERE o.workspace_id = $2 AND o.runtime_id = $3
+      AND o.kind = 'machine_offline' AND o.resolved_at IS NULL)
+  RETURNING i.id
+),
+inserted AS (
+  INSERT INTO inbox_item (workspace_id, user_id, kind, text, runtime_id, cause)
+  SELECT $2, $4, 'machine_offline', $1, $3, 'offline'
+  WHERE NOT EXISTS (SELECT 1 FROM inbox_item o WHERE o.workspace_id = $2 AND o.runtime_id = $3
+      AND o.kind = 'machine_offline' AND o.resolved_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM reopened)
+  RETURNING id
+)
+SELECT r.id, true::boolean AS reopened FROM reopened r
+UNION ALL
+SELECT n.id, false::boolean AS reopened FROM inserted n
 `
 
 type InsertMachineOfflineParams struct {
-	WorkspaceID uuid.UUID  `json:"workspace_id"`
-	UserID      uuid.UUID  `json:"user_id"`
-	Text        string     `json:"text"`
-	RuntimeID   *uuid.UUID `json:"runtime_id"`
+	Text         string          `json:"text"`
+	WorkspaceID  uuid.UUID       `json:"workspace_id"`
+	RuntimeID    *uuid.UUID      `json:"runtime_id"`
+	UserID       uuid.UUID       `json:"user_id"`
+	ReopenWindow pgtype.Interval `json:"reopen_window"`
+}
+
+type InsertMachineOfflineRow struct {
+	ID       uuid.UUID `json:"id"`
+	Reopened bool      `json:"reopened"`
 }
 
 // One open offline notice per machine; there is no unique index for it, so the
-// sweep, which runs alone, checks first.
-func (q *Queries) InsertMachineOffline(ctx context.Context, arg InsertMachineOfflineParams) ([]uuid.UUID, error) {
+// sweep, which holds the workspace execution lock, checks first.
+// A machine that goes offline again soon after it came back reopens its latest
+// notice, in the same statement. Only notices the system closed when the machine
+// returned are reopened; archived ones and ones for another owner stay as history.
+func (q *Queries) InsertMachineOffline(ctx context.Context, arg InsertMachineOfflineParams) ([]InsertMachineOfflineRow, error) {
 	rows, err := q.db.Query(ctx, insertMachineOffline,
-		arg.WorkspaceID,
-		arg.UserID,
 		arg.Text,
+		arg.WorkspaceID,
 		arg.RuntimeID,
+		arg.UserID,
+		arg.ReopenWindow,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []uuid.UUID
+	var items []InsertMachineOfflineRow
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i InsertMachineOfflineRow
+		if err := rows.Scan(&i.ID, &i.Reopened); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
