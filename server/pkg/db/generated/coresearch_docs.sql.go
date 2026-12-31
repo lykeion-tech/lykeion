@@ -150,7 +150,7 @@ func (q *Queries) GetCoresearchChange(ctx context.Context, arg GetCoresearchChan
 }
 
 const getCoresearchComment = `-- name: GetCoresearchComment :one
-SELECT c.id, c.workspace_id, c.file_id, c.from_pos, c.to_pos, c.quote, c.line, c.author_user_id, c.body, c.mentions, c.resolved_by, c.resolved_at, c.created_at FROM coresearch_comment c JOIN coresearch_file f ON f.workspace_id=c.workspace_id AND f.id=c.file_id WHERE c.workspace_id= $1 AND c.id= $2 AND f.project_id= $3 AND f.deleted_at IS NULL FOR UPDATE OF c
+SELECT c.id, c.workspace_id, c.file_id, c.from_pos, c.to_pos, c.quote, c.line, c.author_user_id, c.body, c.mentions, c.resolved_by, c.resolved_at, c.created_at, c.parent_id FROM coresearch_comment c JOIN coresearch_file f ON f.workspace_id=c.workspace_id AND f.id=c.file_id WHERE c.workspace_id= $1 AND c.id= $2 AND f.project_id= $3 AND f.deleted_at IS NULL FOR UPDATE OF c
 `
 
 type GetCoresearchCommentParams struct {
@@ -176,6 +176,7 @@ func (q *Queries) GetCoresearchComment(ctx context.Context, arg GetCoresearchCom
 		&i.ResolvedBy,
 		&i.ResolvedAt,
 		&i.CreatedAt,
+		&i.ParentID,
 	)
 	return i, err
 }
@@ -295,7 +296,7 @@ func (q *Queries) InsertCoresearchChange(ctx context.Context, arg InsertCoresear
 }
 
 const insertCoresearchComment = `-- name: InsertCoresearchComment :one
-INSERT INTO coresearch_comment(workspace_id,file_id,from_pos,to_pos,quote,line,author_user_id,body,mentions) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, workspace_id, file_id, from_pos, to_pos, quote, line, author_user_id, body, mentions, resolved_by, resolved_at, created_at
+INSERT INTO coresearch_comment(workspace_id,file_id,from_pos,to_pos,quote,line,author_user_id,body,mentions,parent_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, workspace_id, file_id, from_pos, to_pos, quote, line, author_user_id, body, mentions, resolved_by, resolved_at, created_at, parent_id
 `
 
 type InsertCoresearchCommentParams struct {
@@ -308,6 +309,7 @@ type InsertCoresearchCommentParams struct {
 	AuthorUserID uuid.UUID   `json:"author_user_id"`
 	Body         string      `json:"body"`
 	Mentions     []uuid.UUID `json:"mentions"`
+	ParentID     *uuid.UUID  `json:"parent_id"`
 }
 
 func (q *Queries) InsertCoresearchComment(ctx context.Context, arg InsertCoresearchCommentParams) (CoresearchComment, error) {
@@ -321,6 +323,7 @@ func (q *Queries) InsertCoresearchComment(ctx context.Context, arg InsertCoresea
 		arg.AuthorUserID,
 		arg.Body,
 		arg.Mentions,
+		arg.ParentID,
 	)
 	var i CoresearchComment
 	err := row.Scan(
@@ -337,6 +340,7 @@ func (q *Queries) InsertCoresearchComment(ctx context.Context, arg InsertCoresea
 		&i.ResolvedBy,
 		&i.ResolvedAt,
 		&i.CreatedAt,
+		&i.ParentID,
 	)
 	return i, err
 }
@@ -463,7 +467,7 @@ func (q *Queries) ListCoresearchChanges(ctx context.Context, arg ListCoresearchC
 }
 
 const listCoresearchCommentRanges = `-- name: ListCoresearchCommentRanges :many
-SELECT id, workspace_id, file_id, from_pos, to_pos, quote, line, author_user_id, body, mentions, resolved_by, resolved_at, created_at FROM coresearch_comment WHERE workspace_id= $1 AND file_id= $2 ORDER BY id FOR UPDATE
+SELECT id, workspace_id, file_id, from_pos, to_pos, quote, line, author_user_id, body, mentions, resolved_by, resolved_at, created_at, parent_id FROM coresearch_comment WHERE workspace_id= $1 AND file_id= $2 ORDER BY id FOR UPDATE
 `
 
 type ListCoresearchCommentRangesParams struct {
@@ -494,6 +498,7 @@ func (q *Queries) ListCoresearchCommentRanges(ctx context.Context, arg ListCores
 			&i.ResolvedBy,
 			&i.ResolvedAt,
 			&i.CreatedAt,
+			&i.ParentID,
 		); err != nil {
 			return nil, err
 		}
@@ -506,7 +511,7 @@ func (q *Queries) ListCoresearchCommentRanges(ctx context.Context, arg ListCores
 }
 
 const listCoresearchComments = `-- name: ListCoresearchComments :many
-SELECT id, workspace_id, file_id, from_pos, to_pos, quote, line, author_user_id, body, mentions, resolved_by, resolved_at, created_at FROM coresearch_comment WHERE workspace_id= $1 AND file_id= $2 ORDER BY created_at,id
+SELECT id, workspace_id, file_id, from_pos, to_pos, quote, line, author_user_id, body, mentions, resolved_by, resolved_at, created_at, parent_id FROM coresearch_comment WHERE workspace_id= $1 AND file_id= $2 ORDER BY created_at,id
 `
 
 type ListCoresearchCommentsParams struct {
@@ -537,6 +542,7 @@ func (q *Queries) ListCoresearchComments(ctx context.Context, arg ListCoresearch
 			&i.ResolvedBy,
 			&i.ResolvedAt,
 			&i.CreatedAt,
+			&i.ParentID,
 		); err != nil {
 			return nil, err
 		}
@@ -861,7 +867,7 @@ func (q *Queries) MapCoresearchComment(ctx context.Context, arg MapCoresearchCom
 }
 
 const resolveCoresearchComment = `-- name: ResolveCoresearchComment :one
-UPDATE coresearch_comment SET resolved_by=CASE WHEN $1::boolean THEN COALESCE(resolved_by,$2::uuid) ELSE NULL END,resolved_at=CASE WHEN $1::boolean THEN COALESCE(resolved_at,now()) ELSE NULL END WHERE workspace_id= $3 AND id= $4 RETURNING id, workspace_id, file_id, from_pos, to_pos, quote, line, author_user_id, body, mentions, resolved_by, resolved_at, created_at
+UPDATE coresearch_comment SET resolved_by=CASE WHEN $1::boolean THEN COALESCE(resolved_by,$2::uuid) ELSE NULL END,resolved_at=CASE WHEN $1::boolean THEN COALESCE(resolved_at,now()) ELSE NULL END WHERE workspace_id= $3 AND id= $4 RETURNING id, workspace_id, file_id, from_pos, to_pos, quote, line, author_user_id, body, mentions, resolved_by, resolved_at, created_at, parent_id
 `
 
 type ResolveCoresearchCommentParams struct {
@@ -893,6 +899,7 @@ func (q *Queries) ResolveCoresearchComment(ctx context.Context, arg ResolveCores
 		&i.ResolvedBy,
 		&i.ResolvedAt,
 		&i.CreatedAt,
+		&i.ParentID,
 	)
 	return i, err
 }

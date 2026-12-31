@@ -30,6 +30,8 @@ const emit = defineEmits<{
   redo: [];
   goToSource: [path: string, line: number];
   deleteComment: [id: string];
+  resolveComment: [id: string, resolved: boolean];
+  replyComment: [parent: Comment & { path: string }, body: string, mentions: string[]];
 }>();
 const tools = ref(false),
   active = ref('info');
@@ -65,6 +67,9 @@ function close() {
           :comments="comments"
           :people="people"
           :me-id="meId"
+          :disabled="disabled"
+          @resolve="(id, resolved) => emit('resolveComment', id, resolved)"
+          @reply="(parent, body, mentions) => emit('replyComment', parent, body, mentions)"
           @delete="emit('deleteComment', $event)"
           @open="emit('goToSource', $event.path, $event.line)"
         /><LogPane

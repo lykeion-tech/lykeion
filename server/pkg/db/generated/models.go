@@ -485,6 +485,7 @@ type CoresearchComment struct {
 	ResolvedBy   *uuid.UUID  `json:"resolved_by"`
 	ResolvedAt   *time.Time  `json:"resolved_at"`
 	CreatedAt    time.Time   `json:"created_at"`
+	ParentID     *uuid.UUID  `json:"parent_id"`
 }
 
 type CoresearchConversation struct {

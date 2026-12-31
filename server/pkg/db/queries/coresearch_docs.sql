@@ -83,7 +83,7 @@ UPDATE coresearch_change SET file_action= @file_action WHERE workspace_id= @work
 -- name: ListCoresearchComments :many
 SELECT * FROM coresearch_comment WHERE workspace_id= @workspace_id AND file_id= @file_id ORDER BY created_at,id;
 -- name: InsertCoresearchComment :one
-INSERT INTO coresearch_comment(workspace_id,file_id,from_pos,to_pos,quote,line,author_user_id,body,mentions) VALUES(@workspace_id,@file_id,@from_pos,@to_pos,@quote,@line,@author_user_id,@body,@mentions) RETURNING *;
+INSERT INTO coresearch_comment(workspace_id,file_id,from_pos,to_pos,quote,line,author_user_id,body,mentions,parent_id) VALUES(@workspace_id,@file_id,@from_pos,@to_pos,@quote,@line,@author_user_id,@body,@mentions,sqlc.narg(parent_id)) RETURNING *;
 -- name: GetCoresearchComment :one
 SELECT c.* FROM coresearch_comment c JOIN coresearch_file f ON f.workspace_id=c.workspace_id AND f.id=c.file_id WHERE c.workspace_id= @workspace_id AND c.id= @id AND f.project_id= @project_id AND f.deleted_at IS NULL FOR UPDATE OF c;
 -- name: ResolveCoresearchComment :one

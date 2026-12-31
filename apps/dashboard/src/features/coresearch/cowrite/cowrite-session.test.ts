@@ -507,8 +507,8 @@ it('shows the log, the versions and the comments in the tools', async () => {
         id: 'm1',
         workspace_id: 'w1',
         file_id: 'f1',
-        from_pos: 0,
-        to_pos: 5,
+        from_pos: source.indexOf('It worked.'),
+        to_pos: source.indexOf('It worked.') + 10,
         quote: 'It worked.',
         line: 5,
         author_user_id: 'u1',
@@ -656,4 +656,120 @@ it('stops the run that is going', async () => {
   });
   await press('Stop');
   expect(sent('POST', `${P}/chats/h1/turns/r9/cancel`)).toHaveLength(1);
+});
+
+it('resolves a Cowrite comment and jumps to where its passage is now (BUG-017)', async () => {
+  const comment = {
+    workspace_id: 'w1',
+    file_id: 'f1',
+    author_user_id: 'u2',
+    mentions: ['u1'],
+    resolved_by: null,
+    resolved_at: null,
+    created_at: at,
+  };
+  await open({
+    [`GET ${P}/docs/f1/comments`]: [
+      {
+        ...comment,
+        id: 'c1',
+        // Made on line 5, before two lines were added above it; the stored line is stale.
+        from_pos: source.indexOf('It worked.'),
+        to_pos: source.indexOf('It worked.') + 10,
+        quote: 'It worked.',
+        line: 1,
+        body: 'Please check',
+      },
+    ],
+    [`POST ${P}/comments/c1/resolve`]: { id: 'c1' },
+  });
+  await press('Tools');
+  await press(/^Comments/);
+  const item = one('[data-testid="manuscript-comment"]');
+  expect(item.textContent).toContain('main.tex:5');
+  item.click();
+  await settle();
+  expect(editor().state.doc.lineAt(editor().state.selection.main.head).number).toBe(5);
+  await press('Resolve comment');
+  expect(sent('POST', `${P}/comments/c1/resolve`).map((r) => r.body)).toEqual([{ resolved: true }]);
+});
+it('a link or a text selection in a Cowrite comment does not jump to its passage', async () => {
+  await open({
+    [`GET ${P}/docs/f1/comments`]: [
+      {
+        id: 'c1',
+        workspace_id: 'w1',
+        file_id: 'f1',
+        from_pos: source.indexOf('It worked.'),
+        to_pos: source.indexOf('It worked.') + 10,
+        quote: 'It worked.',
+        line: 5,
+        author_user_id: 'u2',
+        body: 'See [**the paper**](https://example.test/paper) for this.',
+        mentions: [],
+        resolved_by: null,
+        resolved_at: null,
+        created_at: at,
+      },
+    ],
+  });
+  await press('Tools');
+  await press(/^Comments/);
+  const line = () => editor().state.doc.lineAt(editor().state.selection.main.head).number;
+  editor().dispatch({ selection: { anchor: 0 } });
+  const link = one('.ms-comment-text a');
+  link.addEventListener('click', (e) => e.preventDefault());
+  one<HTMLElement>('.ms-comment-text a strong').click();
+  await settle();
+  expect(line()).toBe(1);
+
+  const body = one('.ms-comment-text');
+  const range = document.createRange();
+  range.selectNodeContents(body);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  expect(window.getSelection()!.toString()).toContain('for this');
+  body.click();
+  await settle();
+  expect(line()).toBe(1);
+
+  window.getSelection()!.removeAllRanges();
+  body.click();
+  await settle();
+  expect(line()).toBe(5);
+});
+
+it('replies to a Cowrite comment from the Comments pane', async () => {
+  const comment = {
+    workspace_id: 'w1',
+    file_id: 'f1',
+    author_user_id: 'u2',
+    mentions: [],
+    resolved_by: null,
+    resolved_at: null,
+    created_at: at,
+    from_pos: source.indexOf('It worked.'),
+    to_pos: source.indexOf('It worked.') + 10,
+    quote: 'It worked.',
+    line: 5,
+  };
+  await open({
+    [`GET ${P}/docs/f1/comments`]: [
+      { ...comment, id: 'c1', body: 'Please check', parent_id: null },
+      { ...comment, id: 'r1', body: 'Looks fine', parent_id: 'c1', author_user_id: 'u1' },
+    ],
+    [`POST ${P}/docs/f1/comments`]: { id: 'r2' },
+  });
+  await press('Tools');
+  await press(/^Comments/);
+  expect(allOf('[data-testid="manuscript-comment"]')).toHaveLength(1);
+  expect(one('[data-testid="manuscript-reply"]').textContent).toContain('Looks fine');
+  await press('Reply to comment');
+  await fill(one<HTMLInputElement>('input[aria-label^="Reply to"]'), 'Agreed, thanks');
+  const form = one<HTMLFormElement>('.ms-comment-reply-box');
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+  expect(sent('POST', `${P}/docs/f1/comments`).map((r) => r.body)).toEqual([
+    { parent_id: 'c1', body: 'Agreed, thanks', mentions: [] },
+  ]);
 });

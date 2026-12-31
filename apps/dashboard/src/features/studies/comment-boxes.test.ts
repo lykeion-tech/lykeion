@@ -1,9 +1,33 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
-import { allOf, closeLab, one, openLab } from '../../../../../tests/lab';
+import {
+  allOf,
+  closeLab,
+  me,
+  nameOf,
+  one,
+  openLab,
+  press,
+  refuse,
+  sent,
+  settle,
+} from '../../../../../tests/lab';
+
+const permission = vi.hoisted(() => ({ allowOthers: false }));
+vi.mock('./comment-removal', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./comment-removal')>();
+  return {
+    canRemoveComment: (...args: Parameters<typeof actual.canRemoveComment>) => {
+      const [c, authorId] = args;
+      if (permission.allowOthers && authorId && !c.cancelled) return true;
+      return actual.canRemoveComment(...args);
+    },
+  };
+});
 
 afterEach(() => {
+  permission.allowOthers = false;
   closeLab();
   vi.useRealTimers();
 });
@@ -206,3 +230,174 @@ it('uses the agent card box style with the tinted theme surface', () => {
   expect(h.background).toBe('var(--fill-accent-soft)');
   expect(h.color).toBe('var(--text)');
 });
+
+async function openComments(comments: () => unknown[], more: Record<string, unknown> = {}) {
+  await openLab('/studies/c1', {
+    'GET /api/cards': [study],
+    'GET /api/cards/c1': study,
+    'GET /api/cards/c1/runs': [],
+    'GET /api/cards/c1/events': [],
+    'GET /api/cards/c1/records': [],
+    'GET /api/cards/c1/comments': () => comments(),
+    ...more,
+  });
+}
+const removeButtons = (box: Element) =>
+  [...box.querySelectorAll<HTMLButtonElement>('button')].filter(
+    (b) => nameOf(b) === 'Remove comment',
+  );
+
+it('offers Remove only to the author of a comment that has not already been removed', async () => {
+  const delivered = { how: 'next_run', role: 'leader' };
+  await openComments(() => [
+    comment('m1', 'u1', 'Waiting for a reply', {
+      reply: { agent_run_id: 'r1', status: 'queued', waiting: 'Offline' },
+    }),
+    comment('m2', 'u1', 'Delivered note', { delivery: delivered }),
+    comment('m3', 'u2', 'A colleague note'),
+    comment('m4', 'u1', 'Already removed', { cancelled: true }),
+    comment('m5', 'u1', '', { attachments: [file] }),
+    comment('m6', 'u2', '', { attachments: [file] }),
+    comment('m7', 'u1', 'Answered note', {
+      delivery: delivered,
+      reply: { agent_run_id: 'r2', status: 'answered', answer: 'The agent summary.' },
+    }),
+  ]);
+  const boxes = allOf('.activity-comment > .human-comment');
+  expect(boxes.map((box) => removeButtons(box).length)).toEqual([1, 1, 0, 0, 1, 0, 1]);
+  expect(removeButtons(boxes[0]!)[0]!.title).toBe('Remove comment');
+  expect(removeButtons(boxes[1]!)[0]!.title).toBe('Remove comment (already delivered)');
+  expect(removeButtons(boxes[6]!)[0]!.title).toBe('Remove comment (already delivered)');
+  for (const reply of allOf('.comment-reply')) expect(removeButtons(reply)).toHaveLength(0);
+
+  const remove = removeButtons(boxes[0]!)[0]!;
+  expect(remove.tagName).toBe('BUTTON');
+  expect(remove.type).toBe('button');
+  expect(remove.textContent?.trim()).toBe('');
+  expect(remove.querySelector('svg.lucide-trash-2')?.getAttribute('aria-hidden')).toBe('true');
+  expect(boxes[0]!.querySelector('.who.mine')?.lastElementChild).toBe(remove);
+  expect(remove.classList.contains('quiet')).toBe(true);
+  expect(boxes[4]!.querySelector('.who .copy-row, .copy-row')).toBeNull();
+  expect(remove.tabIndex).toBe(0);
+  expect(remove.disabled).toBe(false);
+  remove.focus();
+  expect(document.activeElement).toBe(remove);
+  expect(boxes[0]!.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
+  expect(boxes[0]!.querySelector('.who time')?.getAttribute('datetime')).toBe(at);
+});
+
+it('allows a member to remove their own comment, including one with attachments only', async () => {
+  let comments = [
+    comment('m1', 'u1', 'Owner note'),
+    comment('m2', 'u2', '', { attachments: [file] }),
+  ];
+  await openComments(() => comments, {
+    'GET /api/me': { ...me, id: 'u2', name: 'Ben' },
+    'DELETE /api/cards/c1/comments/m2': () => {
+      comments = comments.filter((c) => c.id !== 'm2');
+      return undefined;
+    },
+  });
+  // The workspace owner field stays with Ada; the signed-in member is Ben.
+  const boxes = allOf('.activity-comment > .human-comment');
+  expect(boxes).toHaveLength(2);
+  expect(boxes.map((box) => removeButtons(box).length)).toEqual([0, 1]);
+  const before = sent('DELETE', '/api/cards/c1/comments/m2').length;
+  await press(removeButtons(boxes[1]!)[0]!);
+  expect(sent('DELETE', '/api/cards/c1/comments/m2')).toHaveLength(before + 1);
+  expect(allOf('.activity-comment > .human-comment').map((box) => box.textContent)).toEqual([
+    expect.stringContaining('Owner note'),
+  ]);
+});
+
+it('removes the comment, refetches the thread and stops showing the pending reply', async () => {
+  let comments = [
+    comment('m1', 'u1', 'Withdraw this', {
+      reply: { agent_run_id: 'r1', status: 'queued' },
+    }),
+    comment('m2', 'u2', 'Keep this'),
+  ];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await openComments(() => comments, {
+    'DELETE /api/cards/c1/comments/m1': async () => {
+      await gate;
+      comments = comments.filter((c) => c.id !== 'm1');
+      return undefined;
+    },
+  });
+  expect(document.querySelector('.reply-working')).not.toBeNull();
+  const before = sent('DELETE', '/api/cards/c1/comments/m1').length;
+  const reads = sent('GET', '/api/cards/c1/comments').length;
+  const remove = one<HTMLButtonElement>('.human-comment button', 'Remove comment');
+  remove.click();
+  await settle();
+  expect(sent('DELETE', '/api/cards/c1/comments/m1')).toHaveLength(before + 1);
+  expect(remove.disabled).toBe(true);
+  release();
+  await settle();
+  expect(sent('GET', '/api/cards/c1/comments').length).toBeGreaterThan(reads);
+  const boxes = allOf('.activity-comment > .human-comment');
+  expect(boxes).toHaveLength(1);
+  expect(boxes[0]!.textContent).toContain('Keep this');
+  expect(document.querySelector('.reply-working')).toBeNull();
+});
+
+it('keeps the comment and shows the error when the server refuses removal', async () => {
+  await openComments(() => [comment('m1', 'u1', 'Still here')], {
+    'DELETE /api/cards/c1/comments/m1': () => refuse(404, 'not found'),
+  });
+  const before = sent('DELETE', '/api/cards/c1/comments/m1').length;
+  const remove = one<HTMLButtonElement>('.human-comment button', 'Remove comment');
+  await press(remove);
+  expect(sent('DELETE', '/api/cards/c1/comments/m1')).toHaveLength(before + 1);
+  expect(one('.human-comment').textContent).toContain('Still here');
+  expect(document.body.textContent).toContain('not found');
+  expect(remove.disabled).toBe(false);
+});
+
+it.each([
+  { author: 'u1', alignment: 'mine', mocked: false },
+  { author: 'u2', alignment: '', mocked: true },
+])(
+  'places the bin opposite the $alignment comment alignment',
+  async ({ author, alignment, mocked }) => {
+    permission.allowOthers = mocked;
+    await openComments(() => [comment('m1', author, 'A positioned comment')]);
+    const box = one('.human-comment');
+    const header = one('.human-comment .who');
+    expect(header.classList.contains('mine')).toBe(alignment === 'mine');
+    const remove = removeButtons(header)[0]!;
+    expect(remove).toBeDefined();
+    expect(nameOf(remove)).toBe('Remove comment');
+    expect(removeButtons(box)).toHaveLength(1);
+    expect(box.querySelector('.copy-row')?.textContent).toContain('Copy');
+    expect(box.querySelector('.copy-row .reply-remove')).toBeNull();
+
+    const source = readFileSync(
+      'apps/dashboard/src/features/studies/RemoveCommentButton.vue',
+      'utf8',
+    );
+    const css = source.slice(
+      source.indexOf('<style scoped>') + '<style scoped>'.length,
+      source.indexOf('</style>'),
+    );
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.appendChild(style);
+    try {
+      const computed = getComputedStyle(remove);
+      if (alignment === 'mine') {
+        expect(computed.order).toBe('-1');
+        expect(computed.marginRight).toBe('auto');
+      } else {
+        expect(computed.order === '' || computed.order === '0').toBe(true);
+        expect(computed.marginLeft).toBe('auto');
+      }
+    } finally {
+      style.remove();
+    }
+  },
+);

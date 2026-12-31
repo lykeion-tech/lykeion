@@ -27,6 +27,7 @@ import StudyDescriptionControls from './StudyDescriptionControls.vue';
 import StudyParticipants from './StudyParticipants.vue';
 import StudyPaperCard from './StudyPaperCard.vue';
 import CommentFiles from './CommentFiles.vue';
+import RemoveCommentButton from './RemoveCommentButton.vue';
 import CommentReply from './CommentReply.vue';
 import RunStatus from '../runs/RunStatus.vue';
 import CopyButton from '../coresearch/CopyButton.vue';
@@ -729,6 +730,13 @@ function pin() {
                   ><MessageIdentity :time="entry.comment.created_at" hide-invalid-time>{{
                     name(entry.comment.author_id)
                   }}</MessageIdentity>
+                  <RemoveCommentButton
+                    quiet
+                    :comment="entry.comment"
+                    :author-id="me.data.value?.id"
+                    :cancelling="cancellingComment"
+                    @remove="cancelComment"
+                  />
                 </div>
                 <p
                   v-if="entry.comment.body"
@@ -2051,6 +2059,9 @@ function pin() {
 }
 .copy-row.mine {
   justify-content: flex-end;
+}
+.human-comment .who > .avatar {
+  flex: none;
 }
 .human-comment:hover .copy-row,
 .bubble:hover + .copy-row,
