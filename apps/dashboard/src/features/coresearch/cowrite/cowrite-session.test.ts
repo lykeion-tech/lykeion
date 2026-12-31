@@ -507,8 +507,8 @@ it('shows the log, the versions and the comments in the tools', async () => {
         id: 'm1',
         workspace_id: 'w1',
         file_id: 'f1',
-        from_pos: 0,
-        to_pos: 5,
+        from_pos: source.indexOf('It worked.'),
+        to_pos: source.indexOf('It worked.') + 10,
         quote: 'It worked.',
         line: 5,
         author_user_id: 'u1',
@@ -656,4 +656,40 @@ it('stops the run that is going', async () => {
   });
   await press('Stop');
   expect(sent('POST', `${P}/chats/h1/turns/r9/cancel`)).toHaveLength(1);
+});
+
+it('resolves a Cowrite comment and jumps to where its passage is now (BUG-017)', async () => {
+  const comment = {
+    workspace_id: 'w1',
+    file_id: 'f1',
+    author_user_id: 'u2',
+    mentions: ['u1'],
+    resolved_by: null,
+    resolved_at: null,
+    created_at: at,
+  };
+  await open({
+    [`GET ${P}/docs/f1/comments`]: [
+      {
+        ...comment,
+        id: 'c1',
+        // Made on line 5, before two lines were added above it; the stored line is stale.
+        from_pos: source.indexOf('It worked.'),
+        to_pos: source.indexOf('It worked.') + 10,
+        quote: 'It worked.',
+        line: 1,
+        body: 'Please check',
+      },
+    ],
+    [`POST ${P}/comments/c1/resolve`]: { id: 'c1' },
+  });
+  await press('Tools');
+  await press(/^Comments/);
+  const item = one('[data-testid="manuscript-comment"]');
+  expect(item.textContent).toContain('main.tex:5');
+  item.click();
+  await settle();
+  expect(editor().state.doc.lineAt(editor().state.selection.main.head).number).toBe(5);
+  await press('Resolve comment');
+  expect(sent('POST', `${P}/comments/c1/resolve`).map((r) => r.body)).toEqual([{ resolved: true }]);
 });

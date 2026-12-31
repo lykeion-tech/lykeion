@@ -58,7 +58,7 @@ async function click(root: ReturnType<typeof node>, label: string, event = 'onCl
     (n) => n.tag === 'button' && (n.props['aria-label'] === label || textOf(n).trim() === label),
   );
   expect(button, label).toBeTruthy();
-  (button!.props[event] as (e: object) => void)({});
+  (button!.props[event] as (e: object) => void)({ stopPropagation() {} });
   await nextTick();
 }
 const base = {
@@ -244,4 +244,92 @@ it('the sidebar names how long ago each chat last moved', () => {
       .filter((n) => n.props.class === 'tsb-chat-time')
       .map(textOf),
   ).toEqual(['21m', '1h']);
+});
+
+const bug017People = [
+  { id: 'me', name: 'Diego Marono (PI)' },
+  { id: 'phd', name: 'Maya Lin (PhD)' },
+  { id: 'postdoc', name: 'Luca Bianchi (Postdoc)' },
+];
+const bug017Comment = {
+  id: 'c1',
+  file_id: 'main',
+  from_pos: 40,
+  to_pos: 47,
+  quote: 'Passage',
+  path: 'main.tex',
+  line: 4,
+  author_user_id: 'phd',
+  mentions: ['me', 'postdoc'],
+  body: 'QA: @Diego Marono (PI) and @Luca Bianchi (Postdoc), please reply',
+  created_at: '2026-12-31T15:00:00Z',
+  resolved_by: null,
+  resolved_at: null,
+};
+const buttons = (root: ReturnType<typeof node>, label: string) =>
+  all(root).filter((n) => n.tag === 'button' && n.props['aria-label'] === label);
+it('Comments show @mentions, offer Resolve to members and open their passage when clicked', async () => {
+  const resolved: unknown[] = [],
+    opened: unknown[] = [];
+  const root = mount(CommentsPane, {
+    comments: [bug017Comment],
+    people: bug017People,
+    meId: 'me',
+    onResolve: (id: string, value: boolean) => resolved.push([id, value]),
+    onOpen: (c: unknown) => opened.push(c),
+  });
+  const text = all(root).find((n) => n.props.class === 'ms-comment-text md-prose')!;
+  expect(text.props.innerHTML).toContain(
+    '<span class="ms-comment-mention">@Diego Marono (PI)</span>',
+  );
+  expect(text.props.innerHTML).toContain(
+    '<span class="ms-comment-mention">@Luca Bianchi (Postdoc)</span>',
+  );
+  expect(buttons(root, 'Resolve comment')).toHaveLength(1);
+  await click(root, 'Resolve comment', 'onClick');
+  expect(resolved).toEqual([['c1', true]]);
+  const item = all(root).find((n) => n.props['data-testid'] === 'manuscript-comment')!;
+  (item.props.onClick as (e: object) => void)({ stopPropagation() {} });
+  expect(opened).toEqual([bug017Comment]);
+});
+it('Comments hide Resolve on an archived project and offer Reopen once resolved', async () => {
+  const archived = mount(CommentsPane, {
+    comments: [bug017Comment],
+    people: bug017People,
+    meId: 'me',
+    disabled: true,
+  });
+  expect(buttons(archived, 'Resolve comment')).toHaveLength(0);
+  const resolved: unknown[] = [];
+  const done = mount(CommentsPane, {
+    comments: [{ ...bug017Comment, resolved_at: '2026-12-31T16:00:00Z', resolved_by: 'postdoc' }],
+    people: bug017People,
+    meId: 'me',
+    onResolve: (id: string, value: boolean) => resolved.push([id, value]),
+  });
+  expect(textOf(done)).toContain('Resolved by Luca Bianchi (Postdoc)');
+  await click(done, 'Reopen comment', 'onClick');
+  expect(resolved).toEqual([['c1', false]]);
+});
+it('the Comments tab passes Resolve on and hides it for an archived project', async () => {
+  const got: unknown[] = [];
+  const root = mount(CowriteRightPane, {
+    ...base,
+    comments: [bug017Comment],
+    people: bug017People,
+    onResolveComment: (id: string, value: boolean) => got.push([id, value]),
+  });
+  await click(root, 'Tools');
+  await click(root, 'Comments');
+  await click(root, 'Resolve comment', 'onClick');
+  expect(got).toEqual([['c1', true]]);
+  const archived = mount(CowriteRightPane, {
+    ...base,
+    comments: [bug017Comment],
+    people: bug017People,
+    disabled: true,
+  });
+  await click(archived, 'Tools');
+  await click(archived, 'Comments');
+  expect(buttons(archived, 'Resolve comment')).toHaveLength(0);
 });

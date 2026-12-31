@@ -59,6 +59,7 @@ import { shouldAutoBuild } from './lib/auto-build';
 import { docPath, useBuilds, useVersions } from './api';
 import { keys } from '../api';
 import type { Doc, Comment, Change, Version } from './types';
+import { commentLine } from './lib/comment-anchor';
 const props = defineProps<{ project: ProjectRow; chatId?: string }>();
 const route = useRoute(),
   router = useRouter(),
@@ -613,12 +614,20 @@ const commentQueries = useQueries({
     })),
   ),
 });
+// The stored line is where the passage was when the comment was made; edits
+// above it move the passage, so the line comes from the live document text.
 const comments = computed(() =>
-  commentFiles.value.flatMap((f, i) =>
-    (Array.isArray(commentQueries.value[i]?.data) ? commentQueries.value[i]!.data! : []).map(
-      (c) => ({ ...c, path: f.path }),
-    ),
-  ),
+  commentFiles.value.flatMap((f, i) => {
+    const doc = changeQueries.value[2 * i + 1]?.data as Doc | undefined;
+    const live = f.id === fileID.value && editor.value ? text.value : doc?.text;
+    return (Array.isArray(commentQueries.value[i]?.data) ? commentQueries.value[i]!.data! : []).map(
+      (c) => ({
+        ...c,
+        path: f.path,
+        line: live === undefined ? c.line : commentLine(live, c.from_pos, c.line),
+      }),
+    );
+  }),
 );
 // The paper's tracked changes, every file at once, grouped as the proposals
 // that wrote them. The text of each hunk is cut from the live document.
@@ -747,6 +756,19 @@ async function restore(version: Version) {
     await api('POST', `${projectPath(props.project.id)}/versions/${version.seq}/restore`);
     await invalidate();
     await editor.value?.refresh();
+  } catch (e) {
+    report(e);
+  }
+}
+// Any member may resolve or reopen a comment; the server refuses archived projects.
+async function resolveComment(id: string, resolved: boolean) {
+  try {
+    await api(
+      'POST',
+      `${projectPath(props.project.id)}/comments/${encodeURIComponent(id)}/resolve`,
+      { resolved },
+    );
+    await invalidate();
   } catch (e) {
     report(e);
   }
@@ -985,6 +1007,7 @@ watch(
         @redo="editor?.redo()"
         @go-to-source="jumpSource"
         @delete-comment="deleteComment"
+        @resolve-comment="resolveComment"
       />
     </div>
     <MembersDialog

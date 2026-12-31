@@ -5680,6 +5680,44 @@
   color: var(--ink);
   user-select: text;
 }
+.coresearch .ms-comment,
+.coresearch.ms-comment {
+  cursor: pointer;
+}
+.coresearch .ms-comment-resolve,
+.coresearch.ms-comment-resolve {
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-subtle);
+  font-family: inherit;
+  font-size: var(--type-meta);
+  cursor: pointer;
+}
+.coresearch .ms-comment-resolve:hover,
+.coresearch.ms-comment-resolve:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.coresearch .ms-comment-mention,
+.coresearch.ms-comment-mention {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent, var(--link-fg)) 16%, transparent);
+  color: var(--link-fg);
+  font-weight: 500;
+}
+.coresearch .ms-comment-mentions,
+.coresearch.ms-comment-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0;
+  color: var(--ink-tertiary);
+  font-size: var(--type-meta);
+}
 .coresearch.ms-comment-where,
 .coresearch .ms-comment-where {
   padding: 0;
