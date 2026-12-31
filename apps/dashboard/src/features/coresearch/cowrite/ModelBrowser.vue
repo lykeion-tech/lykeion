@@ -13,12 +13,14 @@ import {
 const props = defineProps<{
   models: (RuntimeModel & { disabled?: boolean })[];
   modelValue: string;
+  /** Starts on open-weight models, unless the chosen one isn't. */
+  openFirst?: boolean;
 }>();
 const emit = defineEmits<{ choose: [string] }>();
 
 const id = useId();
 const query = ref('');
-const openOnly = ref(false);
+const filter = ref<'all' | 'open'>(); // as pressed
 const active = ref(-1);
 const list = ref<HTMLElement>();
 const catalog = shallowRef<ModelCatalog>();
@@ -27,9 +29,16 @@ const listed = computed(() => listModels(props.models, catalog.value));
 const isDefault = (value: string) => value === '' || value === 'default';
 const named = computed(() => listed.value.filter((m) => !isDefault(m.value)));
 const found = computed(() => searchModels(named.value, query.value));
-const shown = computed(() => (openOnly.value ? found.value.filter((m) => m.open) : found.value));
-// The filter appears only where something is known to be open-weight.
+// The filter appears, and applies, only where something is known to be open-weight.
 const filterable = computed(() => named.value.some((m) => m.open));
+const openOnly = computed(
+  () =>
+    filterable.value &&
+    (filter.value
+      ? filter.value === 'open'
+      : !!props.openFirst && !named.value.some((m) => m.value === props.modelValue && !m.open)),
+);
+const shown = computed(() => (openOnly.value ? found.value.filter((m) => m.open) : found.value));
 const groups = computed(() => {
   let n = 0;
   const defaults = query.value.trim() ? [] : listed.value.filter((m) => isDefault(m.value));
@@ -57,15 +66,24 @@ function reveal(n: number) {
       ?.scrollIntoView?.({ block: 'nearest' }),
   );
 }
-const revealSelected = () => reveal(rows.value.findIndex((m) => m.value === props.modelValue));
+// The menu around the list is fitted to the window a frame after it opens.
+const revealSelected = () =>
+  requestAnimationFrame(() => reveal(rows.value.findIndex((m) => m.value === props.modelValue)));
 onMounted(async () => {
   revealSelected();
   catalog.value = await loadModelCatalog();
+  // The filter now leaves rows out: the highlighted one may have moved or gone.
+  if (openOnly.value) highlightFirst();
   // The rows grew by a line.
   if (!query.value && active.value < 0) revealSelected();
 });
-watch([query, openOnly, () => props.models], () => {
+function highlightFirst() {
   active.value = query.value.trim() ? rows.value.findIndex((m) => !m.disabled) : -1;
+}
+// The computers are read again often: only a change in what they list starts the list over.
+const offered = computed(() => JSON.stringify(props.models.map((m) => [m.value, m.disabled])));
+watch([query, filter, offered], () => {
+  highlightFirst();
   reveal(Math.max(0, active.value));
 });
 function move(step: number) {
@@ -133,8 +151,8 @@ function key(event: KeyboardEvent) {
       </div>
       <div class="model-browser-bar">
         <div v-if="filterable" class="model-browser-filter" role="group" aria-label="Which models">
-          <button type="button" :aria-pressed="!openOnly" @click="openOnly = false">All</button>
-          <button type="button" :aria-pressed="openOnly" @click="openOnly = true">
+          <button type="button" :aria-pressed="!openOnly" @click="filter = 'all'">All</button>
+          <button type="button" :aria-pressed="openOnly" @click="filter = 'open'">
             Open-weight
           </button>
         </div>
@@ -202,7 +220,7 @@ function key(event: KeyboardEvent) {
       <strong>{{
         found.length ? 'No open-weight model matches' : `No model matches “${query.trim()}”`
       }}</strong>
-      <button v-if="found.length" type="button" @click="openOnly = false">
+      <button v-if="found.length" type="button" @click="filter = 'all'">
         Show {{ found.length }} in All
       </button>
       <span v-else

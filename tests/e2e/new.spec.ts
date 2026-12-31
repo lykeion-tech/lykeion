@@ -1,5 +1,13 @@
 import { expect, test } from './test';
-import { chooseCompact, labPack, labTeam, labWorkspace } from './lab';
+import {
+  chooseCompact,
+  chosenModelShows,
+  labPack,
+  labTeam,
+  labWorkspace,
+  openWeightModels,
+  playOpenCode,
+} from './lab';
 
 const artifacts = '.superpowers/sdd/2026-10-15-ui1-frontend-wiring/task-14-artifacts';
 const shots = 'test-results/teams-scoring';
@@ -326,9 +334,7 @@ test.describe('new study', () => {
       'placeholder',
       'Describe what you want to do, in your own words',
     );
-    await expect(
-      dialog.getByRole('button', { name: 'Stages', exact: true }),
-    ).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Stages', exact: true })).toBeEnabled();
   });
 
   test('the picker lists Teams and Team sets', async ({ page }) => {
@@ -420,6 +426,124 @@ test.describe('new study', () => {
     expect(study.assignee_type).toBe('agent');
     expect(study.assignee_id).toBe(agent.id);
     expect(study.teams).toEqual({});
+  });
+
+  test('the study buttons stay in one row', async ({ page }) => {
+    const headers = { 'X-Workspace-ID': await labWorkspace(page.request) };
+    const name = 'Sleep and memory consolidation in older adults';
+    const made = await page.request.post('/api/researches', { headers, data: { name } });
+    expect(made.status(), await made.text()).toBe(201);
+    await playOpenCode(page, [
+      {
+        value: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b',
+        label: 'OpenRouter/Nemotron 3 Ultra 550B A55B',
+      },
+      { value: 'openrouter/z-ai/glm-5.3', label: 'OpenRouter/GLM-5.3' },
+    ]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const dialog = await composer(page);
+    const row = dialog.locator('.property-line');
+    const oneRow = async () => {
+      const boxes = await row.locator('.property-pill').evaluateAll((pills) =>
+        pills.map((pill) => {
+          const { top, right } = pill.getBoundingClientRect();
+          return { top: Math.round(top), right };
+        }),
+      );
+      expect(new Set(boxes.map((b) => b.top)).size, JSON.stringify(boxes)).toBe(1);
+      const line = (await row.boundingBox())!;
+      expect(boxes.at(-1)!.right).toBeLessThanOrEqual(line.x + line.width + 0.5);
+    };
+    const pill = dialog.getByRole('button', { name: /^Work model:/ });
+    // A menu is fitted a frame after it opens: inside the window, and inside the form from 848px up.
+    const menuInside = (menu = dialog.getByRole('dialog', { name: 'Work model' })) =>
+      expect(async () => {
+        const box = (await menu.boundingBox())!;
+        const view = page.viewportSize()!;
+        const form = (await dialog.boundingBox())!;
+        const wide = view.width >= 848;
+        expect(box.x).toBeGreaterThanOrEqual(wide ? form.x : 8);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(wide ? form.x + form.width : view.width - 8);
+        expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+      }).toPass({ timeout: 5_000 });
+    await oneRow();
+    await pill.click();
+    await expect(dialog.getByRole('combobox', { name: 'Search models' })).toBeFocused();
+    await menuInside();
+    await dialog.getByRole('option', { name: /^Nemotron 3 Ultra 550B A55B/ }).click();
+    await expect(pill).toBeFocused();
+    await expect(pill).toHaveAccessibleName('Work model: Nemotron 3 Ultra 550B A55B');
+    await oneRow();
+    // The shortest buttons, where the menu has least room on its left.
+    await pill.click();
+    await dialog.getByRole('option', { name: /^GLM-5.3/ }).click();
+    await dialog.getByRole('button', { name: 'Study priority' }).click();
+    await dialog.getByRole('menuitemradio', { name: 'Low' }).click();
+    for (const width of [848, 960, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await pill.click();
+      await menuInside();
+      await page.keyboard.press('Escape');
+    }
+    await pill.click();
+    await dialog.getByRole('option', { name: /^Nemotron 3 Ultra 550B A55B/ }).click();
+    await dialog.getByRole('button', { name: 'Assignees', exact: true }).click();
+    await dialog.getByRole('menuitem', { name: /^All built-in Teams/ }).click();
+    await oneRow();
+    await dialog.getByRole('button', { name: 'No project' }).click();
+    await dialog.getByRole('menuitemradio', { name }).click();
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
+    await oneRow();
+    for (const width of [848, 700, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await pill.click();
+      await menuInside();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+      // The row's other menus are fitted the same way.
+      await dialog.getByRole('button', { name, exact: true }).click();
+      await menuInside(dialog.getByRole('menu', { name: 'Choose project' }));
+      await dialog.getByRole('button', { name: 'More study properties' }).click();
+      await dialog.getByRole('menuitem', { name: /Set due date/ }).click();
+      await menuInside(dialog.getByRole('dialog', { name: 'Choose due date' }));
+      await page.keyboard.press('Escape');
+      await dialog.getByRole('button', { name: /^Assignee:/ }).click();
+      await menuInside(dialog.locator('.assignee-menu'));
+      await page.keyboard.press('Escape');
+    }
+    // Tapping beside the narrow window's sheet closes the sheet, not the study being written.
+    await pill.click();
+    await page.mouse.click(195, 20);
+    await expect(dialog.getByRole('dialog', { name: 'Work model' })).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+  });
+
+  test('the chosen work model shows when its menu reopens', async ({ page }) => {
+    await playOpenCode(page, openWeightModels);
+    for (const width of [1280, 848]) {
+      await page.setViewportSize({ width, height: 800 });
+      const dialog = await composer(page);
+      const pill = dialog.getByRole('button', { name: /^Work model:/ });
+      const menu = dialog.getByRole('dialog', { name: 'Work model' });
+      for (const n of [6, 10, 20]) {
+        await pill.click();
+        await expect(menu.locator('.model-browser-foot')).toBeVisible();
+        await menu.getByRole('option').nth(n).click();
+        await pill.click();
+        await chosenModelShows(menu);
+        await page.keyboard.press('Escape');
+      }
+      await page.keyboard.press('Escape');
+    }
+    // A phone turned on its side: the sheet becomes a menu at its button.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const dialog = await composer(page);
+    const menu = dialog.getByRole('dialog', { name: 'Work model' });
+    await dialog.getByRole('button', { name: /^Work model:/ }).click();
+    await expect(menu.locator('.model-browser-foot')).toBeInViewport();
+    await page.setViewportSize({ width: 844, height: 600 });
+    await expect(menu.getByRole('combobox')).toBeInViewport({ ratio: 1 });
   });
 
   test('the chips sit on one row and stay reachable when narrow', async ({ page }, testInfo) => {

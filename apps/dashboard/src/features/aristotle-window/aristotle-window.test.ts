@@ -47,6 +47,7 @@ async function mount(onlyAnswer = false, offline = false, pages?: (path: string)
     removeEventListener() {},
   });
   vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb));
   workspaceId.value = 'lab';
   const calls: { path: string; method: string; body: any }[] = [];
   vi.stubGlobal('fetch', async (path: string, opts: RequestInit) => {
