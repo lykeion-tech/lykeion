@@ -692,7 +692,7 @@ func TestCardRoutesOnAProof(t *testing.T) {
 		{"GET", path + "/events", nil, 200},
 		{"GET", path + "/comments", nil, 200},
 		{"GET", path + "/pull-requests", nil, 200},
-		{"PUT", path + "/reactions", map[string]string{"emoji": "x"}, 200},
+		{"PUT", path + "/reactions", map[string]string{"emoji": "👍"}, 200},
 		{"PATCH", path + "/properties", map[string]any{"new_project_name": "Numbers"}, 200},
 		{"POST", path + "/attachments", map[string]any{"attachment_ids": []string{s.uploadData(t, a, w.ID, "n.txt", []byte("n"))}}, 200},
 	} {

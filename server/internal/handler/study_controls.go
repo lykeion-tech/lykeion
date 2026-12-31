@@ -2,9 +2,6 @@ package handler
 
 import (
 	"net/http"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -26,7 +23,7 @@ func (h *H) runReactions(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Emoji string `json:"emoji"`
 	}
-	if r.Method != http.MethodGet && (readJSON(r, &in) != nil || in.Emoji == "" || len(in.Emoji) > 64 || !utf8.ValidString(in.Emoji) || strings.IndexFunc(in.Emoji, func(c rune) bool { return unicode.IsControl(c) || unicode.IsSpace(c) }) >= 0) {
+	if r.Method != http.MethodGet && (readJSON(r, &in) != nil || !validReaction(r.Method, in.Emoji)) {
 		writeErr(w, 400, "invalid reaction")
 		return
 	}
@@ -64,7 +61,7 @@ func (h *H) studyReactions(w http.ResponseWriter, r *http.Request) {
 		Emoji string `json:"emoji"`
 	}
 	if r.Method != http.MethodGet {
-		if readJSON(r, &in) != nil || in.Emoji == "" || len(in.Emoji) > 64 || !utf8.ValidString(in.Emoji) || strings.IndexFunc(in.Emoji, func(c rune) bool { return unicode.IsControl(c) || unicode.IsSpace(c) }) >= 0 {
+		if readJSON(r, &in) != nil || !validReaction(r.Method, in.Emoji) {
 			writeErr(w, 400, "invalid reaction")
 			return
 		}

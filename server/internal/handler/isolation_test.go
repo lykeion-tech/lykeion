@@ -278,7 +278,7 @@ func TestWorkspaceRouteIsolation(t *testing.T) {
 		case strings.HasSuffix(route, "/triage"):
 			body = map[string]string{"decide_by": "today"}
 		case route == "/api/cards/{id}/reactions":
-			body = map[string]string{"emoji": "x"}
+			body = map[string]string{"emoji": "👍"}
 		case strings.HasSuffix(route, "/settings"):
 			body = map[string]any{"settings": map[string]any{}}
 
