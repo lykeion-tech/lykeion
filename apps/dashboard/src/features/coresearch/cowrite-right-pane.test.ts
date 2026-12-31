@@ -25,7 +25,11 @@ beforeEach(() => {
   workspaceId.value = 'ws';
   calls.length = 0;
   compute = { kernels: [], machines: [] };
-  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('window', {
+    addEventListener() {},
+    removeEventListener() {},
+    getSelection: () => null,
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -332,4 +336,27 @@ it('the Comments tab passes Resolve on and hides it for an archived project', as
   await click(archived, 'Tools');
   await click(archived, 'Comments');
   expect(buttons(archived, 'Resolve comment')).toHaveLength(0);
+});
+
+it('Comments list a mention written only as part of a longer name', () => {
+  const people = [
+    { id: 'ada', name: 'Ada' },
+    { id: 'adam', name: 'Adam' },
+  ];
+  const chips = (body: string, mentions: string[]) => {
+    const root = mount(CommentsPane, {
+      comments: [{ ...bug017Comment, body, mentions }],
+      people,
+      meId: 'me',
+    });
+    return all(root)
+      .filter((n) => n.props.class === 'ms-comment-mentions')
+      .map(textOf)
+      .join('');
+  };
+  expect(chips('Ask @Adam about it', ['ada'])).toContain('@Ada');
+  expect(chips('Write to x@ada or mail me at x@Ada', ['ada'])).toContain('@Ada');
+  expect(chips('Ask @Ada, please', ['ada'])).toBe('');
+  expect(chips('Ask @Adam about it', ['ada', 'adam'])).not.toContain('@Adam');
+  expect(chips('@Adam and @Ada', ['ada', 'adam'])).toBe('');
 });

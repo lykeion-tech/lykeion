@@ -1,17 +1,33 @@
 // Comment positions are UTF-16 offsets into the document, as CodeMirror counts
 // them. The stored `line` is where the passage was when the comment was made;
 // later edits above it move the passage, so the line is read from the live text.
-export function commentLine(text: string, from: number, stored: number): number {
-  if (!Number.isInteger(from) || from < 0 || from > text.length) return stored;
-  let line = 1;
-  for (let i = 0; i < from; i++) {
+export interface LineIndex {
+  length: number;
+  starts: number[];
+}
+
+export function indexLines(text: string): LineIndex {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
-    if (c === 13) {
-      line++;
-      if (text.charCodeAt(i + 1) === 10 && i + 1 < from) i++;
-    } else if (c === 10) line++;
+    if (c === 13 || c === 10) {
+      starts.push(i + 1);
+      if (c === 13 && text.charCodeAt(i + 1) === 10) i++;
+    }
   }
-  return line;
+  return { length: text.length, starts };
+}
+
+export function commentLine(index: LineIndex, from: number, stored: number): number {
+  if (!Number.isInteger(from) || from < 0 || from > index.length) return stored;
+  let lo = 0,
+    hi = index.starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >>> 1;
+    if (index.starts[mid]! <= from) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
 }
 
 const escapeHtml = (s: string) =>
@@ -23,6 +39,18 @@ const escapeHtml = (s: string) =>
     .replace(/'/g, '&#39;');
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const mentionPattern = (names: string[]) =>
+  new RegExp(
+    `(^|[^\\p{L}\\p{N}_@])(@(?:${names.map(escapeRegExp).join('|')}))(?![\\p{L}\\p{N}_])`,
+    'gu',
+  );
+
+// Whole names only: "@Adam" does not write a mention of "@Ada".
+export function hasMention(body: string, name: string): boolean {
+  const trimmed = name.trim();
+  return !!trimmed && mentionPattern([trimmed]).test(body);
+}
+
 // Marks each "@Name" of a mentioned member in rendered, sanitized comment HTML.
 // Only text outside tags, links and code is touched.
 export function highlightMentions(html: string, names: string[]): string {
@@ -30,10 +58,7 @@ export function highlightMentions(html: string, names: string[]): string {
     (a, b) => b.length - a.length,
   );
   if (!wanted.length) return html;
-  const pattern = new RegExp(
-    `(^|[^\\p{L}\\p{N}_@])(@(?:${wanted.map(escapeRegExp).join('|')}))(?![\\p{L}\\p{N}_])`,
-    'gu',
-  );
+  const pattern = mentionPattern(wanted);
   let skip = 0;
   return html
     .split(/(<[^>]*>)/)

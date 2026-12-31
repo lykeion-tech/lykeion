@@ -5,7 +5,7 @@ import { renderMarkdown } from '../../../lib/markdown';
 import { formatAgo } from './lib/pane-time';
 import PaneViewPicker from './PaneViewPicker.vue';
 import PaneIcon from './PaneIcon.vue';
-import { highlightMentions } from './lib/comment-anchor';
+import { hasMention, highlightMentions } from './lib/comment-anchor';
 const props = defineProps<{
   comments: (Comment & { path: string })[];
   people: { id: string; name: string }[];
@@ -32,9 +32,15 @@ const mentionedNames = (c: Comment) =>
 const body = (c: Comment) => highlightMentions(renderMarkdown(c.body).html, mentionedNames(c));
 // A mention whose "@Name" is not written in the body is still listed under it.
 const unwrittenMentions = (c: Comment) =>
-  mentionedNames(c).filter((name) => !c.body.includes(`@${name}`));
+  mentionedNames(c).filter((name) => !hasMention(c.body, name));
 // Any member of the project may resolve or reopen; the server refuses archived projects.
 const canResolve = computed(() => !!props.meId && !props.disabled);
+function openComment(e: MouseEvent, c: Comment & { path: string }) {
+  const target = e.target as Element | null;
+  // Following a link in the body, or selecting text to copy it, stays on the comment.
+  if (target?.closest('a') || window.getSelection()?.toString()) return;
+  emit('open', c);
+}
 const shown = computed(() =>
   [...props.comments]
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
@@ -84,7 +90,7 @@ const shown = computed(() =>
           class="ms-comment"
           :class="{ 'is-resolved': !!c.resolved_at }"
           data-testid="manuscript-comment"
-          @click="emit('open', c)"
+          @click="openComment($event, c)"
         >
           <div class="ms-comment-head">
             <span class="ms-comment-author">{{ author(c.author_user_id) }}</span

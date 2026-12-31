@@ -693,3 +693,48 @@ it('resolves a Cowrite comment and jumps to where its passage is now (BUG-017)',
   await press('Resolve comment');
   expect(sent('POST', `${P}/comments/c1/resolve`).map((r) => r.body)).toEqual([{ resolved: true }]);
 });
+it('a link or a text selection in a Cowrite comment does not jump to its passage', async () => {
+  await open({
+    [`GET ${P}/docs/f1/comments`]: [
+      {
+        id: 'c1',
+        workspace_id: 'w1',
+        file_id: 'f1',
+        from_pos: source.indexOf('It worked.'),
+        to_pos: source.indexOf('It worked.') + 10,
+        quote: 'It worked.',
+        line: 5,
+        author_user_id: 'u2',
+        body: 'See [**the paper**](https://example.test/paper) for this.',
+        mentions: [],
+        resolved_by: null,
+        resolved_at: null,
+        created_at: at,
+      },
+    ],
+  });
+  await press('Tools');
+  await press(/^Comments/);
+  const line = () => editor().state.doc.lineAt(editor().state.selection.main.head).number;
+  editor().dispatch({ selection: { anchor: 0 } });
+  const link = one('.ms-comment-text a');
+  link.addEventListener('click', (e) => e.preventDefault());
+  one<HTMLElement>('.ms-comment-text a strong').click();
+  await settle();
+  expect(line()).toBe(1);
+
+  const body = one('.ms-comment-text');
+  const range = document.createRange();
+  range.selectNodeContents(body);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  expect(window.getSelection()!.toString()).toContain('for this');
+  body.click();
+  await settle();
+  expect(line()).toBe(1);
+
+  window.getSelection()!.removeAllRanges();
+  body.click();
+  await settle();
+  expect(line()).toBe(5);
+});

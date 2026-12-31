@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest';
-import { commentLine, highlightMentions } from './comment-anchor';
+import { commentLine as lineOf, indexLines, highlightMentions } from './comment-anchor';
+
+const commentLine = (text: string, from: number, stored: number) =>
+  lineOf(indexLines(text), from, stored);
 
 it('reads a comment line from its live UTF-16 position', () => {
   const text = '\\documentclass{article}\n\\begin{document}\nA 😀 line\nTarget passage\n';
@@ -30,4 +33,13 @@ it('marks @mentions of mentioned members in rendered comment HTML', () => {
   expect(highlightMentions('<p>@A&amp;B</p>', ['A&B'])).toBe(
     '<p><span class="ms-comment-mention">@A&amp;B</span></p>',
   );
+});
+
+it('matches every line boundary of a document', () => {
+  const index = indexLines('a\nb\r\n\nc');
+  expect([0, 1, 2, 3, 4, 5, 6, 7].map((from) => lineOf(index, from, 9))).toEqual([
+    1, 1, 2, 2, 3, 3, 4, 4,
+  ]);
+  expect(lineOf(indexLines(''), 0, 9)).toBe(1);
+  expect(lineOf(index, -1, 9)).toBe(9);
 });

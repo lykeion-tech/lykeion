@@ -59,7 +59,7 @@ import { shouldAutoBuild } from './lib/auto-build';
 import { docPath, useBuilds, useVersions } from './api';
 import { keys } from '../api';
 import type { Doc, Comment, Change, Version } from './types';
-import { commentLine } from './lib/comment-anchor';
+import { commentLine, indexLines, type LineIndex } from './lib/comment-anchor';
 const props = defineProps<{ project: ProjectRow; chatId?: string }>();
 const route = useRoute(),
   router = useRouter(),
@@ -614,54 +614,85 @@ const commentQueries = useQueries({
     })),
   ),
 });
+// The paper's tracked changes and documents, every file at once, by file id.
+const changeQueries = useQueries({
+  queries: computed(() =>
+    commentFiles.value.map((f) => ({
+      queryKey: keys.cowriteChanges(workspaceId.value, props.project.id, f.id),
+      enabled: !!workspaceId.value,
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api<Change[]>('GET', `${docPath(props.project.id, f.id)}/changes`, undefined, undefined, {
+          signal,
+          workspace: workspaceId.value,
+        }),
+      refetchInterval: 4000,
+    })),
+  ),
+});
+const documentQueries = useQueries({
+  queries: computed(() =>
+    commentFiles.value.map((f) => ({
+      queryKey: keys.cowriteDoc(workspaceId.value, props.project.id, f.id),
+      enabled: !!workspaceId.value,
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api<Doc>('GET', docPath(props.project.id, f.id), undefined, undefined, {
+          signal,
+          workspace: workspaceId.value,
+        }),
+      refetchInterval: 4000,
+    })),
+  ),
+});
+const fileData = computed(
+  () =>
+    new Map(
+      commentFiles.value.map((f, i) => [
+        f.id,
+        {
+          changes: changeQueries.value[i]?.data as Change[] | undefined,
+          doc: documentQueries.value[i]?.data as Doc | undefined,
+        },
+      ]),
+    ),
+);
+
 // The stored line is where the passage was when the comment was made; edits
 // above it move the passage, so the line comes from the live document text.
+// Each document's line starts are found once per change of its text.
+let lineCache = new Map<string, { text: string; index: LineIndex }>();
+const commentLines = computed(() => {
+  const next = new Map<string, { text: string; index: LineIndex }>();
+  for (const f of commentFiles.value) {
+    const live =
+      f.id === fileID.value && editor.value ? text.value : fileData.value.get(f.id)?.doc?.text;
+    if (live === undefined) continue;
+    const cached = lineCache.get(f.id);
+    next.set(
+      f.id,
+      cached && cached.text === live ? cached : { text: live, index: indexLines(live) },
+    );
+  }
+  lineCache = next;
+  return next;
+});
 const comments = computed(() =>
   commentFiles.value.flatMap((f, i) => {
-    const doc = changeQueries.value[2 * i + 1]?.data as Doc | undefined;
-    const live = f.id === fileID.value && editor.value ? text.value : doc?.text;
+    const index = commentLines.value.get(f.id)?.index;
     return (Array.isArray(commentQueries.value[i]?.data) ? commentQueries.value[i]!.data! : []).map(
       (c) => ({
         ...c,
         path: f.path,
-        line: live === undefined ? c.line : commentLine(live, c.from_pos, c.line),
+        line: index === undefined ? c.line : commentLine(index, c.from_pos, c.line),
       }),
     );
   }),
 );
-// The paper's tracked changes, every file at once, grouped as the proposals
-// that wrote them. The text of each hunk is cut from the live document.
-const changeQueries = useQueries({
-  queries: computed(() =>
-    commentFiles.value.flatMap((f) => [
-      {
-        queryKey: keys.cowriteChanges(workspaceId.value, props.project.id, f.id),
-        enabled: !!workspaceId.value,
-        queryFn: ({ signal }: { signal: AbortSignal }) =>
-          api<Change[]>('GET', `${docPath(props.project.id, f.id)}/changes`, undefined, undefined, {
-            signal,
-            workspace: workspaceId.value,
-          }),
-        refetchInterval: 4000,
-      },
-      {
-        queryKey: keys.cowriteDoc(workspaceId.value, props.project.id, f.id),
-        enabled: !!workspaceId.value,
-        queryFn: ({ signal }: { signal: AbortSignal }) =>
-          api<Doc>('GET', docPath(props.project.id, f.id), undefined, undefined, {
-            signal,
-            workspace: workspaceId.value,
-          }),
-        refetchInterval: 4000,
-      },
-    ]),
-  ),
-});
+
 const proposals = computed(() => {
   const held = new Map<string, Proposal & { at: string }>();
-  commentFiles.value.forEach((f, i) => {
-    const rows = changeQueries.value[2 * i]?.data as Change[] | undefined;
-    const doc = changeQueries.value[2 * i + 1]?.data as Doc | undefined;
+  commentFiles.value.forEach((f) => {
+    const rows = fileData.value.get(f.id)?.changes;
+    const doc = fileData.value.get(f.id)?.doc;
     for (const c of Array.isArray(rows) ? rows : []) {
       const p = held.get(c.proposal_id) ?? { id: c.proposal_id, files: [], at: c.created_at };
       held.set(c.proposal_id, p);
