@@ -14,7 +14,20 @@ import {
   settle,
 } from '../../../../../tests/lab';
 
+const permission = vi.hoisted(() => ({ allowOthers: false }));
+vi.mock('./comment-removal', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./comment-removal')>();
+  return {
+    canRemoveComment: (...args: Parameters<typeof actual.canRemoveComment>) => {
+      const [c, authorId] = args;
+      if (permission.allowOthers && authorId && !c.cancelled) return true;
+      return actual.canRemoveComment(...args);
+    },
+  };
+});
+
 afterEach(() => {
+  permission.allowOthers = false;
   closeLab();
   vi.useRealTimers();
 });
@@ -262,7 +275,8 @@ it('offers Remove only to the author of a comment that has not already been remo
   expect(remove.type).toBe('button');
   expect(remove.textContent?.trim()).toBe('');
   expect(remove.querySelector('svg.lucide-trash-2')?.getAttribute('aria-hidden')).toBe('true');
-  expect(boxes[0]!.querySelector('.who')?.lastElementChild).toBe(remove);
+  expect(boxes[0]!.querySelector('.who.mine')?.lastElementChild).toBe(remove);
+  expect(remove.classList.contains('quiet')).toBe(true);
   expect(boxes[4]!.querySelector('.who .copy-row, .copy-row')).toBeNull();
   expect(remove.tabIndex).toBe(0);
   expect(remove.disabled).toBe(false);
@@ -343,3 +357,47 @@ it('keeps the comment and shows the error when the server refuses removal', asyn
   expect(document.body.textContent).toContain('not found');
   expect(remove.disabled).toBe(false);
 });
+
+it.each([
+  { author: 'u1', alignment: 'mine', mocked: false },
+  { author: 'u2', alignment: '', mocked: true },
+])(
+  'places the bin opposite the $alignment comment alignment',
+  async ({ author, alignment, mocked }) => {
+    permission.allowOthers = mocked;
+    await openComments(() => [comment('m1', author, 'A positioned comment')]);
+    const box = one('.human-comment');
+    const header = one('.human-comment .who');
+    expect(header.classList.contains('mine')).toBe(alignment === 'mine');
+    const remove = removeButtons(header)[0]!;
+    expect(remove).toBeDefined();
+    expect(nameOf(remove)).toBe('Remove comment');
+    expect(removeButtons(box)).toHaveLength(1);
+    expect(box.querySelector('.copy-row')?.textContent).toContain('Copy');
+    expect(box.querySelector('.copy-row .reply-remove')).toBeNull();
+
+    const source = readFileSync(
+      'apps/dashboard/src/features/studies/RemoveCommentButton.vue',
+      'utf8',
+    );
+    const css = source.slice(
+      source.indexOf('<style scoped>') + '<style scoped>'.length,
+      source.indexOf('</style>'),
+    );
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.appendChild(style);
+    try {
+      const computed = getComputedStyle(remove);
+      if (alignment === 'mine') {
+        expect(computed.order).toBe('-1');
+        expect(computed.marginRight).toBe('auto');
+      } else {
+        expect(computed.order === '' || computed.order === '0').toBe(true);
+        expect(computed.marginLeft).toBe('auto');
+      }
+    } finally {
+      style.remove();
+    }
+  },
+);

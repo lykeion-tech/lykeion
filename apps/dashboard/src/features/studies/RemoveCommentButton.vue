@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Comment } from '../../api/types';
 import Icon from '../../ui/Icon.vue';
+import { canRemoveComment } from './comment-removal';
 
 defineProps<{ comment: Comment; authorId?: string; cancelling?: string; quiet?: boolean }>();
 const emit = defineEmits<{ remove: [id: string] }>();
@@ -8,7 +9,7 @@ const emit = defineEmits<{ remove: [id: string] }>();
 
 <template>
   <button
-    v-if="authorId && comment.author_id === authorId && !comment.cancelled"
+    v-if="canRemoveComment(comment, authorId)"
     type="button"
     class="reply-remove"
     :class="{ quiet }"
@@ -61,7 +62,10 @@ const emit = defineEmits<{ remove: [id: string] }>();
   color: var(--text);
   background: var(--surface);
 }
+/* The bin sits in the corner opposite the comment's alignment. */
 .who.mine .reply-remove.quiet {
+  order: -1;
   margin-left: 0;
+  margin-right: auto;
 }
 </style>
