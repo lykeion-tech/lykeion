@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
-import { afterEach, expect, it } from 'vitest';
-import { allOf, closeLab, openLab } from '../../../../../tests/lab';
+import { afterEach, expect, it, vi } from 'vitest';
+import { allOf, closeLab, one, openLab } from '../../../../../tests/lab';
 
-afterEach(() => closeLab());
+afterEach(() => {
+  closeLab();
+  vi.useRealTimers();
+});
 
 const at = '2026-12-01T09:00:00Z';
 const study = {
@@ -81,6 +84,95 @@ it('puts each human comment, its author and its attachments in a box', async () 
   expect(outer[2]!.querySelector('.comment-reply')).not.toBeNull();
   expect(boxes[2]!.querySelector('.comment-reply')).toBeNull();
 });
+
+it('shows when each comment was sent, using the same time display as agent answers', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const now = Date.parse('2026-12-01T12:00:00Z');
+  vi.setSystemTime(now);
+  const run = {
+    id: 'run-1',
+    workspace_id: 'w1',
+    card_id: 'c1',
+    responsible_user_id: 'u1',
+    board_column: 'grounding',
+    round: 1,
+    role: 'leader',
+    harness: 'claude',
+    status: 'completed',
+    queue_reason: null,
+    runtime_id: null,
+    dispatched_at: null,
+    started_at: at,
+    completed_at: null,
+    attempt: 1,
+    max_attempts: 1,
+    model: '',
+    error: '',
+    failure_reason: null,
+    cost_usd: 0,
+    created_at: at,
+    handoff_note: '',
+    agent_id: 'a1',
+    agent_name: 'Reader',
+    assignment: '',
+    latest_text: '',
+    answer: 'An answer.',
+    last_activity_at: null,
+  };
+  await openLab('/studies/c1', {
+    'GET /api/cards': [study],
+    'GET /api/cards/c1': study,
+    'GET /api/cards/c1/runs': [run],
+    'GET /api/cards/c1/events': [],
+    'GET /api/cards/c1/records': [],
+    'GET /api/cards/c1/comments': [
+      comment('m1', 'u2', 'Earlier'),
+      comment('m2', 'u1', 'Sending files', {
+        created_at: '2026-12-01T11:55:00Z',
+        attachments: [file],
+      }),
+      comment('m3', 'u2', 'Just sent', { created_at: '2026-12-01T11:59:50Z' }),
+    ],
+  });
+
+  const headers = allOf('.human-comment .who');
+  expect(headers.map((h) => h.querySelector('.run-identity > span')?.textContent)).toEqual([
+    'Ben',
+    'Ada',
+    'Ben',
+  ]);
+  expect(headers.map((h) => h.querySelector('.run-meta time')?.textContent)).toEqual([
+    '3h ago',
+    '5m ago',
+    'just now',
+  ]);
+  expect(headers[0]!.querySelector('time')?.getAttribute('datetime')).toBe(at);
+  expect(headers[0]!.querySelector('.run-identity > span + .run-meta time')).not.toBeNull();
+  const agentTime = one('.agent-card .run-identity .run-meta time');
+  expect(headers[0]!.querySelector('time')?.textContent).toBe(agentTime.textContent);
+  expect(headers[0]!.querySelector('time')?.hasAttribute('title')).toBe(
+    agentTime.hasAttribute('title'),
+  );
+});
+
+it.each([undefined, null, '', 'not a date'])(
+  'omits the time without showing an invalid value when created_at is %j',
+  async (created_at) => {
+    await openLab('/studies/c1', {
+      'GET /api/cards': [study],
+      'GET /api/cards/c1': study,
+      'GET /api/cards/c1/runs': [],
+      'GET /api/cards/c1/events': [],
+      'GET /api/cards/c1/records': [],
+      'GET /api/cards/c1/comments': [comment('m1', 'u2', 'No timestamp', { created_at })],
+    });
+    const header = one('.human-comment .who');
+    expect(header.querySelector('time')).toBeNull();
+    expect(header.querySelector('.run-meta')).toBeNull();
+    expect(header.textContent).toContain('Ben');
+    expect(header.textContent).not.toMatch(/NaN|Invalid/);
+  },
+);
 
 it('uses the agent card box style with the tinted theme surface', () => {
   const agent = readFileSync('apps/dashboard/src/features/runs/AgentRunCard.vue', 'utf8');

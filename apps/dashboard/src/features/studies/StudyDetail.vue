@@ -41,6 +41,7 @@ import ExecutionLog from '../runs/ExecutionLog.vue';
 import { api } from '../../api/client';
 import { formatSize } from '../../lib/attachments';
 import { studyDisplayTitle } from '../../lib/studies';
+import MessageIdentity from '../runs/MessageIdentity.vue';
 import { agentDisplayName } from '../../lib/agent-name';
 import { fitPopup } from '../../lib/fit-popup';
 import { modelName } from '../../lib/model-list';
@@ -725,7 +726,9 @@ function pin() {
               <div class="human-comment">
                 <div class="who" :class="{ mine: entry.comment.author_id === me.data.value?.id }">
                   <span class="avatar">{{ name(entry.comment.author_id)[0] }}</span
-                  >{{ name(entry.comment.author_id) }}
+                  ><MessageIdentity :time="entry.comment.created_at" hide-invalid-time>{{
+                    name(entry.comment.author_id)
+                  }}</MessageIdentity>
                 </div>
                 <p
                   v-if="entry.comment.body"
@@ -2016,6 +2019,13 @@ function pin() {
 }
 .who.mine {
   justify-content: flex-end;
+}
+.who.mine :deep(.run-identity) {
+  justify-content: flex-end;
+}
+/* Muted text is below 4.5:1 on Ash's tinted comment background. */
+.human-comment {
+  --message-time-color: var(--text);
 }
 .bubble {
   width: fit-content;
