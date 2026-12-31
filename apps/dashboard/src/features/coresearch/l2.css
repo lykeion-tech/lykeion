@@ -5718,6 +5718,57 @@
   color: var(--ink-tertiary);
   font-size: var(--type-meta);
 }
+.coresearch .ms-comment-replies,
+.coresearch.ms-comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--hairline-strong);
+  list-style: none;
+}
+.coresearch .ms-comment-reply,
+.coresearch.ms-comment-reply {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.coresearch .ms-comment-thread-toggle,
+.coresearch.ms-comment-thread-toggle {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--link-fg);
+  font-family: inherit;
+  font-size: var(--type-meta);
+  cursor: pointer;
+}
+.coresearch .ms-comment-reply-box,
+.coresearch.ms-comment-reply-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.coresearch .ms-comment-reply-box .ms-sel-field,
+.coresearch.ms-comment-reply-box .ms-sel-field {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.coresearch .ms-comment-reply-acts,
+.coresearch.ms-comment-reply-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.coresearch .ms-comment-head,
+.coresearch.ms-comment-head {
+  flex-wrap: wrap;
+}
 .coresearch.ms-comment-where,
 .coresearch .ms-comment-where {
   padding: 0;

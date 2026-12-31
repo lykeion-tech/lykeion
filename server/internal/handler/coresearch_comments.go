@@ -42,9 +42,38 @@ func (h *H) coresearchComments(w http.ResponseWriter, r *http.Request) {
 				Line     *int32      `json:"line"`
 				Body     string      `json:"body"`
 				Mentions []uuid.UUID `json:"mentions"`
+				ParentID *uuid.UUID  `json:"parent_id"`
 			}
-			if readJSON(r, &in) != nil || in.Base == nil || in.From == nil || in.To == nil || in.Line == nil || *in.Line < 1 || *in.Base < 0 || !utf8.ValidString(in.Body) || !utf8.ValidString(in.Quote) || strings.ContainsRune(in.Body, 0) || strings.ContainsRune(in.Quote, 0) || strings.TrimSpace(in.Body) == "" || len(in.Body) > 16384 || len(in.Quote) > 4096 {
+			if readJSON(r, &in) != nil || !utf8.ValidString(in.Body) || strings.ContainsRune(in.Body, 0) || strings.TrimSpace(in.Body) == "" || len(in.Body) > 16384 {
 				return coresearchInputError("invalid comment")
+			}
+			// A reply takes the anchor of the comment it answers, unless it gives its own.
+			anchored := in.Base != nil || in.From != nil || in.To != nil || in.Line != nil || in.Quote != ""
+			if (in.ParentID == nil || anchored) && (in.Base == nil || in.From == nil || in.To == nil || in.Line == nil || *in.Line < 1 || *in.Base < 0 || !utf8.ValidString(in.Quote) || strings.ContainsRune(in.Quote, 0) || len(in.Quote) > 4096) {
+				return coresearchInputError("invalid comment")
+			}
+			var parent *uuid.UUID
+			var inherited *db.CoresearchComment
+			if in.ParentID != nil {
+				p, e := tx.Q.GetCoresearchComment(r.Context(), db.GetCoresearchCommentParams{WorkspaceID: ws, ID: *in.ParentID, ProjectID: f.Record.ProjectID})
+				if e != nil {
+					return e
+				}
+				if p.FileID != f.Record.ID {
+					return pgx.ErrNoRows
+				}
+				// Threads are one level deep: a reply to a reply answers the same comment.
+				if p.ParentID != nil {
+					root, e := tx.Q.GetCoresearchComment(r.Context(), db.GetCoresearchCommentParams{WorkspaceID: ws, ID: *p.ParentID, ProjectID: f.Record.ProjectID})
+					if e != nil {
+						return e
+					}
+					p = root
+				}
+				parent = &p.ID
+				if !anchored {
+					inherited = &p
+				}
 			}
 			if _, e = tx.Q.GetCoresearchDoc(r.Context(), db.GetCoresearchDocParams{WorkspaceID: ws, FileID: f.Record.ID}); e != nil {
 				return e
@@ -53,16 +82,22 @@ func (h *H) coresearchComments(w http.ResponseWriter, r *http.Request) {
 			if e != nil {
 				return e
 			}
-			historical, e := doc.AtVersion(r.Context(), tx, f, *in.Base)
-			if errors.Is(e, doc.ErrInvalid) {
-				return coresearchInputError("invalid comment base")
-			}
-			if e != nil {
-				return e
-			}
-			from, to := int(*in.From), int(*in.To)
-			if _, e = doc.Slice(historical.Text, from, to); e != nil {
-				return coresearchInputError("invalid comment anchor")
+			from, to, quote, line := 0, 0, in.Quote, int32(0)
+			if inherited != nil {
+				from, to, quote, line = int(inherited.FromPos), int(inherited.ToPos), inherited.Quote, inherited.Line
+			} else {
+				historical, e := doc.AtVersion(r.Context(), tx, f, *in.Base)
+				if errors.Is(e, doc.ErrInvalid) {
+					return coresearchInputError("invalid comment base")
+				}
+				if e != nil {
+					return e
+				}
+				from, to = int(*in.From), int(*in.To)
+				if _, e = doc.Slice(historical.Text, from, to); e != nil {
+					return coresearchInputError("invalid comment anchor")
+				}
+				line = *in.Line
 			}
 			members, e := tx.Q.CoresearchPresenceMembers(r.Context(), db.CoresearchPresenceMembersParams{WorkspaceID: ws, ProjectID: f.Record.ProjectID})
 			if e != nil {
@@ -83,7 +118,10 @@ func (h *H) coresearchComments(w http.ResponseWriter, r *http.Request) {
 					seen[id] = true
 				}
 			}
-			after := *in.Base
+			after := current.Version
+			if inherited == nil {
+				after = *in.Base
+			}
 			for after < current.Version {
 				steps, e := doc.Steps(r.Context(), tx, f, after, current.Version)
 				if e != nil {
@@ -107,7 +145,7 @@ func (h *H) coresearchComments(w http.ResponseWriter, r *http.Request) {
 					after = step.Version
 				}
 			}
-			out, e = tx.Q.InsertCoresearchComment(r.Context(), db.InsertCoresearchCommentParams{WorkspaceID: ws, FileID: f.Record.ID, FromPos: int32(from), ToPos: int32(to), Quote: in.Quote, Line: *in.Line, AuthorUserID: who, Body: in.Body, Mentions: mentions})
+			out, e = tx.Q.InsertCoresearchComment(r.Context(), db.InsertCoresearchCommentParams{WorkspaceID: ws, FileID: f.Record.ID, FromPos: int32(from), ToPos: int32(to), Quote: quote, Line: line, AuthorUserID: who, Body: in.Body, Mentions: mentions, ParentID: parent})
 			if e != nil {
 				return e
 			}
@@ -138,6 +176,9 @@ func (h *H) coresearchComments(w http.ResponseWriter, r *http.Request) {
 			}
 			status = http.StatusNoContent
 		} else {
+			if comment.ParentID != nil {
+				return coresearchInputError("only the comment a thread answers can be resolved")
+			}
 			var in struct {
 				Resolved *bool `json:"resolved"`
 			}

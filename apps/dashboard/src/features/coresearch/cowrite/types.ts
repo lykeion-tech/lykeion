@@ -35,6 +35,8 @@ export interface Comment {
   resolved_by: string | null;
   resolved_at: string | null;
   created_at: string;
+  // The comment this one answers; null for a comment, or a reply whose comment was deleted.
+  parent_id?: string | null;
 }
 export interface Build {
   id: string;

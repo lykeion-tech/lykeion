@@ -804,6 +804,19 @@ async function resolveComment(id: string, resolved: boolean) {
     report(e);
   }
 }
+// A reply goes to the file of the comment it answers and takes that comment's passage.
+async function replyComment(parent: Comment & { path: string }, body: string, mentions: string[]) {
+  try {
+    await api('POST', `${docPath(props.project.id, parent.file_id)}/comments`, {
+      parent_id: parent.id,
+      body,
+      mentions,
+    });
+    await invalidate();
+  } catch (e) {
+    report(e);
+  }
+}
 async function deleteComment(id: string) {
   try {
     await api('DELETE', `${projectPath(props.project.id)}/comments/${encodeURIComponent(id)}`);
@@ -1039,6 +1052,7 @@ watch(
         @go-to-source="jumpSource"
         @delete-comment="deleteComment"
         @resolve-comment="resolveComment"
+        @reply-comment="replyComment"
       />
     </div>
     <MembersDialog
