@@ -82,7 +82,7 @@ async function toggle(emoji: string) {
       :disabled="busy"
       @click="toggle(reaction.emoji)"
     >
-      {{ reaction.emoji }} {{ reaction.count }}
+      <bdi>{{ reaction.emoji }}</bdi> {{ reaction.count }}
     </button>
     <div class="picker-anchor">
       <button
