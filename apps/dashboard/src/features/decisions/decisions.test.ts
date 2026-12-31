@@ -24,6 +24,7 @@ vi.mock('../../api/client', async (importOriginal) => ({
 }));
 vi.mock('@tanstack/vue-query', () => ({ useQueryClient: () => ({ invalidateQueries }) }));
 const rows = ref<DecisionItem[]>([]);
+const runtimes = ref<{ id: string; harness: string }[]>([]);
 const cards = ref<any[]>([]);
 const decisionsLoading = ref(false);
 const decisionsError = ref<Error | null>(null);
@@ -37,6 +38,7 @@ vi.mock('../../api/queries', () => ({
   useDecisions: () => ({ data: rows, error: decisionsError, isLoading: decisionsLoading }),
   useCards: () => ({ data: cards }),
   useMe: () => ({ data: me }),
+  useRuntimes: () => ({ data: runtimes }),
   useMembers: () => ({
     data: ref([
       { user_id: 'u1', name: 'Ada', email: 'ada@lab.org', role: 'owner', created_at: '' },
@@ -735,4 +737,27 @@ it('does not merge history entries that are not automatically closed machine not
   const result = collapseOfflineHistory(input);
   expect(result.items).toEqual(input);
   expect(result.groups.size).toBe(0);
+});
+
+it('names the agent CLI of each machine-offline entry in History', () => {
+  runtimes.value = [
+    { id: 'mac-claude', harness: 'claude' },
+    { id: 'mac-codex', harness: 'codex' },
+    { id: 'mac-hermes', harness: 'hermes' },
+  ];
+  rows.value = [
+    offlineHistoryItem(1, 50, { runtime_id: 'mac-claude' }),
+    offlineHistoryItem(2, 45, { runtime_id: 'mac-claude' }),
+    offlineHistoryItem(3, 40, { runtime_id: 'mac-codex' }),
+    offlineHistoryItem(4, 35, { runtime_id: 'mac-hermes' }),
+    offlineHistoryItem(5, 30, { runtime_id: 'gone' }),
+  ];
+  const labels = railLinks(mount(DecisionRail, {})).map((n) =>
+    all(n)
+      .filter((c) => c.props.class === 'decision-runtime')
+      .map(textOf)
+      .join(''),
+  );
+  runtimes.value = [];
+  expect(labels).toEqual([' · Claude Code', ' · Codex', ' · Hermes Agent', '']);
 });

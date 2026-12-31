@@ -10,7 +10,8 @@ import Icon from '../../ui/Icon.vue';
 import RailActions from '../../ui/RailActions.vue';
 import { api } from '../../api/client';
 import { keys } from '../../api/keys';
-import { useMe } from '../../api/queries';
+import { useMe, useRuntimes } from '../../api/queries';
+import { backendLabel } from '../../lib/backends';
 import type { DecisionItem } from '../../api/types';
 import { decideByLabel, decisionGroupOf, decisionGroups, timeAgo } from '../../lib/studies';
 
@@ -18,6 +19,16 @@ const emit = defineEmits<{ search: [] }>();
 const route = useRoute();
 const client = useQueryClient();
 const me = useMe();
+// One machine runs one runtime per agent CLI, so its offline notices look alike
+// until each names its CLI. The decisions payload only carries the runtime id.
+const runtimes = useRuntimes();
+const cliOf = (item: DecisionItem) => {
+  const runtime =
+    item.kind === 'machine_offline' && item.runtime_id
+      ? runtimes.data.value?.find((r) => r.id === item.runtime_id)
+      : undefined;
+  return runtime ? backendLabel(runtime.harness) : '';
+};
 const { shown, kindOf, titleOf, line, error: listError } = useDecisionRows();
 const error = ref('');
 const archivedExpanded = ref(false);
@@ -115,7 +126,10 @@ const post = (item: DecisionItem, verb: 'archive' | 'revive', group: string) =>
           <span class="workspace-avatar">{{ markOf(item) }}</span>
           <span class="decision-text"
             ><b>{{ titleOf(item) }}</b
-            ><small>{{ line(item) }}</small></span
+            ><small
+              >{{ line(item)
+              }}<span v-if="cliOf(item)" class="decision-runtime"> · {{ cliOf(item) }}</span></small
+            ></span
           >
           <small
             v-if="membersOf(item, group.id).length > 1"
