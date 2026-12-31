@@ -12,7 +12,6 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 )
@@ -87,28 +86,6 @@ func (m *openRouterMeter) url() string {
 func (m *openRouterMeter) close() {
 	m.ln.Close() // Serve may not have taken it over yet
 	m.srv.Close()
-}
-
-// meterNoProxy exempts the meter from the web proxy env names: a request to it
-// holds the person's key and is plain http, which the proxy could read. Which
-// variable a CLI goes by differs, so each gets what either exempted.
-func meterNoProxy(env []string) []string {
-	values := map[string]string{}
-	for _, e := range env {
-		k, v, _ := strings.Cut(e, "=")
-		values[k] = v
-	}
-	var hosts []string
-	for _, h := range strings.FieldsFunc(values["no_proxy"]+","+values["NO_PROXY"]+",127.0.0.1", func(r rune) bool { return r == ',' || r == ' ' }) {
-		if !slices.Contains(hosts, h) {
-			hosts = append(hosts, h)
-		}
-	}
-	list := strings.Join(hosts, ",")
-	if slices.Contains(hosts, "*") {
-		list = "*" // some CLIs read it as every host only when it is alone
-	}
-	return []string{"no_proxy=" + list, "NO_PROXY=" + list}
 }
 
 // usage is what the run's calls came to, and whether any response said. The

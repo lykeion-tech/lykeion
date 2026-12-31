@@ -793,9 +793,10 @@ func TestACPOpenRouterNotMetered(t *testing.T) {
 	}
 }
 
-// A person's web proxy would read the key in a request to the meter: whichever
-// variable the CLI goes by exempts it, and still exempts what the person did.
-func TestACPOpenRouterMeterSkipsProxy(t *testing.T) {
+// A person's web proxy would read the token in a request to the door, and the
+// key in one to the meter: whichever variable the CLI goes by exempts them, and
+// still exempts what the person did.
+func TestACPSkipsProxyOnThisMachine(t *testing.T) {
 	for name, c := range map[string]struct {
 		lower, upper, run    string // the daemon's variables, and the run's own NO_PROXY
 		model                string
@@ -807,7 +808,7 @@ func TestACPOpenRouterMeterSkipsProxy(t *testing.T) {
 		"already there":   {"127.0.0.1,localhost", "", "", "openrouter/a/b", "127.0.0.1,localhost", "127.0.0.1,localhost"},
 		"everything":      {"localhost", "*", "", "openrouter/a/b", "*", "*"},
 		"the run's own":   {"", "a.org", "run.org", "openrouter/a/b", "run.org,127.0.0.1", "run.org,127.0.0.1"},
-		"not metered":     {"a.org", "b.org", "", "anthropic/c", "a.org", "b.org"},
+		"not metered":     {"a.org", "b.org", "", "anthropic/c", "a.org,b.org,127.0.0.1", "a.org,b.org,127.0.0.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o, out, _ := routerRun(t, "", routerUsage)
