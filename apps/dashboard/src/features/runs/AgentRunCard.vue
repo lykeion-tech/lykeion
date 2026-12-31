@@ -17,6 +17,7 @@ import { workspaceId } from '../../api/session';
 import { deliveryLine } from '../studies/comment-delivery';
 import { registerDraftVisit } from '../../state/resource-draft';
 import RunTurn from './RunTurn.vue';
+import MessageIdentity from './MessageIdentity.vue';
 import RunStatus from './RunStatus.vue';
 import RunReactions from './RunReactions.vue';
 import StudyHandIn from './StudyHandIn.vue';
@@ -273,12 +274,9 @@ const lastActive = computed(
             {{ name[0] }}
             <span v-if="active" class="live-dot" :title="state" />
           </span>
-          <span class="run-identity">
-            <span class="agent-name">{{ agentNameWithoutCli(runLabel(run), run.harness) }}</span>
-            <span class="run-meta"
-              ><time :datetime="lastActive">{{ timeAgo(lastActive) }}</time></span
-            >
-          </span>
+          <MessageIdentity :time="lastActive" name-class="agent-name">{{
+            agentNameWithoutCli(runLabel(run), run.harness)
+          }}</MessageIdentity>
         </div>
         <button
           type="button"
@@ -549,21 +547,6 @@ const lastActive = computed(
   border: 2px solid var(--surface);
   border-radius: 50%;
   background: var(--primary);
-}
-.run-identity {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.agent-name {
-  font-weight: 500;
-}
-.run-meta {
-  color: var(--muted);
-  font-size: 13px;
 }
 .run-result {
   margin: 12px 0 0 34px;

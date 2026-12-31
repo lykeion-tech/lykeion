@@ -41,6 +41,7 @@ import ExecutionLog from '../runs/ExecutionLog.vue';
 import { api } from '../../api/client';
 import { formatSize } from '../../lib/attachments';
 import { studyDisplayTitle } from '../../lib/studies';
+import MessageIdentity from '../runs/MessageIdentity.vue';
 import { agentDisplayName } from '../../lib/agent-name';
 import { fitPopup } from '../../lib/fit-popup';
 import { modelName } from '../../lib/model-list';
@@ -722,25 +723,40 @@ function pin() {
             "
           >
             <div v-if="entry.kind === 'comment'" class="activity-comment">
-              <div class="who" :class="{ mine: entry.comment.author_id === me.data.value?.id }">
-                <span class="avatar">{{ name(entry.comment.author_id)[0] }}</span
-                >{{ name(entry.comment.author_id) }}
+              <div class="human-comment">
+                <div class="who" :class="{ mine: entry.comment.author_id === me.data.value?.id }">
+                  <span class="avatar">{{ name(entry.comment.author_id)[0] }}</span
+                  ><MessageIdentity :time="entry.comment.created_at" hide-invalid-time>{{
+                    name(entry.comment.author_id)
+                  }}</MessageIdentity>
+                </div>
+                <p
+                  v-if="entry.comment.body"
+                  class="bubble"
+                  :class="{ mine: entry.comment.author_id === me.data.value?.id }"
+                >
+                  {{ entry.comment.body }}
+                </p>
+                <div
+                  v-if="entry.comment.body"
+                  class="copy-row"
+                  :class="{ mine: entry.comment.author_id === me.data.value?.id }"
+                >
+                  <CopyButton :text="entry.comment.body" label="Copy message" />
+                </div>
+                <CommentFiles :comment="entry.comment" :study-id="id" />
+                <p
+                  v-if="
+                    !agentReplying(entry.comment) &&
+                    (!entry.comment.delivery || entry.comment.cancelled) &&
+                    commentLine(entry.comment)
+                  "
+                  class="delivery type-caption"
+                  :class="{ mine: entry.comment.author_id === me.data.value?.id }"
+                >
+                  {{ commentLine(entry.comment) }}
+                </p>
               </div>
-              <p
-                v-if="entry.comment.body"
-                class="bubble"
-                :class="{ mine: entry.comment.author_id === me.data.value?.id }"
-              >
-                {{ entry.comment.body }}
-              </p>
-              <div
-                v-if="entry.comment.body"
-                class="copy-row"
-                :class="{ mine: entry.comment.author_id === me.data.value?.id }"
-              >
-                <CopyButton :text="entry.comment.body" label="Copy message" />
-              </div>
-              <CommentFiles :comment="entry.comment" :study-id="id" />
               <RunStatus
                 v-if="agentReplying(entry.comment)"
                 class="reply-working"
@@ -748,15 +764,6 @@ function pin() {
                 text="Working…"
                 working
               />
-              <p
-                v-else-if="
-                  (!entry.comment.delivery || entry.comment.cancelled) && commentLine(entry.comment)
-                "
-                class="delivery type-caption"
-                :class="{ mine: entry.comment.author_id === me.data.value?.id }"
-              >
-                {{ commentLine(entry.comment) }}
-              </p>
               <CommentReply
                 v-if="entry.comment.reply"
                 :reply="entry.comment.reply"
@@ -1981,24 +1988,51 @@ function pin() {
   white-space: nowrap;
 }
 .activity-comment {
-  margin: 24px 0;
+  margin: 12px 0;
+  min-width: 0;
+}
+/* Same card as AgentRunCard's .agent-card, with a tinted surface for human comments. */
+.human-comment {
+  margin: 0;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px #00000014;
+  background: var(--fill-accent-soft);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+.human-comment + .reply-working,
+.human-comment + .comment-reply {
+  margin-top: 12px;
 }
 .who {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13.5px;
-  margin: 0 0 6px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  margin: 0 0 8px;
 }
 .who.mine {
   justify-content: flex-end;
 }
+.who.mine :deep(.run-identity) {
+  justify-content: flex-end;
+}
+/* Muted text is below 4.5:1 on Ash's tinted comment background. */
+.human-comment {
+  --message-time-color: var(--text);
+}
 .bubble {
   width: fit-content;
-  max-width: calc(100% - 14px);
-  line-height: 1.7;
-  font-size: 13.5px;
-  margin: 0 0 0 14px;
+  max-width: 100%;
+  line-height: 1.5;
+  font-size: 14px;
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2011,13 +2045,14 @@ function pin() {
 /* Copy shows when the message is hovered or focused, like Coresearch's. */
 .copy-row {
   display: flex;
-  margin-left: 14px;
+  margin: 0;
   padding-top: 2px;
   opacity: 0;
 }
 .copy-row.mine {
   justify-content: flex-end;
 }
+.human-comment:hover .copy-row,
 .bubble:hover + .copy-row,
 .copy-row:hover,
 .copy-row:focus-within {
@@ -2030,13 +2065,14 @@ function pin() {
   border: 0;
   border-radius: 4px;
   padding: 3px 6px;
+  margin-left: -6px;
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
   font-size: 13px;
 }
 .copy-row :deep(.quiet-action:hover) {
   color: var(--text);
-  background: var(--hover);
+  background: var(--surface);
 }
 @media (hover: none) {
   .copy-row {
@@ -2051,8 +2087,25 @@ function pin() {
   color: var(--muted);
 }
 .delivery {
-  color: var(--muted);
-  margin: 8px 0 0 14px;
+  color: var(--text);
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+.human-comment :deep(.comment-files li) {
+  max-width: 100%;
+  min-width: 0;
+  border-color: var(--border);
+}
+.human-comment :deep(.comment-files button) {
+  min-width: 0;
+  color: var(--text);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.human-comment :deep(.comment-files span) {
+  flex: none;
+  white-space: nowrap;
+  color: var(--text);
 }
 .delivery.mine {
   text-align: right;

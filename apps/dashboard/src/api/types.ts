@@ -458,6 +458,7 @@ export interface DecisionItem {
   // The title of the proof the item is about; absent on a study's item.
   proof_title?: string;
   autoresearch_run_id: string | null;
+  runtime_id?: string | null;
   user_id: string;
   kind:
     | 'manual_decision'

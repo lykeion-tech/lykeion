@@ -75,13 +75,41 @@ DO UPDATE SET text = EXCLUDED.text, options = EXCLUDED.options, default_option =
   expires_at = EXCLUDED.expires_at, reminded_at = NULL, statement_check = EXCLUDED.statement_check, statement_sha256 = EXCLUDED.statement_sha256;
 
 -- One open offline notice per machine; there is no unique index for it, so the
--- sweep, which runs alone, checks first.
+-- sweep, which holds the workspace execution lock, checks first.
+-- A machine that goes offline again soon after it came back reopens its latest
+-- notice, in the same statement. Only notices the system closed when the machine
+-- returned are reopened; archived ones and ones for another owner stay as history.
 -- name: InsertMachineOffline :many
-INSERT INTO inbox_item (workspace_id, user_id, kind, text, runtime_id, cause)
-SELECT @workspace_id, @user_id, 'machine_offline', @text, @runtime_id, 'offline'
-WHERE NOT EXISTS (SELECT 1 FROM inbox_item WHERE workspace_id = @workspace_id AND runtime_id = @runtime_id
-  AND kind = 'machine_offline' AND resolved_at IS NULL)
-RETURNING id;
+WITH reopened AS (
+  UPDATE inbox_item i
+  SET resolved_at = NULL, status = 'open', text = @text, created_at = now(),
+      touched_at = now(), snoozed_until = NULL
+  WHERE i.workspace_id = @workspace_id AND i.runtime_id = @runtime_id
+    AND i.kind = 'machine_offline'
+    AND i.id = (
+      SELECT l.id FROM inbox_item l
+      WHERE l.workspace_id = @workspace_id AND l.runtime_id = @runtime_id AND l.kind = 'machine_offline'
+      ORDER BY l.created_at DESC, l.id DESC
+      LIMIT 1
+    )
+    AND i.user_id = @user_id AND i.status = 'dismissed'
+    AND i.resolved_at >= now() - sqlc.arg(reopen_window)::interval
+    AND i.archived_at IS NULL AND i.decided_by IS NULL
+    AND NOT EXISTS (SELECT 1 FROM inbox_item o WHERE o.workspace_id = @workspace_id AND o.runtime_id = @runtime_id
+      AND o.kind = 'machine_offline' AND o.resolved_at IS NULL)
+  RETURNING i.id
+),
+inserted AS (
+  INSERT INTO inbox_item (workspace_id, user_id, kind, text, runtime_id, cause)
+  SELECT @workspace_id, @user_id, 'machine_offline', @text, @runtime_id, 'offline'
+  WHERE NOT EXISTS (SELECT 1 FROM inbox_item o WHERE o.workspace_id = @workspace_id AND o.runtime_id = @runtime_id
+      AND o.kind = 'machine_offline' AND o.resolved_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM reopened)
+  RETURNING id
+)
+SELECT r.id, true::boolean AS reopened FROM reopened r
+UNION ALL
+SELECT n.id, false::boolean AS reopened FROM inserted n;
 
 -- name: ResolveMachineOffline :exec
 UPDATE inbox_item SET resolved_at = now(), status = 'dismissed', touched_at = now()

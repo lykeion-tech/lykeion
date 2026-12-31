@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 import { decisionFilters, isPendingDecision } from './decisionFilters';
 import { useDecisionRows } from './decisionRows';
+import { collapseOfflineHistory } from './offlineHistory';
 import { manualDeadlineLabel } from './manualDecisionDraft';
 import Icon from '../../ui/Icon.vue';
 import RailActions from '../../ui/RailActions.vue';
@@ -20,6 +21,11 @@ const me = useMe();
 const { shown, kindOf, titleOf, line, error: listError } = useDecisionRows();
 const error = ref('');
 const archivedExpanded = ref(false);
+const history = computed(() =>
+  collapseOfflineHistory(
+    shown.value.filter((item) => !item.archived_at && !isPendingDecision(item)),
+  ),
+);
 const groups = computed(() => [
   // Answered, dismissed and expired items leave their group for History.
   ...decisionGroups.map((group) => ({
@@ -31,7 +37,7 @@ const groups = computed(() => [
   {
     id: 'history',
     label: 'History',
-    items: shown.value.filter((item) => !item.archived_at && !isPendingDecision(item)),
+    items: history.value.items,
   },
   { id: 'archived', label: 'Archived', items: shown.value.filter((item) => !!item.archived_at) },
 ].filter((group) => group.items.length));
@@ -65,8 +71,20 @@ async function act(item: DecisionItem, action: () => Promise<unknown>) {
     error.value = (e as Error).message;
   }
 }
-const post = (item: DecisionItem, verb: 'archive' | 'revive') =>
-  act(item, () => api('POST', `/api/decisions/${item.id}/${verb}`));
+const membersOf = (item: DecisionItem, group: string): DecisionItem[] =>
+  (group === 'history' && history.value.groups.get(item.id)) || [item];
+const selected = (item: DecisionItem, group: string) =>
+  membersOf(item, group).some((member) => member.id === route.params.itemId);
+const groupUnread = (item: DecisionItem, group: string) => membersOf(item, group).some(unread);
+const archiveLabel = (item: DecisionItem, group: string) => {
+  const count = membersOf(item, group).length;
+  return count > 1 ? `Archive ${count} decisions` : 'Archive decision';
+};
+const post = (item: DecisionItem, verb: 'archive' | 'revive', group: string) =>
+  act(item, async () => {
+    for (const member of membersOf(item, group))
+      await api('POST', `/api/decisions/${member.id}/${verb}`);
+  });
 </script>
 <template>
   <aside class="sidebar decision-rail">
@@ -92,12 +110,19 @@ const post = (item: DecisionItem, verb: 'archive' | 'revive') =>
         <RouterLink
           :to="'/decisions/' + item.id"
           class="decision-row"
-          :class="{ selected: item.id === route.params.itemId, snoozed: snoozed(item) }"
+          :class="{ selected: selected(item, group.id), snoozed: snoozed(item) }"
         >
           <span class="workspace-avatar">{{ markOf(item) }}</span>
           <span class="decision-text"
             ><b>{{ titleOf(item) }}</b
             ><small>{{ line(item) }}</small></span
+          >
+          <small
+            v-if="membersOf(item, group.id).length > 1"
+            class="decision-repeat"
+            :title="`${membersOf(item, group.id).length} offline notices for this machine`"
+            :aria-label="`${membersOf(item, group.id).length} offline notices for this machine`"
+            >×{{ membersOf(item, group.id).length }}</small
           >
         </RouterLink>
         <span class="decision-side">
@@ -105,10 +130,10 @@ const post = (item: DecisionItem, verb: 'archive' | 'revive') =>
             <small class="decision-time">{{ timeAgo(item.created_at) }}</small>
             <button
               class="icon-button row-archive"
-              :aria-label="item.archived_at ? 'Restore decision' : 'Archive decision'"
-              :title="item.archived_at ? 'Restore decision' : archivable(item) ? 'Archive decision' : 'Answer this decision before archiving'"
+              :aria-label="item.archived_at ? 'Restore decision' : archiveLabel(item, group.id)"
+              :title="item.archived_at ? 'Restore decision' : archivable(item) ? archiveLabel(item, group.id) : 'Answer this decision before archiving'"
               :disabled="!item.archived_at && !archivable(item)"
-              @click="post(item, item.archived_at ? 'revive' : 'archive')"
+              @click="post(item, item.archived_at ? 'revive' : 'archive', group.id)"
             >
               <Icon :name="item.archived_at ? 'refresh' : 'archive'" :size="14" />
             </button>
@@ -117,7 +142,7 @@ const post = (item: DecisionItem, verb: 'archive' | 'revive') =>
           <small v-if="snoozed(item)" class="snoozed-mark">Snoozed</small>
           <small v-if="item.kind === 'manual_decision' && item.deadline" class="decide-by">{{ manualDeadlineLabel(item.deadline, me.data.value?.timezone ?? 'UTC') }}</small>
           <small v-if="expiresSoon(item)" class="expires-soon">{{ item.kind === 'manual_decision' ? 'Reminder sent' : 'Expires soon' }}</small>
-          <i v-if="unread(item)" class="unread" />
+          <i v-if="groupUnread(item, group.id)" class="unread" />
         </span>
       </div>
       </template>
@@ -177,6 +202,11 @@ const post = (item: DecisionItem, verb: 'archive' | 'revive') =>
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
+}
+.decision-repeat {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
 }
 .unread {
   width: 7px;
