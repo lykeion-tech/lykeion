@@ -5,6 +5,7 @@ import {
   allOf,
   closeLab,
   me,
+  nameOf,
   one,
   openLab,
   press,
@@ -228,9 +229,10 @@ async function openComments(comments: () => unknown[], more: Record<string, unkn
     ...more,
   });
 }
-const removeButtons = (box: Element) => [
-  ...box.querySelectorAll<HTMLButtonElement>('button[aria-label="Remove comment"]'),
-];
+const removeButtons = (box: Element) =>
+  [...box.querySelectorAll<HTMLButtonElement>('button')].filter(
+    (b) => nameOf(b) === 'Remove comment',
+  );
 
 it('offers Remove only to the author of a comment that has not already been removed', async () => {
   const delivered = { how: 'next_run', role: 'leader' };
@@ -253,18 +255,15 @@ it('offers Remove only to the author of a comment that has not already been remo
   expect(removeButtons(boxes[0]!)[0]!.title).toBe('Remove comment');
   expect(removeButtons(boxes[1]!)[0]!.title).toBe('Remove comment (already delivered)');
   expect(removeButtons(boxes[6]!)[0]!.title).toBe('Remove comment (already delivered)');
-  expect(
-    removeButtons(
-      allOf('.comment-reply')[1] ??
-        document.body.querySelector('.x') ??
-        document.createElement('div'),
-    ),
-  ).toHaveLength(0);
   for (const reply of allOf('.comment-reply')) expect(removeButtons(reply)).toHaveLength(0);
 
   const remove = removeButtons(boxes[0]!)[0]!;
   expect(remove.tagName).toBe('BUTTON');
   expect(remove.type).toBe('button');
+  expect(remove.textContent?.trim()).toBe('');
+  expect(remove.querySelector('svg.lucide-trash-2')?.getAttribute('aria-hidden')).toBe('true');
+  expect(boxes[0]!.querySelector('.who')?.lastElementChild).toBe(remove);
+  expect(boxes[4]!.querySelector('.who .copy-row, .copy-row')).toBeNull();
   expect(remove.tabIndex).toBe(0);
   expect(remove.disabled).toBe(false);
   remove.focus();
@@ -318,7 +317,7 @@ it('removes the comment, refetches the thread and stops showing the pending repl
   expect(document.querySelector('.reply-working')).not.toBeNull();
   const before = sent('DELETE', '/api/cards/c1/comments/m1').length;
   const reads = sent('GET', '/api/cards/c1/comments').length;
-  const remove = one<HTMLButtonElement>('.human-comment button[aria-label="Remove comment"]');
+  const remove = one<HTMLButtonElement>('.human-comment button', 'Remove comment');
   remove.click();
   await settle();
   expect(sent('DELETE', '/api/cards/c1/comments/m1')).toHaveLength(before + 1);
@@ -337,7 +336,7 @@ it('keeps the comment and shows the error when the server refuses removal', asyn
     'DELETE /api/cards/c1/comments/m1': () => refuse(404, 'not found'),
   });
   const before = sent('DELETE', '/api/cards/c1/comments/m1').length;
-  const remove = one<HTMLButtonElement>('.human-comment button[aria-label="Remove comment"]');
+  const remove = one<HTMLButtonElement>('.human-comment button', 'Remove comment');
   await press(remove);
   expect(sent('DELETE', '/api/cards/c1/comments/m1')).toHaveLength(before + 1);
   expect(one('.human-comment').textContent).toContain('Still here');

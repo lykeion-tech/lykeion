@@ -2,7 +2,7 @@
 import type { Comment } from '../../api/types';
 import Icon from '../../ui/Icon.vue';
 
-defineProps<{ comment: Comment; authorId?: string; cancelling?: string }>();
+defineProps<{ comment: Comment; authorId?: string; cancelling?: string; quiet?: boolean }>();
 const emit = defineEmits<{ remove: [id: string] }>();
 </script>
 
@@ -11,12 +11,13 @@ const emit = defineEmits<{ remove: [id: string] }>();
     v-if="authorId && comment.author_id === authorId && !comment.cancelled"
     type="button"
     class="reply-remove"
+    :class="{ quiet }"
     aria-label="Remove comment"
     :title="comment.delivery ? 'Remove comment (already delivered)' : 'Remove comment'"
     :disabled="!!cancelling"
     @click="emit('remove', comment.id)"
   >
-    <Icon name="trash" :size="15" />
+    <Icon name="trash" :size="quiet ? 14 : 15" />
   </button>
 </template>
 
@@ -39,13 +40,28 @@ const emit = defineEmits<{ remove: [id: string] }>();
   background: var(--hover);
   color: var(--text);
 }
-.human-comment .reply-remove {
-  margin-left: 0;
+/* Match the Copy button's styling in a boxed study comment. */
+.reply-remove.quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 6px;
+  background: transparent;
   color: var(--text);
+  font-size: 13px;
+  line-height: 0;
 }
-.human-comment .reply-remove:hover,
-.human-comment .reply-remove:focus-visible {
-  background: var(--surface);
+.reply-remove.quiet:hover,
+.reply-remove.quiet:focus-visible {
   color: var(--text);
+  background: var(--surface);
+}
+.who.mine .reply-remove.quiet {
+  margin-left: 0;
 }
 </style>

@@ -730,6 +730,13 @@ function pin() {
                   ><MessageIdentity :time="entry.comment.created_at" hide-invalid-time>{{
                     name(entry.comment.author_id)
                   }}</MessageIdentity>
+                  <RemoveCommentButton
+                    quiet
+                    :comment="entry.comment"
+                    :author-id="me.data.value?.id"
+                    :cancelling="cancellingComment"
+                    @remove="cancelComment"
+                  />
                 </div>
                 <p
                   v-if="entry.comment.body"
@@ -739,26 +746,11 @@ function pin() {
                   {{ entry.comment.body }}
                 </p>
                 <div
-                  v-if="
-                    entry.comment.body ||
-                    (me.data.value?.id &&
-                      entry.comment.author_id === me.data.value.id &&
-                      !entry.comment.cancelled)
-                  "
+                  v-if="entry.comment.body"
                   class="copy-row"
                   :class="{ mine: entry.comment.author_id === me.data.value?.id }"
                 >
-                  <CopyButton
-                    v-if="entry.comment.body"
-                    :text="entry.comment.body"
-                    label="Copy message"
-                  />
-                  <RemoveCommentButton
-                    :comment="entry.comment"
-                    :author-id="me.data.value?.id"
-                    :cancelling="cancellingComment"
-                    @remove="cancelComment"
-                  />
+                  <CopyButton :text="entry.comment.body" label="Copy message" />
                 </div>
                 <CommentFiles :comment="entry.comment" :study-id="id" />
                 <p
@@ -2068,13 +2060,8 @@ function pin() {
 .copy-row.mine {
   justify-content: flex-end;
 }
-.human-comment .copy-row {
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.human-comment:focus-within .copy-row {
-  opacity: 1;
+.human-comment .who > .avatar {
+  flex: none;
 }
 .human-comment:hover .copy-row,
 .bubble:hover + .copy-row,
