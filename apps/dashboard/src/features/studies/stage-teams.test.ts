@@ -1535,8 +1535,8 @@ describe('hidden services, no study variables', () => {
     vi.stubGlobal('fetch', fetch);
     const t = await mount(CreateStudy, () => ({}), '/', seedStudy);
     try {
-      expect(t.button(/^Draft paper$/)).toBeTruthy();
-      await t.click(/^Draft paper$/);
+      expect(t.button(/^Draft$/)).toBeTruthy();
+      await t.click(/^Draft$/);
       await t.click(/^No paper/);
       expect(t.button(/^No paper$/)).toBeTruthy();
       await t.fill('Describe your study', 'Question');
@@ -1641,7 +1641,7 @@ describe('the one-row New study window', () => {
       expect(t.text()).toContain('Switch to Agent');
       expect(t.input('Study title')?.value).toBe('Manual title');
       await t.click(/^Switch to Agent$/);
-      await t.click(/^Draft paper$/);
+      await t.click(/^Draft$/);
       await t.click(/^No paper/);
       await t.submit();
       const posted = fetch.mock.calls.find((call) => call[0] === '/api/study-drafts');

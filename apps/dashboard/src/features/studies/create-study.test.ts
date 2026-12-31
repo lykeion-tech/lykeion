@@ -15,10 +15,13 @@ import {
   press,
   project,
   refuse,
+  requests,
+  runtime,
   sent,
   settle,
   team,
 } from '../../../../../tests/lab';
+import { useStudyComposer } from '../../state/study-composer';
 
 afterEach(closeLab);
 const open = async (more = {}) => {
@@ -53,7 +56,7 @@ it('creates a study with its priority, project, dates and no paper', async () =>
   await assign(/Reader$/);
   await press('Study priority');
   await press(one('[role="menuitemradio"]', /Urgent/));
-  await press('Draft paper');
+  await press('Draft');
   await press(one('[role="menuitemradio"]', /^No paper/));
   await press(one('.project-pill'));
   await press(one('.project-menu button', 'Memory'));
@@ -320,4 +323,104 @@ it('offers no last set when every Team in it is off', async () => {
   await press(one('.assignee-pill'));
   expect(allOf('.assignee-menu [role="menuitem"]', /^New set/)).toHaveLength(1);
   expect(allOf('.assignee-menu [role="menuitem"]', /^Your last set/)).toHaveLength(0);
+});
+
+const twoModels = {
+  'GET /api/runtimes': [
+    runtime({
+      harness: 'opencode',
+      models: [
+        { value: 'openrouter/z-ai/glm-5.3', label: 'OpenRouter/GLM-5.3' },
+        { value: 'openrouter/deepseek/deepseek-v4.1-flash', label: 'OpenRouter/DeepSeek V4.1 Flash' },
+      ],
+    }),
+  ],
+};
+const work = async (name: string) => {
+  await press(button(/^Work model:/));
+  await press(one('.model-browser [role="option"]', new RegExp(`^${name}`)));
+};
+const sentStudies = () => sent('POST', '/api/cards').map((r) => r.body);
+
+it('sends the work model picked, and none when none is', async () => {
+  await open(twoModels);
+  await assign(/Reader$/);
+  await work('DeepSeek V4.1 Flash');
+  await press(submit());
+  expect(sentStudies()[0].work_model).toBe('openrouter/deepseek/deepseek-v4.1-flash');
+  closeLab();
+  await open(twoModels);
+  await assign(/Reader$/);
+  await work('DeepSeek V4.1 Flash');
+  await work("Agents' own models");
+  await press(submit());
+  expect(sentStudies()).toHaveLength(1);
+  expect(sentStudies()[0]).not.toHaveProperty('work_model');
+});
+
+it('neither shows nor sends a work model for a to-do', async () => {
+  await open({ ...twoModels, 'PUT /api/study-proposals/*': undefined });
+  await assign(/Reader$/);
+  await work('GLM-5.3');
+  expect(page()).toContain('with your OpenRouter key');
+  await press(one('.stages-pill'));
+  await press(one('.stages-menu [role="menuitemcheckbox"]', 'To-do'));
+  expect(allOf('.model-pill')).toHaveLength(0);
+  expect(page()).not.toContain('with your OpenRouter key');
+  await press(submit());
+  const put = requests.find((r) => r.method === 'PUT')!;
+  expect(put.path).toMatch(/^\/api\/study-proposals\//);
+  expect(put.body).not.toHaveProperty('work_model');
+});
+
+it('neither shows nor sends a work model when an agent drafts the study', async () => {
+  await open(twoModels);
+  await assign(/Reader$/);
+  await work('GLM-5.3');
+  await press(/^Switch to Agent/);
+  expect(allOf('.model-pill')).toHaveLength(0);
+  expect(page()).not.toContain('with your OpenRouter key');
+  await fill('Describe the study for the agent', 'Plan a sleep study');
+  await press(submit());
+  expect(sent('POST', '/api/study-drafts')[0]!.body).not.toHaveProperty('work_model');
+});
+
+it('offers no work model for a study drafted in Coresearch', async () => {
+  await openLab('/studies', twoModels);
+  const { composer, openComposer, closeComposer } = useStudyComposer();
+  openComposer(undefined, undefined, {
+    title: 'Sleep',
+    description: 'Does sleep help?',
+    stage: 'grounding',
+  } as never);
+  await settle();
+  expect(composer.open).toBe(true);
+  expect(one('.assignee-pill')).toBeTruthy();
+  expect(allOf('.model-pill')).toHaveLength(0);
+  closeComposer();
+});
+
+it('keeps the form when the server refuses the work model, and sends another', async () => {
+  const refusal = "OpenCode on your computers doesn't list this model. Choose another.";
+  await open({
+    ...twoModels,
+    'POST /api/cards': (r: { body: { work_model?: string } }) =>
+      r.body.work_model?.includes('deepseek') ? refuse(400, refusal) : card(),
+  });
+  await assign(/Reader$/);
+  await fill('Study title', 'Sleep');
+  await work('DeepSeek V4.1 Flash');
+  await press(submit());
+  expect(one('.composer-error', refusal).getAttribute('role')).toBe('alert');
+  expect(field('Study title').value).toBe('Sleep');
+  expect(field('Describe your study').value).toBe(' Does sleep help? ');
+  expect(button('Work model: DeepSeek V4.1 Flash')).toBeTruthy();
+  await work('GLM-5.3');
+  await press(submit());
+  expect(sentStudies().map((body) => body.work_model)).toEqual([
+    'openrouter/deepseek/deepseek-v4.1-flash',
+    'openrouter/z-ai/glm-5.3',
+  ]);
+  expect(sentStudies()[1]).toMatchObject({ title: 'Sleep', question: 'Does sleep help?' });
+  expect(document.querySelector('.study-composer')).toBeNull();
 });

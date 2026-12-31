@@ -11,6 +11,16 @@ type Highlight = {
 
 // Each release includes its own reviewed copy and feature illustration.
 const releases: Record<string, readonly Highlight[]> = {
+  '0.2.12': [
+    {
+      title: 'Choose the model for a study',
+      description:
+        'Pick one OpenRouter model, open-weight or not, to do a study’s work. It runs in OpenCode on your computer with your own key, and auditors keep their own model. Choose it in New study, or change it later in the study’s Properties.',
+      icon: 'sparkles',
+      color: 'blue',
+      details: ['Your OpenRouter key', 'One model for the work', 'Auditors keep theirs'],
+    },
+  ],
   '0.2.11': [
     {
       title: 'Import your agents',

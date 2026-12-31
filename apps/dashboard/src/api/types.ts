@@ -253,6 +253,7 @@ export interface Card {
   machine?: string | null;
   machine_label?: string;
   machine_notice?: string;
+  work_model?: string; // '' for the agents' own models; absent from older servers
   id: string;
   workspace_id: string;
   number: number;

@@ -104,6 +104,10 @@ describe('event to query map', () => {
       has(type, keys.analytics('w1'));
     }
   });
+  it("a changed work model refreshes the study's queued runs too", () => {
+    for (const key of [keys.card('w1', 'c1'), keys.cards('w1'), keys.runs('w1', 'c1')])
+      has('card.work_model_changed', key);
+  });
   it('an uploaded or approved Team refreshes the Teams list', () => {
     for (const type of ['pack.uploaded', 'pack.approved', 'team.created'])
       has(type, ['ws', 'w1', 'packs'], null);
