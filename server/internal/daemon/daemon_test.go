@@ -1206,6 +1206,11 @@ func TestTheDaemonSendsBaseStates(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
+		// Not in the body, where a server from before work models would refuse
+		// it and count the machine offline.
+		if _, sent := body["work_models"]; sent || r.URL.Query().Get("work_models") != agent.WorkModelProtocol {
+			t.Errorf("work_models in the body: %v, in the URL: %q", sent, r.URL.RawQuery)
+		}
 		mu.Lock()
 		bodies = append(bodies, body)
 		mu.Unlock()

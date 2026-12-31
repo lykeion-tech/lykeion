@@ -44,6 +44,8 @@ type newCard struct {
 	Services      []newService `json:"services"`
 	// Report false skips the end-of-study report; absent means true.
 	Report *bool `json:"report"`
+	// WorkModel is the OpenRouter model for the study's work; empty keeps the agents' own.
+	WorkModel string `json:"work_model"`
 }
 
 func validPlanningPriority(priority string) bool {
@@ -450,6 +452,9 @@ func prepareCard(in newCard) (preparedCard, error) {
 	if err == nil && ((in.AuditorCLI == nil) != (in.StudyCLI == nil) || (in.AuditorCLI != nil && agent != nil)) {
 		err = cardInputError("auditor CLI requires a Team and a study CLI")
 	}
+	if err == nil && in.WorkModel != "" && in.StudyCLI != nil {
+		err = cardInputError("Choose a work model or a study CLI, not both.")
+	}
 	if err != nil {
 		return preparedCard{}, cardInputError(err.Error())
 	}
@@ -557,13 +562,20 @@ func (h *H) createCardTx(r *http.Request, tx *store.Tx, user uuid.UUID, in prepa
 		WorkspaceID: ws, Title: in.Title, Question: in.Question, OwnerID: user, ResearchID: in.ResearchID,
 		Deadline: in.Deadline, ScopeFrom: from, ScopeTo: to, BoardColumn: from,
 		AssigneeType: &assignee, AssigneeID: agent, Round: 1,
-		StudyCli: in.StudyCLI, AuditorCli: in.AuditorCLI, Kind: in.kind,
+		StudyCli: in.StudyCLI, AuditorCli: in.AuditorCLI, Kind: in.kind, WorkModel: in.WorkModel,
 	}
 	if in.Machine != nil {
 		params.Machine, err = h.machineFor(r.Context(), tx, user, *in.Machine)
 		if err != nil {
 			return err
 		}
+	}
+	// The engine applies a work model to any card that has one, proofs included.
+	if in.kind == "proof" && in.WorkModel != "" {
+		return cardInputError("A proof takes no work model.")
+	}
+	if err := checkWorkModel(r.Context(), tx, user, in.WorkModel, params.Machine); err != nil {
+		return err
 	}
 	// No study may ask what an active study asks. The workspace lock makes two
 	// identical studies created at once see each other.
@@ -1334,7 +1346,10 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 		return nil
 	}
 	needed := map[string]bool{}
-	if v.StudyCli != nil && v.AuditorCli != nil {
+	if v.WorkModel != "" {
+		// The auditor's machine is the lab's concern.
+		needed["opencode"] = true
+	} else if v.StudyCli != nil && v.AuditorCli != nil {
 		runs, err := tx.Q.CardAgentRuns(ctx, db.CardAgentRunsParams{WorkspaceID: tx.WS, CardID: &v.ID})
 		if err != nil {
 			return err
@@ -1398,6 +1413,15 @@ func (h *H) setCardMachine(w http.ResponseWriter, r *http.Request) {
 		if in.Machine != nil {
 			machine, err = h.machineFor(r.Context(), tx, user, *in.Machine)
 			if err != nil {
+				return err
+			}
+		}
+		own, err := tx.Q.HasWorkModelRun(r.Context(), db.HasWorkModelRunParams{WorkspaceID: ws, CardID: id})
+		if err != nil {
+			return err
+		}
+		if own || c.WorkModel != "" {
+			if err := checkWorkMachine(r.Context(), tx, user, machine); err != nil {
 				return err
 			}
 		}

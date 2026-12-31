@@ -180,6 +180,8 @@ type NewAgentRun struct {
 	RequiresOutputAttestation bool
 	RequiresLeanCheck         bool
 	LeanOnly                  bool // a rerun of the Lean checks alone
+	// OwnMachine: only the study owner's own runtimes that list Model may take the run.
+	OwnMachine bool
 }
 
 type WorkspaceConnectorClaim struct {
@@ -509,15 +511,33 @@ func (s *AgentRuns) Enqueue(ctx context.Context, tx *store.Tx, owner uuid.UUID, 
 		Harness: n.Harness, Prompt: n.Prompt, Skill: n.Skill, MaxAttempts: n.MaxAttempts,
 		ContinuityScope: scope, RequestedModel: n.Model,
 		AgentID: n.Agent, Assignment: n.Assignment, Kind: n.kind, RequiresOutputAttestation: n.RequiresOutputAttestation, RequiresLeanCheck: n.RequiresLeanCheck, LeanOnly: n.LeanOnly,
+		OwnMachine: n.OwnMachine || (n.kind == "rerun" && card.WorkModel != ""),
 	})
 	if err != nil {
 		return t, err
 	}
+	return s.queued(ctx, tx, t)
+}
+
+// Retarget moves a queued run to another CLI and model; own says whether only
+// the study owner's own runtimes that list the model may take it.
+func (s *AgentRuns) Retarget(ctx context.Context, tx *store.Tx, run uuid.UUID, harness, model string, own bool) (db.AgentRun, error) {
+	t, err := tx.Q.RetargetRun(ctx, db.RetargetRunParams{WorkspaceID: tx.WS, ID: run, Harness: harness, RequestedModel: model, OwnMachine: own, ParkLimit: ParkLimit})
+	if err != nil {
+		return t, err
+	}
+	return s.queued(ctx, tx, t)
+}
+
+// queued tells of run t, queued in this transaction: its owner's daemons, and
+// the person who must bind its laboratory agent to a machine first. A report or
+// reply runs on its pinned machine, whatever its agent is bound to.
+func (s *AgentRuns) queued(ctx context.Context, tx *store.Tx, t db.AgentRun) (db.AgentRun, error) {
 	if err := s.NotifyQueued(ctx, tx, t); err != nil {
 		return t, err
 	}
-	if n.Agent != nil {
-		a, err := tx.Q.GetAgent(ctx, db.GetAgentParams{WorkspaceID: tx.WS, ID: *n.Agent})
+	if t.Kind == "role" && t.AgentID != nil && !t.OwnMachine {
+		a, err := tx.Q.GetAgent(ctx, db.GetAgentParams{WorkspaceID: tx.WS, ID: *t.AgentID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return t, err
 		}
@@ -567,7 +587,7 @@ func (s *AgentRuns) Register(ctx context.Context, user, ws uuid.UUID, daemonID, 
 		}
 		for _, h := range harnesses {
 			r, err := tx.Q.UpsertRuntime(ctx, db.UpsertRuntimeParams{WorkspaceID: ws, OwnerID: user, DaemonID: daemonID, Harness: h, DeviceName: device, CliVersion: agent.VersionLine(versions[h]),
-				Os: platform.OS, Arch: platform.Arch, Kernel: platform.Kernel, Language: platform.Language, CodexSteering: platform.CodexSteering && h == "codex"})
+				Os: platform.OS, Arch: platform.Arch, Kernel: platform.Kernel, Language: platform.Language, CodexSteering: platform.CodexSteering && h == "codex", WorkModels: platform.WorkModels})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotYours // the daemon id belongs to someone else
 			}
@@ -637,7 +657,7 @@ func BindLaboratoryRuntime(ctx context.Context, tx *store.Tx, a db.Agent, rt db.
 	if _, err := tx.Q.BindAgentRuntime(ctx, db.BindAgentRuntimeParams{WorkspaceID: tx.WS, ID: a.ID, RuntimeID: &rt.ID}); err != nil {
 		return err
 	}
-	if err := tx.Q.RetargetLaboratoryRuns(ctx, db.RetargetLaboratoryRunsParams{WorkspaceID: tx.WS, AgentID: &a.ID, Harness: rt.Harness, RequestedModel: model}); err != nil {
+	if err := tx.Q.RetargetLaboratoryRuns(ctx, db.RetargetLaboratoryRunsParams{WorkspaceID: tx.WS, AgentID: &a.ID, Harness: rt.Harness, RequestedModel: model, ParkLimit: ParkLimit}); err != nil {
 		return err
 	}
 	if err := tx.Q.ResolveLaboratoryWait(ctx, db.ResolveLaboratoryWaitParams{WorkspaceID: tx.WS, Cause: unboundCause(a.ID)}); err != nil {
@@ -781,6 +801,8 @@ type RuntimeTelemetry struct {
 	// ready on its machine, or nil when it hasn't read them yet.
 	Proofs    bool
 	LeanPairs json.RawMessage
+	// WorkModels says the daemon can run a study's work model.
+	WorkModels bool
 }
 
 func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []RuntimeRef, bases map[string]string, telemetry ...RuntimeTelemetry) (int, error) {
@@ -796,6 +818,7 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 	if len(telemetry) > 0 && telemetry[0].Proofs {
 		proofs, pairs = true, telemetry[0].LeanPairs
 	}
+	workModels := len(telemetry) > 0 && telemetry[0].WorkModels
 	n := 0
 	err := s.runtimeBatch(ctx, user, refs, func(tx *store.Tx, refs []RuntimeRef) error {
 		changed := map[uuid.UUID]bool{}
@@ -828,13 +851,13 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 					}
 				}
 			}
-			moved, err := tx.Q.SetRuntimeProofs(ctx, db.SetRuntimeProofsParams{Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
+			moved, err := tx.Q.SetRuntimeSupport(ctx, db.SetRuntimeSupportParams{WorkModels: workModels, Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
 			if err != nil {
 				return err
 			}
 			if moved > 0 && !changed[ref.WorkspaceID] {
 				changed[ref.WorkspaceID] = true
-				if err := tx.Emit(ctx, "runtime.updated", nil, store.User(user), map[string]any{"action": "proofs"}); err != nil {
+				if err := tx.Emit(ctx, "runtime.updated", nil, store.User(user), map[string]any{"action": "support"}); err != nil {
 					return err
 				}
 			}

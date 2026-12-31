@@ -344,7 +344,7 @@ func (q *Queries) ProofRecords(ctx context.Context, arg ProofRecordsParams) ([]R
 }
 
 const proofRows = `-- name: ProofRows :many
-SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report, c.kind, p.card_id, p.workspace_id, p.asked_in, p.lean_version, p.mathlib_revision, p.mathlib_commit, p.statement, p.statement_sha256, p.statement_check, p.approved_by, p.approved_at, p.rounds_left, p.recheck_timeouts, p.result, p.source_card_id, p.given_title,
+SELECT c.id, c.workspace_id, c.number, c.title, c.question, c.owner_id, c.deadline, c.spent_usd, c.board_column, c.state, c.flag, c.ending, c.end_reason, c.rounds, c.version, c.created_at, c.round, c.handoff_note, c.gating_until, c.position, c.research_id, c.assignee_type, c.assignee_id, c.origin, c.pack_id, c.block_kind, c.scope_from, c.scope_to, c.redos, c.machine, c.grounding_criteria, c.legacy_column, c.study_cli, c.auditor_cli, c.start_date, c.priority, c.report, c.kind, c.work_model, p.card_id, p.workspace_id, p.asked_in, p.lean_version, p.mathlib_revision, p.mathlib_commit, p.statement, p.statement_sha256, p.statement_check, p.approved_by, p.approved_at, p.rounds_left, p.recheck_timeouts, p.result, p.source_card_id, p.given_title,
   COALESCE(NULLIF(u.name, ''), u.email)::text AS owner_name,
   f.id AS team_id, COALESCE(a.name, f.name, '')::text AS assignee_name,
   COALESCE((SELECT w FROM agent_run t, card_run_waiting(t.workspace_id, t.id) w
@@ -444,6 +444,7 @@ func (q *Queries) ProofRows(ctx context.Context, arg ProofRowsParams) ([]ProofRo
 			&i.Card.Priority,
 			&i.Card.Report,
 			&i.Card.Kind,
+			&i.Card.WorkModel,
 			&i.Proof.CardID,
 			&i.Proof.WorkspaceID,
 			&i.Proof.AskedIn,
@@ -600,7 +601,7 @@ WITH named AS (
   UPDATE proof SET given_title = '' WHERE workspace_id = $2 AND card_id = $3 RETURNING card_id
 )
 UPDATE card SET title = $1, version = version + 1 FROM named WHERE card.workspace_id = $2 AND card.id = named.card_id
-RETURNING card.id, card.workspace_id, card.number, card.title, card.question, card.owner_id, card.deadline, card.spent_usd, card.board_column, card.state, card.flag, card.ending, card.end_reason, card.rounds, card.version, card.created_at, card.round, card.handoff_note, card.gating_until, card.position, card.research_id, card.assignee_type, card.assignee_id, card.origin, card.pack_id, card.block_kind, card.scope_from, card.scope_to, card.redos, card.machine, card.grounding_criteria, card.legacy_column, card.study_cli, card.auditor_cli, card.start_date, card.priority, card.report, card.kind
+RETURNING card.id, card.workspace_id, card.number, card.title, card.question, card.owner_id, card.deadline, card.spent_usd, card.board_column, card.state, card.flag, card.ending, card.end_reason, card.rounds, card.version, card.created_at, card.round, card.handoff_note, card.gating_until, card.position, card.research_id, card.assignee_type, card.assignee_id, card.origin, card.pack_id, card.block_kind, card.scope_from, card.scope_to, card.redos, card.machine, card.grounding_criteria, card.legacy_column, card.study_cli, card.auditor_cli, card.start_date, card.priority, card.report, card.kind, card.work_model
 `
 
 type RenameProofParams struct {
@@ -656,6 +657,7 @@ func (q *Queries) RenameProof(ctx context.Context, arg RenameProofParams) (Renam
 		&i.Card.Priority,
 		&i.Card.Report,
 		&i.Card.Kind,
+		&i.Card.WorkModel,
 	)
 	return i, err
 }

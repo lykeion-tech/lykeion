@@ -65,9 +65,10 @@ func (e *Engine) queueReport(ctx context.Context, tx *store.Tx, c db.Card) error
 		if rec := replayOf(in.Records, final.Round); final.BoardColumn == "validation" && rec != nil {
 			replay = replayEvidence(*rec)
 		}
+		model, own := followLead(c, final)
 		run, err := sp.Q.InsertReportAgentRun(ctx, db.InsertReportAgentRunParams{WorkspaceID: sp.WS, CardID: c.ID, AgentID: final.AgentID,
 			BoardColumn: final.BoardColumn, Round: final.Round, Harness: final.Harness, PinnedRuntimeID: final.RuntimeID,
-			Prompt: report.Prompt(report.Build(in), replay), Skill: reportSkill()})
+			Prompt: report.Prompt(report.Build(in), replay), Skill: reportSkill(), RequestedModel: model, OwnMachine: own})
 		if err != nil {
 			return err
 		}

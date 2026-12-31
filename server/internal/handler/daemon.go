@@ -54,6 +54,11 @@ func agentRunFail(w http.ResponseWriter, r *http.Request, err error) {
 
 func user(r *http.Request) uuid.UUID { return middleware.IdentityFrom(r.Context()).UserID }
 
+// runsWorkModels says whether the daemon can run a study's work model.
+func runsWorkModels(r *http.Request) bool {
+	return r.URL.Query().Get("work_models") == agent.WorkModelProtocol
+}
+
 func (h *H) daemonRegister(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		WorkspaceID uuid.UUID         `json:"workspace_id"`
@@ -81,6 +86,7 @@ func (h *H) daemonRegister(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, fmt.Sprintf("unknown harness %q", in.Harnesses[0]))
 		return
 	}
+	in.Platform.WorkModels = runsWorkModels(r)
 	rts, err := h.AgentRuns.Register(r.Context(), user(r), in.WorkspaceID, in.DaemonID, in.DeviceName, known, in.Versions, in.Platform)
 	if err != nil {
 		agentRunFail(w, r, err)
@@ -124,7 +130,7 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.Proofs == agent.ProofProtocol || in.LeanPairs != nil}
+	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.Proofs == agent.ProofProtocol || in.LeanPairs != nil, WorkModels: runsWorkModels(r)}
 	if in.LeanPairs != nil {
 		telemetry.LeanPairs, _ = json.Marshal(proof.ReadyVersions(in.LeanPairs))
 	}

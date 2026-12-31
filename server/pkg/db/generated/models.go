@@ -101,6 +101,7 @@ type AgentRun struct {
 	RequiresOutputAttestation bool            `json:"requires_output_attestation"`
 	RequiresLeanCheck         bool            `json:"requires_lean_check"`
 	LeanOnly                  bool            `json:"lean_only"`
+	OwnMachine                bool            `json:"own_machine"`
 }
 
 type AgentRunMachineAttempt struct {
@@ -307,6 +308,7 @@ type Card struct {
 	Priority          string          `json:"priority"`
 	Report            bool            `json:"report"`
 	Kind              string          `json:"kind"`
+	WorkModel         string          `json:"work_model"`
 }
 
 type CardTeam struct {
@@ -1154,6 +1156,7 @@ type Runtime struct {
 	LeanPairs       json.RawMessage `json:"lean_pairs"`
 	Proofs          bool            `json:"proofs"`
 	AgentImport     bool            `json:"agent_import"`
+	WorkModels      bool            `json:"work_models"`
 }
 
 type RuntimeShare struct {

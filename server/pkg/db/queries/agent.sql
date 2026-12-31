@@ -114,10 +114,13 @@ SELECT * FROM agent WHERE workspace_id = @workspace_id AND laboratory <> '' AND 
 SELECT t.member, p.manifest FROM team_agent t JOIN field_pack p ON p.workspace_id = t.workspace_id AND p.id = t.pack_id
 WHERE t.workspace_id = @workspace_id AND t.agent_id = @agent_id AND t.user_id IS NULL LIMIT 1;
 
--- A laboratory agent's queued runs follow it to a runtime with another CLI.
+-- A laboratory agent's queued runs follow it to a runtime with another CLI,
+-- except those under a study's work model. As in RetargetRun, the new CLI is a
+-- fresh start.
 -- name: RetargetLaboratoryRuns :exec
-UPDATE agent_run SET harness = @harness, requested_model = @requested_model
-WHERE workspace_id = @workspace_id AND agent_id = @agent_id AND kind = 'role' AND status = 'queued' AND harness <> @harness;
+UPDATE agent_run SET harness = @harness, requested_model = @requested_model,
+  retry_after = CASE WHEN infra_failures >= @park_limit THEN retry_after END, failure_reason = NULL
+WHERE workspace_id = @workspace_id AND agent_id = @agent_id AND kind = 'role' AND status = 'queued' AND harness <> @harness AND NOT own_machine;
 
 -- name: AgentIsBuiltIn :one
 SELECT EXISTS (SELECT 1 FROM agent a WHERE a.workspace_id = @workspace_id AND a.id = @agent_id AND (a.built_in_key <> '' OR a.laboratory <> '' OR EXISTS (SELECT 1 FROM team_agent t JOIN field_pack p ON p.workspace_id = t.workspace_id AND p.id = t.pack_id WHERE t.workspace_id = a.workspace_id AND t.agent_id = a.id AND p.source = 'shipped')));

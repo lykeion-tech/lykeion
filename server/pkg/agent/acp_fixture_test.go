@@ -3,7 +3,9 @@ package agent
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,7 +74,7 @@ type fixtureMsg struct {
 func acpFixture(scenario string) {
 	out, _ := os.OpenFile(os.Getenv("ACP_FIXTURE_OUT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	record := func(b []byte) { out.Write(append(append([]byte(nil), b...), '\n')) }
-	record(raw(map[string]any{"argv": os.Args, "openrouter": os.Getenv("OPENROUTER_API_KEY"), "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
+	record(raw(map[string]any{"argv": os.Args, "openrouter": os.Getenv("OPENROUTER_API_KEY"), "opencode_config": os.Getenv("OPENCODE_CONFIG_CONTENT"), "no_proxy": os.Getenv("no_proxy"), "no_proxy_upper": os.Getenv("NO_PROXY"), "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
 	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }
@@ -214,6 +216,30 @@ func acpFixture(scenario string) {
 					update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "p1", "status": "in_progress"})
 				}
 				update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "p1", "status": "failed"})
+			case "router", "router-hang":
+				// Two OpenRouter calls where the config sends them, if it does,
+				// then OpenCode's own figures; or a tool call and no answer.
+				var c struct {
+					Provider struct {
+						OpenRouter struct{ Options struct{ BaseURL string } }
+					}
+				}
+				json.Unmarshal([]byte(os.Getenv("OPENCODE_CONFIG_CONTENT")), &c)
+				for range 2 {
+					if base := c.Provider.OpenRouter.Options.BaseURL; base != "" {
+						if resp, err := http.Post(base+"/chat/completions", "application/json", strings.NewReader("{}")); err == nil {
+							io.Copy(io.Discard, resp.Body)
+							resp.Body.Close()
+						}
+					}
+				}
+				if scenario == "router-hang" {
+					update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read a", "kind": "read"})
+					continue
+				}
+				report("1.25")
+				reply(m.ID, usage(10, 5, 0, 15))
+				continue
 			case "ok":
 				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "hello"}})
 				update(map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]string{"type": "text", "text": "hmm"}})

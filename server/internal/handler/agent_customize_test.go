@@ -7,6 +7,7 @@ import (
 	"lykeion/server/internal/connectors"
 	"lykeion/server/internal/pack"
 	"lykeion/server/internal/testutil"
+	"lykeion/server/migrations"
 )
 
 func TestCustomizeTeamMemberConnectors(t *testing.T) {
@@ -160,5 +161,28 @@ func TestCreateAgentRefusesCapabilitiesWhole(t *testing.T) {
 	var left int
 	if err := s.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM agent WHERE workspace_id=$1 AND name='Refused'`, w.ID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("agents left behind: %d %v", left, err)
+	}
+}
+
+// OpenRouter starts the ids of its "latest" models with ~.
+func TestAnAgentKeepsALatestModel(t *testing.T) {
+	s := newServer(t)
+	a := s.signIn(t, "latest-model@lab.org")
+	w := s.workspace(t, a, "lab")
+	for model, want := range map[string]int{"openrouter/~deepseek/deepseek-flash-latest": 201, "~deepseek": 400, "-flag": 400, "bad model": 400} {
+		var got struct{ Model string }
+		if code := s.call(t, "POST", "/api/agents", a, w.ID, map[string]any{"name": "Scout", "harness": "opencode", "model": model}, &got); code != want || (want == 201 && got.Model != model) {
+			t.Errorf("model %q: %d, saved %q", model, code, got.Model)
+		}
+	}
+	// Going back a version keeps such an agent.
+	for _, name := range []string{"0118_agent_latest_model.down.sql", "0118_agent_latest_model.up.sql"} {
+		b, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Env.Owner.Exec(t.Context(), string(b)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }

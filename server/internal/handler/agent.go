@@ -25,7 +25,8 @@ import (
 	db "lykeion/server/pkg/db/generated"
 )
 
-var agentModelPattern = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._:/@-]{0,199})?$`)
+// agentModelPattern follows agent.model's CHECK.
+var agentModelPattern = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._:/@~-]{0,199})?$`)
 var errAgentArchived = errors.New("agent is archived")
 var errAgentBuiltinArchive = errors.New("built-in agents cannot be archived")
 var errAgentForbidden = errors.New("only the owner or an admin can edit this agent")

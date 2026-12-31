@@ -67,8 +67,10 @@ func (e *Engine) queueReply(ctx context.Context, tx *store.Tx, c db.Card, commen
 		if board.StageIndex(column) < 0 {
 			column, round = lead.BoardColumn, lead.Round
 		}
+		model, own := followLead(c, lead)
 		run, err = tx.Q.InsertReplyAgentRun(ctx, db.InsertReplyAgentRunParams{WorkspaceID: tx.WS, CardID: c.ID, AgentID: lead.AgentID,
-			BoardColumn: column, Round: round, Harness: lead.Harness, PinnedRuntimeID: lead.RuntimeID, Skill: replySkill()})
+			BoardColumn: column, Round: round, Harness: lead.Harness, PinnedRuntimeID: lead.RuntimeID, Skill: replySkill(),
+			RequestedModel: model, OwnMachine: own})
 	}
 	if err != nil {
 		return false, err

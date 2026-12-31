@@ -47,7 +47,8 @@ const objectorAssignment = "Look for errors in the study's Validation statuses."
 
 // enqueueObjector queues the blind objector on the card's Validation round
 // with brief as its whole prompt: a system run with no agent, the harness's
-// default model and no skill. An explicit same-family study keeps its objector
+// default model and no skill; falling back to the lead's CLI, it follows the
+// lead's work model too. An explicit same-family study keeps its objector
 // in that family. A Codex lead otherwise keeps Codex unless auditing explicitly
 // selected Claude. Its session is always fresh.
 func (e *Engine) enqueueObjector(ctx context.Context, tx *store.Tx, c db.Card, brief string) (sameFamily bool, err error) {
@@ -55,21 +56,21 @@ func (e *Engine) enqueueObjector(ctx context.Context, tx *store.Tx, c db.Card, b
 	if err != nil {
 		return false, err
 	}
-	lead := ""
+	var lead db.AgentRun
 	for _, r := range runs {
 		if handin.Leads(r.Role) {
-			lead = r.Harness
+			lead = r
 			break
 		}
 	}
 	online := func(h string) (bool, error) {
 		return tx.Q.CardHasOnlineRuntime(ctx, db.CardHasOnlineRuntimeParams{WorkspaceID: tx.WS, CardID: c.ID, Harness: h})
 	}
-	harness := otherFamily[lead]
+	harness := otherFamily[lead.Harness]
 	locked := ptrOr(c.StudyCli)
 	if locked != "" && locked == ptrOr(c.AuditorCli) {
-		harness, sameFamily = locked, lead == locked
-	} else if lead == "codex" && (c.AuditorCli == nil || *c.AuditorCli == "codex") {
+		harness, sameFamily = locked, lead.Harness == locked
+	} else if lead.Harness == "codex" && (c.AuditorCli == nil || *c.AuditorCli == "codex") {
 		locked, harness, sameFamily = "codex", "codex", true
 	} else {
 		locked = ""
@@ -78,7 +79,7 @@ func (e *Engine) enqueueObjector(ctx context.Context, tx *store.Tx, c db.Card, b
 		harness = "claude"
 		// An ACP lead's objector runs on Claude, or Codex when only Codex is
 		// online; with neither, it falls back to the lead below.
-		if lead == "" || agent.IsACP(lead) {
+		if lead.Harness == "" || agent.IsACP(lead.Harness) {
 			claude, err := online("claude")
 			if err != nil {
 				return false, err
@@ -96,16 +97,18 @@ func (e *Engine) enqueueObjector(ctx context.Context, tx *store.Tx, c db.Card, b
 	if err != nil {
 		return false, err
 	}
-	if !ok && lead != "" && locked == "" {
-		if sameFamily, err = online(lead); err != nil {
+	model, own := "", false
+	if !ok && lead.Harness != "" && locked == "" {
+		if sameFamily, err = online(lead.Harness); err != nil {
 			return false, err
 		}
 		if sameFamily {
-			harness = lead
+			harness = lead.Harness
+			model, own = followLead(c, lead)
 		}
 	}
 	_, err = e.AgentRuns.Enqueue(ctx, tx, c.OwnerID, service.NewAgentRun{Card: c.ID, Column: c.BoardColumn, Round: c.Round,
-		Role: "objector", Harness: harness, Prompt: brief, Assignment: objectorAssignment,
+		Role: "objector", Harness: harness, Model: model, OwnMachine: own, Prompt: brief, Assignment: objectorAssignment,
 		ContinuityScope: ContinuityScope(c.ID, "objector", c.BoardColumn, c.Round) + "/objector:" + uuid.NewString()})
 	return sameFamily, err
 }

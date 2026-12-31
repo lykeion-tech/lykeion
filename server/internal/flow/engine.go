@@ -344,11 +344,14 @@ func (e *Engine) runPrompt(ctx context.Context, tx *store.Tx, c db.Card, role, n
 	return p, comments, nil
 }
 
-// enqueueWithInput accepts only research inputs from an interrupted run. Agent
-// instructions and role protocol are current; execution state is minted anew.
-func (e *Engine) enqueueWithInput(ctx context.Context, tx *store.Tx, c db.Card, role string, m *pack.Manifest, a db.Agent, runPrompt, runAssignment string) (db.AgentRun, error) {
-	agentID := a.ID
-	harness, model := a.Harness, a.Model
+// runCLI is the CLI and model role runs on, and whether only the study
+// owner's own machines may take the run. A study's work model decides them for
+// every role but the auditor, whatever the agent or its Team would use.
+func (e *Engine) runCLI(ctx context.Context, tx *store.Tx, c db.Card, role string, m *pack.Manifest, a db.Agent) (harness, model string, own bool, err error) {
+	if c.WorkModel != "" && role != "auditor" {
+		return "opencode", c.WorkModel, true, nil
+	}
+	harness, model = a.Harness, a.Model
 	if m != nil && c.StudyCli != nil && c.AuditorCli != nil {
 		member := m.Leader
 		if role == "auditor" {
@@ -370,15 +373,26 @@ func (e *Engine) enqueueWithInput(ctx context.Context, tx *store.Tx, c db.Card, 
 		if a.RuntimeID != nil {
 			rt, err := tx.Q.GetRuntime(ctx, db.GetRuntimeParams{WorkspaceID: tx.WS, ID: *a.RuntimeID})
 			if err != nil {
-				return db.AgentRun{}, err
+				return "", "", false, err
 			}
 			def, err := team.LaboratoryDef(ctx, tx, a.ID)
 			if err != nil {
-				return db.AgentRun{}, err
+				return "", "", false, err
 			}
 			harness = rt.Harness
 			model, _ = team.ModelFor(def, rt.Harness)
 		}
+	}
+	return harness, model, false, nil
+}
+
+// enqueueWithInput accepts only research inputs from an interrupted run. Agent
+// instructions and role protocol are current; execution state is minted anew.
+func (e *Engine) enqueueWithInput(ctx context.Context, tx *store.Tx, c db.Card, role string, m *pack.Manifest, a db.Agent, runPrompt, runAssignment string) (db.AgentRun, error) {
+	agentID := a.ID
+	harness, model, own, err := e.runCLI(ctx, tx, c, role, m, a)
+	if err != nil {
+		return db.AgentRun{}, err
 	}
 	instructions := a.Instructions
 	if role == "agent" {
@@ -419,7 +433,7 @@ func (e *Engine) enqueueWithInput(ctx context.Context, tx *store.Tx, c db.Card, 
 		protocol = Protocol(role, c.BoardColumn, c.ScopeFrom, m, template)
 	}
 	return e.AgentRuns.Enqueue(ctx, tx, c.OwnerID, service.NewAgentRun{Card: c.ID, Column: c.BoardColumn, Round: c.Round,
-		Role: role, Harness: harness, Model: model, Prompt: runPrompt, Agent: &agentID, Assignment: runAssignment,
+		Role: role, Harness: harness, Model: model, OwnMachine: own, Prompt: runPrompt, Agent: &agentID, Assignment: runAssignment,
 		RequiresOutputAttestation: requiresOutputAttestation,
 		ContinuityScope:           ContinuityScope(c.ID, role, c.BoardColumn, c.Round),
 		Skill:                     strings.TrimSpace(instructions + "\n\n" + protocol)})

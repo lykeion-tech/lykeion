@@ -6,12 +6,12 @@ UPDATE workspace SET card_counter = card_counter + 1 WHERE id = @id RETURNING ca
 -- unless given.
 -- name: CreateCard :one
 INSERT INTO card (workspace_id, number, title, question, owner_id, deadline, position,
-  scope_from, scope_to, assignee_type, assignee_id, board_column, round, research_id, machine, study_cli, auditor_cli, kind)
+  scope_from, scope_to, assignee_type, assignee_id, board_column, round, research_id, machine, study_cli, auditor_cli, kind, work_model)
 VALUES (@workspace_id, @number, @title, @question, @owner_id, @deadline,
   COALESCE((SELECT min(b.position) FROM card b WHERE b.workspace_id = @workspace_id AND b.board_column = @board_column::text), 1) - 1,
   COALESCE(NULLIF(@scope_from::text, ''), 'grounding'), COALESCE(NULLIF(@scope_to::text, ''), 'validation'),
   sqlc.narg(assignee_type), sqlc.narg(assignee_id), @board_column::text, @round, sqlc.narg(research_id), sqlc.narg(machine), sqlc.narg(study_cli), sqlc.narg(auditor_cli),
-  COALESCE(NULLIF(@kind::text, ''), 'study'))
+  COALESCE(NULLIF(@kind::text, ''), 'study'), @work_model)
 RETURNING *;
 
 -- name: InsertCardTeam :exec
@@ -136,6 +136,10 @@ ORDER BY created_at, length(key), key;
 
 -- name: SetCardMachine :execrows
 UPDATE card SET machine = sqlc.narg(machine), version = version + 1
+WHERE id = @id AND workspace_id = @workspace_id;
+
+-- name: SetCardWorkModel :execrows
+UPDATE card SET work_model = @work_model, version = version + 1
 WHERE id = @id AND workspace_id = @workspace_id;
 
 -- name: ReleaseStaleCommentReservations :exec

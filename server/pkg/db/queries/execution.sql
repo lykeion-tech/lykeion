@@ -3,18 +3,18 @@
 SELECT id FROM workspace WHERE id = @id FOR NO KEY UPDATE;
 
 -- name: UpsertRuntime :one
-INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, status, last_seen_at)
-VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, @codex_steering, 'online', now())
+INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, work_models, status, last_seen_at)
+VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, @codex_steering, @work_models, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now()
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, work_models = EXCLUDED.work_models, status = 'online', last_seen_at = now()
   WHERE runtime.owner_id = EXCLUDED.owner_id
 RETURNING *;
 
--- name: SetRuntimeProofs :execrows
-UPDATE runtime SET proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs)
+-- name: SetRuntimeSupport :execrows
+UPDATE runtime SET work_models = @work_models, proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs)
 WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id
-  AND (proofs, lean_pairs) IS DISTINCT FROM (@proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
+  AND (work_models, proofs, lean_pairs) IS DISTINCT FROM (@work_models, @proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
 
 -- name: SetRuntimeAgentImport :exec
 UPDATE runtime SET agent_import = @agent_import WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
@@ -50,8 +50,8 @@ WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
 DELETE FROM runtime WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
 
 -- name: EnqueueAgentRun :one
-INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, max_attempts, continuity_scope, requested_model, agent_id, assignment, kind, requires_output_attestation, requires_lean_check, lean_only)
-VALUES (@workspace_id, @card_id, @responsible_user_id, @board_column, @round, @role, @harness, @prompt, @skill, @max_attempts, @continuity_scope, @requested_model, sqlc.narg(agent_id), @assignment, COALESCE(NULLIF(@kind::text, ''), 'role'), @requires_output_attestation, @requires_lean_check, @lean_only)
+INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, max_attempts, continuity_scope, requested_model, agent_id, assignment, kind, requires_output_attestation, requires_lean_check, lean_only, own_machine)
+VALUES (@workspace_id, @card_id, @responsible_user_id, @board_column, @round, @role, @harness, @prompt, @skill, @max_attempts, @continuity_scope, @requested_model, sqlc.narg(agent_id), @assignment, COALESCE(NULLIF(@kind::text, ''), 'role'), @requires_output_attestation, @requires_lean_check, @lean_only, @own_machine)
 RETURNING *;
 
 -- name: ClaimAgentRun :one
@@ -78,6 +78,10 @@ WHERE id = (
                OR NOT EXISTS(SELECT 1 FROM runtime o WHERE o.workspace_id=t.workspace_id AND o.owner_id=r.owner_id AND o.harness=r.harness
                              AND o.status='online' AND (t.kind <> 'aristotle' OR (o.unhealthy_reason IS NULL AND o.last_seen_at>now()-interval '60 seconds'))
                              AND o.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
+    -- a run under the study's work model runs only on its owner's own computer,
+    -- and only where the daemon knows work models and the CLI lists that one
+    AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
+      OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
     AND (t.responsible_user_id = r.owner_id OR (@guest_isolation::boolean AND r.os = 'linux'))
     AND (
@@ -149,6 +153,29 @@ SELECT * FROM agent_run WHERE id = @id AND workspace_id = @workspace_id;
 
 -- name: LockAgentRun :one
 SELECT * FROM agent_run WHERE id = @id AND workspace_id = @workspace_id FOR UPDATE;
+
+-- A study's queued runs, locked, for a change of its work model.
+-- name: QueuedStudyRuns :many
+SELECT * FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind IN ('role', 'rerun', 'report', 'reply') AND status = 'queued'
+ORDER BY created_at, id FOR UPDATE;
+
+-- Whether the study has an open run that only its owner's machines may take. One
+-- that was running when the work model was cleared may still be queued again.
+-- name: HasWorkModelRun :one
+SELECT EXISTS (SELECT 1 FROM agent_run
+WHERE workspace_id = @workspace_id AND card_id = @card_id::uuid AND kind IN ('role', 'rerun') AND own_machine AND status IN ('queued', 'dispatched', 'running'));
+
+-- Another CLI or model is a fresh start, as the old one may have caused the
+-- failure: the run loses its hold or backoff and its last failure. A flagged
+-- machine still doesn't claim it, and a run parked too often still waits for its
+-- study's owner.
+-- name: RetargetRun :one
+UPDATE agent_run SET harness = @harness, requested_model = @requested_model, own_machine = @own_machine,
+  retry_after = CASE WHEN (harness = @harness AND requested_model = @requested_model) OR infra_failures >= @park_limit THEN retry_after END,
+  failure_reason = CASE WHEN harness = @harness AND requested_model = @requested_model THEN failure_reason END
+WHERE workspace_id = @workspace_id AND id = @id AND status = 'queued'
+RETURNING *;
 
 -- name: InsertAgentRunMessage :exec
 INSERT INTO agent_run_message (workspace_id, agent_run_id, attempt, seq, type, tool, content, raw_content)

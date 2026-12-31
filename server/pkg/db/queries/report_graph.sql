@@ -75,9 +75,9 @@ SELECT * FROM report_check WHERE workspace_id = @workspace_id AND card_id = @car
 -- card owner on the runtime that ran the study's final run.
 -- name: InsertReportAgentRun :one
 INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness,
-  pinned_runtime_id, prompt, skill, continuity_scope)
+  pinned_runtime_id, prompt, skill, continuity_scope, requested_model, own_machine)
 SELECT c.workspace_id, 'report', c.id, c.owner_id, sqlc.narg(agent_id), @board_column, @round, 'reporter', @harness,
-  @pinned_runtime_id, @prompt, @skill, 'report:' || c.id::text
+  @pinned_runtime_id, @prompt, @skill, 'report:' || c.id::text, @requested_model, @own_machine
 FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @card_id
 RETURNING *;
 
@@ -85,9 +85,9 @@ RETURNING *;
 -- owner on the runtime the study's newest leading run used.
 -- name: InsertReplyAgentRun :one
 INSERT INTO agent_run (workspace_id, kind, card_id, responsible_user_id, agent_id, board_column, round, role, harness,
-  pinned_runtime_id, prompt, skill, continuity_scope)
+  pinned_runtime_id, prompt, skill, continuity_scope, requested_model, own_machine)
 SELECT c.workspace_id, 'reply', c.id, c.owner_id, sqlc.narg(agent_id), @board_column, @round, 'replier', @harness,
-  @pinned_runtime_id, @prompt, @skill, 'reply:' || c.id::text
+  @pinned_runtime_id, @prompt, @skill, 'reply:' || c.id::text, @requested_model, @own_machine
 FROM card c WHERE c.workspace_id = @workspace_id AND c.id = @card_id
 RETURNING *;
 
@@ -154,12 +154,14 @@ ORDER BY created_at DESC, id DESC;
 -- name: CommentReplies :many
 SELECT cr.comment_id, cr.agent_run_id, t.status,
   COALESCE(CASE WHEN t.kind = 'reply' THEN (
-    -- A queued reply runs only on its pinned machine, for a member owner.
+    -- A queued reply runs only on its pinned machine, for a member owner; one
+    -- under a work model also needs that machine to list it.
     SELECT CASE WHEN t.status <> 'queued' THEN NULL
       WHEN r.id IS NULL THEN 'Waiting for the study''s machine: it was removed.'
       WHEN NOT EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = t.responsible_user_id)
         THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': the study owner is no longer a member of this workspace.'
-      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': it is offline.' END
+      WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': it is offline.'
+      WHEN t.own_machine THEN agent_run_waiting(t.workspace_id, t.id) END
     FROM (SELECT 1) one LEFT JOIN runtime r ON r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id)
     ELSE agent_run_waiting(t.workspace_id, t.id) END, '')::text AS waiting,
   h.body->'hand_in' AS hand_in

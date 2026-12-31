@@ -75,6 +75,7 @@ var cardQueries = map[string]sorted{
 	"SaveCardFlow":                  {everyKind, 1},
 	"SetCardMachine":                {everyKind, 1},
 	"SetCardOrigin":                 {everyKind, 1},
+	"SetCardWorkModel":              {everyKind, 1},
 	"SetProofOwner":                 {everyKind, 1},
 	"SetGatingLease":                {everyKind, 1},
 	"StorageStudyLabels":            {everyKind, 1},
@@ -107,7 +108,7 @@ var cardQueries = map[string]sorted{
 
 	// SQL functions and policies, as the newest migration leaves them.
 	"function agent_run_laboratory":      {everyKind, 1},
-	"function agent_run_waiting":         {everyKind, 2},
+	"function agent_run_waiting":         {everyKind, 3},
 	"function autoresearch_drift":        {everyKind, 1},
 	"function board_candidates":          {everyKind, 1},
 	"function due_manual_reminders":      {everyKind, 1},

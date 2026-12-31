@@ -435,7 +435,7 @@ func (d *daemon) register(ctx context.Context, id string) error {
 			Harness string    `json:"harness"`
 		}
 		body := map[string]any{"workspace_id": ws.ID, "daemon_id": id, "device_name": d.cfg.Device, "harnesses": harnesses, "versions": d.versions, "platform": d.platform}
-		err := d.api.Do(ctx, "POST", "/api/daemon/register", body, &runtimes)
+		err := d.api.Do(ctx, "POST", "/api/daemon/register"+workModelsFlag, body, &runtimes)
 		// A server older than the provider registry refuses any CLI it
 		// doesn't know: register the ones it does.
 		var he *apiclient.HTTPError
@@ -449,7 +449,7 @@ func (d *daemon) register(ctx context.Context, id string) error {
 			if len(old) > 0 {
 				slog.Warn("daemon register: server knows only Claude Code and Codex; registering those", "workspace_id", ws.ID, "detected", harnesses)
 				body["harnesses"] = old
-				err = d.api.Do(ctx, "POST", "/api/daemon/register", body, &runtimes)
+				err = d.api.Do(ctx, "POST", "/api/daemon/register"+workModelsFlag, body, &runtimes)
 			}
 		}
 		if err != nil {
@@ -469,6 +469,11 @@ func (d *daemon) register(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// workModelsFlag tells the server this daemon can run a study's work model. It
+// goes in the URL: an older server refuses a body with a field it doesn't know.
+const workModelsFlag = "?work_models=" + agent.WorkModelProtocol
+
 func (d *daemon) heartbeat(ctx context.Context) {
 	if err := d.refreshReferences(ctx); err != nil {
 		slog.Warn("runtime refresh pending", "err", err)
@@ -507,7 +512,7 @@ func (d *daemon) heartbeat(ctx context.Context) {
 		var beat struct {
 			OpenRouterKey *string `json:"openrouter_key"`
 		}
-		if err := d.api.Do(ctx, "POST", "/api/daemon/heartbeat", body, &beat); err != nil {
+		if err := d.api.Do(ctx, "POST", "/api/daemon/heartbeat"+workModelsFlag, body, &beat); err != nil {
 			slog.Warn("heartbeat failed", "err", err)
 		}
 		d.sawOpenRouterKey(beat.OpenRouterKey)

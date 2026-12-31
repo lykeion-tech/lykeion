@@ -281,6 +281,10 @@ WHERE id = (
                OR NOT EXISTS(SELECT 1 FROM runtime o WHERE o.workspace_id=t.workspace_id AND o.owner_id=r.owner_id AND o.harness=r.harness
                              AND o.status='online' AND (t.kind <> 'aristotle' OR (o.unhealthy_reason IS NULL AND o.last_seen_at>now()-interval '60 seconds'))
                              AND o.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
+    -- a run under the study's work model runs only on its owner's own computer,
+    -- and only where the daemon knows work models and the CLI lists that one
+    AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
+      OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
     AND (t.responsible_user_id = r.owner_id OR ($7::boolean AND r.os = 'linux'))
     AND (
@@ -329,7 +333,7 @@ WHERE id = (
   FOR UPDATE OF t SKIP LOCKED
   LIMIT 1
 )
-RETURNING id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, (SELECT machine FROM card WHERE id = agent_run.card_id) AS claimed_machine,
+RETURNING id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, own_machine, (SELECT machine FROM card WHERE id = agent_run.card_id) AS claimed_machine,
   -- the laboratory agent's owner, or the zero id for any other run
   COALESCE((SELECT la.owner_id FROM agent_run_laboratory(agent_run.workspace_id, agent_run.id) AS la(id, owner_id, runtime_id, name)),
     '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS laboratory_owner
@@ -403,6 +407,7 @@ type ClaimAgentRunRow struct {
 	RequiresOutputAttestation bool            `json:"requires_output_attestation"`
 	RequiresLeanCheck         bool            `json:"requires_lean_check"`
 	LeanOnly                  bool            `json:"lean_only"`
+	OwnMachine                bool            `json:"own_machine"`
 	ClaimedMachine            *string         `json:"claimed_machine"`
 	LaboratoryOwner           uuid.UUID       `json:"laboratory_owner"`
 }
@@ -476,6 +481,7 @@ func (q *Queries) ClaimAgentRun(ctx context.Context, arg ClaimAgentRunParams) (C
 		&i.RequiresOutputAttestation,
 		&i.RequiresLeanCheck,
 		&i.LeanOnly,
+		&i.OwnMachine,
 		&i.ClaimedMachine,
 		&i.LaboratoryOwner,
 	)
@@ -531,7 +537,7 @@ func (q *Queries) DeleteRuntime(ctx context.Context, arg DeleteRuntimeParams) (i
 }
 
 const departingMemberSharedRuns = `-- name: DepartingMemberSharedRuns :many
-SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t.round, t.role, t.harness, t.prompt, t.skill, t.status, t.queue_reason, t.runtime_id, t.prepare_lease_expires_at, t.dispatched_at, t.started_at, t.completed_at, t.attempt, t.max_attempts, t.session_id, t.continuity_scope, t.profile_mode, t.policy_digest, t.model, t.error, t.failure_reason, t.cost_usd, t.late_usage_at, t.created_at, t.handoff_note, t.input_lease_expires_at, t.input_fetch_expires_at, t.input_fetch_id, t.input_outcomes, t.addon_hash, t.addon_mcp, t.kind, t.requester_id, t.requested_model, t.agent_id, t.assignment, t.cancel_reason, t.machine_name, t.machine_owner_id, t.coresearch_chat_id, t.coresearch_build_id, t.retry_after, t.infra_failures, t.attachment_snapshot, t.lab_chat_id, t.lab_purpose, t.pinned_runtime_id, t.first_started_at, t.legacy_unverified_started, t.requires_output_attestation, t.requires_lean_check, t.lean_only FROM agent_run t
+SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t.round, t.role, t.harness, t.prompt, t.skill, t.status, t.queue_reason, t.runtime_id, t.prepare_lease_expires_at, t.dispatched_at, t.started_at, t.completed_at, t.attempt, t.max_attempts, t.session_id, t.continuity_scope, t.profile_mode, t.policy_digest, t.model, t.error, t.failure_reason, t.cost_usd, t.late_usage_at, t.created_at, t.handoff_note, t.input_lease_expires_at, t.input_fetch_expires_at, t.input_fetch_id, t.input_outcomes, t.addon_hash, t.addon_mcp, t.kind, t.requester_id, t.requested_model, t.agent_id, t.assignment, t.cancel_reason, t.machine_name, t.machine_owner_id, t.coresearch_chat_id, t.coresearch_build_id, t.retry_after, t.infra_failures, t.attachment_snapshot, t.lab_chat_id, t.lab_purpose, t.pinned_runtime_id, t.first_started_at, t.legacy_unverified_started, t.requires_output_attestation, t.requires_lean_check, t.lean_only, t.own_machine FROM agent_run t
 LEFT JOIN card c ON c.id = t.card_id AND c.workspace_id = t.workspace_id
 WHERE t.workspace_id = $1 AND t.status IN ('queued', 'dispatched', 'running')
 AND t.kind <> 'coresearch'
@@ -617,6 +623,7 @@ func (q *Queries) DepartingMemberSharedRuns(ctx context.Context, arg DepartingMe
 			&i.RequiresOutputAttestation,
 			&i.RequiresLeanCheck,
 			&i.LeanOnly,
+			&i.OwnMachine,
 		); err != nil {
 			return nil, err
 		}
@@ -629,9 +636,9 @@ func (q *Queries) DepartingMemberSharedRuns(ctx context.Context, arg DepartingMe
 }
 
 const enqueueAgentRun = `-- name: EnqueueAgentRun :one
-INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, max_attempts, continuity_scope, requested_model, agent_id, assignment, kind, requires_output_attestation, requires_lean_check, lean_only)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE(NULLIF($15::text, ''), 'role'), $16, $17, $18)
-RETURNING id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only
+INSERT INTO agent_run (workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, max_attempts, continuity_scope, requested_model, agent_id, assignment, kind, requires_output_attestation, requires_lean_check, lean_only, own_machine)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE(NULLIF($15::text, ''), 'role'), $16, $17, $18, $19)
+RETURNING id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, own_machine
 `
 
 type EnqueueAgentRunParams struct {
@@ -653,6 +660,7 @@ type EnqueueAgentRunParams struct {
 	RequiresOutputAttestation bool       `json:"requires_output_attestation"`
 	RequiresLeanCheck         bool       `json:"requires_lean_check"`
 	LeanOnly                  bool       `json:"lean_only"`
+	OwnMachine                bool       `json:"own_machine"`
 }
 
 func (q *Queries) EnqueueAgentRun(ctx context.Context, arg EnqueueAgentRunParams) (AgentRun, error) {
@@ -675,6 +683,7 @@ func (q *Queries) EnqueueAgentRun(ctx context.Context, arg EnqueueAgentRunParams
 		arg.RequiresOutputAttestation,
 		arg.RequiresLeanCheck,
 		arg.LeanOnly,
+		arg.OwnMachine,
 	)
 	var i AgentRun
 	err := row.Scan(
@@ -735,6 +744,7 @@ func (q *Queries) EnqueueAgentRun(ctx context.Context, arg EnqueueAgentRunParams
 		&i.RequiresOutputAttestation,
 		&i.RequiresLeanCheck,
 		&i.LeanOnly,
+		&i.OwnMachine,
 	)
 	return i, err
 }
@@ -788,7 +798,7 @@ func (q *Queries) FinishAgentRun(ctx context.Context, arg FinishAgentRunParams) 
 }
 
 const getAgentRun = `-- name: GetAgentRun :one
-SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only FROM agent_run WHERE id = $1 AND workspace_id = $2
+SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, own_machine FROM agent_run WHERE id = $1 AND workspace_id = $2
 `
 
 type GetAgentRunParams struct {
@@ -857,12 +867,13 @@ func (q *Queries) GetAgentRun(ctx context.Context, arg GetAgentRunParams) (Agent
 		&i.RequiresOutputAttestation,
 		&i.RequiresLeanCheck,
 		&i.LeanOnly,
+		&i.OwnMachine,
 	)
 	return i, err
 }
 
 const getRuntime = `-- name: GetRuntime :one
-SELECT id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import FROM runtime WHERE id = $1 AND workspace_id = $2
+SELECT id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models FROM runtime WHERE id = $1 AND workspace_id = $2
 `
 
 type GetRuntimeParams struct {
@@ -900,8 +911,28 @@ func (q *Queries) GetRuntime(ctx context.Context, arg GetRuntimeParams) (Runtime
 		&i.LeanPairs,
 		&i.Proofs,
 		&i.AgentImport,
+		&i.WorkModels,
 	)
 	return i, err
+}
+
+const hasWorkModelRun = `-- name: HasWorkModelRun :one
+SELECT EXISTS (SELECT 1 FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2::uuid AND kind IN ('role', 'rerun') AND own_machine AND status IN ('queued', 'dispatched', 'running'))
+`
+
+type HasWorkModelRunParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// Whether the study has an open run that only its owner's machines may take. One
+// that was running when the work model was cleared may still be queued again.
+func (q *Queries) HasWorkModelRun(ctx context.Context, arg HasWorkModelRunParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasWorkModelRun, arg.WorkspaceID, arg.CardID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const holdAgentRun = `-- name: HoldAgentRun :exec
@@ -1117,7 +1148,7 @@ func (q *Queries) ListRecords(ctx context.Context, arg ListRecordsParams) ([]Rec
 }
 
 const listRuntimes = `-- name: ListRuntimes :many
-SELECT r.id, r.workspace_id, r.owner_id, r.daemon_id, r.harness, r.device_name, r.custom_name, r.status, r.last_seen_at, r.max_concurrent, r.created_at, r.cli_version, r.os, r.arch, r.kernel, r.language, r.bases, r.visibility, r.models, r.metrics, r.unhealthy_reason, r.infra_streak, r.codex_steering, r.lean_pairs, r.proofs, r.agent_import, (SELECT count(*) FROM agent_run t WHERE t.workspace_id = r.workspace_id AND t.runtime_id = r.id
+SELECT r.id, r.workspace_id, r.owner_id, r.daemon_id, r.harness, r.device_name, r.custom_name, r.status, r.last_seen_at, r.max_concurrent, r.created_at, r.cli_version, r.os, r.arch, r.kernel, r.language, r.bases, r.visibility, r.models, r.metrics, r.unhealthy_reason, r.infra_streak, r.codex_steering, r.lean_pairs, r.proofs, r.agent_import, r.work_models, (SELECT count(*) FROM agent_run t WHERE t.workspace_id = r.workspace_id AND t.runtime_id = r.id
   AND t.status IN ('dispatched', 'running'))::int AS active_runs,
   COALESCE((SELECT array_agg(s.user_id ORDER BY s.user_id) FROM runtime_share s
     WHERE s.runtime_id = r.id AND s.workspace_id = r.workspace_id), '{}'::uuid[])::uuid[] AS shared_with
@@ -1151,6 +1182,7 @@ type ListRuntimesRow struct {
 	LeanPairs       json.RawMessage `json:"lean_pairs"`
 	Proofs          bool            `json:"proofs"`
 	AgentImport     bool            `json:"agent_import"`
+	WorkModels      bool            `json:"work_models"`
 	ActiveRuns      int32           `json:"active_runs"`
 	SharedWith      []uuid.UUID     `json:"shared_with"`
 }
@@ -1192,6 +1224,7 @@ func (q *Queries) ListRuntimes(ctx context.Context, workspaceID uuid.UUID) ([]Li
 			&i.LeanPairs,
 			&i.Proofs,
 			&i.AgentImport,
+			&i.WorkModels,
 			&i.ActiveRuns,
 			&i.SharedWith,
 		); err != nil {
@@ -1206,7 +1239,7 @@ func (q *Queries) ListRuntimes(ctx context.Context, workspaceID uuid.UUID) ([]Li
 }
 
 const lockAgentRun = `-- name: LockAgentRun :one
-SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only FROM agent_run WHERE id = $1 AND workspace_id = $2 FOR UPDATE
+SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, own_machine FROM agent_run WHERE id = $1 AND workspace_id = $2 FOR UPDATE
 `
 
 type LockAgentRunParams struct {
@@ -1275,6 +1308,7 @@ func (q *Queries) LockAgentRun(ctx context.Context, arg LockAgentRunParams) (Age
 		&i.RequiresOutputAttestation,
 		&i.RequiresLeanCheck,
 		&i.LeanOnly,
+		&i.OwnMachine,
 	)
 	return i, err
 }
@@ -1309,7 +1343,7 @@ func (q *Queries) LockAgentRunToken(ctx context.Context, arg LockAgentRunTokenPa
 }
 
 const lockRemovedHarnessQueue = `-- name: LockRemovedHarnessQueue :many
-SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t.round, t.role, t.harness, t.prompt, t.skill, t.status, t.queue_reason, t.runtime_id, t.prepare_lease_expires_at, t.dispatched_at, t.started_at, t.completed_at, t.attempt, t.max_attempts, t.session_id, t.continuity_scope, t.profile_mode, t.policy_digest, t.model, t.error, t.failure_reason, t.cost_usd, t.late_usage_at, t.created_at, t.handoff_note, t.input_lease_expires_at, t.input_fetch_expires_at, t.input_fetch_id, t.input_outcomes, t.addon_hash, t.addon_mcp, t.kind, t.requester_id, t.requested_model, t.agent_id, t.assignment, t.cancel_reason, t.machine_name, t.machine_owner_id, t.coresearch_chat_id, t.coresearch_build_id, t.retry_after, t.infra_failures, t.attachment_snapshot, t.lab_chat_id, t.lab_purpose, t.pinned_runtime_id, t.first_started_at, t.legacy_unverified_started, t.requires_output_attestation, t.requires_lean_check, t.lean_only FROM agent_run t
+SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t.round, t.role, t.harness, t.prompt, t.skill, t.status, t.queue_reason, t.runtime_id, t.prepare_lease_expires_at, t.dispatched_at, t.started_at, t.completed_at, t.attempt, t.max_attempts, t.session_id, t.continuity_scope, t.profile_mode, t.policy_digest, t.model, t.error, t.failure_reason, t.cost_usd, t.late_usage_at, t.created_at, t.handoff_note, t.input_lease_expires_at, t.input_fetch_expires_at, t.input_fetch_id, t.input_outcomes, t.addon_hash, t.addon_mcp, t.kind, t.requester_id, t.requested_model, t.agent_id, t.assignment, t.cancel_reason, t.machine_name, t.machine_owner_id, t.coresearch_chat_id, t.coresearch_build_id, t.retry_after, t.infra_failures, t.attachment_snapshot, t.lab_chat_id, t.lab_purpose, t.pinned_runtime_id, t.first_started_at, t.legacy_unverified_started, t.requires_output_attestation, t.requires_lean_check, t.lean_only, t.own_machine FROM agent_run t
 LEFT JOIN card c ON c.id = t.card_id AND c.workspace_id = t.workspace_id
 WHERE t.workspace_id = $1 AND t.status = 'queued'
  AND t.kind IN ('role','autoresearch','coresearch')
@@ -1392,6 +1426,7 @@ func (q *Queries) LockRemovedHarnessQueue(ctx context.Context, arg LockRemovedHa
 			&i.RequiresOutputAttestation,
 			&i.RequiresLeanCheck,
 			&i.LeanOnly,
+			&i.OwnMachine,
 		); err != nil {
 			return nil, err
 		}
@@ -1537,6 +1572,97 @@ type PrivatizeDepartingMemberRuntimesParams struct {
 func (q *Queries) PrivatizeDepartingMemberRuntimes(ctx context.Context, arg PrivatizeDepartingMemberRuntimesParams) error {
 	_, err := q.db.Exec(ctx, privatizeDepartingMemberRuntimes, arg.WorkspaceID, arg.UserID)
 	return err
+}
+
+const queuedStudyRuns = `-- name: QueuedStudyRuns :many
+SELECT id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, own_machine FROM agent_run
+WHERE workspace_id = $1 AND card_id = $2::uuid AND kind IN ('role', 'rerun', 'report', 'reply') AND status = 'queued'
+ORDER BY created_at, id FOR UPDATE
+`
+
+type QueuedStudyRunsParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CardID      uuid.UUID `json:"card_id"`
+}
+
+// A study's queued runs, locked, for a change of its work model.
+func (q *Queries) QueuedStudyRuns(ctx context.Context, arg QueuedStudyRunsParams) ([]AgentRun, error) {
+	rows, err := q.db.Query(ctx, queuedStudyRuns, arg.WorkspaceID, arg.CardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AgentRun
+	for rows.Next() {
+		var i AgentRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.CardID,
+			&i.ResponsibleUserID,
+			&i.BoardColumn,
+			&i.Round,
+			&i.Role,
+			&i.Harness,
+			&i.Prompt,
+			&i.Skill,
+			&i.Status,
+			&i.QueueReason,
+			&i.RuntimeID,
+			&i.PrepareLeaseExpiresAt,
+			&i.DispatchedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.SessionID,
+			&i.ContinuityScope,
+			&i.ProfileMode,
+			&i.PolicyDigest,
+			&i.Model,
+			&i.Error,
+			&i.FailureReason,
+			&i.CostUsd,
+			&i.LateUsageAt,
+			&i.CreatedAt,
+			&i.HandoffNote,
+			&i.InputLeaseExpiresAt,
+			&i.InputFetchExpiresAt,
+			&i.InputFetchID,
+			&i.InputOutcomes,
+			&i.AddonHash,
+			&i.AddonMcp,
+			&i.Kind,
+			&i.RequesterID,
+			&i.RequestedModel,
+			&i.AgentID,
+			&i.Assignment,
+			&i.CancelReason,
+			&i.MachineName,
+			&i.MachineOwnerID,
+			&i.CoresearchChatID,
+			&i.CoresearchBuildID,
+			&i.RetryAfter,
+			&i.InfraFailures,
+			&i.AttachmentSnapshot,
+			&i.LabChatID,
+			&i.LabPurpose,
+			&i.PinnedRuntimeID,
+			&i.FirstStartedAt,
+			&i.LegacyUnverifiedStarted,
+			&i.RequiresOutputAttestation,
+			&i.RequiresLeanCheck,
+			&i.LeanOnly,
+			&i.OwnMachine,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordAgentRunProfile = `-- name: RecordAgentRunProfile :exec
@@ -1719,6 +1845,100 @@ func (q *Queries) ResetRuntimeStreak(ctx context.Context, arg ResetRuntimeStreak
 	return err
 }
 
+const retargetRun = `-- name: RetargetRun :one
+UPDATE agent_run SET harness = $1, requested_model = $2, own_machine = $3,
+  retry_after = CASE WHEN (harness = $1 AND requested_model = $2) OR infra_failures >= $4 THEN retry_after END,
+  failure_reason = CASE WHEN harness = $1 AND requested_model = $2 THEN failure_reason END
+WHERE workspace_id = $5 AND id = $6 AND status = 'queued'
+RETURNING id, workspace_id, card_id, responsible_user_id, board_column, round, role, harness, prompt, skill, status, queue_reason, runtime_id, prepare_lease_expires_at, dispatched_at, started_at, completed_at, attempt, max_attempts, session_id, continuity_scope, profile_mode, policy_digest, model, error, failure_reason, cost_usd, late_usage_at, created_at, handoff_note, input_lease_expires_at, input_fetch_expires_at, input_fetch_id, input_outcomes, addon_hash, addon_mcp, kind, requester_id, requested_model, agent_id, assignment, cancel_reason, machine_name, machine_owner_id, coresearch_chat_id, coresearch_build_id, retry_after, infra_failures, attachment_snapshot, lab_chat_id, lab_purpose, pinned_runtime_id, first_started_at, legacy_unverified_started, requires_output_attestation, requires_lean_check, lean_only, own_machine
+`
+
+type RetargetRunParams struct {
+	Harness        string    `json:"harness"`
+	RequestedModel string    `json:"requested_model"`
+	OwnMachine     bool      `json:"own_machine"`
+	ParkLimit      int32     `json:"park_limit"`
+	WorkspaceID    uuid.UUID `json:"workspace_id"`
+	ID             uuid.UUID `json:"id"`
+}
+
+// Another CLI or model is a fresh start, as the old one may have caused the
+// failure: the run loses its hold or backoff and its last failure. A flagged
+// machine still doesn't claim it, and a run parked too often still waits for its
+// study's owner.
+func (q *Queries) RetargetRun(ctx context.Context, arg RetargetRunParams) (AgentRun, error) {
+	row := q.db.QueryRow(ctx, retargetRun,
+		arg.Harness,
+		arg.RequestedModel,
+		arg.OwnMachine,
+		arg.ParkLimit,
+		arg.WorkspaceID,
+		arg.ID,
+	)
+	var i AgentRun
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.CardID,
+		&i.ResponsibleUserID,
+		&i.BoardColumn,
+		&i.Round,
+		&i.Role,
+		&i.Harness,
+		&i.Prompt,
+		&i.Skill,
+		&i.Status,
+		&i.QueueReason,
+		&i.RuntimeID,
+		&i.PrepareLeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.SessionID,
+		&i.ContinuityScope,
+		&i.ProfileMode,
+		&i.PolicyDigest,
+		&i.Model,
+		&i.Error,
+		&i.FailureReason,
+		&i.CostUsd,
+		&i.LateUsageAt,
+		&i.CreatedAt,
+		&i.HandoffNote,
+		&i.InputLeaseExpiresAt,
+		&i.InputFetchExpiresAt,
+		&i.InputFetchID,
+		&i.InputOutcomes,
+		&i.AddonHash,
+		&i.AddonMcp,
+		&i.Kind,
+		&i.RequesterID,
+		&i.RequestedModel,
+		&i.AgentID,
+		&i.Assignment,
+		&i.CancelReason,
+		&i.MachineName,
+		&i.MachineOwnerID,
+		&i.CoresearchChatID,
+		&i.CoresearchBuildID,
+		&i.RetryAfter,
+		&i.InfraFailures,
+		&i.AttachmentSnapshot,
+		&i.LabChatID,
+		&i.LabPurpose,
+		&i.PinnedRuntimeID,
+		&i.FirstStartedAt,
+		&i.LegacyUnverifiedStarted,
+		&i.RequiresOutputAttestation,
+		&i.RequiresLeanCheck,
+		&i.LeanOnly,
+		&i.OwnMachine,
+	)
+	return i, err
+}
+
 const roleBlobExists = `-- name: RoleBlobExists :one
 SELECT EXISTS (
   SELECT 1 FROM event WHERE workspace_id = $1 AND card_id = $2
@@ -1740,7 +1960,7 @@ func (q *Queries) RoleBlobExists(ctx context.Context, arg RoleBlobExistsParams) 
 }
 
 const runtimeDependentRuns = `-- name: RuntimeDependentRuns :many
-SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t.round, t.role, t.harness, t.prompt, t.skill, t.status, t.queue_reason, t.runtime_id, t.prepare_lease_expires_at, t.dispatched_at, t.started_at, t.completed_at, t.attempt, t.max_attempts, t.session_id, t.continuity_scope, t.profile_mode, t.policy_digest, t.model, t.error, t.failure_reason, t.cost_usd, t.late_usage_at, t.created_at, t.handoff_note, t.input_lease_expires_at, t.input_fetch_expires_at, t.input_fetch_id, t.input_outcomes, t.addon_hash, t.addon_mcp, t.kind, t.requester_id, t.requested_model, t.agent_id, t.assignment, t.cancel_reason, t.machine_name, t.machine_owner_id, t.coresearch_chat_id, t.coresearch_build_id, t.retry_after, t.infra_failures, t.attachment_snapshot, t.lab_chat_id, t.lab_purpose, t.pinned_runtime_id, t.first_started_at, t.legacy_unverified_started, t.requires_output_attestation, t.requires_lean_check, t.lean_only, c.title AS study_title, u.name AS colleague
+SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t.round, t.role, t.harness, t.prompt, t.skill, t.status, t.queue_reason, t.runtime_id, t.prepare_lease_expires_at, t.dispatched_at, t.started_at, t.completed_at, t.attempt, t.max_attempts, t.session_id, t.continuity_scope, t.profile_mode, t.policy_digest, t.model, t.error, t.failure_reason, t.cost_usd, t.late_usage_at, t.created_at, t.handoff_note, t.input_lease_expires_at, t.input_fetch_expires_at, t.input_fetch_id, t.input_outcomes, t.addon_hash, t.addon_mcp, t.kind, t.requester_id, t.requested_model, t.agent_id, t.assignment, t.cancel_reason, t.machine_name, t.machine_owner_id, t.coresearch_chat_id, t.coresearch_build_id, t.retry_after, t.infra_failures, t.attachment_snapshot, t.lab_chat_id, t.lab_purpose, t.pinned_runtime_id, t.first_started_at, t.legacy_unverified_started, t.requires_output_attestation, t.requires_lean_check, t.lean_only, t.own_machine, c.title AS study_title, u.name AS colleague
 FROM agent_run t
 JOIN card c ON c.id = t.card_id AND c.workspace_id = t.workspace_id
 JOIN "user" u ON u.id = t.responsible_user_id
@@ -1816,6 +2036,7 @@ type RuntimeDependentRunsRow struct {
 	RequiresOutputAttestation bool            `json:"requires_output_attestation"`
 	RequiresLeanCheck         bool            `json:"requires_lean_check"`
 	LeanOnly                  bool            `json:"lean_only"`
+	OwnMachine                bool            `json:"own_machine"`
 	StudyTitle                string          `json:"study_title"`
 	Colleague                 string          `json:"colleague"`
 }
@@ -1893,6 +2114,7 @@ func (q *Queries) RuntimeDependentRuns(ctx context.Context, arg RuntimeDependent
 			&i.RequiresOutputAttestation,
 			&i.RequiresLeanCheck,
 			&i.LeanOnly,
+			&i.OwnMachine,
 			&i.StudyTitle,
 			&i.Colleague,
 		); err != nil {
@@ -1938,7 +2160,7 @@ func (q *Queries) RuntimeShares(ctx context.Context, arg RuntimeSharesParams) ([
 const setRunMachine = `-- name: SetRunMachine :one
 UPDATE agent_run SET machine_name = COALESCE(r.custom_name, r.device_name), machine_owner_id = r.owner_id
 FROM runtime r WHERE agent_run.id = $1 AND agent_run.workspace_id = $2 AND r.id = agent_run.runtime_id
-RETURNING agent_run.id, agent_run.workspace_id, agent_run.card_id, agent_run.responsible_user_id, agent_run.board_column, agent_run.round, agent_run.role, agent_run.harness, agent_run.prompt, agent_run.skill, agent_run.status, agent_run.queue_reason, agent_run.runtime_id, agent_run.prepare_lease_expires_at, agent_run.dispatched_at, agent_run.started_at, agent_run.completed_at, agent_run.attempt, agent_run.max_attempts, agent_run.session_id, agent_run.continuity_scope, agent_run.profile_mode, agent_run.policy_digest, agent_run.model, agent_run.error, agent_run.failure_reason, agent_run.cost_usd, agent_run.late_usage_at, agent_run.created_at, agent_run.handoff_note, agent_run.input_lease_expires_at, agent_run.input_fetch_expires_at, agent_run.input_fetch_id, agent_run.input_outcomes, agent_run.addon_hash, agent_run.addon_mcp, agent_run.kind, agent_run.requester_id, agent_run.requested_model, agent_run.agent_id, agent_run.assignment, agent_run.cancel_reason, agent_run.machine_name, agent_run.machine_owner_id, agent_run.coresearch_chat_id, agent_run.coresearch_build_id, agent_run.retry_after, agent_run.infra_failures, agent_run.attachment_snapshot, agent_run.lab_chat_id, agent_run.lab_purpose, agent_run.pinned_runtime_id, agent_run.first_started_at, agent_run.legacy_unverified_started, agent_run.requires_output_attestation, agent_run.requires_lean_check, agent_run.lean_only
+RETURNING agent_run.id, agent_run.workspace_id, agent_run.card_id, agent_run.responsible_user_id, agent_run.board_column, agent_run.round, agent_run.role, agent_run.harness, agent_run.prompt, agent_run.skill, agent_run.status, agent_run.queue_reason, agent_run.runtime_id, agent_run.prepare_lease_expires_at, agent_run.dispatched_at, agent_run.started_at, agent_run.completed_at, agent_run.attempt, agent_run.max_attempts, agent_run.session_id, agent_run.continuity_scope, agent_run.profile_mode, agent_run.policy_digest, agent_run.model, agent_run.error, agent_run.failure_reason, agent_run.cost_usd, agent_run.late_usage_at, agent_run.created_at, agent_run.handoff_note, agent_run.input_lease_expires_at, agent_run.input_fetch_expires_at, agent_run.input_fetch_id, agent_run.input_outcomes, agent_run.addon_hash, agent_run.addon_mcp, agent_run.kind, agent_run.requester_id, agent_run.requested_model, agent_run.agent_id, agent_run.assignment, agent_run.cancel_reason, agent_run.machine_name, agent_run.machine_owner_id, agent_run.coresearch_chat_id, agent_run.coresearch_build_id, agent_run.retry_after, agent_run.infra_failures, agent_run.attachment_snapshot, agent_run.lab_chat_id, agent_run.lab_purpose, agent_run.pinned_runtime_id, agent_run.first_started_at, agent_run.legacy_unverified_started, agent_run.requires_output_attestation, agent_run.requires_lean_check, agent_run.lean_only, agent_run.own_machine
 `
 
 type SetRunMachineParams struct {
@@ -2007,6 +2229,7 @@ func (q *Queries) SetRunMachine(ctx context.Context, arg SetRunMachineParams) (A
 		&i.RequiresOutputAttestation,
 		&i.RequiresLeanCheck,
 		&i.LeanOnly,
+		&i.OwnMachine,
 	)
 	return i, err
 }
@@ -2131,34 +2354,6 @@ func (q *Queries) SetRuntimeName(ctx context.Context, arg SetRuntimeNameParams) 
 	return result.RowsAffected(), nil
 }
 
-const setRuntimeProofs = `-- name: SetRuntimeProofs :execrows
-UPDATE runtime SET proofs = $1, lean_pairs = COALESCE($2::jsonb, lean_pairs)
-WHERE id = $3 AND workspace_id = $4 AND owner_id = $5
-  AND (proofs, lean_pairs) IS DISTINCT FROM ($1, COALESCE($2::jsonb, lean_pairs))
-`
-
-type SetRuntimeProofsParams struct {
-	Proofs      bool      `json:"proofs"`
-	LeanPairs   []byte    `json:"lean_pairs"`
-	ID          uuid.UUID `json:"id"`
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	OwnerID     uuid.UUID `json:"owner_id"`
-}
-
-func (q *Queries) SetRuntimeProofs(ctx context.Context, arg SetRuntimeProofsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setRuntimeProofs,
-		arg.Proofs,
-		arg.LeanPairs,
-		arg.ID,
-		arg.WorkspaceID,
-		arg.OwnerID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const setRuntimeRevokedReason = `-- name: SetRuntimeRevokedReason :exec
 UPDATE agent_run SET cancel_reason = 'runtime_access_revoked' WHERE workspace_id = $1 AND id = $2
 `
@@ -2188,6 +2383,36 @@ type SetRuntimeSharingParams struct {
 func (q *Queries) SetRuntimeSharing(ctx context.Context, arg SetRuntimeSharingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setRuntimeSharing,
 		arg.Visibility,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.OwnerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRuntimeSupport = `-- name: SetRuntimeSupport :execrows
+UPDATE runtime SET work_models = $1, proofs = $2, lean_pairs = COALESCE($3::jsonb, lean_pairs)
+WHERE id = $4 AND workspace_id = $5 AND owner_id = $6
+  AND (work_models, proofs, lean_pairs) IS DISTINCT FROM ($1, $2, COALESCE($3::jsonb, lean_pairs))
+`
+
+type SetRuntimeSupportParams struct {
+	WorkModels  bool      `json:"work_models"`
+	Proofs      bool      `json:"proofs"`
+	LeanPairs   []byte    `json:"lean_pairs"`
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	OwnerID     uuid.UUID `json:"owner_id"`
+}
+
+func (q *Queries) SetRuntimeSupport(ctx context.Context, arg SetRuntimeSupportParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRuntimeSupport,
+		arg.WorkModels,
+		arg.Proofs,
+		arg.LeanPairs,
 		arg.ID,
 		arg.WorkspaceID,
 		arg.OwnerID,
@@ -2315,13 +2540,13 @@ func (q *Queries) UndoClaimAttempt(ctx context.Context, arg UndoClaimAttemptPara
 }
 
 const upsertRuntime = `-- name: UpsertRuntime :one
-INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, status, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'online', now())
+INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, work_models, status, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, status = 'online', last_seen_at = now()
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, work_models = EXCLUDED.work_models, status = 'online', last_seen_at = now()
   WHERE runtime.owner_id = EXCLUDED.owner_id
-RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import
+RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models
 `
 
 type UpsertRuntimeParams struct {
@@ -2336,6 +2561,7 @@ type UpsertRuntimeParams struct {
 	Kernel        string    `json:"kernel"`
 	Language      string    `json:"language"`
 	CodexSteering bool      `json:"codex_steering"`
+	WorkModels    bool      `json:"work_models"`
 }
 
 func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (Runtime, error) {
@@ -2351,6 +2577,7 @@ func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (R
 		arg.Kernel,
 		arg.Language,
 		arg.CodexSteering,
+		arg.WorkModels,
 	)
 	var i Runtime
 	err := row.Scan(
@@ -2380,6 +2607,7 @@ func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (R
 		&i.LeanPairs,
 		&i.Proofs,
 		&i.AgentImport,
+		&i.WorkModels,
 	)
 	return i, err
 }
