@@ -10,6 +10,7 @@ import type { AgentDefinition, AgentRun, Comment, Runtime } from '../../api/type
 import { useCard, useKindRecords, useMembers, useRunMessages, uploadAttachment } from '../../api/queries';
 import { useAttachments } from '../../lib/attachments';
 import CommentFiles from '../studies/CommentFiles.vue';
+import RemoveCommentButton from '../studies/RemoveCommentButton.vue';
 import CommentFilePicker from '../studies/CommentFilePicker.vue';
 import { api } from '../../api/client';
 import { keys } from '../../api/keys';
@@ -409,17 +410,12 @@ const lastActive = computed(
             <CommentFiles :comment="item" :study-id="studyId" />
             <small v-if="replyStatus(item)">{{ replyStatus(item) }}</small>
           </div>
-          <button
-            v-if="item.author_id === authorId"
-            type="button"
-            class="reply-remove"
-            aria-label="Remove comment"
-            :title="item.delivery ? 'Remove comment (already delivered)' : 'Remove comment'"
-            :disabled="!!cancellingComment"
-            @click="emit('cancelComment', item.id)"
-          >
-            <Icon name="trash" :size="15" />
-          </button>
+          <RemoveCommentButton
+            :comment="item"
+            :author-id="authorId"
+            :cancelling="cancellingComment"
+            @remove="emit('cancelComment', $event)"
+          />
         </div>
       </div>
       <form v-if="replyComposer" class="reply-composer" :aria-label="`Reply to ${name}`" @submit.prevent="sendReply">
@@ -652,22 +648,6 @@ const lastActive = computed(
   height: 26px;
   padding: 0;
   color: var(--on-primary);
-}
-.reply-remove {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  margin-left: auto;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border-radius: 50%;
-  color: var(--muted);
-}
-.reply-remove:hover,
-.reply-remove:focus-visible {
-  background: var(--hover);
-  color: var(--text);
 }
 .reply-composer button:disabled {
   opacity: 0.45;

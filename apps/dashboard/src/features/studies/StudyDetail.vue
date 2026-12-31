@@ -27,6 +27,7 @@ import StudyDescriptionControls from './StudyDescriptionControls.vue';
 import StudyParticipants from './StudyParticipants.vue';
 import StudyPaperCard from './StudyPaperCard.vue';
 import CommentFiles from './CommentFiles.vue';
+import RemoveCommentButton from './RemoveCommentButton.vue';
 import CommentReply from './CommentReply.vue';
 import RunStatus from '../runs/RunStatus.vue';
 import CopyButton from '../coresearch/CopyButton.vue';
@@ -738,11 +739,26 @@ function pin() {
                   {{ entry.comment.body }}
                 </p>
                 <div
-                  v-if="entry.comment.body"
+                  v-if="
+                    entry.comment.body ||
+                    (me.data.value?.id &&
+                      entry.comment.author_id === me.data.value.id &&
+                      !entry.comment.cancelled)
+                  "
                   class="copy-row"
                   :class="{ mine: entry.comment.author_id === me.data.value?.id }"
                 >
-                  <CopyButton :text="entry.comment.body" label="Copy message" />
+                  <CopyButton
+                    v-if="entry.comment.body"
+                    :text="entry.comment.body"
+                    label="Copy message"
+                  />
+                  <RemoveCommentButton
+                    :comment="entry.comment"
+                    :author-id="me.data.value?.id"
+                    :cancelling="cancellingComment"
+                    @remove="cancelComment"
+                  />
                 </div>
                 <CommentFiles :comment="entry.comment" :study-id="id" />
                 <p
@@ -2051,6 +2067,14 @@ function pin() {
 }
 .copy-row.mine {
   justify-content: flex-end;
+}
+.human-comment .copy-row {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.human-comment:focus-within .copy-row {
+  opacity: 1;
 }
 .human-comment:hover .copy-row,
 .bubble:hover + .copy-row,
