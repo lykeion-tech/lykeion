@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -45,6 +46,12 @@ func fetchError(ctx context.Context, err error) error {
 		err = fmt.Errorf("skill import timed out while fetching source files")
 	case errors.Is(err, errSourceUnavailable):
 		status = http.StatusServiceUnavailable
+	default:
+		var source *sourceHTTPError
+		if errors.As(err, &source) && source.Status == http.StatusNotFound {
+			status = http.StatusNotFound
+			err = fmt.Errorf("skill not found at source")
+		}
 	}
 	return &FetchError{Status: status, Err: err}
 }
@@ -54,10 +61,48 @@ type publishedSource struct {
 	segments                          []string
 }
 
+var explicitScheme = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+// schemelessAuthority keeps previously accepted inputs for supported hosts that
+// omit the scheme but include a port (github.com:443/...) or user information.
+func schemelessAuthority(raw string, prefix string) bool {
+	authority := raw
+	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
+		authority = authority[:i]
+	}
+	u, err := url.Parse("https://" + authority)
+	if err != nil {
+		return false
+	}
+	if strings.Contains(authority, "@") {
+		return supportedSourceHost(u.Hostname())
+	}
+	host := strings.TrimSuffix(prefix, ":")
+	if !supportedSourceHost(host) {
+		return false
+	}
+	port := authority[len(prefix):]
+	return strings.Trim(port, "0123456789") == "" && strings.EqualFold(u.Hostname(), host)
+}
+
+func supportedSourceHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "clawhub.ai", "www.clawhub.ai", "skills.sh", "www.skills.sh", "github.com", "www.github.com":
+		return true
+	}
+	return false
+}
+
 func parsePublishedSource(raw string) (publishedSource, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return publishedSource{}, fmt.Errorf("URL is required")
+	}
+	if prefix := explicitScheme.FindString(raw); prefix != "" {
+		scheme := strings.ToLower(strings.TrimSuffix(prefix, ":"))
+		if scheme != "http" && scheme != "https" && !schemelessAuthority(raw, prefix) {
+			return publishedSource{}, fmt.Errorf("unsupported source: supported sources are clawhub.ai, skills.sh and github.com")
+		}
 	}
 	normalized := raw
 	if !strings.HasPrefix(raw, "https://") && !strings.HasPrefix(raw, "http://") {
@@ -192,7 +237,7 @@ func sourceFile(ctx context.Context, client *http.Client, target, p string) ([]b
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("file %q: source returned HTTP %d", p, resp.StatusCode)
+		return nil, fmt.Errorf("file %q: %w", p, &sourceHTTPError{Status: resp.StatusCode})
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, FileBytes+1))
 	if err != nil {

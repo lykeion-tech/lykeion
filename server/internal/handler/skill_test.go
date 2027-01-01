@@ -455,17 +455,33 @@ func TestURLImportHTTPFailures(t *testing.T) {
 		{"deadline", "https://clawhub.ai/owner/method", 504},
 		{"unavailable", "https://skills.sh/lab/repo/method", 503},
 		{"unsupported", "https://unsupported.example/method", 400},
+		{"file scheme", "file:///etc/passwd", 400},
+		{"ftp scheme", "ftp:///qa-postdoc-none", 400},
+		{"mixed-case scheme", "FiLe:///etc/passwd", 400},
+		{"source missing", "https://clawhub.ai/qa-postdoc-no-such-skill-0101", 404},
+		{"source missing github", "https://github.com/lab/repo", 404},
+		{"network", "method", 502},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			rejected := tc.status == 400 && tc.name != "unsupported"
 			http.DefaultClient = &http.Client{Transport: skillImportTransport(func(r *http.Request) (*http.Response, error) {
 				if r.URL.Host == strings.TrimPrefix(s.URL, "http://") {
 					return http.DefaultTransport.RoundTrip(r)
+				}
+				if rejected {
+					t.Errorf("unexpected request for rejected source: %s", r.URL)
 				}
 				response := func(status int, body string) *http.Response {
 					return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 				}
 				if tc.name == "deadline" {
 					return nil, context.DeadlineExceeded
+				}
+				if strings.HasPrefix(tc.name, "source missing") {
+					return response(404, "missing"), nil
+				}
+				if tc.name == "network" {
+					return nil, fmt.Errorf("connection failed")
 				}
 				if tc.name == "fetch" {
 					return response(503, "unavailable"), nil
@@ -488,6 +504,12 @@ func TestURLImportHTTPFailures(t *testing.T) {
 			var got struct{ Error string }
 			if code := s.call(t, "POST", "/api/skills/import", token, ws.ID, map[string]string{"url": tc.url}, &got); code != tc.status || got.Error == "" {
 				t.Fatalf("source error: %d want %d: %+v", code, tc.status, got)
+			}
+			if rejected && !strings.Contains(got.Error, "unsupported source") {
+				t.Fatalf("expected unsupported source: %+v", got)
+			}
+			if tc.status == 404 && got.Error != "skill not found at source" {
+				t.Fatalf("expected missing source message: %+v", got)
 			}
 			if s.count(t, `SELECT count(*) FROM workspace_skill`) != 0 || s.count(t, `SELECT count(*) FROM workspace_skill_version`) != 0 || s.count(t, `SELECT count(*) FROM event WHERE type='skill.created'`) != 0 {
 				t.Fatal("source error published an active skill/version/event")

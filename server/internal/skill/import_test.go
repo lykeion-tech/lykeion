@@ -139,6 +139,100 @@ func TestURLImportSourcesAndWholeFolder(t *testing.T) {
 		}
 	}
 }
+func TestURLImportSchemes(t *testing.T) {
+	for _, raw := range []string{
+		"file:///etc/passwd",
+		"ftp:///qa-postdoc-none",
+		"FiLe:///etc/passwd",
+		"FTP://clawhub.ai/method",
+		"javascript:alert",
+		"gopher://method",
+		"data:text/plain,method",
+		"  file:method",
+		"custom+scheme://method",
+		"file:123@github.com.invalid/a/b",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			client := &http.Client{Transport: importTransport(func(r *http.Request) (*http.Response, error) {
+				t.Errorf("unexpected request for rejected source: %s", r.URL)
+				return importResponse(404, "missing"), nil
+			})}
+			_, _, err := fetchURLBundle(context.Background(), client, raw)
+			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "unsupported source") {
+				t.Fatalf("%q: want invalid unsupported source, got %v", raw, err)
+			}
+		})
+	}
+	for _, tc := range []struct{ raw, kind string }{
+		{"method", "clawhub"},
+		{"http-method", "clawhub"},
+		{"author/method", "clawhub"},
+		{"clawhub.ai/method", "clawhub"},
+		{"github.com/lab/repo", "github"},
+		{"skills.sh/lab/repo/method", "skills_sh"},
+		{"http://clawhub.ai/method", "clawhub"},
+		{"https://github.com/lab/repo", "github"},
+		{"github.com:443/lab/repo", "github"},
+		{"clawhub.ai:443/method", "clawhub"},
+		{"GitHub.com:/lab/repo", "github"},
+		{"reader:synthetic@github.com/lab/repo", "github"},
+	} {
+		source, err := parsePublishedSource(tc.raw)
+		if err != nil || source.kind != tc.kind {
+			t.Errorf("%q: source %+v, err %v; want kind %s", tc.raw, source, err, tc.kind)
+		}
+	}
+}
+
+func TestURLImportSourceStatus(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	for _, raw := range []string{"method", "author/method", "https://clawhub.ai/method", "https://github.com/lab/repo"} {
+		for _, tc := range []struct {
+			name     string
+			upstream int
+			file     bool
+			network  bool
+			want     int
+		}{
+			{name: "missing", upstream: 404, want: 404},
+			{name: "missing file", upstream: 404, file: true, want: 404},
+			{name: "upstream error", upstream: 500, want: 502},
+			{name: "upstream unavailable", upstream: 503, want: 502},
+			{name: "file error", upstream: 500, file: true, want: 502},
+			{name: "network", network: true, want: 502},
+		} {
+			t.Run(raw+"/"+tc.name, func(t *testing.T) {
+				client := &http.Client{Transport: importTransport(func(r *http.Request) (*http.Response, error) {
+					if tc.network {
+						return nil, errors.New("connection failed")
+					}
+					if tc.file {
+						switch {
+						case r.URL.Path == "/api/v1/skills/method":
+							return importResponse(200, `{"skill":{"tags":{"latest":"1.0"}}}`), nil
+						case r.URL.Path == "/api/v1/skills/method/versions/1.0":
+							return importResponse(200, `{"version":{"files":[{"path":"SKILL.md"}]}}`), nil
+						case r.URL.Path == "/repos/lab/repo":
+							return importResponse(200, `{"default_branch":"main"}`), nil
+						case strings.Contains(r.URL.Path, "/git/trees/"):
+							return importResponse(200, `{"tree":[{"path":"SKILL.md","type":"blob","mode":"100644","size":8}]}`), nil
+						}
+					}
+					return importResponse(tc.upstream, "error"), nil
+				})}
+				_, _, err := fetchURLBundle(context.Background(), client, raw)
+				var fetch *FetchError
+				if !errors.As(err, &fetch) || fetch.Status != tc.want {
+					t.Fatalf("%q: %+v %v; want status %d", raw, fetch, err, tc.want)
+				}
+				if tc.want == 404 && err.Error() != "skill not found at source" {
+					t.Fatalf("unexpected missing skill message: %v", err)
+				}
+			})
+		}
+	}
+}
+
 func TestImportNeverSilentlyDropsFiles(t *testing.T) {
 	for _, tc := range []struct{ fail, truncated bool }{{true, false}, {false, true}} {
 		if _, _, err := fetchURLBundle(context.Background(), githubFixture(t, tc.fail, tc.truncated), "https://github.com/lab/repo/tree/main/skills/method"); err == nil {
