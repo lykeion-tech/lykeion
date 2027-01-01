@@ -162,6 +162,29 @@ func acpFixture(scenario string) {
 					fields["sessionUpdate"], fields["toolCallId"] = kind, "p1"
 					update(fields)
 				}
+				// "announced-…" cases report only the raw name, as Grok first
+				// does. The update that changes nothing flushes the text.
+				if last, ok := strings.CutPrefix(c, "announced-"); ok {
+					if prompts == 1 {
+						call("tool_call", map[string]any{"title": "write"})
+						if last == "failed" || last == "completed" {
+							call("tool_call_update", map[string]any{"status": last})
+						}
+					}
+					update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "done"}})
+					call("tool_call_update", map[string]any{})
+					switch {
+					case last == "dies":
+						os.Exit(3)
+					case prompts == 1 && (last == "steered" || last == "stopped"):
+						for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
+						}
+						reply(m.ID, map[string]string{"stopReason": "cancelled"})
+					default:
+						reply(m.ID, map[string]string{"stopReason": "end_turn"})
+					}
+					continue
+				}
 				if c == "hook-refused" {
 					call("tool_call_update", map[string]any{"kind": "other", "status": "failed"})
 				} else {

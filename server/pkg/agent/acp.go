@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -784,8 +785,8 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 		// what the run may not do. It is judged once it runs (or arrives
 		// with no status), and again whenever an update changes what it is.
 		// A refused call that only fails never ran, nor did one that fails
-		// before a LateStatus CLI ever named it (its own hook refused it).
-		unrun := !t.emitted && t.status == "failed" && (t.rejected || late && t.title == "")
+		// before a LateStatus CLI gave it both a kind and a title.
+		unrun := !t.emitted && t.status == "failed" && (t.rejected || late && (t.kind == "" || t.title == ""))
 		running := t.status != "pending" && !unrun
 		if running && (!t.emitted || t.judged != [2]string{t.kind, t.title}) {
 			t.emitted, t.judged = true, [2]string{t.kind, t.title}
@@ -828,14 +829,15 @@ func (r *acpRun) addCost(amount float64) {
 }
 
 // settle runs when a request is answered: it emits the buffered chunks and,
-// for a LateStatus CLI, judges the calls that never got a status.
+// for a LateStatus CLI, judges the described calls that never got a status.
+// A call with no kind was only announced, as a turn can end right after that.
 func (r *acpRun) settle(emit emitMessage) {
 	r.flushChunks(emit)
 	if !r.a.Provider.LateStatus {
 		return
 	}
-	for id, t := range r.tools {
-		if !t.emitted && !t.rejected && t.status != "failed" {
+	for _, id := range slices.Sorted(maps.Keys(r.tools)) {
+		if t := r.tools[id]; t.kind != "" && !t.emitted && !t.rejected && t.status != "failed" {
 			t.emitted, t.judged = true, [2]string{t.kind, t.title}
 			r.tools[id] = t
 			emit(r.toolUse(id, t.kind, t.title))

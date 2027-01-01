@@ -351,6 +351,54 @@ func TestGrokLateStatus(t *testing.T) {
 	}
 }
 
+// A call Grok only announced, with its raw name, never ran as far as anyone
+// knows: however the turn ends, it is no breach. One it reports completed is.
+func TestGrokAnnouncedCall(t *testing.T) {
+	for _, c := range []struct {
+		last string
+		want []string
+	}{
+		{"steered", []string{"text", "text"}},
+		{"stopped", []string{"text"}},
+		{"dies", []string{"text"}},
+		{"failed", []string{"text"}},
+		{"completed", []string{"tool_use", "tool_result", "text"}},
+	} {
+		o, _ := acpOptions(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if c.last == "steered" {
+			input := make(chan string, 1)
+			input <- "also check this"
+			o.Input = input
+		}
+		var types []string
+		o.OnMessage = func(m Message) error {
+			types = append(types, m.Type)
+			if c.last == "stopped" {
+				cancel()
+			}
+			if m.Type == "tool_use" {
+				if b, _ := FencedRun("grok", m, ExecOptions{}); !b {
+					t.Errorf("%s: no breach for %s", c.last, m.Content)
+				}
+			}
+			return nil
+		}
+		s, err := acpFixtureProvider("grok", "late-status:announced-"+c.last).Execute(ctx, "do the thing", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, res := collectWithin(t, s, 10*time.Second)
+		if (res.Err != nil) != (c.last == "stopped" || c.last == "dies") {
+			t.Errorf("%s: %v", c.last, res.Err)
+		}
+		if !slices.Equal(types, c.want) {
+			t.Errorf("%s: messages %v, want %v", c.last, types, c.want)
+		}
+	}
+}
+
 // Choosing the model is a start-up request, answered in time or the CLI is
 // broken.
 func TestACPSetModelTimeout(t *testing.T) {
