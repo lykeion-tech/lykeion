@@ -39,7 +39,7 @@ func TestPrepareHermesHomeLinksOnlySetup(t *testing.T) {
 		t.Fatalf("home mode %v, %v", fi, err)
 	}
 	// Short enough for the gateway's socket to bind in it directly.
-	if n := len(filepath.Join(home, "gateway.sock")); filepath.Dir(home) != hermesTmp() || n > 100 {
+	if n := len(filepath.Join(home, "gateway.sock")); filepath.Dir(home) != runTmp() || n > 100 {
 		t.Fatalf("home %s, socket path %d bytes", home, n)
 	}
 }
@@ -51,7 +51,7 @@ func hermesHome(t *testing.T, root string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { removeHermesHome(home) })
+	t.Cleanup(func() { removeRunHome(home) })
 	return home
 }
 
@@ -65,8 +65,8 @@ func TestPrepareHermesHomeRefusesLinkOutOfRoot(t *testing.T) {
 	}
 	hermesHome(t, root)
 	tmp := t.TempDir()
-	defer func(f func() string) { hermesTmp = f }(hermesTmp)
-	hermesTmp = func() string { return tmp }
+	defer func(f func() string) { runTmp = f }(runTmp)
+	runTmp = func() string { return tmp }
 	if err := os.Symlink(filepath.Join(outside, "skills"), filepath.Join(root, "skills")); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestRemoveHermesHomeStaysInside(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(home, "planted")); err != nil {
 		t.Fatal(err)
 	}
-	removeHermesHome(home)
+	removeRunHome(home)
 	if _, err := os.Lstat(home); !os.IsNotExist(err) {
 		t.Fatalf("home kept: %v", err)
 	}
@@ -350,7 +350,7 @@ func TestHermesLaunchStartsOwnGateway(t *testing.T) {
 	if want := filepath.Join(g.Home, "install-state"); g.InstallState != want || rs[0].HermesInstallDir != want {
 		t.Fatalf("install state: gateway %q, acp %q, want %q", g.InstallState, rs[0].HermesInstallDir, want)
 	}
-	if len(rs) == 0 || rs[0].HermesHome != g.Home || filepath.Dir(g.Home) != hermesTmp() || !strings.HasPrefix(filepath.Base(g.Home), "lyk-hermes-") {
+	if len(rs) == 0 || rs[0].HermesHome != g.Home || filepath.Dir(g.Home) != runTmp() || !strings.HasPrefix(filepath.Base(g.Home), "lyk-hermes-") {
 		t.Fatalf("acp HERMES_HOME %+v, gateway's %q, want the run's own home", rs[:min(len(rs), 1)], g.Home)
 	}
 	if rs[0].HermesConfig != filepath.Join(owner, ".hermes", "config.yaml") {
@@ -459,7 +459,7 @@ func TestHermesSessionSaveRestore(t *testing.T) {
 	if err := saveHermesSession(planted, store, "s2"); err == nil {
 		t.Fatal("a planted link was saved")
 	}
-	if _, err := os.Stat(hermesSessionDir(store, "s2")); !os.IsNotExist(err) {
+	if _, err := os.Stat(sessionDir(store, "s2")); !os.IsNotExist(err) {
 		t.Fatalf("store for s2: %v", err)
 	}
 }

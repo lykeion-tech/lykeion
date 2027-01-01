@@ -37,6 +37,11 @@ type acpRecord struct {
 	Method           string          `json:"method"`
 	Params           json.RawMessage `json:"params"`
 	Result           json.RawMessage `json:"result"`
+
+	// Grok is the GROK_ variables and HOME a Grok run started with, and
+	// GrokFiles what its home already held.
+	Grok      map[string]string `json:"grok"`
+	GrokFiles []string          `json:"grok_files"`
 }
 
 func acpFixtureProvider(key, scenario string) ACP {

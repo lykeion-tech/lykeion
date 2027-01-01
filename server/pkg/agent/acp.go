@@ -204,8 +204,8 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 	}
 	// The run's context outlives ctx so a cancel can reach the agent first.
 	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
-	// release ends what runs beside the agent: Hermes's gateway and home, or
-	// OpenCode's meter.
+	// release ends what runs beside the agent: the run's private home and
+	// Hermes's gateway, or OpenCode's meter.
 	release := func() {}
 	var meter *openRouterMeter
 	var startMeter func() (string, error)
@@ -230,7 +230,18 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 	// ready runs once the agent's process is recorded, before it starts.
 	ready := func() error { return nil }
 	bin := a.bin()
-	if !o.Guest || a.Provider.Key == "hermes" {
+	// endHome saves the run's session, then removes its private home.
+	endHome := func(home string, save func(home, store, id string) error) {
+		r.mu.Lock()
+		id := r.sessionID
+		r.mu.Unlock()
+		// A session that fails to save only makes a later resume refused, and
+		// the daemon then starts a fresh one.
+		_ = save(home, o.HomeSessions, id)
+		removeRunHome(home)
+	}
+	// Hermes and Grok have a private home for a guest's run too.
+	if !o.Guest || a.Provider.Key == "hermes" || a.Provider.Key == "grok" {
 		owner, err := os.UserHomeDir()
 		if err == nil && !o.Guest {
 			extra, err = acpEnv(a.Provider, owner, o, startMeter)
@@ -263,15 +274,15 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 			if err != nil {
 				return fail(err)
 			}
-			release = func() { removeHermesHome(home) }
-			o.CLIPaths.HermesHome = home
+			release = func() { removeRunHome(home) }
+			o.CLIPaths.RunHome = home
 			// Stands in for the install's state folder, which the run may
 			// neither read nor lock (hermes_install.go).
 			state := filepath.Join(home, "install-state")
 			if err := os.Mkdir(state, 0o700); err != nil {
 				return fail(err)
 			}
-			if err := restoreHermesSession(o.HermesSessions, o.Resume, home); err != nil {
+			if err := restoreHermesSession(o.HomeSessions, o.Resume, home); err != nil {
 				return fail(err)
 			}
 			extra = append(extra, "HERMES_HOME="+home, "HERMES_INSTALL_STATE_DIR="+state)
@@ -286,14 +297,24 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 				}
 				release = func() {
 					stop()
-					r.mu.Lock()
-					id := r.sessionID
-					r.mu.Unlock()
-					// A store that fails to save only makes a later resume
-					// refused, and the daemon then starts a fresh session.
-					_ = saveHermesSession(home, o.HermesSessions, id)
-					removeHermesHome(home)
+					endHome(home, saveHermesSession)
 				}
+				return nil
+			}
+		}
+		if a.Provider.Key == "grok" {
+			home, err := prepareGrokHome()
+			if err != nil {
+				return fail(err)
+			}
+			release = func() { removeRunHome(home) }
+			o.CLIPaths.RunHome = home
+			if err := restoreGrokSession(o.HomeSessions, o.Resume, home); err != nil {
+				return fail(err)
+			}
+			extra = append(extra, grokEnv(home)...)
+			ready = func() error {
+				release = func() { endHome(home, saveGrokSession) }
 				return nil
 			}
 		}

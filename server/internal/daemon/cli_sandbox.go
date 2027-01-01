@@ -80,11 +80,11 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		}
 		p.Read = append(p.Read, cli.MCPConfig)
 	}
-	if cli.HermesHome != "" {
-		if err := checkHermesHome(cli.HermesHome); err != nil {
+	if cli.RunHome != "" {
+		if err := checkRunHome(cli.RunHome); err != nil {
 			return p, err
 		}
-		p.Write = append(p.Write, cli.HermesHome)
+		p.Write = append(p.Write, cli.RunHome)
 	}
 	if err = os.MkdirAll(cache, 0700); err != nil {
 		return p, err
@@ -179,16 +179,18 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 	return p, nil
 }
 
-// checkHermesHome accepts only a Hermes run home as the agent package makes
-// it: a real, private lyk-hermes-* folder directly in the platform's /tmp.
-func checkHermesHome(dir string) error {
+// checkRunHome accepts only a run home as the agent package makes it: a
+// real, private lyk-hermes-* or lyk-grok-* folder directly in the platform's
+// /tmp.
+func checkRunHome(dir string) error {
 	tmp := "/tmp"
 	if runtime.GOOS == "darwin" {
 		tmp = "/private/tmp"
 	}
+	name := filepath.Base(dir)
 	fi, err := os.Lstat(dir)
-	if filepath.Dir(dir) != tmp || !strings.HasPrefix(filepath.Base(dir), "lyk-hermes-") || err != nil || !fi.IsDir() || fi.Mode().Perm() != 0700 {
-		return errors.New("invalid Hermes run home")
+	if filepath.Dir(dir) != tmp || !strings.HasPrefix(name, "lyk-hermes-") && !strings.HasPrefix(name, "lyk-grok-") || err != nil || !fi.IsDir() || fi.Mode().Perm() != 0700 {
+		return errors.New("invalid run home")
 	}
 	return nil
 }
@@ -200,18 +202,18 @@ func (d *daemon) runCacheDir(guest string) string {
 	return d.cacheDir()
 }
 
-// hermesSessions keeps Hermes runs' own session stores between runs, in the
-// state folder no run can read; each guest has its own.
-// ponytail: stores are never pruned (one small state.db per session); prune
-// by age if machines with many Hermes runs fill up.
-func (d *daemon) hermesSessions(guest string) string {
-	if d.cfg.StateDir == "" {
+// homeSessions keeps the sessions of runs with a private home between runs,
+// in the state folder no run can read; each guest has its own.
+// ponytail: stores are never pruned (a small database or a few files per
+// session); prune by age if machines with many such runs fill up.
+func (d *daemon) homeSessions(harness, guest string) string {
+	if d.cfg.StateDir == "" || harness != "hermes" && harness != "grok" {
 		return ""
 	}
 	if guest != "" {
-		return filepath.Join(d.cfg.StateDir, "hermes-sessions", "guests", guest)
+		return filepath.Join(d.cfg.StateDir, harness+"-sessions", "guests", guest)
 	}
-	return filepath.Join(d.cfg.StateDir, "hermes-sessions", "own")
+	return filepath.Join(d.cfg.StateDir, harness+"-sessions", "own")
 }
 
 func (d *daemon) preflightSandbox(runDir string, reservation *agent.ScratchReservation) agent.SandboxCommand {

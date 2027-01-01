@@ -261,6 +261,8 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer lock.Close()
+	// A daemon that died mid-run may have left a sign-in in /tmp.
+	agent.SweepRunHomes()
 	if cfg.OnExit != nil {
 		defer cfg.OnExit()
 	}

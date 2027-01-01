@@ -918,8 +918,8 @@ func TestPreflightSandboxRejectsUnsafeRetention(t *testing.T) {
 	}
 }
 
-// A Hermes run's own home, owner's or guest's, is writable so its gateway's
-// socket can bind there; nothing else passes as one.
+// A Hermes or Grok run's own home, owner's or guest's, is writable; nothing
+// else passes as one.
 func TestCLIPolicyGrantsHermesHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -938,12 +938,16 @@ func TestCLIPolicyGrantsHermesHome(t *testing.T) {
 		return dir
 	}
 	good := hermesDir("lyk-hermes-", 0o700)
+	grok := hermesDir("lyk-grok-1-", 0o700)
+	if p, err := d.cliPolicy(run, nil, false, agent.CLIPaths{RunHome: grok}); err != nil || !slices.Contains(p.Write, grok) {
+		t.Fatalf("grok home: %v, write %v", err, p.Write)
+	}
 	fakeHermesInstall(t, home)
 	guest := uuid.NewString()
 	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "hermes")
 	must(t, os.MkdirAll(config, 0o700))
 	for _, guest := range []string{"", guest} {
-		cli := agent.CLIPaths{HermesHome: good}
+		cli := agent.CLIPaths{RunHome: good}
 		if guest != "" {
 			cli.ConfigHome, cli.Write = config, []string{config}
 		}
@@ -956,7 +960,7 @@ func TestCLIPolicyGrantsHermesHome(t *testing.T) {
 	must(t, os.Symlink(good, link))
 	t.Cleanup(func() { os.Remove(link) })
 	for _, bad := range []string{hermesDir("lyk-other-", 0o700), hermesDir("lyk-hermes-", 0o755), link, filepath.Join(t.TempDir(), "lyk-hermes-x"), filepath.Join(good, "lyk-hermes-x")} {
-		if _, err := d.cliPolicy(run, nil, false, agent.CLIPaths{HermesHome: bad}); err == nil {
+		if _, err := d.cliPolicy(run, nil, false, agent.CLIPaths{RunHome: bad}); err == nil {
 			t.Errorf("%s granted as a Hermes home", bad)
 		}
 	}

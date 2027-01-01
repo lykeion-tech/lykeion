@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -71,10 +72,38 @@ type fixtureMsg struct {
 	Params json.RawMessage `json:"params,omitempty"`
 }
 
+// grokFixtureHome reports a Grok run's environment and what its home holds,
+// then leaves a session in it as Grok would.
+func grokFixtureHome() (env map[string]string, files []string) {
+	home := os.Getenv("GROK_HOME")
+	if home == "" {
+		return nil, nil
+	}
+	env = map[string]string{}
+	for _, kv := range os.Environ() {
+		if k, v, _ := strings.Cut(kv, "="); k == "HOME" || strings.HasPrefix(k, "GROK_") {
+			env[k] = v
+		}
+	}
+	filepath.WalkDir(home, func(path string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			rel, _ := filepath.Rel(home, path)
+			files = append(files, rel)
+		}
+		return nil
+	})
+	for _, name := range []string{"sessions/s", "agent-host/sessions/a"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(home, name)), 0o700)
+		os.WriteFile(filepath.Join(home, name), []byte(name), 0o600)
+	}
+	return env, files
+}
+
 func acpFixture(scenario string) {
 	out, _ := os.OpenFile(os.Getenv("ACP_FIXTURE_OUT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	record := func(b []byte) { out.Write(append(append([]byte(nil), b...), '\n')) }
-	record(raw(map[string]any{"argv": os.Args, "openrouter": os.Getenv("OPENROUTER_API_KEY"), "opencode_config": os.Getenv("OPENCODE_CONFIG_CONTENT"), "no_proxy": os.Getenv("no_proxy"), "no_proxy_upper": os.Getenv("NO_PROXY"), "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
+	grok, grokFiles := grokFixtureHome()
+	record(raw(map[string]any{"grok": grok, "grok_files": grokFiles, "argv": os.Args, "openrouter": os.Getenv("OPENROUTER_API_KEY"), "opencode_config": os.Getenv("OPENCODE_CONFIG_CONTENT"), "no_proxy": os.Getenv("no_proxy"), "no_proxy_upper": os.Getenv("NO_PROXY"), "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
 	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }

@@ -1,0 +1,271 @@
+//go:build unix
+
+package agent
+
+import (
+	"context"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const wantGrokConfig = `[cli]
+auto_update = false
+[managed_mcps]
+enabled = false
+gateway_tools_enabled = false
+[memory]
+enabled = false
+[memory_v2]
+enabled = false
+[subagents]
+enabled = false
+[relay]
+enabled = false
+[workflows]
+enabled = false
+[goal]
+enabled = false
+[features]
+ask_user_question = false
+campaigns = false
+feedback = false
+image_gen = false
+session_search = false
+telemetry = false
+video_gen = false
+[compat.claude]
+agents = false
+hooks = false
+mcps = false
+rules = false
+skills = false
+[compat.cursor]
+agents = false
+hooks = false
+mcps = false
+rules = false
+skills = false
+[compat.codex]
+hooks = false
+skills = false
+`
+
+// homeFiles lists everything but folders under root, relative to it.
+func homeFiles(t *testing.T, root string) []string {
+	t.Helper()
+	var names []string
+	err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !e.IsDir() {
+			rel, _ := filepath.Rel(root, path)
+			names = append(names, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
+
+func TestGrokHomeHoldsOnlyOurs(t *testing.T) {
+	owner := t.TempDir()
+	writeFiles(t, owner, ".grok/auth.json", ".grok/config.toml", ".grok/hooks/mine.json", ".grok/skills/s/SKILL.md", ".grok/sessions/s1")
+	t.Setenv("HOME", owner)
+	home, err := prepareGrokHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { removeRunHome(home) })
+	if fi, err := os.Lstat(home); err != nil || fi.Mode().Perm() != 0700 || filepath.Dir(home) != runTmp() || !strings.HasPrefix(filepath.Base(home), "lyk-grok-") {
+		t.Fatalf("home %s: %v, %v", home, fi, err)
+	}
+	want := map[string]string{
+		"config.toml":        wantGrokConfig,
+		"requirements.toml":  "[features]\nwriteback = false\n",
+		"hooks/lykeion.json": `{"hooks":{"PreToolUse":[{"matcher":"enter_plan_mode|SwitchMode","hooks":[{"type":"command","command":"echo Plan mode is off in Lykeion >&2; exit 2"}]}]}}` + "\n",
+	}
+	if got := homeFiles(t, home); !slices.Equal(got, []string{"config.toml", "hooks/lykeion.json", "requirements.toml"}) {
+		t.Fatalf("home holds %v", got)
+	}
+	for name, text := range want {
+		if b, err := os.ReadFile(filepath.Join(home, name)); err != nil || string(b) != text {
+			t.Errorf("%s: %q, %v", name, b, err)
+		}
+	}
+}
+
+// Every Grok run, a guest's too, has a private home with every switch off,
+// gone when the run ends however it ends. Its sessions are kept for a resume.
+func TestGrokRunUsesPrivateHome(t *testing.T) {
+	want := map[string]string{"GROK_DISABLE_AUTOUPDATER": "1", "GROK_STORAGE_MODE": "local", "GROK_WORKFLOWS": "0"}
+	for _, name := range []string{"MANAGED_MCPS_ENABLED", "MANAGED_MCP_GATEWAY_TOOLS_ENABLED", "MEMORY", "SUBAGENTS", "GOAL", "ACTIVE_AGENT_MESSAGES", "TELEMETRY_ENABLED", "TELEMETRY_TRACE_UPLOAD"} {
+		want["GROK_"+name] = "false"
+	}
+	for _, vendor := range []string{"CLAUDE", "CURSOR", "CODEX"} {
+		for _, kind := range []string{"SKILLS", "RULES", "AGENTS", "MCPS", "HOOKS", "SESSIONS"} {
+			want["GROK_"+vendor+"_"+kind+"_ENABLED"] = "false"
+		}
+	}
+	for _, c := range []struct {
+		name, scenario string
+		guest          bool
+	}{{"success", "ok", false}, {"guest", "ok", true}, {"failure", "auth", false}, {"cancel", "children", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			owner := t.TempDir()
+			writeFiles(t, owner, ".grok/auth.json")
+			t.Setenv("HOME", owner)
+			t.Setenv("GROK_HOME", filepath.Join(owner, ".grok"))
+			t.Setenv("GROK_MEMORY", "true")
+			o, out := acpOptions(t)
+			o.CacheDir, o.HomeSessions = t.TempDir(), t.TempDir()
+			o.Env = append(o.Env, "GROK_SUBAGENTS=true")
+			if c.guest {
+				o.Guest, o.ConfigHome = true, t.TempDir()
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if c.name == "cancel" {
+				go func() {
+					for ctx.Err() == nil {
+						if _, err := os.Stat(out + ".child"); err == nil {
+							cancel()
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+				}()
+			}
+			s, err := acpFixtureProvider("grok", c.scenario).Execute(ctx, "do the thing", o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, res := collectWithin(t, s, 15*time.Second)
+			if (res.Err == nil) != (c.scenario == "ok") {
+				t.Fatalf("result %+v", res)
+			}
+			rs := acpRecords(t, out)
+			env := rs[0].Grok
+			home := env["GROK_HOME"]
+			if filepath.Dir(home) != runTmp() || !strings.HasPrefix(filepath.Base(home), "lyk-grok-") {
+				t.Fatalf("GROK_HOME %q", home)
+			}
+			for name, v := range want {
+				if env[name] != v {
+					t.Errorf("%s=%q, want %q", name, env[name], v)
+				}
+			}
+			if wantHome := map[bool]string{false: owner, true: o.ConfigHome}[c.guest]; env["HOME"] != wantHome {
+				t.Errorf("HOME %q, want %q", env["HOME"], wantHome)
+			}
+			if _, err := os.Lstat(home); !os.IsNotExist(err) {
+				t.Errorf("the run's home outlived it: %v", err)
+			}
+			if c.scenario != "ok" {
+				return
+			}
+			// The next run resumes from what this one left.
+			next := t.TempDir()
+			if err := restoreGrokSession(o.HomeSessions, res.SessionID, next); err != nil {
+				t.Fatal(err)
+			}
+			if got := homeFiles(t, next); !slices.Equal(got, []string{"agent-host/sessions/a", "sessions/s"}) {
+				t.Fatalf("saved %v", got)
+			}
+			o.Resume = res.SessionID
+			_, res = runACPFixture(t, "grok", "ok", o)
+			if res.Err != nil {
+				t.Fatal(res.Err)
+			}
+			var starts []acpRecord
+			for _, r := range acpRecords(t, out) {
+				if r.Argv != nil {
+					starts = append(starts, r)
+				}
+			}
+			if got := starts[len(starts)-1].GrokFiles; !slices.Contains(got, "sessions/s") || !slices.Contains(got, "agent-host/sessions/a") {
+				t.Fatalf("the resumed run started with %v", got)
+			}
+		})
+	}
+}
+
+func TestGrokSessionRoundTrip(t *testing.T) {
+	home, store := t.TempDir(), filepath.Join(t.TempDir(), "s")
+	kept := []string{"agent-host/sessions/a/b", "sessions/c/d"}
+	writeFiles(t, home, append(slices.Clone(kept), "auth.json", "hooks/lykeion.json", "agent-host/other", "config.toml")...)
+	// A socket is not a file to keep, nor a reason to lose the session.
+	short, err := os.MkdirTemp(runTmp(), "lyk-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(short) })
+	l, err := net.Listen("unix", filepath.Join(short, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if err := os.Rename(filepath.Join(short, "s"), filepath.Join(home, "agent-host/sessions/sock")); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveGrokSession(home, store, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	next := t.TempDir()
+	if err := restoreGrokSession(store, "s1", next); err != nil {
+		t.Fatal(err)
+	}
+	if got := homeFiles(t, next); !slices.Equal(got, kept) {
+		t.Fatalf("restored %v, want %v", got, kept)
+	}
+	for _, name := range kept {
+		if b, err := os.ReadFile(filepath.Join(next, name)); err != nil || string(b) != "fixture "+name {
+			t.Errorf("%s: %q, %v", name, b, err)
+		}
+		if fi, err := os.Stat(filepath.Join(next, name)); err != nil || fi.Mode().Perm() != 0600 {
+			t.Errorf("%s: %v, %v", name, fi, err)
+		}
+		if fi, err := os.Stat(filepath.Dir(filepath.Join(next, name))); err != nil || fi.Mode().Perm() != 0700 {
+			t.Errorf("%s's folder: %v, %v", name, fi, err)
+		}
+	}
+	empty := t.TempDir()
+	if err := restoreGrokSession(store, "never-saved", empty); err != nil || len(homeFiles(t, empty)) != 0 {
+		t.Fatalf("a session never saved: %v, %v", err, homeFiles(t, empty))
+	}
+
+	outside := t.TempDir()
+	writeFiles(t, outside, "sessions/key", "key")
+	for _, link := range []struct{ at, to string }{
+		{"sessions/x/link", filepath.Join(outside, "key")},
+		{"sessions", filepath.Join(outside, "sessions")},
+		{"agent-host", outside},
+	} {
+		planted := t.TempDir()
+		if link.at != "sessions" {
+			writeFiles(t, planted, "sessions/a")
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(planted, link.at)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(link.to, filepath.Join(planted, link.at)); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveGrokSession(planted, store, "s2"); err == nil {
+			t.Errorf("%s: a planted link was saved", link.at)
+		}
+		if _, err := os.Stat(sessionDir(store, "s2")); !os.IsNotExist(err) {
+			t.Errorf("%s: store for s2: %v", link.at, err)
+		}
+		if left, _ := os.ReadDir(store); len(left) != 1 {
+			t.Errorf("%s: left behind %v", link.at, left)
+		}
+	}
+}
