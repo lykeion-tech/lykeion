@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -237,7 +238,9 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 		r.mu.Unlock()
 		// A session that fails to save only makes a later resume refused, and
 		// the daemon then starts a fresh one.
-		_ = save(home, o.HomeSessions, id)
+		if err := save(home, o.HomeSessions, id); err != nil {
+			slog.Warn("keep run session", "path", home, "err", err)
+		}
 		removeRunHome(home)
 	}
 	// Hermes and Grok have a private home for a guest's run too.

@@ -14,7 +14,9 @@ import (
 var grokHomeName = regexp.MustCompile(`^lyk-grok-([0-9]+)-`)
 
 // SweepRunHomes removes the Grok homes, which hold a sign-in, that daemons
-// no longer running left behind.
+// no longer running left behind. It must run before this process starts any
+// run: it also removes homes with this process's pid, which in a container
+// repeats after a restart.
 func SweepRunHomes() {
 	entries, err := os.ReadDir(runTmp())
 	if err != nil {
@@ -26,7 +28,7 @@ func SweepRunHomes() {
 			continue
 		}
 		// Signal 0 only asks. Any answer but "no such process" means alive.
-		if pid, err := strconv.Atoi(m[1]); err != nil || pid <= 0 || syscall.Kill(pid, 0) != syscall.ESRCH {
+		if pid, err := strconv.Atoi(m[1]); err != nil || pid <= 0 || pid != os.Getpid() && syscall.Kill(pid, 0) != syscall.ESRCH {
 			continue
 		}
 		home := filepath.Join(runTmp(), e.Name())

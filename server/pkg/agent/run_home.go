@@ -4,11 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 )
 
 // Some CLIs get a private home for each run, in /tmp, and keep only their
@@ -28,14 +31,62 @@ func newRunHome(prefix string) (string, error) { return os.MkdirTemp(runTmp(), p
 
 // removeRunHome removes a run's home through its parent as a root: the run
 // can write the home, so a link it planted there must not lead the daemon's
-// removal out of it.
+// removal out of it. The home may hold a sign-in, and the run may have tried
+// to make it undeletable, so that is undone first.
 func removeRunHome(home string) {
 	r, err := os.OpenRoot(filepath.Dir(home))
+	if err == nil {
+		defer r.Close()
+		unlockRunHome(r, filepath.Base(home))
+		err = r.RemoveAll(filepath.Base(home))
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("remove run home", "path", home, "err", err)
+	}
+}
+
+// unlockRunHome clears the file flags and ACLs in the home and makes its
+// folders 0700.
+// What it can't change, the removal reports.
+func unlockRunHome(parent *os.Root, name string) {
+	dir, err := parent.Open(".")
 	if err != nil {
 		return
 	}
-	defer r.Close()
-	r.RemoveAll(filepath.Base(home))
+	unlockEntry(dir, name)
+	dir.Close()
+	if fi, err := parent.Lstat(name); err != nil || !fi.IsDir() {
+		return
+	}
+	_ = parent.Chmod(name, 0o700)
+	// From here the root is the home itself, so nothing swapped in under us
+	// leads outside it.
+	home, err := parent.OpenRoot(name)
+	if err != nil {
+		return
+	}
+	defer home.Close()
+	unlockDir(home, ".")
+}
+
+func unlockDir(home *os.Root, name string) {
+	// O_NONBLOCK: a pipe swapped in for the folder must not hold us.
+	dir, err := home.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return
+	}
+	entries, _ := dir.ReadDir(-1)
+	for _, e := range entries {
+		unlockEntry(dir, e.Name())
+	}
+	dir.Close()
+	for _, e := range entries {
+		if e.IsDir() {
+			sub := filepath.Join(name, e.Name())
+			_ = home.Chmod(sub, 0o700)
+			unlockDir(home, sub)
+		}
+	}
 }
 
 func sessionDir(store, id string) string {
@@ -90,11 +141,24 @@ func restoreSession(store, id, home string, take func(src *os.Root, to string) e
 }
 
 func copyFromRoot(r *os.Root, name, to string) error {
-	in, err := r.Open(name)
+	// A process the run left behind can swap the entry at any time: a pipe
+	// must not hold the open, and a link must not be followed.
+	in, err := r.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	opened, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	named, err := r.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(opened, named) {
+		return fmt.Errorf("%s is not a regular file", name)
+	}
 	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
