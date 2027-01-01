@@ -66,17 +66,21 @@ func unlockRunHome(parent *os.Root, name string) {
 		return
 	}
 	defer home.Close()
-	unlockDir(home)
+	unlockDir(home, 1)
 }
+
+// unlockMaxDepth bounds unlockDir: each level holds a file open and a name as
+// long as the whole path to it. RemoveAll needs no unlock for an ordinary
+// deeper chain; something locked below this leaves the home, which is logged.
+const unlockMaxDepth = 256
 
 // openDirRoot opens the folder name in r as a root. The "/." makes anything
 // else fail at once: opening a pipe swapped in for the folder would hang.
 func openDirRoot(r *os.Root, name string) (*os.Root, error) { return r.OpenRoot(name + "/.") }
 
 // unlockDir goes down one root per level, so that each step costs one name
-// however deep the run nested its folders. A root stays open for each level
-// above; out of open files, the walk stops there and the removal reports it.
-func unlockDir(r *os.Root) {
+// however deep the run nested its folders. depth is r's, the home being 1.
+func unlockDir(r *os.Root, depth int) {
 	dir, err := r.Open(".")
 	if err != nil {
 		return
@@ -87,7 +91,7 @@ func unlockDir(r *os.Root) {
 	}
 	dir.Close()
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || depth == unlockMaxDepth {
 			continue
 		}
 		_ = r.Chmod(e.Name(), 0o700)
@@ -95,7 +99,7 @@ func unlockDir(r *os.Root) {
 		if err != nil {
 			continue
 		}
-		unlockDir(sub)
+		unlockDir(sub, depth+1)
 		sub.Close()
 	}
 }

@@ -211,11 +211,12 @@ func TestRemoveRunHomeDeep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	name := strings.Repeat("d", 200)
 	for range 1000 {
-		if err := level.Mkdir("d", 0o700); err != nil {
+		if err := level.Mkdir(name, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		next, err := level.OpenRoot("d")
+		next, err := level.OpenRoot(name)
 		if err != nil {
 			t.Fatal(err)
 		}
