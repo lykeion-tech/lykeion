@@ -316,14 +316,15 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 				return fail(err)
 			}
 			// Without a sign-in the run still starts, and Grok asks for one.
-			if err := lendGrokSignIn(ctx, bin, owner, home); err != nil {
+			lent, err := lendGrokSignIn(ctx, bin, owner, home, nil)
+			if err != nil && ctx.Err() == nil {
 				slog.Warn("lend Grok sign-in", "path", home, "err", err)
 			}
 			extra = append(extra, grokEnv(home)...)
 			ready = func() error {
 				keepCtx, stop := context.WithCancel(ctx)
 				kept := make(chan struct{})
-				go func() { keepGrokSignIn(keepCtx, bin, owner, home); close(kept) }()
+				go func() { keepGrokSignIn(keepCtx, bin, owner, home, lent); close(kept) }()
 				release = func() {
 					stop()
 					<-kept

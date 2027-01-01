@@ -269,6 +269,15 @@ func acpFixture(scenario string) {
 				continue // never answers, ignores session/cancel
 			case "perm-always-only":
 				ask("read", "Read notes.md", map[string]string{"optionId": "aa", "kind": "allow_always", "name": "Always"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+			case "wait-new-key":
+				// Ends once its Grok home holds the key "new", or dies.
+				for auth, end := "", time.Now().Add(20*time.Second); !strings.Contains(auth, `"key":"new"`); time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(end) {
+						os.Exit(3)
+					}
+					b, _ := os.ReadFile(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"))
+					auth = string(b)
+				}
 			case "tool-other":
 				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t9", "title": "mystery", "kind": "other", "status": "pending"})
 				ask("other", "mystery", map[string]string{"optionId": "ao", "kind": "allow_once", "name": "Yes"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})

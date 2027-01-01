@@ -105,10 +105,13 @@ func writePrivate(path string, data []byte) error {
 	return writePrivateIn(r, filepath.Base(path), data)
 }
 
+// signInTmp starts the name of a sign-in being written.
+const signInTmp = ".signin-"
+
 // writePrivateIn is writePrivate for the file name in r. It follows no link
 // at name and never leaves r.
 func writePrivateIn(r *os.Root, name string, data []byte) error {
-	tmp := ".signin-" + rand.Text()
+	tmp := signInTmp + rand.Text()
 	f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

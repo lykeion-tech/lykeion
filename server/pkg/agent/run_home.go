@@ -46,8 +46,9 @@ func removeRunHome(home string) {
 	}
 }
 
-// dropSignIn deletes the lent auth.json from a run's home by name, so that a
-// home that can't be removed never keeps it.
+// dropSignIn deletes the lent auth.json from a run's home by name, and any
+// copy of it left half written, so that a home that can't be removed never
+// keeps the sign-in.
 func dropSignIn(home string) {
 	parent, err := os.OpenRoot(filepath.Dir(home))
 	if err == nil {
@@ -55,8 +56,11 @@ func dropSignIn(home string) {
 		var r *os.Root
 		if r, err = openUnlocked(parent, filepath.Base(home)); err == nil {
 			defer r.Close()
-			unlockRunHome(r, "auth.json") // it may be a folder now
-			err = r.RemoveAll("auth.json")
+			names, _ := fs.Glob(r.FS(), signInTmp+"*")
+			for _, name := range append(names, "auth.json") {
+				unlockRunHome(r, name) // it may be a folder now
+				err = errors.Join(err, r.RemoveAll(name))
+			}
 		}
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

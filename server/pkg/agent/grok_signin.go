@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,16 +26,14 @@ const grokRenewBefore = 10 * time.Minute
 
 var (
 	grokRenewTimeout = 30 * time.Second
-	// grokKeepEvery is how often a run's copy is replaced, and the least time
-	// between two renewals: runs don't wait one after another for the same
-	// failure.
+	// grokKeepEvery is how often a run's copy is checked.
 	grokKeepEvery = time.Minute
 
 	// grokSignInLock is held through check, renewal and re-read, so who waits
 	// for it sees the new token. A channel, so that a run that ends can stop
 	// waiting.
 	grokSignInLock = make(chan struct{}, 1)
-	grokRenewed    time.Time // the last renewal's end, under the lock
+	grokRenewed    time.Time // the last renewal's start, under the lock
 )
 
 // errGrokSignIn stands for the JSON error, which can quote the file.
@@ -115,10 +114,10 @@ var grokRenew = func(ctx context.Context, bin, owner string) error {
 func currentGrokSignIn(ctx context.Context, bin, owner string) ([]byte, error) {
 	select {
 	case grokSignInLock <- struct{}{}:
-		defer func() { <-grokSignInLock }()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	unlock := func() { <-grokSignInLock }
 	read := func() ([]byte, time.Time, error) {
 		data, err := readRegular(filepath.Join(owner, ".grok", "auth.json"))
 		if err != nil {
@@ -127,51 +126,69 @@ func currentGrokSignIn(ctx context.Context, bin, owner string) ([]byte, error) {
 		return grokLentSignIn(data)
 	}
 	lent, expires, err := read()
-	if err != nil || expires.IsZero() || time.Until(expires) >= grokRenewBefore || time.Since(grokRenewed) < grokKeepEvery {
+	// Runs that waited for a renewal that failed don't each try again. The
+	// limit is longer than a renewal may take, and short enough that a run's
+	// next check does try again.
+	if err != nil || expires.IsZero() || time.Until(expires) >= grokRenewBefore || time.Since(grokRenewed) < grokKeepEvery*3/4 {
+		unlock()
 		return lent, err
 	}
-	// The end of a run doesn't cut the renewal short: grok may be writing the
-	// person's file.
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grokRenewTimeout)
-	defer cancel()
-	if err := grokRenew(rctx, bin, owner); err != nil {
-		slog.Warn("renew Grok sign-in", "err", err)
+	// A run that ends neither waits for the renewal nor cuts it short: grok
+	// may be writing the person's file.
+	done := make(chan []byte, 1)
+	go func() {
+		defer unlock()
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grokRenewTimeout)
+		defer cancel()
+		grokRenewed = time.Now()
+		if err := grokRenew(rctx, bin, owner); err != nil {
+			slog.Warn("renew Grok sign-in", "err", err)
+		}
+		if renewed, _, err := read(); err == nil {
+			lent = renewed
+		}
+		done <- lent
+	}()
+	select {
+	case lent := <-done:
+		return lent, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	grokRenewed = time.Now()
-	if renewed, _, err := read(); err == nil {
-		lent = renewed
-	}
-	return lent, nil
 }
 
 // lendGrokSignIn puts a copy of the owner's sign-in in a run's home, renewed
-// first if it expires soon. Signed out, it does nothing, and Grok itself asks
-// for the sign-in.
-func lendGrokSignIn(ctx context.Context, bin, owner, home string) error {
+// first if it expires soon. last is the copy written there before, and the
+// result the one written now: the same copy isn't written twice. Signed out,
+// it does nothing, and Grok itself asks for the sign-in.
+func lendGrokSignIn(ctx context.Context, bin, owner, home string, last []byte) ([]byte, error) {
 	lent, err := currentGrokSignIn(ctx, bin, owner)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	if errors.Is(err, fs.ErrNotExist) || err == nil && bytes.Equal(lent, last) {
+		return last, nil
 	}
 	if err != nil {
-		return err
+		return last, err
 	}
 	// The run can change its home meanwhile, even swap it for a link.
 	parent, err := os.OpenRoot(filepath.Dir(home))
 	if err != nil {
-		return err
+		return last, err
 	}
 	defer parent.Close()
 	r, err := openDirRoot(parent, filepath.Base(home))
 	if err != nil {
-		return err
+		return last, err
 	}
 	defer r.Close()
-	return writePrivateIn(r, "auth.json", lent)
+	if err := writePrivateIn(r, "auth.json", lent); err != nil {
+		return last, err
+	}
+	return lent, nil
 }
 
-// keepGrokSignIn lends the sign-in again every minute until ctx ends, so a
-// long run always holds a valid one.
-func keepGrokSignIn(ctx context.Context, bin, owner, home string) {
+// keepGrokSignIn checks the sign-in every minute until ctx ends, so a long
+// run always holds a valid one. last is the copy its home started with.
+func keepGrokSignIn(ctx context.Context, bin, owner, home string, last []byte) {
 	tick := time.NewTicker(grokKeepEvery)
 	defer tick.Stop()
 	for {
@@ -180,7 +197,8 @@ func keepGrokSignIn(ctx context.Context, bin, owner, home string) {
 			return
 		case <-tick.C:
 		}
-		if err := lendGrokSignIn(ctx, bin, owner, home); err != nil && ctx.Err() == nil {
+		var err error
+		if last, err = lendGrokSignIn(ctx, bin, owner, home, last); err != nil && ctx.Err() == nil {
 			slog.Warn("lend Grok sign-in", "path", home, "err", err)
 		}
 	}

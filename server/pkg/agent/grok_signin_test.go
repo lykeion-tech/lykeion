@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,8 +52,14 @@ func writeGrokAuth(t *testing.T, owner, auth string) {
 func fakeGrokRenew(t *testing.T, renew func(ctx context.Context, bin, owner string) error) {
 	t.Helper()
 	old := grokRenew
-	grokRenew, grokRenewed = renew, time.Time{}
-	t.Cleanup(func() { grokRenew, grokRenewed = old, time.Time{} })
+	set := func(f func(ctx context.Context, bin, owner string) error) {
+		// A renewal may still be running.
+		grokSignInLock <- struct{}{}
+		grokRenew, grokRenewed = f, time.Time{}
+		<-grokSignInLock
+	}
+	set(renew)
+	t.Cleanup(func() { set(old) })
 }
 
 func setDuration(t *testing.T, v *time.Duration, d time.Duration) {
@@ -128,7 +135,7 @@ func TestLendGrokSignInRenewsFirst(t *testing.T) {
 				return nil
 			})
 			for range 2 {
-				if err := lendGrokSignIn(t.Context(), "/fake/grok", owner, home); err != nil {
+				if _, err := lendGrokSignIn(t.Context(), "/fake/grok", owner, home, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -155,7 +162,7 @@ func TestKeepGrokSignIn(t *testing.T) {
 		writeGrokAuth(t, owner, grokAuth("new", time.Hour))
 		return nil
 	})
-	if err := lendGrokSignIn(t.Context(), "grok", owner, home); err != nil {
+	if _, err := lendGrokSignIn(t.Context(), "grok", owner, home, nil); err != nil {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
@@ -170,7 +177,7 @@ func TestKeepGrokSignIn(t *testing.T) {
 	writeGrokAuth(t, owner, grokAuth("old", time.Minute))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { keepGrokSignIn(ctx, "grok", owner, home); close(done) }()
+	go func() { keepGrokSignIn(ctx, "grok", owner, home, nil); close(done) }()
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		if fi, err := os.Lstat(lent); err == nil && fi.Mode().IsRegular() && lentKey(t, home) == "new" {
 			break
@@ -190,6 +197,202 @@ func TestKeepGrokSignIn(t *testing.T) {
 	}
 }
 
+// The copy is written only when it changed, and a failed write is tried again.
+func TestKeepGrokSignInWritesChanges(t *testing.T) {
+	setDuration(t, &grokKeepEvery, 5*time.Millisecond)
+	owner, home := grokOwner(t, grokAuth("old", time.Hour)), t.TempDir()
+	fakeGrokRenew(t, func(context.Context, string, string) error { t.Error("renewed"); return nil })
+	last, err := lendGrokSignIn(t.Context(), "grok", owner, home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lent := filepath.Join(home, "auth.json")
+	if err := os.Remove(lent); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { keepGrokSignIn(ctx, "grok", owner, home, last); close(done) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(100 * time.Millisecond)
+	if _, err := os.Lstat(lent); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("an unchanged copy was written again: %v", err)
+	}
+	if err := os.Mkdir(lent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeGrokAuth(t, owner, grokAuth("new", time.Hour))
+	time.Sleep(50 * time.Millisecond)
+	if err := os.Remove(lent); err != nil {
+		t.Fatal(err)
+	}
+	waitFile(t, lent)
+	if key := lentKey(t, home); key != "new" {
+		t.Errorf("lent %q", key)
+	}
+}
+
+// Runs that start together don't each repeat a failed renewal, and a run's
+// next check a minute later does.
+func TestGrokRenewRetry(t *testing.T) {
+	owner := grokOwner(t, grokAuth("old", time.Minute))
+	for ago, want := range map[time.Duration]int{grokRenewTimeout + time.Second: 0, grokKeepEvery - time.Second: 1} {
+		calls := 0
+		fakeGrokRenew(t, func(context.Context, string, string) error { calls++; return errors.New("exit status 1") })
+		grokRenewed = time.Now().Add(-ago)
+		if _, err := lendGrokSignIn(t.Context(), "grok", owner, t.TempDir(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if calls != want {
+			t.Errorf("%v after the last: %d renewals, want %d", ago, calls, want)
+		}
+	}
+}
+
+// waitPrompt waits until the fixture run that writes out got its prompt.
+func waitPrompt(t *testing.T, out string) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if b, _ := os.ReadFile(out); strings.Contains(string(b), `"session/prompt"`) {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the run never got its prompt")
+		}
+	}
+}
+
+func TestGrokRunGetsRenewedSignIn(t *testing.T) {
+	setDuration(t, &grokKeepEvery, 10*time.Millisecond)
+	owner := grokOwner(t, grokAuth("old", time.Hour))
+	t.Setenv("HOME", owner)
+	fakeGrokRenew(t, func(context.Context, string, string) error {
+		writeGrokAuth(t, owner, grokAuth("new", time.Hour))
+		return nil
+	})
+	o, out := acpOptions(t)
+	s, err := acpFixtureProvider("grok", "wait-new-key").Execute(t.Context(), "p", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitPrompt(t, out)
+	writeGrokAuth(t, owner, grokAuth("old", time.Minute))
+	if _, res := collectWithin(t, s, 10*time.Second); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if auth := acpRecords(t, out)[0].GrokAuth; !strings.Contains(auth, `"key":"old"`) {
+		t.Errorf("the run started with %q", auth)
+	}
+}
+
+// onLog calls f for each log line about a path.
+type onLog func(msg, path string)
+
+func (onLog) Enabled(context.Context, slog.Level) bool { return true }
+func (l onLog) WithAttrs([]slog.Attr) slog.Handler     { return l }
+func (l onLog) WithGroup(string) slog.Handler          { return l }
+func (l onLog) Handle(_ context.Context, r slog.Record) error {
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "path" {
+			l(r.Message, a.Value.String())
+		}
+		return true
+	})
+	return nil
+}
+
+// The sign-in is gone before the session is saved. The save is made to fail,
+// so that its warning shows the home as it was then.
+func TestGrokSignInDroppedBeforeSave(t *testing.T) {
+	t.Setenv("HOME", grokOwner(t, grokAuth("old", time.Hour)))
+	var saves, kept atomic.Int32
+	old := slog.Default()
+	slog.SetDefault(slog.New(onLog(func(msg, path string) {
+		if msg != "keep run session" {
+			return
+		}
+		saves.Add(1)
+		if _, err := os.Lstat(filepath.Join(path, "sessions", "s")); err != nil {
+			t.Errorf("the home was gone already: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(path, "auth.json")); !errors.Is(err, fs.ErrNotExist) {
+			kept.Add(1)
+		}
+	})))
+	defer slog.SetDefault(old)
+	o, out := acpOptions(t)
+	writeFiles(t, filepath.Dir(out), "file")
+	o.HomeSessions = filepath.Join(filepath.Dir(out), "file", "store")
+	if _, res := runACPFixture(t, "grok", "ok", o); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if saves.Load() != 1 || kept.Load() != 0 {
+		t.Errorf("%d saves, %d with the sign-in still there", saves.Load(), kept.Load())
+	}
+}
+
+// Neither the end of a run nor a cancelled launch waits for a renewal that
+// hangs, and the renewal goes on.
+func TestGrokHungRenewalHoldsNothingUp(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		left time.Duration // the sign-in's, at launch
+	}{{"run", time.Hour}, {"launch", time.Minute}} {
+		t.Run(c.name, func(t *testing.T) {
+			setDuration(t, &grokKeepEvery, 10*time.Millisecond)
+			owner := grokOwner(t, grokAuth("old", c.left))
+			t.Setenv("HOME", owner)
+			hung, free := make(chan context.Context, 1), make(chan struct{})
+			fakeGrokRenew(t, func(ctx context.Context, _, _ string) error {
+				select {
+				case hung <- ctx:
+				default:
+				}
+				<-free
+				return nil
+			})
+			t.Cleanup(func() { close(free) })
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			o, out := acpOptions(t)
+			type started struct {
+				s   *Session
+				err error
+			}
+			launched := make(chan started, 1)
+			go func() {
+				s, err := acpFixtureProvider("grok", "wait-new-key").Execute(ctx, "p", o)
+				launched <- started{s, err}
+			}()
+			if c.name == "run" {
+				waitPrompt(t, out)
+				writeGrokAuth(t, owner, grokAuth("old", time.Minute))
+			}
+			var renewal context.Context
+			select {
+			case renewal = <-hung:
+			case <-time.After(10 * time.Second):
+				t.Fatal("no renewal")
+			}
+			cancel()
+			select {
+			case l := <-launched:
+				if l.err != nil {
+					t.Fatal(l.err)
+				}
+				if _, res := collectWithin(t, l.s, 8*time.Second); !errors.Is(res.Err, context.Canceled) {
+					t.Errorf("result %+v", res)
+				}
+			case <-time.After(8 * time.Second):
+				t.Fatal("the launch waits for the renewal")
+			}
+			if renewal.Err() != nil {
+				t.Error("the renewal was cut short")
+			}
+		})
+	}
+}
+
 // What a run does to its home never leads the write out of it, and a write
 // that can't be made leaves nothing behind.
 func TestLendGrokSignInHostileHome(t *testing.T) {
@@ -197,7 +400,7 @@ func TestLendGrokSignInHostileHome(t *testing.T) {
 	t.Run("folder", func(t *testing.T) {
 		home := t.TempDir()
 		writeFiles(t, home, "auth.json/x")
-		if err := lendGrokSignIn(t.Context(), "grok", owner, home); err == nil {
+		if _, err := lendGrokSignIn(t.Context(), "grok", owner, home, nil); err == nil {
 			t.Error("no error")
 		}
 		if got := files(t, home); !slices.Equal(got, []string{"auth.json/x"}) {
@@ -213,7 +416,7 @@ func TestLendGrokSignInHostileHome(t *testing.T) {
 			if err := os.Symlink(to, home); err != nil {
 				t.Fatal(err)
 			}
-			if err := lendGrokSignIn(t.Context(), "grok", owner, home); err == nil {
+			if _, err := lendGrokSignIn(t.Context(), "grok", owner, home, nil); err == nil {
 				t.Errorf("link to %s: no error", to)
 			}
 			dropSignIn(home)
@@ -241,7 +444,7 @@ func TestGrokRenewalsDoNotOverlap(t *testing.T) {
 	for range 10 {
 		home := t.TempDir()
 		wg.Go(func() {
-			if err := lendGrokSignIn(t.Context(), "grok", owner, home); err != nil {
+			if _, err := lendGrokSignIn(t.Context(), "grok", owner, home, nil); err != nil {
 				t.Error(err)
 			} else if key := lentKey(t, home); key != "new" {
 				t.Errorf("lent %q", key)
@@ -358,7 +561,7 @@ func TestDropSignIn(t *testing.T) {
 	for name, lock := range cases {
 		t.Run(name, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "home")
-			writeFiles(t, home, "auth.json", "sessions/s")
+			writeFiles(t, home, "auth.json", ".signin-LEFT", "sessions/s")
 			if err := lock(home); err != nil {
 				t.Fatal(err)
 			}
