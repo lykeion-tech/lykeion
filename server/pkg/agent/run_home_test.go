@@ -137,8 +137,12 @@ func TestRemoveRunHomeUndeletable(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				if runtime.GOOS == "darwin" {
+					// Top down and one at a time: -R fails on a folder that an
+					// ACL denies listing.
+					for _, path := range []string{".", "a", "a/b", "a/b/f"} {
+						exec.Command("chmod", "-N", filepath.Join(home, path)).Run()
+					}
 					exec.Command("chflags", "-R", "nouchg", home).Run()
-					exec.Command("chmod", "-R", "-N", home).Run()
 				}
 				exec.Command("chmod", "-R", "u+rwx", home).Run()
 				os.RemoveAll(home)
@@ -192,5 +196,68 @@ func TestCopyFromRootRefusesSwappedEntry(t *testing.T) {
 		if _, err := os.Lstat(to); !os.IsNotExist(err) {
 			t.Errorf("%s: copied: %v", name, err)
 		}
+	}
+}
+
+// A run can nest folders far past what a path may name. Removing them must
+// not take so long that the run never ends.
+func TestRemoveRunHomeDeep(t *testing.T) {
+	home, err := newRunHome("lyk-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	level, err := os.OpenRoot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 1000 {
+		if err := level.Mkdir("d", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		next, err := level.OpenRoot("d")
+		if err != nil {
+			t.Fatal(err)
+		}
+		level.Close()
+		level = next
+	}
+	level.Close()
+	start := time.Now()
+	removeRunHome(home)
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("removal took %v", took)
+	}
+	if _, err := os.Lstat(home); !os.IsNotExist(err) {
+		t.Fatalf("home kept: %v", err)
+	}
+}
+
+// A pipe swapped in for a folder is refused, not waited on.
+func TestRunHomeOpenDirRefusesPipe(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	done := make(chan error, 1)
+	go func() {
+		sub, err := openDirRoot(r, "pipe")
+		if err == nil {
+			sub.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a pipe was opened as a folder")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the open is stuck")
 	}
 }

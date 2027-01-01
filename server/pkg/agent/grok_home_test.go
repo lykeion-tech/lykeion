@@ -268,4 +268,12 @@ func TestGrokSessionRoundTrip(t *testing.T) {
 			t.Errorf("%s: left behind %v", link.at, left)
 		}
 	}
+	deep := t.TempDir()
+	writeFiles(t, deep, "sessions/a", "sessions/"+strings.Repeat("d/", grokMaxDepth+1)+"f")
+	if err := saveGrokSession(deep, store, "s3"); err == nil {
+		t.Error("a tree too deep was saved")
+	}
+	if left, _ := os.ReadDir(store); len(left) != 1 {
+		t.Errorf("too deep: left behind %v", left)
+	}
 }

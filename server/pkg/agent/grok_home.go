@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 )
 
 // A Grok run gets its own GROK_HOME (/tmp/lyk-grok-*) holding only the
@@ -108,14 +109,21 @@ func grokEnv(home string) []string {
 // grokSessionTrees are a run home's session store; session/load needs both.
 var grokSessionTrees = []string{"sessions", "agent-host/sessions"}
 
+// grokMaxDepth bounds the walk, which costs more the deeper it goes. Real
+// session trees are about 4 folders deep.
+const grokMaxDepth = 32
+
 // copyGrokSessions copies the folders and regular files of the session trees.
-// Sockets and other special files are left behind. A link fails the copy.
+// Sockets and other special files are left behind. A link fails the copy,
+// and so does a tree too deep.
 func copyGrokSessions(src *os.Root, to string) error {
 	take := func(name string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		switch {
+		case strings.Count(name, "/") > grokMaxDepth:
+			return fmt.Errorf("Grok's sessions are more than %d folders deep", grokMaxDepth)
 		case e.Type()&fs.ModeSymlink != 0:
 			return fmt.Errorf("Grok's %s is a link", name)
 		case e.IsDir():

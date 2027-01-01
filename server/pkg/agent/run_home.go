@@ -61,17 +61,23 @@ func unlockRunHome(parent *os.Root, name string) {
 	_ = parent.Chmod(name, 0o700)
 	// From here the root is the home itself, so nothing swapped in under us
 	// leads outside it.
-	home, err := parent.OpenRoot(name)
+	home, err := openDirRoot(parent, name)
 	if err != nil {
 		return
 	}
 	defer home.Close()
-	unlockDir(home, ".")
+	unlockDir(home)
 }
 
-func unlockDir(home *os.Root, name string) {
-	// O_NONBLOCK: a pipe swapped in for the folder must not hold us.
-	dir, err := home.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+// openDirRoot opens the folder name in r as a root. The "/." makes anything
+// else fail at once: opening a pipe swapped in for the folder would hang.
+func openDirRoot(r *os.Root, name string) (*os.Root, error) { return r.OpenRoot(name + "/.") }
+
+// unlockDir goes down one root per level, so that each step costs one name
+// however deep the run nested its folders. A root stays open for each level
+// above; out of open files, the walk stops there and the removal reports it.
+func unlockDir(r *os.Root) {
+	dir, err := r.Open(".")
 	if err != nil {
 		return
 	}
@@ -81,11 +87,16 @@ func unlockDir(home *os.Root, name string) {
 	}
 	dir.Close()
 	for _, e := range entries {
-		if e.IsDir() {
-			sub := filepath.Join(name, e.Name())
-			_ = home.Chmod(sub, 0o700)
-			unlockDir(home, sub)
+		if !e.IsDir() {
+			continue
 		}
+		_ = r.Chmod(e.Name(), 0o700)
+		sub, err := openDirRoot(r, e.Name())
+		if err != nil {
+			continue
+		}
+		unlockDir(sub)
+		sub.Close()
 	}
 }
 
