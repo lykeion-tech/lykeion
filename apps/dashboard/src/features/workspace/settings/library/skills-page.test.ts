@@ -276,3 +276,36 @@ it('explains why a machine could not list its skills', async () => {
   await fill(one('select', 'Runtime'), 'r1');
   expect(page()).toContain('Runtime request timeout.');
 });
+
+it('limits the manual skill description and counts Unicode characters', async () => {
+  await add(/^Create manually/, {
+    'POST /api/skills': detail({ id: 's2' }),
+    'GET /api/skills/s2': detail({ id: 's2' }),
+  });
+  expect(field('Description').getAttribute('maxlength')).toBe('1024');
+  expect(page()).toContain('0 / 1024 characters');
+  await fill(one('dialog input', 'Name'), 'stats');
+  const exact = '😀'.repeat(1024);
+  await fill('Description', exact);
+  expect(page()).toContain('1024 / 1024 characters');
+  expect(field('Description').getAttribute('aria-describedby')).toBe('skill-description-count');
+  await press('Create skill');
+  expect(sent('POST', '/api/skills')[0]!.body).toEqual({ name: 'stats', description: exact });
+});
+
+it.each([
+  ['a'.repeat(1025), 'invalid skill: description must be at most 1024 characters'],
+  [
+    'hidden\u202etext',
+    'invalid skill: description contains a Unicode format or bidirectional control character (U+202E)',
+  ],
+])('shows why the server refused a skill description (%#)', async (description, message) => {
+  await add(/^Create manually/, { 'POST /api/skills': refuse(400, message) });
+  await fill(one('dialog input', 'Name'), 'stats');
+  await fill('Description', description);
+  await press('Create skill');
+  expect(page()).toContain(message);
+  expect(one('[role="alert"]').textContent).toContain(message);
+  expect(field('Description').value).toBe(description);
+  expect(button('Create skill').disabled).toBe(false);
+});

@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"lykeion/server/internal/science"
@@ -30,6 +31,9 @@ const (
 	SupportingFiles = 256
 	ArchiveBytes    = 16 << 20
 )
+
+// MaxDescriptionChars matches the Agent Skills specification.
+const MaxDescriptionChars = 1024
 
 func validPath(p string) bool {
 	return p != "" && p != "." && fs.ValidPath(p) && !strings.ContainsAny(p, "\\\x00:")
@@ -65,6 +69,28 @@ func parseMetadata(b Bundle, allowMissingName bool) (Bundle, error) {
 		return b, fmt.Errorf("description contains a NUL byte")
 	}
 	return b, nil
+}
+
+// writeMetadata applies new description rules only to writes. Existing skills
+// and built-in skills must remain readable even if they predate these rules.
+func writeMetadata(b Bundle) (Bundle, error) {
+	b, err := metadata(b)
+	if err != nil {
+		return b, err
+	}
+	return b, validateDescription(b.Description)
+}
+
+func validateDescription(description string) error {
+	if utf8.RuneCountInString(description) > MaxDescriptionChars {
+		return fmt.Errorf("description must be at most %d characters", MaxDescriptionChars)
+	}
+	for _, r := range description {
+		if unicode.Is(unicode.Cf, r) {
+			return fmt.Errorf("description contains a Unicode format or bidirectional control character (U+%04X)", r)
+		}
+	}
+	return nil
 }
 
 func Validate(b Bundle) error { return validate(b, false) }

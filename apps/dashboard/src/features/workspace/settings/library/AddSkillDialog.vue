@@ -157,9 +157,15 @@ async function submit() {
             >Description<textarea
               v-model="description"
               aria-label="Description"
+              aria-describedby="skill-description-count"
+              maxlength="1024"
               placeholder="One sentence on when an agent should use this skill."
               :disabled="busy"
-            /></label></template
+            />
+          </label>
+          <p id="skill-description-count" class="hint">
+            {{ Array.from(description).length }} / 1024 characters
+          </p></template
         ><template v-else-if="method === 'local'"
           ><div class="local-actions">
             <button class="button" :disabled="busy" @click="folderInput?.click()">
