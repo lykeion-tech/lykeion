@@ -92,6 +92,22 @@ func TestProviderKeysMatchTS(t *testing.T) {
 	}
 }
 
+func TestGrokEntry(t *testing.T) {
+	p, ok := ProviderByKey("grok")
+	if !ok || p.Bin != "grok" || !slices.Equal(p.Args, []string{"--no-plan", "--no-subagents", "--no-memory", "agent", "--no-leader", "stdio"}) ||
+		p.ConfigDir != ".grok" || !slices.Equal(p.SignIn, []string{"auth.json"}) || !p.LateStatus || len(p.State) != 0 || slices.Contains(p.Hidden, ".cursor") {
+		t.Fatalf("grok entry: %+v", p)
+	}
+	if _, err := New("cursor", "x"); !errors.Is(err, ErrHarnessRemoved) {
+		t.Fatalf("cursor: %v", err)
+	}
+	for _, k := range []string{"GROK_HOME", "GROK_AUTH_PATH", "GROK_AUTH", "GROK_CONFIG", "GROK_CONFIG_PATH", "GROK_AGENT"} {
+		if !filteredEnvKey(k) {
+			t.Errorf("%s is not filtered", k)
+		}
+	}
+}
+
 func TestHermesEntry(t *testing.T) {
 	p, ok := ProviderByKey("hermes")
 	if !ok || !slices.Equal(p.Args, []string{"acp"}) || p.ConfigDir != ".hermes" || !IsACP("hermes") {

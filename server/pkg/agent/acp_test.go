@@ -312,6 +312,45 @@ func TestACPPendingCallJudgedWhenItRuns(t *testing.T) {
 	}
 }
 
+// Grok reports a call before it says what it is or how it stands, so a call is
+// judged once it runs, or when its turn ends.
+func TestGrokLateStatus(t *testing.T) {
+	for _, c := range []struct {
+		key, scenario string
+		want          []string
+		door, breach  bool
+	}{
+		{"grok", "door", []string{"tool_use", "tool_result", "text"}, true, false},
+		{"grok", "other", []string{"tool_use", "tool_result", "text"}, false, true},
+		{"grok", "hook-refused", []string{"text"}, false, false},
+		{"grok", "silent", []string{"text", "tool_use"}, false, true},
+		{"grok", "dies", []string{"text", "tool_use"}, false, true},
+		{"grok", "rejected", []string{"text"}, false, false},
+		{"grok", "rejected-silent", []string{"text"}, false, false},
+		{"opencode", "silent", []string{"tool_use", "tool_use", "text"}, false, true}, // at once, then again by its title
+	} {
+		o, _ := acpOptions(t)
+		ms, res := runACPFixture(t, c.key, "late-status:"+c.scenario, o)
+		if (res.Err != nil) != (c.scenario == "dies") {
+			t.Fatalf("%s %s: %v", c.key, c.scenario, res.Err)
+		}
+		var types []string
+		for _, m := range ms {
+			types = append(types, m.Type)
+			if m.Type != "tool_use" {
+				continue
+			}
+			b, _ := FencedRun(c.key, m, ExecOptions{})
+			if b != c.breach || (m.Server == doorServer) != c.door {
+				t.Errorf("%s %s: breach=%v server=%q for %s", c.key, c.scenario, b, m.Server, m.Content)
+			}
+		}
+		if !slices.Equal(types, c.want) {
+			t.Errorf("%s %s: messages %v, want %v", c.key, c.scenario, types, c.want)
+		}
+	}
+}
+
 // Choosing the model is a start-up request, answered in time or the CLI is
 // broken.
 func TestACPSetModelTimeout(t *testing.T) {

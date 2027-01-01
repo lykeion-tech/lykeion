@@ -42,6 +42,9 @@ type Provider struct {
 	// so far, with cached tokens apart from input, checked in its source; any
 	// other CLI's are the turn's own, with cached tokens within input.
 	RunningTokens bool
+	// LateStatus says a call is first reported before it says what it is or
+	// how it stands, so no status means pending, not running.
+	LateStatus bool
 }
 
 // Providers lists claude, codex, then the ACP batch. Launch args come from
@@ -74,7 +77,14 @@ var Providers = []Provider{
 		State:  []string{".kimi-code/sessions", ".kimi-code/logs", ".kimi-code/locks"},
 		Hidden: []string{".kimi-code/mcp.json", ".kimi-code/AGENTS.md", ".kimi-code/skills", ".kimi-code/plugins", ".kimi-code/credentials/mcp", ".kimi-code/user-history", ".agents/skills"},
 	},
-	// excluded: grok — loads personal MCP servers from its settings; re-add once a sanitized-config route exists
+	// Grok's ~/.cursor isn't hidden whole: Grok reads its permission settings
+	// there and refuses every write when it can't.
+	{
+		Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, ConfigDir: ".grok", SignIn: []string{"auth.json"},
+		Args:      []string{"--no-plan", "--no-subagents", "--no-memory", "agent", "--no-leader", "stdio"},
+		DoorTitle: grokDoorTitle(), MinVersion: "2.0.0", LateStatus: true,
+		Hidden: []string{".claude", ".claude.json", ".agents", ".cursor/rules", ".cursor/skills", ".cursor/skills-cursor", ".cursor/commands", ".cursor/agents", ".cursor/plugins", ".cursor/projects", ".cursor/chats", ".cursor/mcp.json", ".cursor/hooks.json", ".cursor/AGENTS.md"},
+	},
 	{
 		Key: "kiro", Name: "Kiro", Bin: "kiro-cli", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kiro",
 		Hidden: []string{".kiro/settings/mcp.json", ".kiro/steering", ".kiro/agents", ".kiro/prompts", ".kiro/skills"},
@@ -137,9 +147,19 @@ func init() {
 // hermesDoorTitle matches a door tool's Hermes title, "mcp__lyk_door__<tool>"
 // with an optional ": <preview>".
 func hermesDoorTitle() *regexp.Regexp {
+	return regexp.MustCompile(`mcp__lyk_door__` + doorToolPattern() + `(?:: (?s:.*))?`)
+}
+
+// grokDoorTitle matches a door tool's Grok title, "lyk_door__<tool>".
+func grokDoorTitle() *regexp.Regexp {
+	return regexp.MustCompile(`lyk_door__` + doorToolPattern())
+}
+
+// doorToolPattern matches any one door tool's name.
+func doorToolPattern() string {
 	names := make([]string, len(doorTools))
 	for i, n := range doorTools {
 		names[i] = regexp.QuoteMeta(n)
 	}
-	return regexp.MustCompile(`mcp__lyk_door__(?:` + strings.Join(names, "|") + `)(?:: (?s:.*))?`)
+	return `(?:` + strings.Join(names, "|") + `)`
 }

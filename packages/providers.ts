@@ -6,6 +6,7 @@ export const providers: readonly Provider[] = [
   { key: 'codex', name: 'Codex' },
   { key: 'opencode', name: 'OpenCode' },
   { key: 'kimi', name: 'Kimi Code' },
+  { key: 'grok', name: 'Grok Build' },
   { key: 'kiro', name: 'Kiro' },
   { key: 'devin', name: 'Devin' },
   { key: 'hermes', name: 'Hermes Agent' },

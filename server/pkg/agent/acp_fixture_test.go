@@ -157,6 +157,37 @@ func acpFixture(scenario string) {
 		case "session/prompt":
 			prompts++
 			report(turnCosts)
+			if c, ok := strings.CutPrefix(scenario, "late-status:"); ok {
+				call := func(kind string, fields map[string]any) {
+					fields["sessionUpdate"], fields["toolCallId"] = kind, "p1"
+					update(fields)
+				}
+				if c == "hook-refused" {
+					call("tool_call_update", map[string]any{"kind": "other", "status": "failed"})
+				} else {
+					title := "other__submit_output"
+					if c == "door" {
+						title = "lyk_door__submit_output"
+					}
+					call("tool_call", map[string]any{"title": "use_tool"})
+					call("tool_call_update", map[string]any{"title": title, "kind": "other"})
+					if strings.HasPrefix(c, "rejected") {
+						ask("other", title, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+					}
+					switch c {
+					case "door", "other":
+						call("tool_call_update", map[string]any{"status": "completed"})
+					case "rejected":
+						call("tool_call_update", map[string]any{"status": "failed"})
+					}
+				}
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "done"}})
+				if c == "dies" {
+					os.Exit(3)
+				}
+				reply(m.ID, map[string]string{"stopReason": "end_turn"})
+				continue
+			}
 			switch scenario {
 			case "tokens":
 				if prompts == 1 {

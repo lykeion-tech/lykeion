@@ -312,10 +312,10 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 	defer stdin.Close()
 	cmd.Stdin = stdin
 	r = &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}, total: acpPriorCost(o)}
-	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.flushChunks
+	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.settle
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {
-		r.flushChunks(emit)
+		r.settle(emit)
 		release()
 		removeRunCache(o.CacheDir, a.Provider.Key, o.Dir)
 		r.c.close()
@@ -776,11 +776,17 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 		if u.Status != "" {
 			t.status = u.Status
 		}
+		late := r.a.Provider.LateStatus
+		if late && t.status == "" {
+			t.status = "pending"
+		}
 		// A pending call waits for its permission request, which refuses
 		// what the run may not do. It is judged once it runs (or arrives
 		// with no status), and again whenever an update changes what it is.
-		// A refused call that only fails never ran.
-		running := t.status != "pending" && !(t.rejected && !t.emitted && t.status == "failed")
+		// A refused call that only fails never ran, nor did one that fails
+		// before a LateStatus CLI ever named it (its own hook refused it).
+		unrun := !t.emitted && t.status == "failed" && (t.rejected || late && t.title == "")
+		running := t.status != "pending" && !unrun
 		if running && (!t.emitted || t.judged != [2]string{t.kind, t.title}) {
 			t.emitted, t.judged = true, [2]string{t.kind, t.title}
 			emit(r.toolUse(u.ToolCallID, t.kind, t.title))
@@ -819,6 +825,22 @@ func (r *acpRun) addCost(amount float64) {
 		added += *r.cost
 	}
 	r.cost, r.total = &added, amount
+}
+
+// settle runs when a request is answered: it emits the buffered chunks and,
+// for a LateStatus CLI, judges the calls that never got a status.
+func (r *acpRun) settle(emit emitMessage) {
+	r.flushChunks(emit)
+	if !r.a.Provider.LateStatus {
+		return
+	}
+	for id, t := range r.tools {
+		if !t.emitted && !t.rejected && t.status != "failed" {
+			t.emitted, t.judged = true, [2]string{t.kind, t.title}
+			r.tools[id] = t
+			emit(r.toolUse(id, t.kind, t.title))
+		}
+	}
 }
 
 // flushChunks emits the buffered chunks as one message.

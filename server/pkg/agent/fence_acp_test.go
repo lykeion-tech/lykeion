@@ -118,3 +118,35 @@ func TestHermesFence(t *testing.T) {
 		}
 	}
 }
+
+func TestGrokFence(t *testing.T) {
+	grok, ok := ProviderByKey("grok")
+	if !ok {
+		t.Fatal("no grok provider")
+	}
+	always, normal, never := [2]bool{true, true}, [2]bool{true, false}, [2]bool{false, false}
+	for _, c := range []struct {
+		want   [2]bool // allowed in a normal run, in a lab or no-tools run
+		titles []string
+	}{
+		{always, []string{"lyk_door__submit_output", "lyk_door__run_code", "Search tools *", "Search tools lyk_door__submit_output", "Search tools submit",
+			"Plan: Enter", "enter_plan_mode", "List MCP resources", "List MCP resources: lyk_door", "Fetch MCP resource: a://b"}},
+		{normal, []string{"List `*.md`", "get_command_or_subagent_output"}},
+		{never, []string{"lyk_door__submit_output_x", "lyk_door__submit_output — x", "other__submit_output", "x lyk_door__submit_output", "lyk_door__unknown",
+			"Search toolsx", "List x", "Create Goal", "Skill: x", "Ask: y", `Memory search: "z"`, "Plan: Exit", "use_tool", ""}},
+	} {
+		for _, title := range c.titles {
+			for i, o := range []ExecOptions{{}, {Lab: true}, {NoTools: true}} {
+				if got, want := acpAllowed(o, grok, "other", title), c.want[min(i, 1)]; got != want {
+					t.Errorf("%+v %q: got %v, want %v", o, title, got, want)
+				}
+			}
+		}
+	}
+	other, _ := ProviderByKey("opencode")
+	for _, title := range []string{"Search tools *", "Plan: Enter"} {
+		if acpAllowed(ExecOptions{}, other, "other", title) {
+			t.Errorf("opencode allows %q", title)
+		}
+	}
+}
