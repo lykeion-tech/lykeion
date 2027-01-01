@@ -315,9 +315,21 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 			if err := restoreGrokSession(o.HomeSessions, o.Resume, home); err != nil {
 				return fail(err)
 			}
+			// Without a sign-in the run still starts, and Grok asks for one.
+			if err := lendGrokSignIn(ctx, bin, owner, home); err != nil {
+				slog.Warn("lend Grok sign-in", "path", home, "err", err)
+			}
 			extra = append(extra, grokEnv(home)...)
 			ready = func() error {
-				release = func() { endHome(home, saveGrokSession) }
+				keepCtx, stop := context.WithCancel(ctx)
+				kept := make(chan struct{})
+				go func() { keepGrokSignIn(keepCtx, bin, owner, home); close(kept) }()
+				release = func() {
+					stop()
+					<-kept
+					dropSignIn(home)
+					endHome(home, saveGrokSession)
+				}
 				return nil
 			}
 		}

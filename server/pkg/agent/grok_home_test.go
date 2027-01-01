@@ -120,8 +120,7 @@ func TestGrokRunUsesPrivateHome(t *testing.T) {
 		guest          bool
 	}{{"success", "ok", false}, {"guest", "ok", true}, {"failure", "auth", false}, {"cancel", "children", false}} {
 		t.Run(c.name, func(t *testing.T) {
-			owner := t.TempDir()
-			writeFiles(t, owner, ".grok/auth.json")
+			owner := grokOwner(t, grokAuth("fake-key", time.Hour))
 			t.Setenv("HOME", owner)
 			t.Setenv("GROK_HOME", filepath.Join(owner, ".grok"))
 			t.Setenv("GROK_MEMORY", "true")
@@ -164,6 +163,9 @@ func TestGrokRunUsesPrivateHome(t *testing.T) {
 			}
 			if wantHome := map[bool]string{false: owner, true: o.ConfigHome}[c.guest]; env["HOME"] != wantHome {
 				t.Errorf("HOME %q, want %q", env["HOME"], wantHome)
+			}
+			if auth := rs[0].GrokAuth; !strings.Contains(auth, `"key":"fake-key"`) || strings.Contains(auth, "refresh_token") {
+				t.Errorf("the run's sign-in: %q", auth)
 			}
 			if _, err := os.Lstat(home); !os.IsNotExist(err) {
 				t.Errorf("the run's home outlived it: %v", err)

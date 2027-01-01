@@ -34,6 +34,7 @@ func newRunHome(prefix string) (string, error) { return os.MkdirTemp(runTmp(), p
 // removal out of it. The home may hold a sign-in, and the run may have tried
 // to make it undeletable, so that is undone first.
 func removeRunHome(home string) {
+	dropSignIn(home)
 	r, err := os.OpenRoot(filepath.Dir(home))
 	if err == nil {
 		defer r.Close()
@@ -45,23 +46,29 @@ func removeRunHome(home string) {
 	}
 }
 
-// unlockRunHome clears the file flags and ACLs in the home and makes its
-// folders 0700.
+// dropSignIn deletes the lent auth.json from a run's home by name, so that a
+// home that can't be removed never keeps it.
+func dropSignIn(home string) {
+	parent, err := os.OpenRoot(filepath.Dir(home))
+	if err == nil {
+		defer parent.Close()
+		var r *os.Root
+		if r, err = openUnlocked(parent, filepath.Base(home)); err == nil {
+			defer r.Close()
+			unlockRunHome(r, "auth.json") // it may be a folder now
+			err = r.RemoveAll("auth.json")
+		}
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("remove lent sign-in", "path", home, "err", err)
+	}
+}
+
+// unlockRunHome clears the file flags and ACLs in the home, or in one entry of
+// it, and makes the folders 0700.
 // What it can't change, the removal reports.
 func unlockRunHome(parent *os.Root, name string) {
-	dir, err := parent.Open(".")
-	if err != nil {
-		return
-	}
-	unlockEntry(dir, name)
-	dir.Close()
-	if fi, err := parent.Lstat(name); err != nil || !fi.IsDir() {
-		return
-	}
-	_ = parent.Chmod(name, 0o700)
-	// From here the root is the home itself, so nothing swapped in under us
-	// leads outside it.
-	home, err := openDirRoot(parent, name)
+	home, err := openUnlocked(parent, name)
 	if err != nil {
 		return
 	}
@@ -69,14 +76,53 @@ func unlockRunHome(parent *os.Root, name string) {
 	unlockDir(home, 1)
 }
 
+// openUnlocked unlocks name itself and opens it, if it is a folder. The root
+// is the folder itself, so nothing swapped in under us leads outside it.
+func openUnlocked(parent *os.Root, name string) (*os.Root, error) {
+	dir, err := parent.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	unlockEntry(dir, name)
+	dir.Close()
+	fi, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("%s is not a folder", name)
+	}
+	_ = parent.Chmod(name, 0o700)
+	return openDirRoot(parent, name)
+}
+
 // unlockMaxDepth bounds unlockDir: each level holds a file open and a name as
 // long as the whole path to it. RemoveAll needs no unlock for an ordinary
 // deeper chain; something locked below this leaves the home, which is logged.
 const unlockMaxDepth = 256
 
-// openDirRoot opens the folder name in r as a root. The "/." makes anything
-// else fail at once: opening a pipe swapped in for the folder would hang.
-func openDirRoot(r *os.Root, name string) (*os.Root, error) { return r.OpenRoot(name + "/.") }
+// openDirRoot opens the folder name in r as a root, never one a link leads to.
+// The "/." makes anything else fail at once: opening a pipe swapped in for the
+// folder would hang.
+func openDirRoot(r *os.Root, name string) (*os.Root, error) {
+	named, err := r.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := r.OpenRoot(name + "/.")
+	if err != nil {
+		return nil, err
+	}
+	opened, err := sub.Stat(".")
+	if err == nil && !os.SameFile(named, opened) {
+		err = fmt.Errorf("%s is not a folder", name)
+	}
+	if err != nil {
+		sub.Close()
+		return nil, err
+	}
+	return sub, nil
+}
 
 // unlockDir goes down one root per level, so that each step costs one name
 // however deep the run nested its folders. depth is r's, the home being 1.
