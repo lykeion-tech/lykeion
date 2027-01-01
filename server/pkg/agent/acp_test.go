@@ -615,6 +615,93 @@ func TestACPRunningTokens(t *testing.T) {
 	}
 }
 
+// Grok reports each prompt's tokens and cost in the answer's _meta.
+func TestGrokUsage(t *testing.T) {
+	meta := func(fields string) string {
+		return `{"stopReason":"end_turn","_meta":{"usage":{` + fields + `}}}`
+	}
+	const tokens = `"inputTokens":1000,"cachedReadTokens":600,"cacheCreationTokens":100,"outputTokens":50`
+	const ticks = tokens + `,"costUsdTicks":2500000000`
+	one := Usage{Model: "m1", InputTokens: 300, CacheReadTokens: 600, CacheWriteTokens: 100, OutputTokens: 50}
+	two := Usage{Model: "m1", InputTokens: 600, CacheReadTokens: 1200, CacheWriteTokens: 200, OutputTokens: 100}
+	priced := meta(ticks)
+	cases := []struct {
+		name  string
+		turns []string
+		want  Usage
+		cost  float64 // -1 for unknown
+	}{
+		{"one turn", []string{priced}, one, 0.25},
+		{"two turns", []string{priced, priced}, two, 0.5},
+		{"top-level wins", []string{`{"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":5},"_meta":{"usage":{` + ticks + `}}}`}, Usage{Model: "m1", InputTokens: 10, OutputTokens: 5}, -1},
+		{"error answer", []string{priced, "error"}, one, -1},
+		{"no usage", []string{priced, `{"stopReason":"end_turn"}`}, one, -1},
+		{"no usage first", []string{`{"stopReason":"cancelled"}`, priced}, one, -1},
+		{"negative counts", []string{meta(`"inputTokens":-5,"cachedReadTokens":-1,"cacheCreationTokens":-1,"outputTokens":-2,"costUsdTicks":0`)}, Usage{Model: "m1"}, 0},
+		{"cached over input", []string{meta(`"inputTokens":10,"cachedReadTokens":20`)}, Usage{Model: "m1", InputTokens: 10, CacheReadTokens: 20}, -1},
+	}
+	for name, unknown := range map[string]string{
+		"incomplete": ticks + `,"usageIsIncomplete":true`,
+		"partial":    ticks + `,"costIsPartial":true`,
+		"no ticks":   tokens,
+		"negative":   tokens + `,"costUsdTicks":-1`,
+	} {
+		for order, turns := range map[string][]string{" first": {meta(unknown), priced}, " last": {priced, meta(unknown)}} {
+			cases = append(cases, struct {
+				name  string
+				turns []string
+				want  Usage
+				cost  float64
+			}{name + order, turns, two, -1})
+		}
+	}
+	for _, c := range cases {
+		o, _ := acpOptions(t)
+		in := make(chan string, 1)
+		if len(c.turns) > 1 {
+			in <- "also check the appendix"
+		}
+		o.Input = in
+		_, res := runACPFixture(t, "opencode", "meta-usage:"+strings.Join(c.turns, "|"), o)
+		checkGrokUsage(t, c.name, res, c.want, c.cost)
+	}
+
+	// A run stopped mid-turn lost that turn's cost.
+	o, _ := acpOptions(t)
+	in := make(chan string, 1)
+	in <- "also check the appendix"
+	o.Input = in
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	o.OnMessage = func(m Message) error {
+		if m.Type == "tool_use" {
+			cancel()
+		}
+		return nil
+	}
+	s, err := acpFixtureProvider("opencode", "meta-usage:"+priced+"|hang").Execute(ctx, "p", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := collectWithin(t, s, 30*time.Second)
+	checkGrokUsage(t, "stopped", res, one, -1)
+}
+
+func checkGrokUsage(t *testing.T, name string, res Result, want Usage, cost float64) {
+	t.Helper()
+	if len(res.Usage) != 1 {
+		t.Errorf("%s: %+v", name, res)
+		return
+	}
+	got, charged := res.Usage[0], -1.0
+	if got.CostUSD != nil {
+		charged, got.CostUSD = *got.CostUSD, nil
+	}
+	if got != want || charged != cost {
+		t.Errorf("%s: %+v cost %v, want %+v cost %v", name, got, charged, want, cost)
+	}
+}
+
 func TestACPNewTokens(t *testing.T) {
 	r := &acpRun{}
 	for i, c := range []struct {

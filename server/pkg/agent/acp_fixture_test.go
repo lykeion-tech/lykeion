@@ -241,6 +241,25 @@ func acpFixture(scenario string) {
 				reply(m.ID, map[string]string{"stopReason": "end_turn"})
 				continue
 			}
+			// "meta-usage:<result>|<result>" answers each prompt with the next
+			// result; all but the last only once cancelled. "error" answers with
+			// an error and "hang" not at all.
+			if results, ok := strings.CutPrefix(scenario, "meta-usage:"); ok {
+				all := strings.Split(results, "|")
+				if prompts < len(all) {
+					for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
+					}
+				}
+				switch result := all[prompts-1]; result {
+				case "error":
+					send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
+				case "hang":
+					update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read a", "kind": "read"})
+				default:
+					reply(m.ID, json.RawMessage(result))
+				}
+				continue
+			}
 			switch scenario {
 			case "tokens":
 				if prompts == 1 {

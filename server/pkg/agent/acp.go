@@ -147,7 +147,10 @@ type acpRun struct {
 	// counted is, with RunningTokens, the agent's totals already in usage. It
 	// starts at zero because each Hermes run starts its own gateway, which
 	// holds the totals (TestHermesRunsShareNoGateway).
-	counted                                Usage
+	counted Usage
+	// ticked says part of cost came from Grok's ticks, and unpriced that a
+	// turn had none: the sum would then be too low, so the cost is unknown.
+	ticked, unpriced                       bool
 	sessionID                              string
 	pending                                []string
 	inflight, cancelled, closed, usageSeen bool
@@ -366,6 +369,9 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 			if a.Provider.SessionCost {
 				res.ClaudeSnapshot, _ = json.Marshal(acpBaseline{CostUSD: r.total})
 			}
+		}
+		if r.ticked && r.unpriced {
+			cost = nil
 		}
 		u := r.usage
 		u.CostUSD = cost
@@ -652,6 +658,7 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 			CacheWrite int64 `json:"cachedWriteTokens"`
 			Total      int64 `json:"totalTokens"`
 		} `json:"usage"`
+		Meta json.RawMessage `json:"_meta"`
 	}
 	err = r.c.await(ctx, ch, &resp)
 	if ctx.Err() != nil {
@@ -659,19 +666,62 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 		grace, cancel := context.WithTimeout(context.Background(), acpExitGrace)
 		_ = r.c.await(grace, ch, nil)
 		cancel()
+		r.mu.Lock()
+		r.unpriced = true
+		r.mu.Unlock()
 		return "", ctx.Err()
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.inflight = false
+	var t Usage
+	var total int64
+	var ticks *int64
+	seen := false
 	if u := resp.Usage; err == nil && u != nil {
-		t := Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite}
+		t = Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite}
+		total, seen = u.Total, true
+	} else if err == nil {
+		// Grok puts each prompt's counts and cost in _meta. Any other shape
+		// there is not usage.
+		var meta struct {
+			Usage *struct {
+				Input      int64  `json:"inputTokens"`
+				Output     int64  `json:"outputTokens"`
+				CacheRead  int64  `json:"cachedReadTokens"`
+				CacheWrite int64  `json:"cacheCreationTokens"`
+				Ticks      *int64 `json:"costUsdTicks"`
+				Incomplete bool   `json:"usageIsIncomplete"`
+				Partial    bool   `json:"costIsPartial"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal(resp.Meta, &meta) == nil && meta.Usage != nil {
+			m := meta.Usage
+			t = Usage{InputTokens: m.Input, OutputTokens: m.Output, CacheReadTokens: m.CacheRead, CacheWriteTokens: m.CacheWrite}
+			seen = true
+			if !m.Incomplete && !m.Partial && m.Ticks != nil && *m.Ticks >= 0 {
+				ticks = m.Ticks
+			}
+		}
+	}
+	if ticks == nil {
+		r.unpriced = true
+	} else {
+		cost := float64(*ticks) / 1e10 // Grok's ticks per dollar
+		if r.cost != nil {
+			cost += *r.cost
+		}
+		r.cost, r.ticked = &cost, true
+	}
+	if seen {
+		t.InputTokens, t.OutputTokens = max(0, t.InputTokens), max(0, t.OutputTokens)
+		t.CacheReadTokens, t.CacheWriteTokens = max(0, t.CacheReadTokens), max(0, t.CacheWriteTokens)
 		if r.a.Provider.RunningTokens {
-			t = r.newTokens(t, u.Total)
-		} else if u.CacheRead >= 0 && u.CacheWrite >= 0 && u.CacheRead+u.CacheWrite <= u.Input {
+			t = r.newTokens(t, total)
+		} else if t.CacheReadTokens+t.CacheWriteTokens <= t.InputTokens {
 			// Usage counts input apart from cached input, where ACP's input
 			// tokens hold it.
-			t.InputTokens -= u.CacheRead + u.CacheWrite
+			t.InputTokens -= t.CacheReadTokens + t.CacheWriteTokens
 		}
 		r.usage.InputTokens += t.InputTokens
 		r.usage.OutputTokens += t.OutputTokens
