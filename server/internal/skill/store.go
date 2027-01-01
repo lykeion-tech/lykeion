@@ -422,7 +422,7 @@ func (s *Service) CreateFenced(ctx context.Context, ws, user uuid.UUID, b Bundle
 	if err = Validate(b); err != nil {
 		return out, invalid(err)
 	}
-	b, err = metadata(b)
+	b, err = writeMetadata(b)
 	if err != nil {
 		return out, invalid(err)
 	}
@@ -520,7 +520,7 @@ func (s *Service) Update(ctx context.Context, ws, user uuid.UUID, id string, exp
 	if err = Validate(b); err != nil {
 		return Detail{}, invalid(err)
 	}
-	b, err = metadata(b)
+	b, err = writeMetadata(b)
 	if err != nil {
 		return Detail{}, invalid(err)
 	}
