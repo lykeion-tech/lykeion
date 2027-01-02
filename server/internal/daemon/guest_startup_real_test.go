@@ -29,7 +29,9 @@ func TestRealGuestCLIVersions(t *testing.T) {
 			must(t, os.Mkdir(run, 0700))
 			must(t, os.WriteFile(filepath.Join(run, ".agent-process"), []byte("test-owned-process-marker"), 0600))
 			guest := uuid.NewString()
-			config := filepath.Join(d.cfg.StateDir, "guests", guest, harness)
+			t.Setenv("HOME", t.TempDir())
+			saveGuestKeys(t)
+			config := guestKeyHome(d.cfg.StateDir, guest, harness, guestKeys[harness])
 			must(t, os.MkdirAll(config, 0700))
 			paths, err := agent.SandboxPaths(harness, config, run, "", "linux")
 			must(t, err)
@@ -133,10 +135,8 @@ func TestRealGuestHermesRunResumes(t *testing.T) {
 		os.RemoveAll(filepath.Dir(config))
 		defer os.RemoveAll(filepath.Dir(config))
 		must(t, agent.PrepareGuestHome("hermes", agent.AccountHome("hermes"), config))
-		auth, err := agent.GuestAuthEnv(ctx, "hermes")
-		must(t, err)
 		opts := agent.ExecOptions{Guest: true, Dir: run, ConfigHome: config, CacheDir: d.runCacheDir(guest), HomeSessions: d.homeSessions("hermes", guest),
-			Env: auth, Resume: resume, Sandbox: d.cliSandbox(run, nil, false, guest),
+			Resume: resume, Sandbox: d.cliSandbox(run, nil, false, guest),
 			OnMessage: func(m agent.Message) error {
 				if m.Type == "text" {
 					transcript.Write(m.Content)

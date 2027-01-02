@@ -42,7 +42,7 @@ func TestGuestCannotReadOtherProcessEnvironment(t *testing.T) {
 				other = guest
 			}
 			siblingRun := filepath.Join(d.cfg.Home, "sibling-run")
-			siblingConfig := filepath.Join(d.cfg.StateDir, "guests", other, "codex")
+			siblingConfig := guestKeyHome(d.cfg.StateDir, other, "codex", guestKeys["codex"])
 			for _, dir := range []string{siblingRun, siblingConfig} {
 				must(t, os.MkdirAll(dir, 0700))
 			}
@@ -186,7 +186,7 @@ func runGuestProcessProbe(t *testing.T, ctx context.Context, d *daemon, run, gue
 		output, err := cmd.CombinedOutput()
 		expect(output, err)
 	case "naming":
-		claudeConfig := filepath.Join(d.cfg.StateDir, "guests", guest, "claude")
+		claudeConfig := guestKeyHome(d.cfg.StateDir, guest, "claude", guestKeys["claude"])
 		must(t, os.MkdirAll(claudeConfig, 0700))
 		bin := filepath.Join(os.Getenv("HOME"), "installation", "claude-probe")
 		must(t, os.MkdirAll(filepath.Dir(bin), 0700))
@@ -274,7 +274,7 @@ func TestGuestFailsClosedWithoutBubblewrap(t *testing.T) {
 
 func TestGuestNamingCancellationStopsEveryProcess(t *testing.T) {
 	d, _, guest, _, _ := guestPolicyFixture(t)
-	config := filepath.Join(d.cfg.StateDir, "guests", guest, "claude")
+	config := guestKeyHome(d.cfg.StateDir, guest, "claude", guestKeys["claude"])
 	must(t, os.MkdirAll(config, 0700))
 	bin := filepath.Join(os.Getenv("HOME"), "installation", "claude-cancel-fixture")
 	must(t, os.MkdirAll(filepath.Dir(bin), 0700))

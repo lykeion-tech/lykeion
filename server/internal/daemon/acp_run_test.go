@@ -465,7 +465,7 @@ func TestGuestPolicyACPHome(t *testing.T) {
 // A colleague's run never starts a CLI that works with the owner's sign-in,
 // even if a server hands it out.
 func TestGuestRunRefusedOnTheOwnersSignIn(t *testing.T) {
-	for key, name := range map[string]string{"claude": "Claude Code", "codex": "Codex", "devin": "Devin", "kimi": "Kimi Code"} {
+	for key, name := range map[string]string{"devin": "Devin", "kimi": "Kimi Code"} {
 		t.Run(key, func(t *testing.T) {
 			g := newACPRig(t, "submit")
 			cl := claimed{Token: "ltk_run", OutputSchema: doneSchema}
@@ -763,7 +763,8 @@ func testGuestHermesReadsOnlyInstall(t *testing.T, linked bool) {
 	}
 	must(t, os.WriteFile(filepath.Join(checkout, ".env"), []byte("owner"), 0o600))
 	// Another provider's guest run still has all of ~/.hermes hidden.
-	codex := filepath.Join(d.cfg.StateDir, "guests", guest, "codex")
+	saveGuestKeys(t)
+	codex := guestKeyHome(d.cfg.StateDir, guest, "codex", guestKeys["codex"])
 	must(t, os.MkdirAll(codex, 0o700))
 	p, err = d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: codex, Write: []string{codex}}, guest)
 	if err != nil || !slices.Contains(p.Hidden, root) || slices.Contains(p.Read, tools) {

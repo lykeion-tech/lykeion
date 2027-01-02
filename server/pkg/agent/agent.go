@@ -77,6 +77,10 @@ type ExecOptions struct {
 	// OpenRouterKey is the person's saved OpenRouter key. Only OpenCode's own
 	// process gets it, never a guest's run, another CLI or the door's commands.
 	OpenRouterKey string
+	// ModelURL is the address a colleague's run sends its model calls to, and
+	// ModelKey the key made for it there (StartKeyProxy). Only the CLI's own
+	// process gets them, never the door's commands.
+	ModelURL, ModelKey string
 	// OutputSchema, when set, is a JSON Schema the CLI holds its final
 	// answer to; Result.Output carries that answer.
 	OutputSchema string

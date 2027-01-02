@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 )
 
-// PrepareGuestHome puts in dir, a guest run's home, the model settings and API
-// key the run works with, and nothing else of the owner's. ownerHome is the
-// owner's ~/.hermes: Hermes is the one CLI a colleague's run may use.
+// PrepareGuestHome makes dir, a guest run's home. It holds nothing of the
+// owner's but, for Hermes, the model settings and API key the run works with,
+// from ownerHome, the owner's ~/.hermes.
 func PrepareGuestHome(harness, ownerHome, dir string) error {
-	if !GuestCapable(harness) {
+	if !TakesAPIKey(harness) {
 		return errNotLendable
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
@@ -22,6 +22,9 @@ func PrepareGuestHome(harness, ownerHome, dir string) error {
 	if err := privateDir(dir); err != nil {
 		return err
 	}
+	if harness != "hermes" {
+		return nil
+	}
 	root, err := hermesProfileRoot(filepath.Dir(ownerHome))
 	if err != nil {
 		return err
@@ -29,12 +32,12 @@ func PrepareGuestHome(harness, ownerHome, dir string) error {
 	return stageHermesGuest(root, dir)
 }
 
-// DropGuestSignIns removes the copies of the owner's Claude Code, Codex and
-// Devin sign-ins that Lykeion before 0.2.12 left in the guests' homes under
-// stateDir, and the homes of guest runs that never ended. No run is open.
+// DropGuestSignIns removes the guests' homes under stateDir that Lykeion before
+// 0.2.12 filled with copies of the owner's sign-ins, with the sessions made on
+// them, and the homes of guest runs that never ended. No run is open.
 func DropGuestSignIns(stateDir string) error {
 	var errs []error
-	for _, old := range []string{"*/claude/.credentials.json", "*/codex/auth.json", "*/runs"} {
+	for _, old := range []string{"*/claude", "*/codex", "*/runs"} {
 		paths, err := fs.Glob(os.DirFS(stateDir), "guests/"+old)
 		errs = append(errs, err)
 		for _, path := range paths {

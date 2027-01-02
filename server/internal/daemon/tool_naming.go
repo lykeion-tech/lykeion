@@ -384,12 +384,7 @@ func (d *daemon) openToolNamer(ctx context.Context, c claimed, options ...agent.
 	var guest agent.ExecOptions
 	user := ""
 	if len(options) > 0 && options[0].Guest {
-		guest = agent.ExecOptions{Guest: true, ConfigHome: options[0].ConfigHome, CacheDir: options[0].CacheDir}
-		for _, entry := range options[0].Env {
-			if strings.HasPrefix(entry, "CLAUDE_CODE_OAUTH_TOKEN=") {
-				guest.Env = append(guest.Env, entry)
-			}
-		}
+		guest = agent.ExecOptions{Guest: true, ConfigHome: options[0].ConfigHome, CacheDir: options[0].CacheDir, ModelURL: options[0].ModelURL, ModelKey: options[0].ModelKey}
 		user = c.AgentRun.ResponsibleUserID.String()
 	}
 	// A guest's private temp lives in this disposable scratch. Naming still

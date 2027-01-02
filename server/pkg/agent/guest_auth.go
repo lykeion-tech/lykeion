@@ -1,11 +1,8 @@
 package agent
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 )
 
 // AccountHome returns the owner's configured CLI home before a run overrides
@@ -26,11 +23,9 @@ func AccountHome(harness string) string {
 // it is never lent. The SQL function lends_key says the same to the claim.
 func GuestCapable(key string) bool { return key == "hermes" }
 
-// GuestAuthEnv refuses unsupported platforms before reading any key.
-// Linux uses only the key prepared in the guest's config home.
-func GuestAuthEnv(_ context.Context, _ string) ([]string, error) {
-	if runtime.GOOS != "linux" {
-		return nil, errors.New("shared CLI sign-in requires Linux")
-	}
-	return nil, nil
+// TakesAPIKey says whether a CLI can work on an API key the machine's owner
+// saved, the only way a colleague's run works. A subscription is its owner's
+// alone, so it is never lent.
+func TakesAPIKey(harness string) bool {
+	return harness == "claude" || harness == "codex" || harness == "hermes"
 }

@@ -97,12 +97,12 @@ func TestGuestNamingUsesGuestConfigAndCredentialEnvironment(t *testing.T) {
 	t.Setenv("CUSTOM_PERSONAL_VALUE", "owner-ambient-fixture")
 	guest, cache := t.TempDir(), t.TempDir()
 	bin := script(t, `while IFS= read -r prompt; do
- [ "$CLAUDE_CODE_OAUTH_TOKEN" = "guest-access-fixture" ] || exit 51
+ [ "$ANTHROPIC_BASE_URL $ANTHROPIC_API_KEY" = "http://127.0.0.1:9 sk-lyk-run" ] || exit 51
  [ -z "$CUSTOM_PERSONAL_VALUE" ] || exit 52
  printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s|%s"}]}}\n' "$CLAUDE_CONFIG_DIR" "$npm_config_cache"
  echo '{"type":"result","subtype":"success","session_id":"naming-only","modelUsage":{"m":{"inputTokens":1,"outputTokens":1}}}'
 done`)
-	n, err := OpenNamingSession(t.Context(), "claude", bin, t.TempDir(), "m", testSandbox, ExecOptions{Guest: true, ConfigHome: guest, CacheDir: cache, Env: []string{"CLAUDE_CODE_OAUTH_TOKEN=guest-access-fixture"}})
+	n, err := OpenNamingSession(t.Context(), "claude", bin, t.TempDir(), "m", testSandbox, ExecOptions{Guest: true, ConfigHome: guest, CacheDir: cache, ModelURL: "http://127.0.0.1:9", ModelKey: "sk-lyk-run"})
 	if err != nil {
 		t.Fatal(err)
 	}

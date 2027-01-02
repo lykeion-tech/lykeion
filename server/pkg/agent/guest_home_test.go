@@ -57,6 +57,38 @@ func TestNoConfigHomeKeepsTodaysBehaviour(t *testing.T) {
 	}
 }
 
+// Claude Code and Codex start in a home of their own with nothing in it.
+func TestPrepareGuestHomeIsEmpty(t *testing.T) {
+	owner := t.TempDir()
+	writeFiles(t, owner, ".claude/.credentials.json", ".codex/auth.json")
+	t.Setenv("HOME", owner)
+	for _, key := range []string{"claude", "codex"} {
+		guest := filepath.Join(t.TempDir(), "guests", "a", key)
+		for range 2 { // the next run finds what this one left
+			if err := PrepareGuestHome(key, AccountHome(key), guest); err != nil {
+				t.Fatal(err)
+			}
+			if got := files(t, guest); len(got) != 0 {
+				t.Errorf("%s: %v", key, got)
+			}
+		}
+		if fi, err := os.Lstat(guest); err != nil || fi.Mode() != os.ModeDir|0o700 {
+			t.Errorf("%s: %v %v", key, fi, err)
+		}
+	}
+}
+
+func TestTakesAPIKey(t *testing.T) {
+	for _, p := range Providers {
+		if got := TakesAPIKey(p.Key); got != slices.Contains([]string{"claude", "codex", "hermes"}, p.Key) {
+			t.Errorf("TakesAPIKey(%q) = %v", p.Key, got)
+		}
+	}
+	if TakesAPIKey("nope") {
+		t.Error("an unknown CLI takes an API key")
+	}
+}
+
 // No sign-in of the owner's reaches a guest.
 func TestPrepareGuestHomeRefusesSignIns(t *testing.T) {
 	owner := grokOwner(t, grokAuth("fake-key", time.Hour))
@@ -64,7 +96,7 @@ func TestPrepareGuestHomeRefusesSignIns(t *testing.T) {
 	writeFiles(t, owner, ".claude/.credentials.json", ".codex/auth.json", ".local/share/devin/credentials.toml")
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(owner, ".claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(owner, ".codex"))
-	for _, key := range []string{"claude", "codex", "devin", "grok", "nope"} {
+	for _, key := range []string{"devin", "grok", "nope"} {
 		guest := filepath.Join(t.TempDir(), "guest")
 		if err := PrepareGuestHome(key, AccountHome(key), guest); err == nil {
 			t.Errorf("%s was lent to a guest", key)
@@ -75,18 +107,20 @@ func TestPrepareGuestHomeRefusesSignIns(t *testing.T) {
 	}
 }
 
-// Copies that earlier versions left go; a guest's own files stay.
+// Homes that earlier versions filled with a sign-in go whole; the ones made for
+// a key stay.
 func TestDropGuestSignIns(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "[state]")
 	if err := DropGuestSignIns(state); err != nil {
 		t.Fatalf("no guests: %v", err)
 	}
 	writeFiles(t, state, "guests/a/claude/.credentials.json", "guests/a/claude/projects/p/s.jsonl", "guests/b/codex/auth.json", "guests/b/codex/sessions/s",
+		"guests/a/claude-0123456789ab/projects/p/s.jsonl", "guests/b/codex-0123456789ab/sessions/s",
 		"guests/b/runs/r/devin/.local/share/devin/credentials.toml", "hermes-sessions/guests/b/s", "outbox/r.json")
 	if err := DropGuestSignIns(state); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"guests/a/claude/projects/p/s.jsonl", "guests/b/codex/sessions/s", "hermes-sessions/guests/b/s", "outbox/r.json"}
+	want := []string{"guests/a/claude-0123456789ab/projects/p/s.jsonl", "guests/b/codex-0123456789ab/sessions/s", "hermes-sessions/guests/b/s", "outbox/r.json"}
 	if got := files(t, state); !slices.Equal(got, want) {
 		t.Fatalf("left %v, want %v", got, want)
 	}

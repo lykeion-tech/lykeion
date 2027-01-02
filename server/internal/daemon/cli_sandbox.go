@@ -58,14 +58,16 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 	}
 	cache := d.runCacheDir(guest)
 	if guest != "" {
-		harness := filepath.Base(cli.ConfigHome)
-		want := filepath.Join(d.cfg.StateDir, "guests", guest, harness)
+		harness := guestCLI(cli)
+		_, key, err := d.guestKey(harness)
+		if err != nil {
+			return p, err
+		}
+		want := guestKeyHome(d.cfg.StateDir, guest, harness, key)
 		if agent.IsACP(harness) {
 			want = guestACPHome(d.cfg.StateDir, guest, filepath.Base(runDir), harness)
 		}
-		// run.go refuses every CLI a colleague may not use. Only Claude Code's
-		// and Codex's guest homes, which hold no sign-in, still have a policy.
-		if d.cfg.StateDir == "" || agent.IsACP(harness) && !agent.GuestCapable(harness) || cli.ConfigHome != want {
+		if d.cfg.StateDir == "" || cli.ConfigHome != want {
 			return p, errors.New("guest CLI home does not match responsible user")
 		}
 		p = sandbox.Policy{StrictRead: true, Home: home, Write: []string{cache, cli.ConfigHome}, Blocked: cli.Blocked}
@@ -412,7 +414,7 @@ func protectCLIExecutable(p *sandbox.Policy, cli agent.CLIPaths, name string) er
 // Codex's npm wrapper resolves a separate platform package at runtime. Grant
 // those verified code packages individually, never their node_modules parent.
 func guestCLIPackagePaths(cli agent.CLIPaths, bin string) ([]string, error) {
-	if runtime.GOOS != "linux" || filepath.Base(cli.ConfigHome) != "codex" || filepath.Base(bin) != "codex.js" || filepath.Base(filepath.Dir(bin)) != "bin" {
+	if runtime.GOOS != "linux" || guestCLI(cli) != "codex" || filepath.Base(bin) != "codex.js" || filepath.Base(filepath.Dir(bin)) != "bin" {
 		return nil, nil
 	}
 	root := filepath.Dir(filepath.Dir(bin))

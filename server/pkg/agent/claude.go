@@ -75,6 +75,14 @@ func checkLabClaude(ctx context.Context, bin string, o ExecOptions) error {
 	return errors.New("lab questions require verified Claude Code version 2.1.317")
 }
 
+// claudeKeyEnv points a colleague's run at its pass-through.
+func claudeKeyEnv(o ExecOptions) []string {
+	if o.ModelKey == "" {
+		return nil
+	}
+	return []string{"ANTHROPIC_BASE_URL=" + o.ModelURL, "ANTHROPIC_API_KEY=" + o.ModelKey}
+}
+
 func (c Claude) Execute(ctx context.Context, prompt string, o ExecOptions) (*Session, error) {
 	if o.Lab {
 		if err := LabAvailability("claude"); err != nil {
@@ -292,6 +300,7 @@ func (c Claude) execute(ctx context.Context, prompt string, o ExecOptions) (sess
 		cleanup(true)
 		return nil, err
 	}
+	cmd.Env = append(cmd.Env, claudeKeyEnv(o)...)
 	fdPath := "/dev/fd/" + strconv.Itoa(3+len(cmd.ExtraFiles))
 	if runtime.GOOS == "darwin" {
 		fdPath = cfg.Name()

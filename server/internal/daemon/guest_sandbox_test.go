@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"lykeion/server/internal/apikeys"
 	"lykeion/server/internal/configpath"
 	"os"
 	"path/filepath"
@@ -18,6 +19,17 @@ import (
 	"lykeion/server/pkg/agent"
 )
 
+// guestKeys are made-up keys, by the CLI that runs on them.
+var guestKeys = map[string]string{"claude": "sk-ant-api03-saved-key-fixture", "codex": "sk-proj-saved-key-fixture"}
+
+// saveGuestKeys saves them under the test's own HOME.
+func saveGuestKeys(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	must(t, apikeys.Set("anthropic", guestKeys["claude"]))
+	must(t, apikeys.Set("openai", guestKeys["codex"]))
+}
+
 func guestPolicyFixture(t *testing.T) (*daemon, string, string, string, agent.CLIPaths) {
 	t.Helper()
 	home := t.TempDir()
@@ -25,9 +37,10 @@ func guestPolicyFixture(t *testing.T) (*daemon, string, string, string, agent.CL
 	t.Setenv("LYK_CONFIG", filepath.Join(home, ".config", "lyk", "config.json"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "custom-claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(home, "custom-codex"))
+	saveGuestKeys(t)
 	d := &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
 	guest := uuid.NewString()
-	config := filepath.Join(d.cfg.StateDir, "guests", guest, "codex")
+	config := guestKeyHome(d.cfg.StateDir, guest, "codex", guestKeys["codex"])
 	run := filepath.Join(d.cfg.Home, "run")
 	for _, dir := range []string{config, run, d.cacheDir()} {
 		must(t, os.MkdirAll(dir, 0700))
@@ -73,7 +86,7 @@ func TestGuestPolicyShape(t *testing.T) {
 func TestTwoGuestsDontShare(t *testing.T) {
 	d, run, guest, config, paths := guestPolicyFixture(t)
 	other := uuid.NewString()
-	otherConfig := filepath.Join(d.cfg.StateDir, "guests", other, "codex")
+	otherConfig := guestKeyHome(d.cfg.StateDir, other, "codex", guestKeys["codex"])
 	otherCache := filepath.Join(d.cacheDir(), "guests", other)
 	for _, dir := range []string{otherConfig, otherCache} {
 		must(t, os.MkdirAll(dir, 0700))
@@ -168,9 +181,9 @@ func TestTheOwnersOwnRunsAreUnchanged(t *testing.T) {
 	}
 }
 
-func TestGuestNamingUsesTheGuestSandbox(t *testing.T) {
+func TestGuestNamingUsesTheSavedKey(t *testing.T) {
 	d, _, guest, _, _ := guestPolicyFixture(t)
-	config := filepath.Join(d.cfg.StateDir, "guests", guest, "claude")
+	config := guestKeyHome(d.cfg.StateDir, guest, "claude", guestKeys["claude"])
 	must(t, os.MkdirAll(config, 0700))
 	secret := filepath.Join(os.Getenv("HOME"), "Documents", "private")
 	must(t, os.MkdirAll(filepath.Dir(secret), 0700))
@@ -178,7 +191,7 @@ func TestGuestNamingUsesTheGuestSandbox(t *testing.T) {
 	bin := filepath.Join(os.Getenv("HOME"), "installation", "claude")
 	must(t, os.MkdirAll(filepath.Dir(bin), 0700))
 	script := `#!/bin/sh
-[ "$CLAUDE_CODE_OAUTH_TOKEN" = "guest-fixture" ] || exit 61
+[ "$ANTHROPIC_BASE_URL $ANTHROPIC_API_KEY" = "http://127.0.0.1:9 sk-lyk-run" ] || exit 61
 if cat "$HOME/Documents/private" 2>/dev/null; then exit 62; fi
 while IFS= read -r prompt; do
  printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$CLAUDE_CONFIG_DIR"
@@ -190,7 +203,7 @@ done`
 	c := claimed{}
 	c.AgentRun.Harness = "claude"
 	c.AgentRun.ResponsibleUserID = uuid.MustParse(guest)
-	opts := agent.ExecOptions{Guest: true, ConfigHome: config, CacheDir: d.runCacheDir(guest), Env: []string{"CLAUDE_CODE_OAUTH_TOKEN=guest-fixture"}}
+	opts := agent.ExecOptions{Guest: true, ConfigHome: config, CacheDir: d.runCacheDir(guest), ModelURL: "http://127.0.0.1:9", ModelKey: "sk-lyk-run"}
 	n, err := d.openToolNamer(t.Context(), c, opts)
 	must(t, err)
 	defer n.Close()

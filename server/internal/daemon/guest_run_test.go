@@ -3,9 +3,12 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"lykeion/server/internal/apiclient"
@@ -14,12 +17,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
-	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"lykeion/server/internal/apikeys"
+	"lykeion/server/internal/configpath"
+	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/pkg/agent"
 )
 
@@ -134,23 +141,302 @@ func TestAGuestRunGetsItsOwnHomeAndCache(t *testing.T) {
 	}
 }
 
+// The run's made-up key is the CLI's alone: nothing the door starts gets it.
 func TestGuestDoorDoesNotReceiveCLIAuth(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "ambient-fixture")
+	t.Setenv("ANTHROPIC_API_KEY", "ambient-fixture")
 	t.Setenv("CUSTOM_PERSONAL_VALUE", "ambient-custom-fixture")
-	opts := agent.ExecOptions{Env: []string{"CLAUDE_CODE_OAUTH_TOKEN=guest-fixture", "KEEP=value"}}
+	opts := agent.ExecOptions{Guest: true, Env: []string{"KEEP=value"}, ModelURL: "http://guest-fixture", ModelKey: "guest-fixture"}
 	child := guestDoorOptions(opts)
-	if slices.Contains(child.Env, "CLAUDE_CODE_OAUTH_TOKEN=guest-fixture") {
-		t.Fatal("Door options retain CLI credential")
+	if child.ModelURL != "" || child.ModelKey != "" || opts.ModelKey == "" {
+		t.Fatalf("door %+v, CLI %+v", child, opts)
 	}
-	for _, env := range [][]string{agent.ChildEnv(child), connectorEnv(child, nil)} {
+	for _, env := range [][]string{agent.ChildEnv(opts), agent.ChildEnv(child), connectorEnv(child, nil)} {
 		for _, entry := range env {
-			if strings.Contains(entry, "guest-fixture") || strings.Contains(entry, "ambient-fixture") || strings.Contains(entry, "ambient-custom-fixture") {
-				t.Fatal("CLI credential passed downstream")
+			if strings.Contains(entry, "guest-fixture") || strings.Contains(entry, "ambient") {
+				t.Fatalf("passed downstream: %s", entry)
 			}
 		}
 	}
-	if !slices.Contains(opts.Env, "CLAUDE_CODE_OAUTH_TOKEN=guest-fixture") {
-		t.Fatal("sanitizing door changed CLI environment")
+}
+
+// guestRun runs a colleague's harness run on a machine whose owner saved
+// guestKeys, unless the test removed them.
+func guestRun(t *testing.T, d *daemon, rt, guest uuid.UUID, harness, scope string) Report {
+	t.Helper()
+	c := claimed{Token: "ltk_guest"}
+	c.AgentRun.ID, c.AgentRun.WorkspaceID, c.AgentRun.ResponsibleUserID, c.AgentRun.RuntimeID = uuid.New(), rt, guest, &rt // any one workspace
+	c.AgentRun.Harness, c.AgentRun.RequestedModel, c.AgentRun.Attempt, c.AgentRun.Prompt = harness, "fixture", 1, "Do it."
+	c.AgentRun.ContinuityScope = scope
+	must(t, d.runAgentRun(t.Context(), c))
+	report, err := readReport(d.out.file(Report{AgentRunID: c.AgentRun.ID, Attempt: 1}))
+	must(t, err)
+	return report
+}
+
+// keyDaemon is a machine whose owner saved guestKeys and is signed in to both
+// CLIs. posted returns everything its runs sent to the server, or left for it.
+func keyDaemon(t *testing.T) (d *daemon, rt, owner uuid.UUID, posted func() string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY"} {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	saveGuestKeys(t)
+	for name, text := range map[string]string{".claude/.credentials.json": `{"claudeAiOauth":{"accessToken":"owner-sign-in"}}`, ".codex/auth.json": `{"tokens":{"access_token":"owner-sign-in"}}`} {
+		must(t, os.MkdirAll(filepath.Dir(filepath.Join(home, name)), 0o700))
+		must(t, os.WriteFile(filepath.Join(home, name), []byte(text), 0o600))
+	}
+	var mu sync.Mutex
+	var sent strings.Builder
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		sent.Write(b)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	state, runRoot := filepath.Join(home, ".lyk", "daemon"), filepath.Join(home, ".lyk", "runs")
+	must(t, os.MkdirAll(runRoot, 0o700))
+	rt, owner = uuid.New(), uuid.New()
+	d = &daemon{cfg: Config{Home: runRoot, StateDir: state, Server: srv.URL, Harnesses: map[string]string{}, NewBackend: agent.New}, api: &apiclient.Client{Server: srv.URL}, ownerOf: map[uuid.UUID]uuid.UUID{rt: owner}, scopes: map[string]bool{}}
+	d.out, d.messages = &Outbox{Dir: filepath.Join(state, "outbox")}, &Outbox{Dir: filepath.Join(state, "messages")}
+	must(t, os.MkdirAll(d.cacheDir(), 0o700))
+	return d, rt, owner, func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		all := sent.String()
+		for _, dir := range []string{d.out.Dir, d.messages.Dir} {
+			must(t, filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+				if err != nil || e.IsDir() {
+					return err
+				}
+				b, err := os.ReadFile(path)
+				all += string(b)
+				return err
+			}))
+		}
+		return all
+	}
+}
+
+// keyCLI is a stand-in for both CLIs: it writes its environment, arguments
+// and everything in its home to its cache folder, then ends its turn.
+func keyCLI(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(os.Getenv("HOME"), "installation", "cli")
+	must(t, os.MkdirAll(filepath.Dir(bin), 0o700))
+	must(t, os.WriteFile(bin, []byte(`#!/bin/sh
+{
+	mkdir -p "$CODEX_HOME/sessions/2027/01/02" && echo '{}' > "$CODEX_HOME/sessions/2027/01/02/rollout-1-s.jsonl"
+	env
+	for a; do echo "arg $a"; done
+	find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "${CODEX_HOME:-$HOME/.codex}" -type f -exec cat {} + 2>/dev/null
+} > "${npm_config_cache%/npm}/dump"
+read -r _
+echo '{"type":"thread.started","thread_id":"s"}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+echo '{"type":"result","subtype":"success","session_id":"s","result":"done","modelUsage":{"m":{"inputTokens":1,"outputTokens":1}}}'
+`), 0o700))
+	return bin
+}
+
+func needsGuests(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("colleagues' runs are Linux only")
+	}
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+}
+
+func TestGuestRunUsesTheSavedKey(t *testing.T) {
+	needsGuests(t)
+	for harness, key := range guestKeys {
+		t.Run(harness, func(t *testing.T) {
+			d, rt, _, posted := keyDaemon(t)
+			d.cfg.Harnesses[harness] = keyCLI(t)
+			guest := uuid.New()
+			report := guestRun(t, d, rt, guest, harness, "")
+			b, err := os.ReadFile(filepath.Join(d.runCacheDir(guest.String()), "dump"))
+			if err != nil {
+				t.Fatalf("%v: %+v", err, report)
+			}
+			dump := string(b)
+			for _, secret := range []string{key, "owner-sign-in"} {
+				if strings.Contains(dump, secret) || strings.Contains(posted(), secret) || strings.Contains(fmt.Sprintf("%+v", report), secret) {
+					t.Errorf("%q left the daemon", secret)
+				}
+			}
+			home := guestKeyHome(d.cfg.StateDir, guest.String(), harness, key)
+			value := func(name string) string {
+				m := regexp.MustCompile(`(?m)^` + name + `=(.*)$`).FindStringSubmatch(dump)
+				if m == nil {
+					return ""
+				}
+				return m[1]
+			}
+			if value("HOME") != home {
+				t.Errorf("home %q, want %q", value("HOME"), home)
+			}
+			if harness == "claude" {
+				if !regexp.MustCompile(`^http://127\.0\.0\.1:\d+$`).MatchString(value("ANTHROPIC_BASE_URL")) || !strings.HasPrefix(value("ANTHROPIC_API_KEY"), "sk-lyk-") {
+					t.Errorf("Claude Code got %q, %q", value("ANTHROPIC_BASE_URL"), value("ANTHROPIC_API_KEY"))
+				}
+				return
+			}
+			runKey := value("OPENAI_API_KEY")
+			if !strings.HasPrefix(runKey, "sk-lyk-") || strings.Count(dump, runKey) != 1 {
+				t.Errorf("Codex got the key %q, %d times", runKey, strings.Count(dump, runKey))
+			}
+			if !strings.Contains(dump, "arg model_provider=\"lykeion\"\n") || !regexp.MustCompile(`(?m)^arg model_providers\.lykeion=\{name="OpenAI",base_url="http://127\.0\.0\.1:\d+/v1",env_key="OPENAI_API_KEY",wire_api="responses"\}$`).MatchString(dump) {
+				t.Errorf("Codex arguments: %s", dump)
+			}
+		})
+	}
+}
+
+// The run's address takes its model calls to the provider on the saved key
+// until the key is removed, and is gone with the run.
+func TestGuestRunReachesTheProvider(t *testing.T) {
+	needsGuests(t)
+	d, rt, _, _ := keyDaemon(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "key "+r.Header.Get("X-Api-Key"))
+	}))
+	defer provider.Close()
+	real := agent.AnthropicKeys
+	agent.AnthropicKeys.Base = provider.URL
+	t.Cleanup(func() { agent.AnthropicKeys = real })
+	ask := func(o agent.ExecOptions) (string, error) {
+		req, err := http.NewRequest("POST", o.ModelURL+"/v1/messages", strings.NewReader("{}"))
+		must(t, err)
+		req.Header.Set("X-Api-Key", o.ModelKey)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		return string(b), err
+	}
+	var got agent.ExecOptions
+	d.cfg.NewBackend = func(string, string) (agent.Backend, error) {
+		return backendFunc(func(_ context.Context, _ string, o agent.ExecOptions) (*agent.Session, error) {
+			got = o
+			if b, err := ask(o); err != nil || b != "key "+guestKeys["claude"] {
+				t.Errorf("the provider saw %q, %v", b, err)
+			}
+			must(t, apikeys.Set("anthropic", "sk-ant-api03-another-key"))
+			if b, err := ask(o); err != nil || !strings.Contains(b, "removed or replaced during this run") {
+				t.Errorf("after the key was replaced: %q, %v", b, err)
+			}
+			return nil, errors.New("fixture stops here")
+		}), nil
+	}
+	guestRun(t, d, rt, uuid.New(), "claude", "")
+	if got.ModelURL == "" {
+		t.Fatal("the run got no address")
+	}
+	if b, err := ask(got); err == nil {
+		t.Fatalf("the address outlived the run: %q", b)
+	}
+}
+
+// A study's next run goes on with its session, until the key changes.
+func TestGuestRunStartsFreshOnAnotherKey(t *testing.T) {
+	needsGuests(t)
+	d, rt, _, posted := keyDaemon(t)
+	d.cfg.Harnesses["codex"] = keyCLI(t)
+	guest, scope := uuid.New(), "card:"+uuid.NewString()+"/column:experimentation/role:member"
+	for i, tc := range []struct {
+		key            string
+		resumes, noted bool
+	}{{guestKeys["codex"], false, false}, {guestKeys["codex"], true, false}, {"sk-proj-another-key-fixture", false, true}} {
+		must(t, apikeys.Set("openai", tc.key))
+		report := guestRun(t, d, rt, guest, "codex", scope)
+		b, err := os.ReadFile(filepath.Join(d.runCacheDir(guest.String()), "dump"))
+		must(t, err)
+		if report.Kind != "complete" || strings.Contains(string(b), "arg resume\narg s\n") != tc.resumes || strings.Contains(posted(), "is not in the CLI's session store; starting a fresh session") != tc.noted {
+			t.Fatalf("run %d: %+v\n%s", i+1, report, b)
+		}
+	}
+}
+
+func TestGuestRunWithoutAKey(t *testing.T) {
+	for harness, want := range map[string]string{
+		"claude": "This machine has no API key for Claude Code, so it runs it only on its owner's studies.",
+		"codex":  "This machine has no API key for Codex, so it runs it only on its owner's studies.",
+	} {
+		d, rt, _, _ := keyDaemon(t)
+		path, err := configpath.Keys()
+		must(t, err)
+		for _, damage := range []func() error{func() error { return os.WriteFile(path, []byte("not JSON"), 0o600) }, func() error { return os.Remove(path) }} {
+			must(t, damage())
+			d.cfg.NewBackend = func(string, string) (agent.Backend, error) {
+				t.Error("the CLI started")
+				return nil, errors.New("fixture")
+			}
+			report := guestRun(t, d, rt, uuid.New(), harness, "")
+			if report.Kind != "fail" || report.Error != want {
+				t.Errorf("%s: %s %q", harness, report.Kind, report.Error)
+			}
+			if _, err := os.Lstat(filepath.Join(d.cfg.StateDir, "guests")); !os.IsNotExist(err) {
+				t.Errorf("a guest home was made: %v", err)
+			}
+		}
+	}
+}
+
+func TestOwnersRunIgnoresTheSavedKey(t *testing.T) {
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	for harness, key := range guestKeys {
+		d, rt, owner, _ := keyDaemon(t)
+		d.cfg.Harnesses[harness] = keyCLI(t)
+		report := guestRun(t, d, rt, owner, harness, "")
+		b, err := os.ReadFile(filepath.Join(d.cacheDir(), "dump"))
+		if err != nil {
+			t.Fatalf("%s: %v: %+v", harness, err, report)
+		}
+		if dump := string(b); strings.Contains(dump, key) || strings.Contains(dump, "sk-lyk-") || strings.Contains(dump, "ANTHROPIC_BASE_URL=") || strings.Contains(dump, "model_provider") || !strings.Contains(dump, "owner-sign-in") {
+			t.Errorf("%s: %s", harness, dump)
+		}
+	}
+}
+
+// Another key is another account: its runs never continue this one's
+// sessions, which its provider would refuse.
+func TestGuestHomeFollowsTheKey(t *testing.T) {
+	d, run, guest, config, paths := guestPolicyFixture(t)
+	sum := sha256.Sum256([]byte(guestKeys["codex"]))
+	if want := filepath.Join(d.cfg.StateDir, "guests", guest, "codex-"+hex.EncodeToString(sum[:])[:12]); config != want {
+		t.Fatalf("%s, want %s", config, want)
+	}
+	_, err := d.cliPolicy(run, nil, false, paths, guest)
+	must(t, err)
+	for _, other := range []string{filepath.Join(d.cfg.StateDir, "guests", guest, "codex"), guestKeyHome(d.cfg.StateDir, guest, "codex", "another"), guestKeyHome(d.cfg.StateDir, uuid.NewString(), "codex", guestKeys["codex"])} {
+		must(t, os.MkdirAll(other, 0o700))
+		if _, err := d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: other, Write: []string{other}}, guest); err == nil {
+			t.Errorf("%s got a policy", other)
+		}
+	}
+	must(t, apikeys.Set("openai", "sk-proj-another-key-fixture"))
+	if _, err := d.cliPolicy(run, nil, false, paths, guest); err == nil {
+		t.Error("the old key's home still got a policy")
+	}
+	day := filepath.Join(config, "sessions", "2027", "01", "02")
+	must(t, os.MkdirAll(day, 0o700))
+	must(t, os.WriteFile(filepath.Join(day, "rollout-2027-01-02T00-00-00-s1.jsonl"), []byte("{}\n"), 0o600))
+	next := guestKeyHome(d.cfg.StateDir, guest, "codex", "sk-proj-another-key-fixture")
+	if !agent.SessionReachable("codex", "s1", config) || agent.SessionReachable("codex", "s1", next) {
+		t.Error("a session crossed from one key to another")
 	}
 }
 

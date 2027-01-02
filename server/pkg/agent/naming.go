@@ -38,6 +38,7 @@ func OpenNamingSession(ctx context.Context, harness, bin, dir, model string, san
 	if len(guest) > 0 {
 		opts.Guest = guest[0].Guest
 		opts.ConfigHome, opts.CacheDir, opts.Env = guest[0].ConfigHome, guest[0].CacheDir, guest[0].Env
+		opts.ModelURL, opts.ModelKey = guest[0].ModelURL, guest[0].ModelKey
 	}
 	home, cleanup, err := prepareScratch(&opts, "claude")
 	if err != nil {
@@ -57,6 +58,7 @@ func OpenNamingSession(ctx context.Context, harness, bin, dir, model string, san
 		cancel()
 		return nil, err
 	}
+	cmd.Env = append(cmd.Env, claudeKeyEnv(opts)...)
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		cleanup(true)
