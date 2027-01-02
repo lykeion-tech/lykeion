@@ -431,6 +431,9 @@ func TestQwenAllowsOnlyTheDoor(t *testing.T) {
 // Codex's. Its own stays writable.
 func TestSandboxPathsACPHidesOtherSignIns(t *testing.T) {
 	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "elsewhere"))
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("HOME", home)
 	writeFiles(t, home, ".local/share/devin/credentials.toml", ".claude/.credentials.json", ".codex/auth.json", ".kimi-code/config.toml")
 	p, err := SandboxPaths("kimi", home, t.TempDir(), "", "linux")
 	if err != nil {
@@ -438,15 +441,16 @@ func TestSandboxPathsACPHidesOtherSignIns(t *testing.T) {
 	}
 	// Grok and Hermes aren't signed in: their files are hidden where they would
 	// be made.
-	want := []string{filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(home, ".grok/auth.json"), filepath.Join(home, ".local/share/devin/credentials.toml"), filepath.Join(home, ".hermes/.env"), filepath.Join(home, ".hermes/auth.json")}
-	if !slices.Equal(p.OtherSignIn, want) {
+	want := []string{filepath.Join(home, "elsewhere/.credentials.json"), filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(home, ".grok/auth.json"), filepath.Join(home, ".local/share/devin/credentials.toml"), filepath.Join(home, ".hermes/.env"), filepath.Join(home, ".hermes/auth.json")}
+	slices.Sort(want)
+	if got := slices.Sorted(slices.Values(p.OtherSignIn)); !slices.Equal(got, want) {
 		t.Fatalf("other sign-ins %v", p.OtherSignIn)
 	}
 	p, err = SandboxPaths("devin", home, t.TempDir(), "", "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(p.OtherSignIn, filepath.Join(home, ".local/share/devin/credentials.toml")) || len(p.OtherSignIn) != 5 {
+	if slices.Contains(p.OtherSignIn, filepath.Join(home, ".local/share/devin/credentials.toml")) || len(p.OtherSignIn) != 6 {
 		t.Fatalf("devin's own sign-in hidden: %v", p.OtherSignIn)
 	}
 }
@@ -519,6 +523,35 @@ func TestGrokPrograms(t *testing.T) {
 	}
 	if got := GrokPrograms(home); !slices.Equal(got, []string{real}) {
 		t.Fatalf("programs %v, want only %s", got, real)
+	}
+}
+
+// Claude's and Codex's own runs are kept from the other CLIs' sign-ins too.
+func TestScratchHidesOtherSignIns(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	files := map[string]string{"claude": ".claude/.credentials.json", "codex": ".codex/auth.json"}
+	writeFiles(t, home, files["claude"], files["codex"])
+	for key, own := range files {
+		o := ExecOptions{Dir: t.TempDir(), Sandbox: testSandbox}
+		_, cleanup, err := prepareScratch(&o, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup(true)
+		for other, rel := range files {
+			if got := slices.Contains(o.CLIPaths.OtherSignIn, filepath.Join(home, rel)); got != (other != key) {
+				t.Errorf("%s: %s hidden = %v (own %s)", key, rel, got, own)
+			}
+		}
+		if !slices.Contains(o.CLIPaths.OtherSignIn, filepath.Join(home, ".qwen")) {
+			t.Errorf("%s: Qwen's folder is readable: %v", key, o.CLIPaths.OtherSignIn)
+		}
 	}
 }
 

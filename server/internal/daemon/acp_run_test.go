@@ -563,18 +563,18 @@ func TestACPRunCannotReadOtherSignIns(t *testing.T) {
 // The person may use another CLI during a run: its sign-in is renewed, by
 // renaming a new file over the old one, or made for the first time. Neither
 // opens it to the run.
-func TestACPRunCannotReadOtherSignInsMadeLater(t *testing.T) {
+func TestRunCannotReadOtherSignInsMadeLater(t *testing.T) {
 	if err := sandbox.Check(t.Context()); err != nil {
 		t.Skipf("sandbox unavailable: %v", err)
 	}
 	for _, prov := range agent.Providers {
-		if prov.Protocol != agent.ProtocolACP {
-			continue
-		}
+		acp := prov.Protocol == agent.ProtocolACP
 		t.Run(prov.Key, func(t *testing.T) {
 			home, err := filepath.EvalSymlinks(t.TempDir())
 			must(t, err)
 			t.Setenv("HOME", home)
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			t.Setenv("CODEX_HOME", "")
 			run := filepath.Join(home, ".lyk", "runs", "run")
 			for _, dir := range append([]string{".lyk/runs/run", "dotfiles/claude", prov.ConfigDir}, prov.State...) {
 				if filepath.Ext(dir) != ".db" {
@@ -582,15 +582,29 @@ func TestACPRunCannotReadOtherSignInsMadeLater(t *testing.T) {
 				}
 			}
 			must(t, os.WriteFile(filepath.Join(run, ".agent-process"), nil, 0o600)) // the supervisor's
-			must(t, os.Symlink(filepath.Join(home, "dotfiles", "claude"), filepath.Join(home, ".claude")))
+			if acp {
+				must(t, os.Symlink(filepath.Join(home, "dotfiles", "claude"), filepath.Join(home, ".claude")))
+			}
 			put := func(path string) {
 				must(t, os.MkdirAll(filepath.Dir(path), 0o700))
 				must(t, os.WriteFile(path+".tmp", []byte("secret"), 0o600))
 				must(t, os.Rename(path+".tmp", path))
 			}
-			renewed := filepath.Join(home, ".codex", "auth.json")
-			put(renewed)
-			signIns := []string{renewed, filepath.Join(home, ".claude", ".credentials.json")}
+			var signIns []string
+			for harness, name := range map[string]string{"claude": ".credentials.json", "codex": "auth.json"} {
+				if harness != prov.Key {
+					signIns = append(signIns, filepath.Join(home, "."+harness, name))
+				}
+			}
+			put(signIns[0]) // renewed during the run; the others are new
+			if !acp {
+				// Some CLIs' sign-in files have no name the registry knows.
+				for _, rel := range []string{".config/opencode/opencode.json", ".local/share/opencode/auth.json", ".kimi-code/credentials/oauth.json", ".grok/auth.json", ".local/share/kiro-cli/data.sqlite3", ".copilot/config.json", ".gemini/oauth_creds.json", ".qwen/oauth_creds.json"} {
+					signIns = append(signIns, filepath.Join(home, rel))
+				}
+				put(filepath.Join(home, ".qwen", "oauth_creds.json"))
+				put(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"))
+			}
 			for _, other := range agent.Providers {
 				for _, name := range other.SignIn {
 					if other.Key != prov.Key {
@@ -599,8 +613,18 @@ func TestACPRunCannotReadOtherSignInsMadeLater(t *testing.T) {
 				}
 			}
 			d := &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
-			paths, err := agent.SandboxPaths(prov.Key, home, run, "", runtime.GOOS)
+			account := home
+			if !acp {
+				account = filepath.Join(home, "."+prov.Key)
+			}
+			paths, err := agent.SandboxPaths(prov.Key, account, run, "", runtime.GOOS)
 			must(t, err)
+			if !acp {
+				must(t, paths.HideOtherSignIns(home, prov.Key))
+				if runtime.GOOS == "linux" {
+					must(t, agent.PlaceBlocked(paths))
+				}
+			}
 			paths.Keychain = false
 			script := `echo READY; read go; for f do cat "$f" 2>/dev/null; done; echo DONE`
 			cmd, err := d.cliSandbox(run, nil, false)(t.Context(), paths, "/bin/sh", append([]string{"-c", script, "sh"}, signIns...)...)

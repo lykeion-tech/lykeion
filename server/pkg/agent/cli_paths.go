@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 )
 
 // CLIPaths are the person's own CLI files a run may change.
@@ -35,8 +34,8 @@ type CLIPaths struct {
 	Blocked     []string
 	// Hidden are the person's own CLI files a study run may not read.
 	Hidden []string
-	// OtherSignIn are other CLIs' sign-in files, unreadable to every run of
-	// this one, Coresearch chats included.
+	// OtherSignIn are other CLIs' sign-in files and folders, unreadable to
+	// every run of this one, Coresearch chats included.
 	OtherSignIn []string
 	Keychain    bool
 	// ClosedRoot is the person's ~/.grok in a Grok run, unreadable but for
@@ -255,29 +254,8 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 				return p, err
 			}
 		}
-		// A run reads no other CLI's sign-in, nor one made during the run.
-		// Grok's own is listed too: it may be a link out of the closed ~/.grok.
-		hermesRoot := sync.OnceValues(func() (string, error) { return hermesProfileRoot(home) })
-		others := []string{".claude/.credentials.json", ".codex/auth.json", ".grok/auth.json"}
-		for _, q := range Providers {
-			for _, name := range q.SignIn {
-				if q.Key != prov.Key {
-					others = append(others, filepath.Join(q.ConfigDir, name))
-					// Hermes's active profile signs in too; one that can't be
-					// resolved holds no sign-in Hermes would use.
-					if q.Key == "hermes" {
-						if root, err := hermesRoot(); err == nil {
-							rel, _ := filepath.Rel(home, filepath.Join(root, name))
-							others = append(others, rel)
-						}
-					}
-				}
-			}
-		}
-		for _, rel := range others {
-			if err := hideSignIn(&p.OtherSignIn, home, rel); err != nil {
-				return p, err
-			}
+		if err := p.HideOtherSignIns(home, prov.Key); err != nil {
+			return p, err
 		}
 	}
 	for _, dir := range p.Write {
@@ -343,6 +321,69 @@ func hideIn(list *[]string, path string) error {
 	return nil
 }
 
+// KeychainDir holds the person's macOS keychains, relative to their home.
+const KeychainDir = "Library/Keychains"
+
+// HideOtherSignIns hides every other CLI's sign-in from a run of key, even one
+// made during the run. home is the person's own, not the CLI's. Claude and
+// Codex runs are also kept from the whole folders of CLIs whose sign-in the
+// registry can't name.
+// ponytail: an ACP run still reads those folders; Hermes may sign in through
+// another CLI's, so check it before hiding them there too.
+func (p *CLIPaths) HideOtherSignIns(home, key string) error {
+	// Grok's own is listed for Grok too: a run has a copy, and the real one may
+	// be a link out of the closed ~/.grok.
+	others := []string{".grok/auth.json"}
+	for harness, name := range map[string]string{"claude": ".credentials.json", "codex": "auth.json"} {
+		if harness == key {
+			continue
+		}
+		others = append(others, filepath.Join("."+harness, name))
+		// The person may keep the account elsewhere (CLAUDE_CONFIG_DIR, CODEX_HOME).
+		if dir := accountHome(harness); filepath.IsAbs(dir) {
+			rel, err := filepath.Rel(home, filepath.Join(dir, name))
+			if err != nil {
+				return err
+			}
+			others = append(others, rel)
+		}
+	}
+	for _, q := range Providers {
+		if q.Key == key || q.Protocol != ProtocolACP {
+			continue
+		}
+		if len(q.SignIn) == 0 && !IsACP(key) {
+			others = append(append(others, q.ConfigDir), q.Private...)
+		}
+		for _, name := range q.SignIn {
+			others = append(others, filepath.Join(q.ConfigDir, name))
+			// Hermes's active profile signs in too; one that can't be
+			// resolved holds no sign-in Hermes would use.
+			if q.Key == "hermes" {
+				if root, err := hermesProfileRoot(home); err == nil {
+					rel, _ := filepath.Rel(home, filepath.Join(root, name))
+					others = append(others, rel)
+				}
+			}
+		}
+	}
+	// The macOS login keychain holds Claude's sign-in and others'. Codex needs
+	// it only when its own isn't in auth.json. The Keychain service itself stays
+	// reachable: Codex can check no certificate without it.
+	if key == "codex" && p.Keychain {
+		if fi, err := os.Stat(filepath.Join(p.ConfigHome, "auth.json")); err == nil && fi.Mode().IsRegular() {
+			others = append(others, KeychainDir)
+		}
+	}
+	slices.Sort(others)
+	for _, rel := range slices.Compact(others) {
+		if err := hideSignIn(&p.OtherSignIn, home, rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // hideSignIn lists rel in home as hidden even when absent: the person may sign
 // in during the run. A link above an absent file is followed, as the sandbox
 // refuses links in the home; one that leads nowhere is left out.
@@ -363,6 +404,9 @@ func hideSignIn(list *[]string, home, rel string) error {
 			return err
 		}
 		base, err := filepath.EvalSymlinks(home)
+		if errors.Is(err, os.ErrNotExist) {
+			base, err = home, nil // no link to follow
+		}
 		if err != nil {
 			return err
 		}

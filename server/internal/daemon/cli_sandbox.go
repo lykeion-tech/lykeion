@@ -186,8 +186,7 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 			p.Read = append(p.Read, self)
 		}
 	}
-	if p.Keychain && runtime.GOOS == "darwin" {
-		root := filepath.Join(home, "Library", "Keychains")
+	if root := filepath.Join(home, agent.KeychainDir); p.Keychain && runtime.GOOS == "darwin" && !slices.Contains(p.Hidden, root) {
 		err = filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
