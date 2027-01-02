@@ -712,7 +712,10 @@ func TestCLIPolicyGrokGuest(t *testing.T) {
 			other := filepath.Join(root, "downloads", "grok-1")
 			must(t, os.WriteFile(other, []byte("old"), 0o700))
 			a, b := uuid.NewString(), uuid.NewString()
-			theirs := filepath.Join(d.runCacheDir(b), "grok-runtime")
+			// As launch names it: a folder of the run's own in the guest's cache.
+			unpacked := filepath.Join("xdg", "grok", "run", "grok-runtime")
+			theirs, ours := filepath.Join(d.runCacheDir(b), unpacked), filepath.Join(d.runCacheDir(a), unpacked)
+			must(t, os.MkdirAll(filepath.Dir(ours), 0o700))
 			must(t, os.MkdirAll(theirs, 0o700))
 			must(t, os.WriteFile(filepath.Join(theirs, "node"), []byte("b"), 0o600))
 
@@ -731,7 +734,7 @@ func TestCLIPolicyGrokGuest(t *testing.T) {
 			cmd, err := d.cliSandbox(run, nil, false, a)(t.Context(), paths, filepath.Join(home, ".local", "bin", "grok"),
 				filepath.Join(root, "auth.json"), filepath.Join(home, ".grok", "auth.json"), filepath.Join(root, "skills", "mine"), other, filepath.Join(theirs, "node"))
 			if err == nil {
-				cmd.Env = append(os.Environ(), "GROK_AGENT_HOST_RUNTIME_DIR="+filepath.Join(d.runCacheDir(a), "grok-runtime"))
+				cmd.Env = append(os.Environ(), "GROK_AGENT_HOST_RUNTIME_DIR="+ours)
 			}
 			expectClosed(t, program, cmd, err)
 

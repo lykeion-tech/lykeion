@@ -337,9 +337,14 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 				extra = append(extra, "GROK_BACKEND_SEARCH=false")
 			}
 			if o.Guest && o.CacheDir != "" {
-				// A guest can't read the owner's unpacked runtime, and Grok would
-				// unpack its 356 MB again for every run.
-				extra = append(extra, "GROK_AGENT_HOST_RUNTIME_DIR="+filepath.Join(o.CacheDir, "grok-runtime"))
+				// A guest can't read the owner's unpacked runtime, so Grok unpacks
+				// its own, 356 MB, for every run. It is code a run can change, so
+				// it is never kept for another.
+				dir, err := makeGrokRuntime(o)
+				if err != nil {
+					return fail(err)
+				}
+				extra = append(extra, "GROK_AGENT_HOST_RUNTIME_DIR="+dir)
 			}
 			ready = func() error {
 				keepCtx, stop := context.WithCancel(ctx)
@@ -1209,9 +1214,33 @@ func acpRunCacheRel(key, dir string) string {
 	return filepath.Join("xdg", key, hex.EncodeToString(sum[:8]))
 }
 
+// makeGrokRuntime makes the empty folder in the run's cache where a guest's
+// Grok unpacks its runtime. A run in the same folder may have left one there
+// if the daemon was killed.
+func makeGrokRuntime(o ExecOptions) (string, error) {
+	removeRunCache(o.CacheDir, "grok", o.Dir)
+	if err := os.MkdirAll(o.CacheDir, 0o700); err != nil {
+		return "", err
+	}
+	// As in removeRunCache, a planted link must not lead out of the cache.
+	r, err := os.OpenRoot(o.CacheDir)
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+	own := acpRunCacheRel("grok", o.Dir)
+	if err := r.MkdirAll(own, 0o700); err != nil {
+		return "", err
+	}
+	// Fails if there still is one.
+	rel := filepath.Join(own, "grok-runtime")
+	return filepath.Join(o.CacheDir, rel), r.Mkdir(rel, 0o700)
+}
+
 // removeRunCache removes a run's cache through the cache folder as a root:
 // every run can write that folder, so a link one planted there (xdg ->
-// ~/Documents) must not lead the daemon's removal out of it.
+// ~/Documents) must not lead the daemon's removal out of it. The run may have
+// locked what it left, so that is undone first.
 func removeRunCache(cache, key, dir string) {
 	if cache == "" {
 		return
@@ -1221,5 +1250,12 @@ func removeRunCache(cache, key, dir string) {
 		return
 	}
 	defer r.Close()
-	r.RemoveAll(acpRunCacheRel(key, dir))
+	rel := acpRunCacheRel(key, dir)
+	if parent, err := r.OpenRoot(filepath.Dir(rel)); err == nil {
+		unlockRunHome(parent, filepath.Base(rel))
+		parent.Close()
+	}
+	if err := r.RemoveAll(rel); err != nil {
+		slog.Warn("remove run cache", "path", filepath.Join(cache, rel), "err", err)
+	}
 }

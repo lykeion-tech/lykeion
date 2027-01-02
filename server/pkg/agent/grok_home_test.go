@@ -226,12 +226,8 @@ func TestGrokRunUsesPrivateHome(t *testing.T) {
 				t.Errorf("HOME %q, want %q", env["HOME"], wantHome)
 			}
 			// A guest's Grok can't use the owner's unpacked runtime.
-			wantRuntime := ""
-			if c.guest {
-				wantRuntime = filepath.Join(o.CacheDir, "grok-runtime")
-			}
-			if got := env["GROK_AGENT_HOST_RUNTIME_DIR"]; got != wantRuntime {
-				t.Errorf("runtime folder %q, want %q", got, wantRuntime)
+			if got := env["GROK_AGENT_HOST_RUNTIME_DIR"]; (got != "") != c.guest {
+				t.Errorf("runtime folder %q", got)
 			}
 			if auth := rs[0].GrokAuth; !strings.Contains(auth, `"key":"fake-key"`) || strings.Contains(auth, "refresh_token") {
 				t.Errorf("the run's sign-in: %q", auth)
@@ -265,6 +261,69 @@ func TestGrokRunUsesPrivateHome(t *testing.T) {
 				t.Fatalf("the resumed run started with %v", got)
 			}
 		})
+	}
+}
+
+// A guest's Grok unpacks its runtime, which is code, in the run's own cache.
+// Nothing a run leaves there reaches another run, not even one in the same
+// folder after the daemon was killed.
+func TestGuestGrokRuntimeIsTheRunsOwn(t *testing.T) {
+	t.Setenv("HOME", grokOwner(t, grokAuth("fake-key", time.Hour)))
+	cache, guest, seen := t.TempDir(), t.TempDir(), map[string]bool{}
+	run := func(dir string) string {
+		t.Helper()
+		o, out := acpOptions(t)
+		o.Guest, o.ConfigHome, o.CacheDir, o.Dir = true, guest, cache, dir
+		if _, res := runACPFixture(t, "grok", "ok", o); res.Err != nil {
+			t.Fatal(res.Err)
+		}
+		real, err := filepath.EvalSymlinks(dir) // as the run resolves it
+		if err != nil {
+			t.Fatal(err)
+		}
+		own, env := acpRunCache(cache, "grok", real), acpRecords(t, out)[0].Grok
+		runtime := env["GROK_AGENT_HOST_RUNTIME_DIR"]
+		if runtime != filepath.Join(own, "grok-runtime") || env["runtime"] != "0 entries" {
+			t.Errorf("runtime folder %q held %s", runtime, env["runtime"])
+		}
+		if _, err := os.Lstat(own); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the run's cache outlived it: %v", err)
+		}
+		return runtime
+	}
+	first := t.TempDir()
+	for _, dir := range []string{first, t.TempDir()} {
+		runtime := run(dir)
+		if seen[runtime] {
+			t.Errorf("two runs share %s", runtime)
+		}
+		seen[runtime] = true
+		writeFiles(t, runtime, "left/node") // as a killed daemon leaves it
+		if err := os.Chmod(filepath.Join(runtime, "left"), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		run(dir)
+	}
+
+	// One locked too deep to remove is never used.
+	if os.Getuid() == 0 {
+		t.Skip("root removes it anyway")
+	}
+	real, err := filepath.EvalSymlinks(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bottom := filepath.Join(acpRunCache(cache, "grok", real), "grok-runtime", strings.Repeat("d/", unlockMaxDepth))
+	writeFiles(t, bottom, "node")
+	if err := os.Chmod(bottom, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(bottom, 0o700) })
+	o, _ := acpOptions(t)
+	o.Guest, o.ConfigHome, o.CacheDir, o.Dir = true, guest, cache, first
+	if s, err := acpFixtureProvider("grok", "ok").Execute(t.Context(), "p", o); err == nil {
+		collectWithin(t, s, 10*time.Second)
+		t.Error("the run started with a runtime folder another run left")
 	}
 }
 
