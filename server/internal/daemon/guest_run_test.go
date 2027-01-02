@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"lykeion/server/internal/apiclient"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -74,20 +76,15 @@ func TestAGuestRunGetsItsOwnHomeAndCache(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	ownerConfig := filepath.Join(home, ".codex")
-	t.Setenv("CODEX_HOME", ownerConfig)
-	must(t, os.MkdirAll(ownerConfig, 0700))
-	must(t, os.WriteFile(filepath.Join(ownerConfig, "auth.json"), []byte("sign-in-fixture"), 0600))
-	must(t, os.WriteFile(filepath.Join(ownerConfig, "config.toml"), []byte("model = 'owner-model'"), 0600))
-	must(t, os.MkdirAll(filepath.Join(ownerConfig, "sessions"), 0700))
-	must(t, os.WriteFile(filepath.Join(ownerConfig, "sessions", "rollout-owner-session.jsonl"), []byte("{}"), 0600))
-	bin := filepath.Join(home, "installation", "codex")
-	must(t, os.MkdirAll(filepath.Dir(bin), 0700))
-	must(t, os.WriteFile(bin, []byte(`#!/bin/sh
-cat >/dev/null
-printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s|%s"}}\n' "$CODEX_HOME" "$npm_config_cache"
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
-`), 0700))
+	t.Setenv("HERMES_HOME", "")
+	writeOwner := func(name, text string) {
+		path := filepath.Join(home, ".hermes", name)
+		must(t, os.MkdirAll(filepath.Dir(path), 0700))
+		must(t, os.WriteFile(path, []byte(text), 0600))
+	}
+	writeOwner("config.yaml", "model:\n  provider: openrouter\n  default: x\nmcp_servers: {mine: {}}\n")
+	writeOwner(".env", "OPENROUTER_API_KEY=key-fixture\nANTHROPIC_TOKEN=subscription-fixture\n")
+	writeOwner("auth.json", "sign-in-fixture")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{}`)
@@ -97,48 +94,43 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 	runRoot := filepath.Join(home, ".lyk", "runs")
 	must(t, os.MkdirAll(runRoot, 0700))
 	rt, owner, guest := uuid.New(), uuid.New(), uuid.New()
-	d := &daemon{cfg: Config{Home: runRoot, StateDir: state, Server: srv.URL, Harnesses: map[string]string{"codex": bin}}, api: &apiclient.Client{Server: srv.URL}, ownerOf: map[uuid.UUID]uuid.UUID{rt: owner}}
+	d := &daemon{cfg: Config{Home: runRoot, StateDir: state, Server: srv.URL, Harnesses: map[string]string{"hermes": "hermes"}}, api: &apiclient.Client{Server: srv.URL}, ownerOf: map[uuid.UUID]uuid.UUID{rt: owner}}
 	d.out = &Outbox{Dir: filepath.Join(state, "outbox")}
 	d.messages = &Outbox{Dir: filepath.Join(state, "messages")}
-	var output string
-	var configured string
+	var got agent.ExecOptions
+	lent := map[string]string{}
 	d.cfg.NewBackend = func(string, string) (agent.Backend, error) {
-		return backendFunc(func(ctx context.Context, prompt string, o agent.ExecOptions) (*agent.Session, error) {
-			if !o.Guest {
-				t.Error("verified guest lost explicit environment isolation")
-			}
-			configured = o.ConfigHome
-			if o.Resume != "" {
-				t.Error("guest resumed owner's session")
-			}
-			sink := o.OnMessage
-			o.OnMessage = func(m agent.Message) error {
-				if m.Type == "text" {
-					json.Unmarshal(m.Content, &output)
+		return backendFunc(func(_ context.Context, _ string, o agent.ExecOptions) (*agent.Session, error) {
+			got = o
+			err := filepath.WalkDir(o.ConfigHome, func(path string, e fs.DirEntry, err error) error {
+				if err != nil || e.IsDir() {
+					return err
 				}
-				return sink(m)
-			}
-			return (agent.Codex{Bin: bin}).Execute(ctx, prompt, o)
+				b, err := os.ReadFile(path)
+				lent[e.Name()] = string(b)
+				return err
+			})
+			return nil, errors.Join(err, errors.New("fixture stops here"))
 		}), nil
 	}
 	c := claimed{Token: "ltk_guest"}
 	c.AgentRun.ID, c.AgentRun.WorkspaceID, c.AgentRun.ResponsibleUserID = uuid.New(), uuid.New(), guest
 	c.AgentRun.RuntimeID = &rt
-	c.AgentRun.Harness, c.AgentRun.RequestedModel, c.AgentRun.SessionID = "codex", "fixture", "owner-session"
+	c.AgentRun.Harness, c.AgentRun.RequestedModel = "hermes", "fixture"
 	c.AgentRun.Attempt = 1
-	c.AgentRun.ContinuityScope = boardScope(uuid.New(), "analysis")
 	d.scopes = map[string]bool{}
-	must(t, d.finishContinuity(begin(t, d, c), agent.Result{SessionID: "owner-session"}))
 	must(t, d.runAgentRun(t.Context(), c))
 	report, err := readReport(d.out.file(Report{AgentRunID: c.AgentRun.ID, Attempt: 1}))
 	must(t, err)
-	expectedHome := filepath.Join(state, "guests", guest.String(), "codex")
-	expectedCache := filepath.Join(d.cacheDir(), "guests", guest.String(), "npm")
-	if report.Kind != "complete" || configured != expectedHome || output != expectedHome+"|"+expectedCache {
-		t.Fatalf("guest launch: kind=%s error=%s home=%s output=%s", report.Kind, report.Error, configured, output)
+	if !got.Guest || got.ConfigHome != guestACPHome(state, guest.String(), filepath.Base(got.Dir), "hermes") || got.CacheDir != filepath.Join(d.cacheDir(), "guests", guest.String()) || got.HomeSessions != filepath.Join(state, "hermes-sessions", "guests", guest.String()) {
+		t.Fatalf("guest launch: report=%+v options=%+v", report, got)
 	}
-	if data, err := os.ReadFile(filepath.Join(expectedHome, "config.toml")); (err != nil && !os.IsNotExist(err)) || len(data) > 0 {
-		t.Fatal("owner config was injected")
+	want := map[string]string{".env": "OPENROUTER_API_KEY=key-fixture\n", "config.yaml": "model:\n    default: x\n    provider: openrouter\n"}
+	if !maps.Equal(lent, want) {
+		t.Fatalf("lent %v, want %v", lent, want)
+	}
+	if _, err := os.Lstat(got.ConfigHome); !os.IsNotExist(err) {
+		t.Fatalf("the key outlived the run: %v", err)
 	}
 }
 
@@ -174,7 +166,7 @@ func TestMacGuestFailsClosedBeforeBackend(t *testing.T) {
 	c := claimed{}
 	c.AgentRun.ID, c.AgentRun.WorkspaceID, c.AgentRun.ResponsibleUserID = uuid.New(), uuid.New(), uuid.New()
 	c.AgentRun.RuntimeID = &rt
-	c.AgentRun.Harness = "claude"
+	c.AgentRun.Harness = "hermes"
 	c.AgentRun.Attempt = 1
 	must(t, d.runAgentRun(t.Context(), c))
 	report, err := readReport(d.out.file(Report{AgentRunID: c.AgentRun.ID, Attempt: 1}))

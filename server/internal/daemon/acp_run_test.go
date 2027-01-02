@@ -425,11 +425,13 @@ func TestPlaceRoutedACPSkills(t *testing.T) {
 	})
 }
 
-// A guest's ACP run gets a home of its own for that run, and only for a
-// provider whose sign-in can be lent; the owner's ACP homes stay hidden.
+// A guest's ACP run gets a home of its own for that run, and only for a CLI
+// that lends a key; the owner's ACP homes stay hidden.
 func TestGuestPolicyACPHome(t *testing.T) {
-	home := t.TempDir()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
 	t.Setenv("HOME", home)
+	fakeHermesInstall(t, home)
 	d := &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
 	guest := uuid.NewString()
 	run := filepath.Join(d.cfg.Home, "run-1")
@@ -438,9 +440,10 @@ func TestGuestPolicyACPHome(t *testing.T) {
 		key, config string
 		ok          bool
 	}{
-		{"devin", guestACPHome(d.cfg.StateDir, guest, "run-1", "devin"), true},
-		{"devin", guestACPHome(d.cfg.StateDir, guest, "run-2", "devin"), false},
-		{"devin", filepath.Join(d.cfg.StateDir, "guests", guest, "devin"), false},
+		{"hermes", guestACPHome(d.cfg.StateDir, guest, "run-1", "hermes"), true},
+		{"hermes", guestACPHome(d.cfg.StateDir, guest, "run-2", "hermes"), false},
+		{"hermes", filepath.Join(d.cfg.StateDir, "guests", guest, "hermes"), false},
+		{"devin", guestACPHome(d.cfg.StateDir, guest, "run-1", "devin"), false},
 		{"kimi", guestACPHome(d.cfg.StateDir, guest, "run-1", "kimi"), false},
 	} {
 		must(t, os.MkdirAll(tc.config, 0o700))
@@ -459,20 +462,29 @@ func TestGuestPolicyACPHome(t *testing.T) {
 	}
 }
 
-func TestGuestACPRunRefusedWithoutLendableSignIn(t *testing.T) {
-	g := newACPRig(t, "submit")
-	cl := claimed{Token: "ltk_run", OutputSchema: doneSchema}
-	cl.AgentRun.ID, cl.AgentRun.WorkspaceID, cl.AgentRun.ResponsibleUserID = uuid.New(), g.ws, uuid.New()
-	cl.AgentRun.RuntimeID = &g.rt
-	cl.AgentRun.Harness, cl.AgentRun.Attempt, cl.AgentRun.Kind = "kimi", 1, "role"
-	must(t, g.d.runAgentRun(t.Context(), cl))
-	report, err := readReport(g.d.out.file(Report{AgentRunID: cl.AgentRun.ID, Attempt: 1}))
-	must(t, err)
-	if report.Kind != "fail" || report.Error != "Kimi Code can't run on shared machines: its sign-in can't be lent" {
-		t.Fatalf("%s %q", report.Kind, report.Error)
-	}
-	if fixtureLog(t, g.log) != "" {
-		t.Fatal("the CLI started")
+// A colleague's run never starts a CLI that works with the owner's sign-in,
+// even if a server hands it out.
+func TestGuestRunRefusedOnTheOwnersSignIn(t *testing.T) {
+	for key, name := range map[string]string{"claude": "Claude Code", "codex": "Codex", "devin": "Devin", "kimi": "Kimi Code"} {
+		t.Run(key, func(t *testing.T) {
+			g := newACPRig(t, "submit")
+			cl := claimed{Token: "ltk_run", OutputSchema: doneSchema}
+			cl.AgentRun.ID, cl.AgentRun.WorkspaceID, cl.AgentRun.ResponsibleUserID = uuid.New(), g.ws, uuid.New()
+			cl.AgentRun.RuntimeID = &g.rt
+			cl.AgentRun.Harness, cl.AgentRun.Attempt, cl.AgentRun.Kind = key, 1, "role"
+			must(t, g.d.runAgentRun(t.Context(), cl))
+			report, err := readReport(g.d.out.file(Report{AgentRunID: cl.AgentRun.ID, Attempt: 1}))
+			must(t, err)
+			if report.Kind != "fail" || report.Error != name+" runs only its owner's studies: its sign-in isn't lent to colleagues" {
+				t.Fatalf("%s %q", report.Kind, report.Error)
+			}
+			if fixtureLog(t, g.log) != "" {
+				t.Fatal("the CLI started")
+			}
+			if _, err := os.Lstat(filepath.Join(g.d.cfg.StateDir, "guests")); !os.IsNotExist(err) {
+				t.Fatalf("a guest home was made: %v", err)
+			}
+		})
 	}
 }
 
@@ -751,11 +763,11 @@ func testGuestHermesReadsOnlyInstall(t *testing.T, linked bool) {
 	}
 	must(t, os.WriteFile(filepath.Join(checkout, ".env"), []byte("owner"), 0o600))
 	// Another provider's guest run still has all of ~/.hermes hidden.
-	devin := guestACPHome(d.cfg.StateDir, guest, "run-1", "devin")
-	must(t, os.MkdirAll(devin, 0o700))
-	p, err = d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: devin, Write: []string{devin}}, guest)
+	codex := filepath.Join(d.cfg.StateDir, "guests", guest, "codex")
+	must(t, os.MkdirAll(codex, 0o700))
+	p, err = d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: codex, Write: []string{codex}}, guest)
 	if err != nil || !slices.Contains(p.Hidden, root) || slices.Contains(p.Read, tools) {
-		t.Fatalf("devin guest: hidden %v read %v err %v", p.Hidden, p.Read, err)
+		t.Fatalf("codex guest: hidden %v read %v err %v", p.Hidden, p.Read, err)
 	}
 	if err := sandbox.Check(t.Context()); err != nil {
 		t.Skipf("sandbox unavailable: %v", err)

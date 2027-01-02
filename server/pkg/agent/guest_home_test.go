@@ -56,66 +56,39 @@ func TestNoConfigHomeKeepsTodaysBehaviour(t *testing.T) {
 		t.Fatalf("write paths = %v", o.CLIPaths.Write)
 	}
 }
-func TestGuestHomeHoldsOnlyTheSignIn(t *testing.T) {
-	owner := t.TempDir()
-	for _, name := range []string{"auth.json", "config.toml", "sessions/a", "skills/s", "hooks.json"} {
-		p := filepath.Join(owner, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
-			t.Fatal(err)
+
+// No sign-in of the owner's reaches a guest.
+func TestPrepareGuestHomeRefusesSignIns(t *testing.T) {
+	owner := grokOwner(t, grokAuth("fake-key", time.Hour))
+	t.Setenv("HOME", owner)
+	writeFiles(t, owner, ".claude/.credentials.json", ".codex/auth.json", ".local/share/devin/credentials.toml")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(owner, ".claude"))
+	t.Setenv("CODEX_HOME", filepath.Join(owner, ".codex"))
+	for _, key := range []string{"claude", "codex", "devin", "grok", "nope"} {
+		guest := filepath.Join(t.TempDir(), "guest")
+		if err := PrepareGuestHome(key, AccountHome(key), guest); err == nil {
+			t.Errorf("%s was lent to a guest", key)
 		}
-		if err := os.WriteFile(p, []byte("fixture"), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	guest := filepath.Join(t.TempDir(), "guest")
-	if err := PrepareGuestHome("codex", owner, guest); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := os.ReadDir(guest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Name() != "auth.json" {
-		t.Fatalf("unexpected guest entries: %v", entries)
-	}
-	for name, mode := range map[string]os.FileMode{"": 0700, "auth.json": 0600} {
-		st, err := os.Stat(filepath.Join(guest, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if st.Mode().Perm() != mode {
-			t.Fatalf("%s mode = %o", name, st.Mode().Perm())
-		}
-	}
-}
-func TestGuestHomeRefreshesTheSignIn(t *testing.T) {
-	owner, guest := t.TempDir(), filepath.Join(t.TempDir(), "guest")
-	for _, want := range []string{"first", "second"} {
-		if err := os.WriteFile(filepath.Join(owner, "auth.json"), []byte(want), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := PrepareGuestHome("codex", owner, guest); err != nil {
-			t.Fatal(err)
-		}
-		got, err := os.ReadFile(filepath.Join(guest, "auth.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != want {
-			t.Fatal("stale sign-in")
+		if _, err := os.Lstat(guest); !os.IsNotExist(err) {
+			t.Errorf("%s: guest home: %v", key, err)
 		}
 	}
 }
 
-// The owner's Grok sign-in never reaches a guest.
-func TestPrepareGuestHomeRefusesGrok(t *testing.T) {
-	owner, guest := grokOwner(t, grokAuth("fake-key", time.Hour)), filepath.Join(t.TempDir(), "guest")
-	t.Setenv("HOME", owner)
-	if err := PrepareGuestHome("grok", AccountHome("grok"), guest); err == nil || GuestCapable("grok") {
-		t.Errorf("Grok was lent to a guest: %v", err)
+// Copies that earlier versions left go; a guest's own files stay.
+func TestDropGuestSignIns(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "[state]")
+	if err := DropGuestSignIns(state); err != nil {
+		t.Fatalf("no guests: %v", err)
 	}
-	if _, err := os.Lstat(guest); !os.IsNotExist(err) {
-		t.Errorf("guest home: %v", err)
+	writeFiles(t, state, "guests/a/claude/.credentials.json", "guests/a/claude/projects/p/s.jsonl", "guests/b/codex/auth.json", "guests/b/codex/sessions/s",
+		"guests/b/runs/r/devin/.local/share/devin/credentials.toml", "hermes-sessions/guests/b/s", "outbox/r.json")
+	if err := DropGuestSignIns(state); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"guests/a/claude/projects/p/s.jsonl", "guests/b/codex/sessions/s", "hermes-sessions/guests/b/s", "outbox/r.json"}
+	if got := files(t, state); !slices.Equal(got, want) {
+		t.Fatalf("left %v, want %v", got, want)
 	}
 }
 

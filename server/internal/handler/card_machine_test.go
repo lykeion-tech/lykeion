@@ -142,6 +142,12 @@ func TestChangingTheMachineResumesTheCancelledStep(t *testing.T) {
 	if err := f.s.Env.Owner.QueryRow(t.Context(), "SELECT agent_id::text FROM agent_run WHERE card_id=$1 AND status='queued' AND role='leader'", c.ID).Scan(&leader); err != nil {
 		t.Fatal(err)
 	}
+	// Only a machine that lends a key runs a colleague's study.
+	for _, q := range []string{"UPDATE runtime SET harness='hermes' WHERE workspace_id=$1 AND id::text='" + f.rt + "'", `UPDATE field_pack SET manifest=jsonb_set(manifest,'{leader,agent,models}','{"hermes":"h"}') WHERE workspace_id=$1`} {
+		if _, err := f.s.Env.Owner.Exec(t.Context(), q, f.ws); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if code := f.s.call(t, "PUT", "/api/agents/"+leader+"/runtime", f.jwt, f.ws, map[string]any{"runtime_id": f.rt}, nil); code != 200 {
 		t.Fatal(code)
 	}

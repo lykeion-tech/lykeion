@@ -123,7 +123,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		guest = c.AgentRun.ResponsibleUserID.String()
 	}
 	if p, ok := agent.ProviderByKey(c.AgentRun.Harness); ok && guest != "" && !agent.GuestCapable(c.AgentRun.Harness) {
-		fail(fmt.Errorf("%s can't run on shared machines: its sign-in can't be lent", p.Name))
+		fail(fmt.Errorf("%s runs only its owner's studies: its sign-in isn't lent to colleagues", p.Name))
 		return nil
 	}
 	lab := c.AgentRun.Kind == "aristotle"

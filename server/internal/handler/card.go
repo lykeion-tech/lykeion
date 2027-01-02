@@ -1333,7 +1333,7 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 			continue
 		}
 		allowedAny = true
-		// A provider whose sign-in can't be lent runs only on its owner's machine.
+		// A CLI that isn't lent runs only its owner's studies.
 		if rt.OwnerID == v.OwnerID || agent.GuestCapable(rt.Harness) {
 			available[rt.Harness] = true
 		}

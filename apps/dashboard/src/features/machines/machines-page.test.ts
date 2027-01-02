@@ -109,13 +109,13 @@ it('leaves a colleague’s machine to its owner', async () => {
 
 it('shares a CLI with chosen colleagues', async () => {
   await openLab('/machines/d1', {
-    'GET /api/runtimes': [linux()],
+    'GET /api/runtimes': [linux({ harness: 'hermes' })],
     'PUT /api/runtimes/*/sharing': undefined,
   });
   await press(/Sharing details/);
-  await press(field(/^Share Claude/));
+  await press(field(/^Share Hermes/));
   await press(field('Share with Ben'));
-  expect(page()).toContain("Colleagues' agents can read this CLI's sign-in");
+  expect(page()).toContain("Colleagues' agents can read the API key Hermes Agent uses");
   await press('Save sharing');
   expect(sent('PUT', '/api/runtimes/r1/sharing')[0]!.body).toEqual({
     visibility: 'private',

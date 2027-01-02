@@ -2,15 +2,18 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/handin"
 	"lykeion/server/internal/report"
 	"lykeion/server/internal/store"
+	"lykeion/server/pkg/agent"
 	db "lykeion/server/pkg/db/generated"
 )
 
@@ -57,6 +60,9 @@ func (e *Engine) queueReport(ctx context.Context, tx *store.Tx, c db.Card) error
 			return nil
 		}
 		final := runs[i]
+		if ok, err := mayUse(ctx, sp, c, *final.RuntimeID); err != nil || !ok {
+			return err
+		}
 		in, err := report.Load(ctx, sp, c)
 		if err != nil {
 			return err
@@ -83,6 +89,16 @@ func (e *Engine) queueReport(ctx context.Context, tx *store.Tx, c db.Card) error
 	}
 	_, err = tx.Q.InsertReportBuild(ctx, build)
 	return err
+}
+
+// mayUse says whether runtime may still run c's agents: it is its owner's, or
+// its CLI is one colleagues' runs may use.
+func mayUse(ctx context.Context, tx *store.Tx, c db.Card, runtime uuid.UUID) (bool, error) {
+	rt, err := tx.Q.GetRuntime(ctx, db.GetRuntimeParams{WorkspaceID: tx.WS, ID: runtime})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && (rt.OwnerID == c.OwnerID || agent.GuestCapable(rt.Harness)), err
 }
 
 // ResetReport clears a reopened study's report: its open report runs are

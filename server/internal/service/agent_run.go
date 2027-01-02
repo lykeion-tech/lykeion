@@ -613,9 +613,9 @@ var (
 	ErrNotLaboratory      = errors.New("only laboratory agents are bound to a machine")
 	ErrRuntimeNotAllowed  = errors.New("this machine isn't shared with the workspace owner")
 	ErrHarnessUnsupported = errors.New("this agent can't run on that CLI")
-	// ErrNotGuestCapable wraps a provider whose sign-in can't be lent to a
-	// shared machine's guest runs; its message starts with the provider's name.
-	ErrNotGuestCapable = errors.New("can't run on shared machines")
+	// ErrNotGuestCapable wraps a CLI that a colleague's machine runs only for
+	// its owner; its message starts with the CLI's name.
+	ErrNotGuestCapable = errors.New("runs only its owner's studies on a shared machine")
 )
 
 // BindLaboratoryRuntime sends every run of a laboratory agent to rt, a
@@ -636,10 +636,9 @@ func BindLaboratoryRuntime(ctx context.Context, tx *store.Tx, a db.Agent, rt db.
 	if !allowed {
 		return ErrRuntimeNotAllowed
 	}
-	// A laboratory agent runs colleagues' studies: a colleague's machine, or
-	// any Linux machine (ClaimAgentRun lends it to guests), would run them as
-	// guest runs. On macOS colleagues' runs wait instead.
-	if p, ok := agent.ProviderByKey(rt.Harness); ok && !agent.GuestCapable(rt.Harness) && (rt.OwnerID != a.OwnerID || rt.Os == "linux") {
+	// On a colleague's machine the agent's owner is a guest. On the owner's own,
+	// their studies run and colleagues' wait, when the CLI isn't lent.
+	if p, ok := agent.ProviderByKey(rt.Harness); ok && !agent.GuestCapable(rt.Harness) && rt.OwnerID != a.OwnerID {
 		return fmt.Errorf("%s %w", p.Name, ErrNotGuestCapable)
 	}
 	def, err := team.LaboratoryDef(ctx, tx, a.ID)

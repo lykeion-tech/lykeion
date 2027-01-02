@@ -121,15 +121,15 @@ var guest = ClaimOptions{GuestIsolation: agent.GuestIsolationProtocol}
 
 func TestBoundLabRunGoesOnlyToItsRuntime(t *testing.T) {
 	l := newLabFixture(t)
-	own := l.register(t, l.member, "member-own", "claude", "linux")
-	other := l.register(t, l.Owner, "owner-other", "claude", "linux")
-	bound := l.register(t, l.Owner, "owner-bound", "claude", "linux")
+	own := l.register(t, l.member, "member-own", "hermes", "linux")
+	other := l.register(t, l.Owner, "owner-other", "hermes", "linux")
+	bound := l.register(t, l.Owner, "owner-bound", "hermes", "linux")
 	l.bind(t, bound)
 	for _, machine := range []*string{nil, ptr("member-own")} {
 		if _, err := l.Env.Owner.Exec(t.Context(), `UPDATE card SET machine = $2 WHERE id = $1`, l.study, machine); err != nil {
 			t.Fatal(err)
 		}
-		run := l.run(t, l.leader.ID, "claude")
+		run := l.run(t, l.leader.ID, "hermes")
 		if got := l.claims(t, l.member, own, guest); len(got) != 0 {
 			t.Fatalf("machine %v: the study owner's own runtime claimed", machine)
 		}
@@ -150,13 +150,13 @@ func ptr(s string) *string { return &s }
 
 func TestBoundLabRunOnColleagueMachineNeedsGuestIsolation(t *testing.T) {
 	l := newLabFixture(t)
-	mac := l.register(t, l.Owner, "owner-mac", "claude", "darwin")
+	mac := l.register(t, l.Owner, "owner-mac", "hermes", "darwin")
 	l.bind(t, mac)
-	l.run(t, l.leader.ID, "claude")
+	l.run(t, l.leader.ID, "hermes")
 	if got := l.claims(t, l.Owner, mac, guest); len(got) != 0 {
 		t.Fatal("a colleague's Mac ran the study")
 	}
-	linux := l.register(t, l.Owner, "owner-linux", "claude", "linux")
+	linux := l.register(t, l.Owner, "owner-linux", "hermes", "linux")
 	l.bind(t, linux)
 	if got := l.claims(t, l.Owner, linux); len(got) != 0 {
 		t.Fatal("a colleague's machine without guest isolation ran the study")
@@ -192,7 +192,7 @@ func TestBoundLabRunNeedsTheMachinesConsent(t *testing.T) {
 func TestUnboundLabRunWaits(t *testing.T) {
 	l := newLabFixture(t)
 	own := l.register(t, l.member, "member-own", "claude", "linux")
-	shared := l.register(t, l.member, "member-shared", "claude", "linux")
+	shared := l.register(t, l.member, "member-shared", "hermes", "linux")
 	if _, err := l.Env.Owner.Exec(t.Context(), `UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, shared.RuntimeID); err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +220,9 @@ func TestUnboundLabRunWaits(t *testing.T) {
 		t.Fatalf("study's wait: %v", waiting)
 	}
 	// Binding the agent answers the notice.
+	if _, err := l.Env.Owner.Exec(t.Context(), `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"hermes": "h"}') WHERE workspace_id = $1`, l.WS); err != nil {
+		t.Fatal(err)
+	}
 	if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.Owner, func(tx *store.Tx) error {
 		rt, err := tx.Q.GetRuntime(t.Context(), db.GetRuntimeParams{WorkspaceID: l.WS, ID: shared.RuntimeID})
 		if err != nil {
@@ -241,14 +244,14 @@ func TestOwnAgentRunUnchanged(t *testing.T) {
 	l := newLabFixture(t)
 	var mine db.Agent
 	if err := l.T.Store.InWorkspace(t.Context(), l.WS, l.member, func(tx *store.Tx) (err error) {
-		mine, err = tx.Q.CreateAgent(t.Context(), db.CreateAgentParams{WorkspaceID: l.WS, Name: "mine", Harness: "claude", Visibility: "private", OwnerID: l.member})
+		mine, err = tx.Q.CreateAgent(t.Context(), db.CreateAgentParams{WorkspaceID: l.WS, Name: "mine", Harness: "hermes", Visibility: "private", OwnerID: l.member})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ownerMachine := l.register(t, l.Owner, "owner-machine", "claude", "linux")
-	own := l.register(t, l.member, "member-own", "claude", "linux")
-	l.run(t, mine.ID, "claude")
+	ownerMachine := l.register(t, l.Owner, "owner-machine", "hermes", "linux")
+	own := l.register(t, l.member, "member-own", "hermes", "linux")
+	l.run(t, mine.ID, "hermes")
 	if got := l.claims(t, l.Owner, ownerMachine, guest); len(got) != 0 {
 		t.Fatal("someone else's machine took an unpinned study")
 	}
@@ -261,7 +264,7 @@ func TestOwnAgentRunUnchanged(t *testing.T) {
 	if _, err := l.Env.Owner.Exec(t.Context(), `INSERT INTO runtime_share (workspace_id, runtime_id, user_id) VALUES ($1, $2, $3)`, l.WS, ownerMachine.RuntimeID, l.member); err != nil {
 		t.Fatal(err)
 	}
-	l.run(t, mine.ID, "claude")
+	l.run(t, mine.ID, "hermes")
 	if got := l.claims(t, l.member, own, guest); len(got) != 0 {
 		t.Fatal("a pinned study ran on its owner's other machine")
 	}
@@ -354,10 +357,10 @@ func TestLabRerunGoesToTheLeadersMachine(t *testing.T) {
 // the study owner's own machines.
 func TestOfflineNoticeNamesTheBoundMachine(t *testing.T) {
 	l := newLabFixture(t)
-	own := l.register(t, l.member, "member-own", "claude", "linux")
-	bound := l.register(t, l.Owner, "owner-bound", "claude", "linux")
+	own := l.register(t, l.member, "member-own", "hermes", "linux")
+	bound := l.register(t, l.Owner, "owner-bound", "hermes", "linux")
 	l.bind(t, bound)
-	l.run(t, l.leader.ID, "claude")
+	l.run(t, l.leader.ID, "hermes")
 	staleRuntime(t, l.fixture, own.RuntimeID)
 	staleRuntime(t, l.fixture, bound.RuntimeID)
 	if err := l.T.Sweep(t.Context()); err != nil {
@@ -384,20 +387,89 @@ func TestOfflineNoticeNamesTheBoundMachine(t *testing.T) {
 	}
 }
 
-// A laboratory agent bound to its owner's Mac never runs a colleague's
-// study, and the study's wait says so.
-func TestBoundToOwnersMacWaitNamesTheMachine(t *testing.T) {
-	l := newLabFixture(t)
-	mac := l.register(t, l.Owner, "owner-mac", "claude", "darwin")
-	l.bind(t, mac)
-	run := l.run(t, l.leader.ID, "claude")
-	var waiting *string
-	if err := l.Env.Owner.QueryRow(t.Context(), `SELECT agent_run_waiting(workspace_id, id) FROM agent_run WHERE id = $1`, run.ID).Scan(&waiting); err != nil {
+// A machine runs Claude Code, Codex and the other CLIs that work with a
+// person's own sign-in only for that person. A laboratory agent bound to its
+// owner's machine keeps their studies; a colleague's waits, whatever its
+// daemon supports, and says why.
+func TestBoundMachineKeepsItsSignInForItsOwner(t *testing.T) {
+	for _, tc := range []struct{ harness, os, cli string }{
+		{"claude", "darwin", "Claude Code"}, {"claude", "linux", "Claude Code"}, {"codex", "linux", "Codex"}, {"devin", "linux", "Devin"}, {"hermes", "darwin", "Hermes Agent"},
+	} {
+		t.Run(tc.harness+"/"+tc.os, func(t *testing.T) {
+			l := newLabFixture(t)
+			box := l.register(t, l.Owner, "owner-box", tc.harness, tc.os)
+			l.bind(t, box)
+			run := l.run(t, l.leader.ID, tc.harness)
+			if got := l.claims(t, l.Owner, box, guest); len(got) != 0 {
+				t.Fatal("a colleague's study ran on the owner's sign-in")
+			}
+			want := "Waiting for a machine: " + l.leader.Name + " is bound to owner-box, which runs " + tc.cli +
+				" only on its owner's studies. Agents you create run on your own machine."
+			if got := l.waits(t, run.ID); got != want {
+				t.Fatalf("study's wait: %q, want %q", got, want)
+			}
+			l.exec(t, `UPDATE card SET owner_id = $2 WHERE id = $1`, l.study, l.Owner)
+			l.exec(t, `UPDATE agent_run SET responsible_user_id = $2 WHERE id = $1`, run.ID, l.Owner)
+			if got := l.claims(t, l.Owner, box, guest); len(got) != 1 {
+				t.Fatalf("the owner's own study: claims %d", len(got))
+			}
+		})
+	}
+}
+
+// A study that chose a colleague's shared machine waits too, and a rerun,
+// which starts no CLI, still goes there.
+func TestSharedMachineKeepsItsSignInForItsOwner(t *testing.T) {
+	f, owner, _ := sharedClaimFixture(t, true)
+	claude := f.runtime(t, owner, "shared", "claude")
+	if _, err := f.Env.Owner.Exec(t.Context(), `UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, claude.RuntimeID); err != nil {
 		t.Fatal(err)
 	}
-	want := "Waiting for a machine: owner-mac runs only its owner's studies. Bind " + l.leader.Name +
-		" to a shared Linux machine to run colleagues' studies. The workspace owner chooses its machine in Agents."
-	if waiting == nil || *waiting != want {
+	if _, err := f.Env.Owner.Exec(t.Context(), `UPDATE agent_run SET harness = 'claude' WHERE card_id = $1`, f.Card); err != nil {
+		t.Fatal(err)
+	}
+	claims := func() []Claimed {
+		got, err := f.T.Claim(t.Context(), owner, []RuntimeRef{claude}, 1, guest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := claims(); len(got) != 0 {
+		t.Fatal("a colleague's study ran on the owner's sign-in")
+	}
+	var waiting *string
+	if err := f.Env.Owner.QueryRow(t.Context(), `SELECT agent_run_waiting(workspace_id, id) FROM agent_run WHERE card_id = $1`, f.Card).Scan(&waiting); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Waiting for a machine: laptop runs Claude Code only on its owner's studies. Choose another machine."; waiting == nil || *waiting != want {
 		t.Fatalf("study's wait: %v, want %q", waiting, want)
+	}
+	if _, err := f.Env.Owner.Exec(t.Context(), `UPDATE agent_run SET status = 'cancelled' WHERE card_id = $1`, f.Card); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.T.Store.InWorkspace(t.Context(), f.WS, f.Owner, func(tx *store.Tx) error {
+		_, err := f.T.EnqueueRerun(t.Context(), tx, f.Owner, f.Card, 1, false, false, false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := claims(); len(got) != 1 || got[0].AgentRun.Kind != "rerun" {
+		t.Fatalf("rerun claims %+v", got)
+	}
+}
+
+// The claim and the daemon agree on which CLIs a colleague's run may use.
+func TestGuestCapableMatchesSQL(t *testing.T) {
+	f := setup(t)
+	for _, p := range agent.Providers {
+		var lends bool
+		var name string
+		if err := f.Env.Owner.QueryRow(t.Context(), `SELECT lends_key($1), cli_name($1)`, p.Key).Scan(&lends, &name); err != nil {
+			t.Fatal(err)
+		}
+		if lends != agent.GuestCapable(p.Key) || name != p.Name {
+			t.Errorf("%s: lends_key %v, cli_name %q", p.Key, lends, name)
+		}
 	}
 }

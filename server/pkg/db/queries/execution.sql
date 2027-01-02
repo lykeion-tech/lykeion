@@ -83,7 +83,9 @@ WHERE id = (
     AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
       OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
-    AND (t.responsible_user_id = r.owner_id OR (@guest_isolation::boolean AND r.os = 'linux'))
+    -- a colleague's run gets only a CLI that works with an API key, never the
+    -- machine owner's sign-in; a rerun starts no CLI
+    AND (t.responsible_user_id = r.owner_id OR (@guest_isolation::boolean AND r.os = 'linux' AND (t.kind = 'rerun' OR lends_key(r.harness))))
     AND (
       -- role runs and reruns use the study's chosen machine with consent, or
       -- the card owner's runtimes; a laboratory agent's go to its bound

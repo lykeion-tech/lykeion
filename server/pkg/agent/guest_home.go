@@ -4,31 +4,17 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 )
 
-// PrepareGuestHome refreshes only the account sign-in in a run's config home.
-// For an ACP provider dir is the guest's home: the registry's sign-in files
-// go into its ConfigDir there, and nothing else of the owner's.
+// PrepareGuestHome puts in dir, a guest run's home, the model settings and API
+// key the run works with, and nothing else of the owner's. ownerHome is the
+// owner's ~/.hermes: Hermes is the one CLI a colleague's run may use.
 func PrepareGuestHome(harness, ownerHome, dir string) error {
-	var name string
-	switch harness {
-	case "codex":
-		name = "auth.json"
-	case "claude":
-		if runtime.GOOS == "linux" {
-			name = ".credentials.json"
-		}
-	default:
-		p, ok := ProviderByKey(harness)
-		if !ok || p.Protocol != ProtocolACP {
-			return fmt.Errorf("unsupported CLI %q", harness)
-		}
-		if len(p.SignIn) == 0 {
-			return errors.New("CLI sign-in cannot be lent on a shared machine")
-		}
+	if !GuestCapable(harness) {
+		return errNotLendable
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
 		return err
@@ -36,47 +22,26 @@ func PrepareGuestHome(harness, ownerHome, dir string) error {
 	if err := privateDir(dir); err != nil {
 		return err
 	}
-	if harness == "hermes" {
-		// Only the active profile's model and its provider's key are lent
-		// (hermes_guest.go); ownerHome is the owner's ~/.hermes.
-		root, err := hermesProfileRoot(filepath.Dir(ownerHome))
-		if err != nil {
-			return err
-		}
-		return stageHermesGuest(root, dir)
-	}
-	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP {
-		return stageSignIn(p, ownerHome, dir)
-	}
-	if name == "" {
-		return nil
-	}
-	return copySignIn(filepath.Join(ownerHome, name), filepath.Join(dir, name))
-}
-
-// stageSignIn copies p's sign-in files from the owner's config folder into
-// p's ConfigDir under home.
-func stageSignIn(p Provider, owner, home string) error {
-	for _, name := range p.SignIn {
-		dst := filepath.Join(home, p.ConfigDir, name)
-		if err := PrepareCLIStateDir(home, filepath.Dir(dst)); err != nil {
-			return err
-		}
-		if err := copySignIn(filepath.Join(owner, name), dst); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// copySignIn replaces dst with a private copy of source, a regular file: a
-// link could lead anywhere.
-func copySignIn(source, dst string) error {
-	data, err := readRegular(source)
+	root, err := hermesProfileRoot(filepath.Dir(ownerHome))
 	if err != nil {
 		return err
 	}
-	return writePrivate(dst, data)
+	return stageHermesGuest(root, dir)
+}
+
+// DropGuestSignIns removes the copies of the owner's Claude Code, Codex and
+// Devin sign-ins that Lykeion before 0.2.12 left in the guests' homes under
+// stateDir, and the homes of guest runs that never ended. No run is open.
+func DropGuestSignIns(stateDir string) error {
+	var errs []error
+	for _, old := range []string{"*/claude/.credentials.json", "*/codex/auth.json", "*/runs"} {
+		paths, err := fs.Glob(os.DirFS(stateDir), "guests/"+old)
+		errs = append(errs, err)
+		for _, path := range paths {
+			errs = append(errs, os.RemoveAll(filepath.Join(stateDir, path)))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // readRegular reads a regular file, never one a link leads to.

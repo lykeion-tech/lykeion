@@ -10,7 +10,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-var errHermesNotLendable = errors.New("CLI sign-in cannot be lent on a shared machine")
+var errNotLendable = errors.New("CLI sign-in cannot be lent on a shared machine")
 
 // hermesProviderKeys are the .env variables each Hermes model provider reads:
 // its API keys, then its base URL override. Copied from upstream
@@ -19,8 +19,9 @@ var errHermesNotLendable = errors.New("CLI sign-in cannot be lent on a shared ma
 // plugins, plugins/model-providers/<name>/__init__.py env_vars. Providers
 // signed in by OAuth or a cloud SDK (nous, openai-codex, xai-oauth,
 // qwen-oauth, minimax-oauth, bedrock, vertex), "custom" and "auto" have no
-// key to lend and are absent; so is Anthropic's CLAUDE_CODE_OAUTH_TOKEN, a
-// subscription sign-in rather than an API key.
+// key to lend and are absent. So are subscriptions, which are their owner's
+// alone: Anthropic's ANTHROPIC_TOKEN and CLAUDE_CODE_OAUTH_TOKEN, and the
+// plans alibaba-coding-plan, tencent-tokenplan and opencode-go.
 var hermesProviderKeys = map[string][]string{
 	"openai-api":            {"OPENAI_API_KEY", "OPENAI_BASE_URL"},
 	"lmstudio":              {"LM_API_KEY", "LM_BASE_URL"},
@@ -32,21 +33,18 @@ var hermesProviderKeys = map[string][]string{
 	"gmi":                   {"GMI_API_KEY", "GMI_BASE_URL"},
 	"actual":                {"ACTUAL_API_KEY", "ACTUAL_BASE_URL"},
 	"minimax":               {"MINIMAX_API_KEY", "MINIMAX_BASE_URL"},
-	"anthropic":             {"ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "ANTHROPIC_BASE_URL"},
+	"anthropic":             {"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"},
 	"alibaba":               {"DASHSCOPE_API_KEY", "DASHSCOPE_BASE_URL"},
-	"alibaba-coding-plan":   {"ALIBABA_CODING_PLAN_API_KEY", "DASHSCOPE_API_KEY", "ALIBABA_CODING_PLAN_BASE_URL"},
 	"minimax-cn":            {"MINIMAX_CN_API_KEY", "MINIMAX_CN_BASE_URL"},
 	"deepseek":              {"DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"},
 	"xai":                   {"XAI_API_KEY", "XAI_BASE_URL"},
 	"nvidia":                {"NVIDIA_API_KEY", "NVIDIA_BASE_URL"},
 	"ai-gateway":            {"AI_GATEWAY_API_KEY", "AI_GATEWAY_BASE_URL"},
 	"opencode-zen":          {"OPENCODE_ZEN_API_KEY", "OPENCODE_ZEN_BASE_URL"},
-	"opencode-go":           {"OPENCODE_GO_API_KEY", "OPENCODE_GO_BASE_URL"},
 	"kilocode":              {"KILOCODE_API_KEY", "KILOCODE_BASE_URL"},
 	"huggingface":           {"HF_TOKEN", "HF_BASE_URL"},
 	"xiaomi":                {"XIAOMI_API_KEY", "XIAOMI_BASE_URL"},
 	"tencent-tokenhub":      {"TOKENHUB_API_KEY", "TOKENHUB_BASE_URL"},
-	"tencent-tokenplan":     {"TOKENPLAN_API_KEY", "TOKENPLAN_BASE_URL"},
 	"ollama-cloud":          {"OLLAMA_API_KEY", "OLLAMA_BASE_URL"},
 	"azure-foundry":         {"AZURE_FOUNDRY_API_KEY", "AZURE_FOUNDRY_BASE_URL"},
 	"openrouter":            {"OPENROUTER_API_KEY"},
@@ -79,7 +77,7 @@ func stageHermesGuest(ownerRoot, home string) error {
 	provider, _ := config.Model["provider"].(string)
 	keys := hermesProviderKeys[strings.ToLower(strings.TrimSpace(provider))]
 	if len(keys) == 0 {
-		return errHermesNotLendable
+		return errNotLendable
 	}
 	model := map[string]any{}
 	for _, k := range []string{"provider", "default", "model", "base_url"} {
@@ -97,7 +95,7 @@ func stageHermesGuest(ownerRoot, home string) error {
 	}
 	env, signed := hermesEnv(b, keys)
 	if !signed {
-		return errHermesNotLendable
+		return errNotLendable
 	}
 	dir := filepath.Join(home, ".hermes")
 	if err := PrepareCLIStateDir(home, dir); err != nil {
@@ -128,7 +126,8 @@ func hermesEnv(b []byte, keys []string) (env string, signed bool) {
 	}
 	var out strings.Builder
 	for _, k := range keys {
-		if v, ok := found[k]; ok && v != "" {
+		// Hermes also takes a Claude subscription's token where a key goes.
+		if v, ok := found[k]; ok && v != "" && !strings.HasPrefix(strings.Trim(v, `"'`), "sk-ant-oat") {
 			out.WriteString(k + "=" + v + "\n")
 			signed = signed || !strings.HasSuffix(k, "_BASE_URL")
 		}

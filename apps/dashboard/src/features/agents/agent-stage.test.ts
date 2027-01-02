@@ -487,17 +487,21 @@ describe('agent stage', () => {
     expect(t.text()).toContain('Codex');
   });
 
-  it("explains that a machine other than Linux runs only its owner's studies", async () => {
-    runtimeRows = [runtime('r1', 'Bench'), runtime('r2', 'Desk mac', { os: 'darwin' })];
-    const alone = await mount(AgentDetail, { id: 'l' }, [agent({ id: 'l', laboratory: 'built-in', runtime_id: 'r2' })]);
-    expect(alone.text()).not.toContain('runs only its owner');
+  it("says when a machine runs its CLI only on its owner's studies", async () => {
+    runtimeRows = [
+      runtime('r1', 'Bench', { harness: 'hermes', os: 'linux' }),
+      runtime('r2', 'Desk mac', { harness: 'hermes', os: 'darwin' }),
+      runtime('r3', 'Rack', { harness: 'claude', os: 'linux' }),
+    ];
+    const shown = async (rt: string) =>
+      (await mount(AgentDetail, { id: 'l' }, [agent({ id: 'l', laboratory: 'built-in', runtime_id: rt })]))
+        .text()
+        .replace(/\s+/g, ' ');
+    expect(await shown('r3')).not.toContain("only on its owner's studies");
     memberRows = [...memberRows, { user_id: 'u2', name: 'Colleague', email: 'c@lab.test' }];
-    const note =
-      "Desk mac runs only its owner's studies.";
-    const onMac = await mount(AgentDetail, { id: 'l' }, [agent({ id: 'l', laboratory: 'built-in', runtime_id: 'r2' })]);
-    expect(onMac.text().replace(/\s+/g, ' ')).toContain(note);
-    const onLinux = await mount(AgentDetail, { id: 'm' }, [agent({ id: 'm', laboratory: 'built-in', runtime_id: 'r1' })]);
-    expect(onLinux.text()).not.toContain('runs only its owner');
+    expect(await shown('r2')).toContain("Desk mac runs Hermes Agent only on its owner's studies.");
+    expect(await shown('r3')).toContain("Rack runs Claude Code only on its owner's studies.");
+    expect(await shown('r1')).not.toContain("only on its owner's studies");
   });
 
 

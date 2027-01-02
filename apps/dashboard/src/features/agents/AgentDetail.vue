@@ -24,7 +24,7 @@ import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
 import EmojiIcon from '../../ui/EmojiIcon.vue';
 import { useStudyComposer } from '../../state/study-composer';
-import { backends, backendLabel, reportedBackends } from '../../lib/backends';
+import { backends, backendLabel, lendsKey, reportedBackends } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
 import {
   boardColumnOf,
@@ -495,12 +495,13 @@ function toggle(id: string) {
                     <p
                       v-if="
                         boundMachine &&
-                        boundMachine.os !== 'linux' &&
+                        (boundMachine.os !== 'linux' || !lendsKey(boundMachine.harness)) &&
                         (members.data.value?.length ?? 0) > 1
                       "
                       class="agent-hint"
                     >
-                      {{ machineName(boundMachine) }} runs only its owner's studies.
+                      {{ machineName(boundMachine) }} runs
+                      {{ harnessName(boundMachine.harness) }} only on its owner's studies.
                     </p>
                   </dd>
                 </template>

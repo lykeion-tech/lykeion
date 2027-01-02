@@ -67,7 +67,7 @@ func TestMachineAccountingSurvivesRetryAndRuntimeDeletion(t *testing.T) {
 				ownerC = u.ID
 				exec(`INSERT INTO member(workspace_id,user_id,role) VALUES($1,$2,'member')`, f.WS, ownerC)
 			}
-			c := f.runtime(t, ownerC, "machine-c", "codex")
+			c := f.runtime(t, ownerC, "machine-c", "hermes")
 			exec(`UPDATE runtime SET visibility='workspace' WHERE id=$1`, c.RuntimeID)
 			exec(`UPDATE card SET machine='machine-c' WHERE id=$1`, f.Card)
 			exec(`UPDATE agent_run SET retry_after=NULL WHERE id=$1`, id)
@@ -101,7 +101,7 @@ func TestMachineAccountingSurvivesRetryAndRuntimeDeletion(t *testing.T) {
 			f.runtime(t, ownerA, "shared", "claude") // another owned CLI keeps endpoint authorization
 			exec(`DELETE FROM runtime WHERE id=$1`, a.RuntimeID)
 			check(ownerA, "shared", 18, 1.5, "completed")
-			again := f.runtime(t, ownerA, "shared", "codex")
+			again := f.runtime(t, ownerA, "shared", "hermes")
 			if again.RuntimeID == a.RuntimeID {
 				t.Fatal("runtime UUID reused")
 			}

@@ -211,6 +211,7 @@ SELECT r.id, r.owner_id, COALESCE(r.custom_name, r.device_name)::text AS machine
 FROM runtime r
 JOIN agent_run t ON t.workspace_id = r.workspace_id AND t.status = 'queued' AND t.kind IN ('role', 'rerun', 'report', 'reply')
   AND (t.harness = r.harness OR t.kind = 'rerun')
+  AND (t.responsible_user_id = r.owner_id OR (r.os = 'linux' AND (t.kind = 'rerun' OR lends_key(r.harness))))
   -- a run under a work model waits only for its owner's machines that list it, as in the claim
   AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
     OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))

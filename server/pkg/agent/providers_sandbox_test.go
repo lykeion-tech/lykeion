@@ -596,56 +596,14 @@ func TestSandboxPathsACPRefusesUnknown(t *testing.T) {
 	}
 }
 
-func TestPrepareGuestHomeACPCopiesOnlySignIn(t *testing.T) {
-	withProvider(t, testKimi("credentials.json"))
-	owner := filepath.Join(t.TempDir(), ".kimi")
-	writeFiles(t, owner, "credentials.json", "mcp.json", "config.toml")
-	guest := filepath.Join(t.TempDir(), "guest")
-	if err := PrepareGuestHome("kimi", owner, guest); err != nil {
-		t.Fatal(err)
-	}
-	if got := files(t, guest); !slices.Equal(got, []string{filepath.Join(".kimi", "credentials.json")}) {
-		t.Fatalf("guest files %v", got)
-	}
-	for name, mode := range map[string]os.FileMode{"": 0700, ".kimi": 0700, ".kimi/credentials.json": 0600} {
-		st, err := os.Stat(filepath.Join(guest, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if st.Mode().Perm() != mode {
-			t.Errorf("%q mode %o", name, st.Mode().Perm())
-		}
-	}
-	// A link where the sign-in belongs is refused: it could lead anywhere.
-	creds := filepath.Join(owner, "credentials.json")
-	if err := os.Remove(creds); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(owner, "mcp.json"), creds); err != nil {
-		t.Fatal(err)
-	}
-	if err := PrepareGuestHome("kimi", owner, filepath.Join(t.TempDir(), "guest")); err == nil {
-		t.Fatal("linked sign-in lent")
-	}
-}
-
-func TestPrepareGuestHomeRejectsKeychainProvider(t *testing.T) {
-	withProvider(t, testKimi())
-	owner := filepath.Join(t.TempDir(), ".kimi")
-	writeFiles(t, owner, "credentials.json")
-	err := PrepareGuestHome("kimi", owner, filepath.Join(t.TempDir(), "guest"))
-	if err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
-		t.Fatalf("got %v", err)
-	}
-}
-
 func TestGuestCapable(t *testing.T) {
-	withProvider(t, testKimi("credentials.json"))
-	withProvider(t, Provider{Key: "keyring", Protocol: ProtocolACP, ConfigDir: ".keyring"})
-	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "hermes": true, "grok": false, "qwen": false, "antigravity": false, "copilot": false} {
-		if GuestCapable(key) != want {
-			t.Errorf("GuestCapable(%q) = %v", key, !want)
+	for _, p := range Providers {
+		if got := GuestCapable(p.Key); got != (p.Key == "hermes") {
+			t.Errorf("GuestCapable(%q) = %v", p.Key, got)
 		}
+	}
+	if GuestCapable("nope") {
+		t.Error("an unknown CLI is lent")
 	}
 }
 
@@ -811,7 +769,7 @@ func TestStageHermesGuestTrims(t *testing.T) {
 }
 
 func TestStageHermesGuestRefusesOAuth(t *testing.T) {
-	for _, provider := range []string{"nous", "openai-codex", "auto", "custom", "bedrock"} {
+	for _, provider := range []string{"nous", "openai-codex", "auto", "custom", "bedrock", "alibaba-coding-plan", "tencent-tokenplan", "opencode-go"} {
 		owner := filepath.Join(t.TempDir(), ".hermes")
 		writeHermesOwner(t, owner, "model:\n  provider: "+provider+"\n  default: x\n")
 		home := filepath.Join(t.TempDir(), "guest")
@@ -827,7 +785,7 @@ func TestStageHermesGuestRefusesOAuth(t *testing.T) {
 	// subscription token and a base URL are not keys.
 	owner := filepath.Join(t.TempDir(), ".hermes")
 	writeHermesOwner(t, owner, "model:\n  provider: anthropic\n")
-	if err := os.WriteFile(filepath.Join(owner, ".env"), []byte("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\nANTHROPIC_BASE_URL=https://example.test\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(owner, ".env"), []byte("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\nANTHROPIC_TOKEN=sk-ant-oat01-x\nANTHROPIC_API_KEY='sk-ant-oat01-x'\nANTHROPIC_BASE_URL=https://example.test\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	home := filepath.Join(t.TempDir(), "guest")

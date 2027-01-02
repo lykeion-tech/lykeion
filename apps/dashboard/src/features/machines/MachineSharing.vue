@@ -7,7 +7,7 @@ import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { useMe, useMembers } from '../../api/queries';
 import type { AffectedMachineRun, Runtime } from '../../api/types';
-import { backendLabel } from '../../lib/backends';
+import { backendLabel, lendsKey } from '../../lib/backends';
 import Modal from '../../ui/Modal.vue';
 const props = defineProps<{ machineId: string; runtimes: Runtime[]; hideHeading?: boolean }>();
 const me = useMe();
@@ -55,7 +55,8 @@ watch(
   },
 );
 onUnmounted(() => generation++);
-const supported = computed(() => owned.value.some((r) => r.os === 'linux'));
+const shareable = (r: Runtime) => r.os === 'linux' && lendsKey(r.harness);
+const supported = computed(() => owned.value.some(shareable));
 const unsupported = computed(() => owned.value.some((r) => r.os !== 'linux'));
 const unsupportedSelected = computed(() =>
   owned.value.some((r) => r.os !== 'linux' && selected.value.includes(r.id)),
@@ -68,8 +69,7 @@ const people = computed(() =>
   (members.data.value ?? []).filter((m) => m.user_id !== me.data.value?.id),
 );
 function chooseMode() {
-  if (selected.value.length === 0)
-    selected.value = owned.value.filter((r) => r.os === 'linux').map((r) => r.id);
+  if (selected.value.length === 0) selected.value = owned.value.filter(shareable).map((r) => r.id);
 }
 const changes = computed(() =>
   owned.value
@@ -199,12 +199,14 @@ function cancel() {
             type="checkbox"
             :value="runtime.id"
             :aria-label="`Share ${backendLabel(runtime.harness)}`"
-            :disabled="
-              (runtime.os !== 'linux' || mode === 'mixed') && !selected.includes(runtime.id)
-            "
+            :disabled="(!shareable(runtime) || mode === 'mixed') && !selected.includes(runtime.id)"
           />
           {{ backendLabel(runtime.harness) }}
         </label>
+        <p class="type-caption">
+          Only Hermes Agent runs colleagues' studies, with its API key. Other CLIs use your own
+          sign-in, so they run only your studies.
+        </p>
       </fieldset>
       <fieldset :disabled="locked || mode !== 'chosen' || clearOnly">
         <legend class="type-caption">Colleagues</legend>
@@ -230,8 +232,9 @@ function cancel() {
     </p>
     <div v-if="warnings" class="sharing-warnings type-caption">
       <p>
-        Colleagues' agents can read this CLI's sign-in. Share only with people you trust. After you
-        stop sharing, sign out of the CLI and sign in again to cut off any copy.
+        Colleagues' agents can read the API key Hermes Agent uses. Share only with people you trust.
+        After you stop sharing, replace the key to cut off any copy. If you shared Claude Code,
+        Codex or Devin before version 0.2.12, sign out of it and sign in again for the same reason.
       </p>
       <p>
         This machine's owner can read colleagues' study files stored here. Shared runs are isolated

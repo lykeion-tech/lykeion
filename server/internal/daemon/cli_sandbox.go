@@ -63,7 +63,9 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		if agent.IsACP(harness) {
 			want = guestACPHome(d.cfg.StateDir, guest, filepath.Base(runDir), harness)
 		}
-		if d.cfg.StateDir == "" || !agent.GuestCapable(harness) || cli.ConfigHome != want {
+		// run.go refuses every CLI a colleague may not use. Only Claude Code's
+		// and Codex's guest homes, which hold no sign-in, still have a policy.
+		if d.cfg.StateDir == "" || agent.IsACP(harness) && !agent.GuestCapable(harness) || cli.ConfigHome != want {
 			return p, errors.New("guest CLI home does not match responsible user")
 		}
 		p = sandbox.Policy{StrictRead: true, Home: home, Write: []string{cache, cli.ConfigHome}, Blocked: cli.Blocked}

@@ -49,7 +49,10 @@ func TestBindRuntimeRules(t *testing.T) {
 			t.Fatalf("bound to %v, want %s", out["runtime_id"], runtime)
 		}
 	}
-	shared := machine(member, "member-shared", "claude")
+	if _, err := s.Env.Owner.Exec(ctx, `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"claude": "sonnet", "hermes": "h"}') WHERE id = $1`, packID); err != nil {
+		t.Fatal(err)
+	}
+	shared := machine(member, "member-shared", "hermes")
 	if _, err := s.Env.Owner.Exec(ctx, `UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, shared); err != nil {
 		t.Fatal(err)
 	}

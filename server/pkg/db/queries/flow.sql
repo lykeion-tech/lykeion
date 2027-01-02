@@ -73,7 +73,7 @@ WHERE workspace_id = @workspace_id AND card_id = @card_id AND agent_run_id = @ag
 SELECT EXISTS (SELECT 1 FROM runtime r JOIN card c ON c.id = @card_id AND c.workspace_id = r.workspace_id
   WHERE r.workspace_id = @workspace_id AND r.harness = @harness AND r.status = 'online' AND r.unhealthy_reason IS NULL
     AND ((c.machine IS NULL AND r.owner_id = c.owner_id)
-      OR (c.machine = r.daemon_id AND (r.owner_id = c.owner_id OR (r.os = 'linux' AND (r.visibility = 'workspace'
+      OR (c.machine = r.daemon_id AND (r.owner_id = c.owner_id OR (r.os = 'linux' AND lends_key(r.harness) AND (r.visibility = 'workspace'
         OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = c.owner_id))))))) AS ok;
 
 -- A continuation keeps research evidence but requires fresh completion and audit.
