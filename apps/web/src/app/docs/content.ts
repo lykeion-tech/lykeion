@@ -801,8 +801,6 @@ Grok Build needs version 2.0 or later, on macOS or Linux. Sign in with \`grok lo
 
 Use the macOS / Linux instructions on the [download page](/download/). Linux also needs bubblewrap; macOS uses its built-in sandbox. Install and sign in to a supported agent CLI on that machine first.
 
-On a shared Linux machine, colleagues' studies can use only Hermes Agent. Lykeion lends the run your model provider's API key and its model and provider settings. A provider signed in with OAuth, a subscription plan and the default \`provider: auto\` can't be lent, so set a specific provider that uses an API key. Every other CLI works with your own sign-in, so it runs only your studies, on any of your machines. A colleague's study that needs one waits and says why. The built-in Teams work with Claude Code or Codex, so colleagues run them with agents they create, on their own machines. If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again: that cuts off any copy a colleague's run kept.
-
 Run the published installer, sign in to Lykeion, select your workspace and start the daemon:
 
 \`\`\`sh
@@ -813,6 +811,27 @@ lyk daemon start
 \`\`\`
 
 Replace the email and workspace slug with your own, and enter the emailed code in the terminal. Follow the installer's PATH instructions if lyk is not found. These commands also work over SSH. Use your actual hosted origin if it differs.
+
+## Share a Linux machine with colleagues
+
+Colleagues' studies can run on your Linux machine with Claude Code, Codex or Hermes Agent, on an API key that you save there. They never use your own sign-in or subscription, and you pay for what they spend, so set a spending limit with each provider first.
+
+For Claude Code save an Anthropic key, and for Codex an OpenAI key. In a terminal on the shared machine:
+
+\`\`\`sh
+lyk daemon key add anthropic
+lyk daemon key add openai
+\`\`\`
+
+Paste the key when asked; it isn't shown as you type, and Lykeion checks it with the provider before saving it. \`lyk daemon key list\` shows the last four characters of each saved key, and \`lyk daemon key remove anthropic\` deletes one, after which colleagues' open runs can no longer use it. If that machine has only the desktop app, install the \`lyk\` command line on it first, as above.
+
+Hermes Agent uses the key already in your own Hermes setup, when your active profile names Anthropic, OpenAI, OpenRouter or DeepSeek as its provider. A provider signed in with OAuth, a subscription plan, an address of your own and the default \`provider: auto\` don't work for colleagues.
+
+Then open the machine in Machines and choose the CLIs and the people to share it with. The key stays on that machine: a run never sees it, and neither does Lykeion's server. While a run is open it can spend on the key. Your own studies there keep using your own sign-in.
+
+OpenCode, Kimi Code, Grok Build, Kiro, Devin, GitHub Copilot, Antigravity and Qwen Code use your own sign-in, so they run only your studies, on any of your machines. A colleague's study that needs one of them, or a CLI without a key, waits and says why. The built-in Teams work with Claude Code or Codex, so they need a key too before they can run colleagues' studies.
+
+If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again: that cuts off any copy a colleague's run kept.
 
 ## Operate your lab from Claude Code or Codex
 

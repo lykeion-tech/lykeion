@@ -544,6 +544,7 @@ export interface Runtime {
   models?: RuntimeModel[] | null;
   visibility?: 'private' | 'workspace';
   shared_with?: string[];
+  has_api_key?: boolean; // for colleagues' runs; absent from servers before 0.2.12
   id: string;
   workspace_id: string;
   owner_id: string;

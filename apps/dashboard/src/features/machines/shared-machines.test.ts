@@ -15,7 +15,8 @@ const runtime = (extra: Record<string, unknown> = {}) => ({
   daemon_id: 'd1',
   device_name: 'Bench',
   owner_id: 'u1',
-  harness: 'hermes',
+  harness: 'claude',
+  has_api_key: true,
   status: 'offline',
   last_seen_at: '2026-10-25T10:00:00Z',
   active_runs: 0,
@@ -223,7 +224,7 @@ async function mount(
 
 const platform = 'Shared runs require Linux. On a Mac, register a Linux VM as a separate machine.';
 const signIn =
-  "Colleagues' agents can read the API key Hermes Agent uses. Share only with people you trust. After you stop sharing, replace the key to cut off any copy. If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again for the same reason.";
+  "Your API keys pay for colleagues' runs, so set a spending limit with each provider. A run can't see a key, but it can spend on it while it is open. Share only with people you trust. If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again to cut off any copy.";
 const files =
   "This machine's owner can read colleagues' study files stored here. Shared runs are isolated from the owner's private files and other runs' processes.";
 const revoke =
@@ -299,7 +300,7 @@ describe('Shared machines', () => {
     vi.stubGlobal('fetch', f);
     const t = await mount(MachinesView, () => ({ machineId: 'd1' }));
     try {
-      await change(t, 'Share Hermes Agent', ['r1']);
+      await change(t, 'Share Claude Code', ['r1']);
       await change(t, 'Share with Ada', ['u2']);
       await t.click(/^Save sharing$/);
       await vi.waitFor(() => expect(t.button(/^Save sharing$/)?.props.disabled).toBe(false));
@@ -320,7 +321,7 @@ describe('Shared machines', () => {
     vi.stubGlobal('fetch', f);
     const t = await mount(MachinesView, () => ({ machineId: 'd1' }));
     try {
-      await change(t, 'Share Hermes Agent', ['r1']);
+      await change(t, 'Share Claude Code', ['r1']);
       await change(t, 'Share with Ada', ['u2']);
       await t.click(/^Save sharing$/);
       await vi.waitFor(() => expect(t.button(/^Stop sharing$/)?.props.disabled).toBe(false));
@@ -349,7 +350,7 @@ describe('Shared machines', () => {
         expect(t.button(/^Save sharing$/)).toBeTruthy();
         expect(t.button(/^Stop sharing$/)).toBeUndefined();
         await change(t, 'Share', 'chosen');
-        await change(t, field === 'colleagues' ? 'Share with Ada' : 'Share Hermes Agent', []);
+        await change(t, field === 'colleagues' ? 'Share with Ada' : 'Share Claude Code', []);
         expect(t.button(/^Stop sharing$/)).toBeTruthy();
         await t.click(/^Stop sharing$/);
         await vi.waitFor(() =>
@@ -360,7 +361,7 @@ describe('Shared machines', () => {
       }
     },
   );
-  it('offers colleagues only the CLI that works with an API key', async () => {
+  it('offers colleagues the CLIs the machine has an API key for', async () => {
     const f = fetching();
     const t = await mount(
       MachinesView,
@@ -368,22 +369,37 @@ describe('Shared machines', () => {
       '/',
       (c) =>
         c.setQueryData(keys.runtimes('w'), [
-          runtime(),
-          runtime({ id: 'r2', harness: 'claude' }),
-          runtime({ id: 'r3', harness: 'codex', shared_with: ['u2'] }),
+          runtime({ harness: 'claude' }),
+          runtime({ id: 'r2', harness: 'codex', has_api_key: false, shared_with: ['u2'] }),
+          runtime({ id: 'r3', harness: 'hermes', has_api_key: undefined }),
+          runtime({ id: 'r4', harness: 'grok', has_api_key: false }),
+          runtime({ id: 'r5', harness: 'kiro', has_api_key: false }),
         ]),
     );
     const box = (cli: string) =>
       t.all().find((n) => n.props['aria-label'] === `Share ${cli}`)!.props;
+    const says = () => t.text().replace(/\s+/g, ' ');
     try {
-      expect(t.text()).toContain("Only Hermes Agent runs colleagues' studies, with its API key.");
-      expect(box('Hermes Agent').disabled).toBe(false);
-      expect(box('Claude Code').disabled).toBe(true);
-      // One shared by an earlier version can still be taken back.
+      expect(box('Claude Code').disabled).toBe(false);
+      expect(says()).not.toContain('Claude Code needs');
+      expect(says()).toContain(
+        'Codex needs an OpenAI API key. In a terminal on this machine, run: lyk daemon key add openai',
+      );
+      expect(says()).not.toContain('key add anthropic');
+      // A server that says nothing of keys counts as having none.
+      expect(box('Hermes Agent').disabled).toBe(true);
+      expect(says()).toContain(
+        'Hermes Agent needs its own API key for Anthropic, OpenAI, OpenRouter or DeepSeek.',
+      );
+      expect(box('Grok Build').disabled).toBe(true);
+      expect(says()).toContain(
+        'Grok Build and Kiro use your own sign-in, so they run only your studies.',
+      );
+      // One shared while it had a key can still be taken back.
       expect(box('Codex').disabled).toBe(false);
       await change(t, 'Share Codex', []);
       expect(box('Codex').disabled).toBe(true);
-      await change(t, 'Share Hermes Agent', ['r1']);
+      await change(t, 'Share Claude Code', ['r1']);
       await change(t, 'Share', 'workspace');
       await t.click(/^Save sharing$/);
       await vi.waitFor(() =>
@@ -393,7 +409,7 @@ describe('Shared machines', () => {
             .sort(),
         ).toEqual([
           ['/api/runtimes/r1/sharing', 'workspace'],
-          ['/api/runtimes/r3/sharing', 'private'],
+          ['/api/runtimes/r2/sharing', 'private'],
         ]),
       );
     } finally {
@@ -412,7 +428,7 @@ describe('Shared machines', () => {
       ).toEqual(['Choose colleagues', 'Everyone in the workspace']);
       expect(t.button(/^Save sharing$/)).toBeTruthy();
       expect(t.button(/^Stop sharing$/)).toBeUndefined();
-      await change(t, 'Share Hermes Agent', ['r1']);
+      await change(t, 'Share Claude Code', ['r1']);
       await change(t, 'Share with Ada', ['u2']);
       expect(t.button(/^Save sharing$/)).toBeTruthy();
       expect(t.button(/^Stop sharing$/)).toBeUndefined();
@@ -528,7 +544,7 @@ describe('Shared machines', () => {
       expect(t.text()).toContain('Different permissions per CLI');
       expect(t.button(/^Stop sharing$/)).toBeTruthy();
       expect(bodies(f)).toHaveLength(0);
-      await change(t, 'Share Hermes Agent', ['r2']);
+      await change(t, 'Share Claude Code', ['r2']);
       await t.click(/^Save sharing$/);
       await vi.waitFor(() =>
         expect(bodies(f)).toEqual([
@@ -662,7 +678,7 @@ describe('Shared machines', () => {
     const t = await mount(MachinesView, () => ({ machineId: 'd1' }));
     try {
       await change(t, 'Share', 'workspace');
-      await change(t, 'Share Hermes Agent', ['r1']);
+      await change(t, 'Share Claude Code', ['r1']);
       expect(t.all().find((n) => n.props['aria-label'] === 'Share with Ada')?.props.disabled).toBe(
         true,
       );
@@ -930,7 +946,7 @@ describe('Shared machines', () => {
     );
     try {
       await change(t, 'Share', 'workspace');
-      await change(t, 'Share Hermes Agent', ['r1', 'r2']);
+      await change(t, 'Share Claude Code', ['r1', 'r2']);
       await t.click(/^Save sharing$/);
       await vi.waitFor(() => expect(bodies(f)).toHaveLength(1));
       id.value = 'other';
@@ -970,7 +986,7 @@ describe('Shared machines', () => {
     );
     try {
       await change(t, 'Share', 'workspace');
-      await change(t, 'Share Hermes Agent', ['r1', 'r2']);
+      await change(t, 'Share Claude Code', ['r1', 'r2']);
       await t.click(/^Save sharing$/);
       await vi.waitFor(() => expect(bodies(f)).toHaveLength(1));
       workspaceId.value = 'other';
@@ -1011,7 +1027,7 @@ describe('Shared machines', () => {
     const t = await mount(MachinesView, () => ({ machineId: 'd1' }));
     try {
       await change(t, 'Share', 'chosen');
-      await change(t, 'Share Hermes Agent', ['r1']);
+      await change(t, 'Share Claude Code', ['r1']);
       await change(t, 'Share with Ada', ['u2']);
       t.queryClient.setQueryData(keys.runtimes('w'), [
         runtime({ status: 'online', last_seen_at: '2026-10-26T10:00:00Z' }),

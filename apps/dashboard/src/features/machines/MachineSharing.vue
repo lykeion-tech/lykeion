@@ -7,7 +7,7 @@ import { keys } from '../../api/keys';
 import { workspaceId } from '../../api/session';
 import { useMe, useMembers } from '../../api/queries';
 import type { AffectedMachineRun, Runtime } from '../../api/types';
-import { backendLabel, lendsKey } from '../../lib/backends';
+import { backendLabel } from '../../lib/backends';
 import Modal from '../../ui/Modal.vue';
 const props = defineProps<{ machineId: string; runtimes: Runtime[]; hideHeading?: boolean }>();
 const me = useMe();
@@ -55,7 +55,16 @@ watch(
   },
 );
 onUnmounted(() => generation++);
-const shareable = (r: Runtime) => r.os === 'linux' && lendsKey(r.harness);
+const shareable = (r: Runtime) => r.os === 'linux' && !!r.has_api_key;
+// The CLIs on Linux that can't be shared yet, and what each one needs.
+const vendors: Record<string, string> = { claude: 'Anthropic', codex: 'OpenAI' };
+const keyless = computed(() =>
+  owned.value.filter((r) => r.os === 'linux' && !r.has_api_key).map((r) => r.harness),
+);
+const ownersOnly = computed(() =>
+  keyless.value.filter((h) => !vendors[h] && h !== 'hermes').map(backendLabel),
+);
+const names = new Intl.ListFormat('en-GB');
 const supported = computed(() => owned.value.some(shareable));
 const unsupported = computed(() => owned.value.some((r) => r.os !== 'linux'));
 const unsupportedSelected = computed(() =>
@@ -203,9 +212,20 @@ function cancel() {
           />
           {{ backendLabel(runtime.harness) }}
         </label>
-        <p class="type-caption">
-          Only Hermes Agent runs colleagues' studies, with its API key. Other CLIs use your own
-          sign-in, so they run only your studies.
+        <template v-for="harness in keyless" :key="harness">
+          <p v-if="vendors[harness]" class="type-caption">
+            {{ backendLabel(harness) }} needs an {{ vendors[harness] }} API key. In a terminal on
+            this machine, run: <code>lyk daemon key add {{ vendors[harness].toLowerCase() }}</code>
+          </p>
+          <p v-else-if="harness === 'hermes'" class="type-caption">
+            {{ backendLabel(harness) }} needs its own API key for Anthropic, OpenAI, OpenRouter or
+            DeepSeek.
+          </p>
+        </template>
+        <p v-if="ownersOnly.length" class="type-caption">
+          {{ names.format(ownersOnly) }}
+          {{ ownersOnly.length > 1 ? 'use' : 'uses' }} your own sign-in, so
+          {{ ownersOnly.length > 1 ? 'they run' : 'it runs' }} only your studies.
         </p>
       </fieldset>
       <fieldset :disabled="locked || mode !== 'chosen' || clearOnly">
@@ -232,9 +252,10 @@ function cancel() {
     </p>
     <div v-if="warnings" class="sharing-warnings type-caption">
       <p>
-        Colleagues' agents can read the API key Hermes Agent uses. Share only with people you trust.
-        After you stop sharing, replace the key to cut off any copy. If you shared Claude Code,
-        Codex or Devin before version 0.2.12, sign out of it and sign in again for the same reason.
+        Your API keys pay for colleagues' runs, so set a spending limit with each provider. A run
+        can't see a key, but it can spend on it while it is open. Share only with people you trust.
+        If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in
+        again to cut off any copy.
       </p>
       <p>
         This machine's owner can read colleagues' study files stored here. Shared runs are isolated

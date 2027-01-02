@@ -23,10 +23,11 @@ vi.mock('../../ui/CompactSelect.vue', async () => {
     default: {
       props: ['modelValue', 'options', 'label', 'width', 'disabled'],
       emits: ['update:modelValue'],
-      setup: (
-        props: { label: string; disabled: boolean; options: { value: string; label: string }[] },
-        { emit }: { emit: (e: 'update:modelValue', v: string) => void },
-      ) =>
+      setup:
+        (
+          props: { label: string; disabled: boolean; options: { value: string; label: string }[] },
+          { emit }: { emit: (e: 'update:modelValue', v: string) => void },
+        ) =>
         () =>
           h(
             'div',
@@ -34,7 +35,11 @@ vi.mock('../../ui/CompactSelect.vue', async () => {
             props.options.map((o) =>
               h(
                 'button',
-                { role: 'option', 'aria-label': props.label, onClick: () => emit('update:modelValue', o.value) },
+                {
+                  role: 'option',
+                  'aria-label': props.label,
+                  onClick: () => emit('update:modelValue', o.value),
+                },
                 o.label,
               ),
             ),
@@ -266,14 +271,34 @@ describe('agent stage', () => {
         : [],
     );
     const study = (id: string, title: string, extra: Partial<Card> = {}): Card =>
-      ({ id, title, board_column: 'grounding', assignee_type: 'team', role: 'auditor',
-        state: 'working', updated_at: '2026-11-01T10:00:00Z', ...extra }) as Card;
-    const t = await mount(AgentDetail, { id: 'a' }, [agent({})], 'owner', '/', [
-      study('active', 'Leading this study'),
-      study('earlier', 'Contributed in a previous stage'),
-      study('never', 'Team membership without a run'),
-      study('direct', 'Direct assignment', { assignee_type: 'agent', assignee_id: 'a', role: '' }),
-    ], null);
+      ({
+        id,
+        title,
+        board_column: 'grounding',
+        assignee_type: 'team',
+        role: 'auditor',
+        state: 'working',
+        updated_at: '2026-11-01T10:00:00Z',
+        ...extra,
+      }) as Card;
+    const t = await mount(
+      AgentDetail,
+      { id: 'a' },
+      [agent({})],
+      'owner',
+      '/',
+      [
+        study('active', 'Leading this study'),
+        study('earlier', 'Contributed in a previous stage'),
+        study('never', 'Team membership without a run'),
+        study('direct', 'Direct assignment', {
+          assignee_type: 'agent',
+          assignee_id: 'a',
+          role: '',
+        }),
+      ],
+      null,
+    );
     const now = t.find('div', (n) => n.props.class === 'agent-activity')!;
     expect(textOf(now.children.find((n) => n.tag === 'h2')!).trim()).toBe('In progress1');
     expect(textOf(now).split('Recent work')[0]).toContain('Leading this studyleader');
@@ -321,14 +346,20 @@ describe('agent stage', () => {
 
   it('does not show an old workspace save error after switching', async () => {
     let rejectSave!: (error: Error) => void;
-    request.mockImplementation((method: string, url: string) => method === 'PATCH'
-      ? new Promise((_resolve, reject) => { rejectSave = reject; })
-      : Promise.resolve(url === '/api/agents/a' ? agent({}) : []));
+    request.mockImplementation((method: string, url: string) =>
+      method === 'PATCH'
+        ? new Promise((_resolve, reject) => {
+            rejectSave = reject;
+          })
+        : Promise.resolve(url === '/api/agents/a' ? agent({}) : []),
+    );
     const t = await mount(AgentDetail, { id: 'a' }, [agent({})], 'owner');
     await t.click(/^Capabilities$/);
     await t.click(/^Instructions$/);
     const form = t.find('form', () => true)!;
-    const saving = (form.props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault() {} });
+    const saving = (form.props.onSubmit as (event: unknown) => Promise<void>)({
+      preventDefault() {},
+    });
     workspaceId.value = 'another-workspace';
     await nextTick();
     rejectSave(new Error('Old workspace failure'));
@@ -341,7 +372,9 @@ describe('agent stage', () => {
     const t = await mount(AgentDetail, { id: 'a' }, [agent({ owner_id: 'u2' })], 'member');
     await t.click(/^Capabilities$/);
     await t.click(/^Instructions$/);
-    expect(t.find('textarea', (n) => n.props['aria-label'] === 'Agent instructions')?.props.readonly).toBe(true);
+    expect(
+      t.find('textarea', (n) => n.props['aria-label'] === 'Agent instructions')?.props.readonly,
+    ).toBe(true);
     expect(t.button(/^Save$/)).toBeFalsy();
     expect(request.mock.calls.some((call) => call[0] === 'PATCH')).toBe(false);
   });
@@ -382,35 +415,76 @@ describe('agent stage', () => {
     await nextTick();
     const form = t.find('form', () => true)!;
     await (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {} });
-    expect(request.mock.calls.find((c) => c[0] === 'POST')?.[2]).toMatchObject({ name: 'Reader', stage: '' });
+    expect(request.mock.calls.find((c) => c[0] === 'POST')?.[2]).toMatchObject({
+      name: 'Reader',
+      stage: '',
+    });
   });
 
   it('saves a stage selected from the agent settings menu', async () => {
     request.mockImplementation((method: string, url: string) =>
-      Promise.resolve(method === 'PATCH' || url === '/api/agents/a' ? agent({ stage: 'validation' }) : []),
+      Promise.resolve(
+        method === 'PATCH' || url === '/api/agents/a' ? agent({ stage: 'validation' }) : [],
+      ),
     );
-    const t = await mount(AgentDetail, { id: 'a' }, [agent({ stage: '' })], 'owner', '/x?tab=settings');
+    const t = await mount(
+      AgentDetail,
+      { id: 'a' },
+      [agent({ stage: '' })],
+      'owner',
+      '/x?tab=settings',
+    );
     await t.click(/^Stage: No stage$/);
-    const option = t.find('button', (n) => n.props.role === 'option' && textOf(n) === 'Validation')!;
+    const option = t.find(
+      'button',
+      (n) => n.props.role === 'option' && textOf(n) === 'Validation',
+    )!;
     expect(option).toBeTruthy();
     (option.props.onClick as () => void)();
     await nextTick();
     const form = t.find('form', () => true)!;
     await (form.props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault() {} });
-    expect(request.mock.calls.find((call) => call[0] === 'PATCH')?.[2]).toMatchObject({ stage: 'validation' });
+    expect(request.mock.calls.find((call) => call[0] === 'PATCH')?.[2]).toMatchObject({
+      stage: 'validation',
+    });
   });
 
   it('shows and saves the Study report template and keeps built-ins read-only', async () => {
-    request.mockImplementation((method: string, url: string) => Promise.resolve(method === 'PATCH' || url === '/api/agents/a' ? agent({ report_template: '## Results' }) : []));
-    const t = await mount(AgentDetail, { id: 'a' }, [agent({ default_report_template: '## Findings' })], 'owner', '/x?tab=settings');
+    request.mockImplementation((method: string, url: string) =>
+      Promise.resolve(
+        method === 'PATCH' || url === '/api/agents/a'
+          ? agent({ report_template: '## Results' })
+          : [],
+      ),
+    );
+    const t = await mount(
+      AgentDetail,
+      { id: 'a' },
+      [agent({ default_report_template: '## Findings' })],
+      'owner',
+      '/x?tab=settings',
+    );
     const input = t.find('textarea', (n) => n.props['aria-label'] === 'Study report template')!;
     expect(input).toBeTruthy();
     (input.props['onUpdate:modelValue'] as (v: string) => void)('## Results');
     await nextTick();
-    await (t.find('form', () => true)!.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {} });
-    expect(request.mock.calls.find((call) => call[0] === 'PATCH')?.[2]).toMatchObject({ report_template: '## Results' });
-    const builtin = await mount(AgentDetail, { id: 'b' }, [agent({ id: 'b', source: 'built_in' })], 'owner', '/x?tab=settings');
-    expect(builtin.find('textarea', (n) => n.props['aria-label'] === 'Study report template')?.props.readonly).toBe(true);
+    await (t.find('form', () => true)!.props.onSubmit as (e: unknown) => Promise<void>)({
+      preventDefault() {},
+    });
+    expect(request.mock.calls.find((call) => call[0] === 'PATCH')?.[2]).toMatchObject({
+      report_template: '## Results',
+    });
+    const builtin = await mount(
+      AgentDetail,
+      { id: 'b' },
+      [agent({ id: 'b', source: 'built_in' })],
+      'owner',
+      '/x?tab=settings',
+    );
+    expect(
+      builtin.find('textarea', (n) => n.props['aria-label'] === 'Study report template')?.props
+        .readonly,
+    ).toBe(true);
   });
 
   it('flags an agent with no stage and offers Choose a stage', async () => {
@@ -423,7 +497,7 @@ describe('agent stage', () => {
     expect(t.text()).toContain('Grounding');
   });
 
-  it("shows Aristotle as No stage with no way to pick one", async () => {
+  it('shows Aristotle as No stage with no way to pick one', async () => {
     const ari = agent({ id: 'x', name: 'Aristotle', stage: '', built_in_key: 'aristotle' });
     const list = await mount(AgentsView, {}, [ari]);
     expect(list.text()).toContain('No stage');
@@ -442,9 +516,15 @@ describe('agent stage', () => {
       agent({ id: 'a', name: 'Reader', stage: 'grounding' }),
     ]);
     const avatars = all(list.root).filter(
-      (n) => String(n.props.class ?? '').split(' ').includes('avatar') && n.parent?.props.class === 'agent-cell',
+      (n) =>
+        String(n.props.class ?? '')
+          .split(' ')
+          .includes('avatar') && n.parent?.props.class === 'agent-cell',
     );
-    expect(avatars.map((n) => String(n.props.class).includes('aristotle-avatar'))).toEqual([true, false]);
+    expect(avatars.map((n) => String(n.props.class).includes('aristotle-avatar'))).toEqual([
+      true,
+      false,
+    ]);
   });
 
   it('lists agents with Stage after Owner and no Source column', async () => {
@@ -481,7 +561,13 @@ describe('agent stage', () => {
 
   it('names the bound machine and its CLI for a member', async () => {
     runtimeRows = [runtime('r9', 'Lab mac', { owner_id: 'u2', harness: 'codex', os: 'darwin' })];
-    const lab = agent({ id: 'l', laboratory: 'built-in', owner_id: 'u2', harness: 'claude', runtime_id: 'r9' });
+    const lab = agent({
+      id: 'l',
+      laboratory: 'built-in',
+      owner_id: 'u2',
+      harness: 'claude',
+      runtime_id: 'r9',
+    });
     const t = await mount(AgentDetail, { id: 'l' }, [lab], 'member');
     expect(t.text()).toContain('Lab mac');
     expect(t.text()).toContain('Codex');
@@ -489,12 +575,16 @@ describe('agent stage', () => {
 
   it("says when a machine runs its CLI only on its owner's studies", async () => {
     runtimeRows = [
-      runtime('r1', 'Bench', { harness: 'hermes', os: 'linux' }),
-      runtime('r2', 'Desk mac', { harness: 'hermes', os: 'darwin' }),
+      runtime('r1', 'Bench', { harness: 'claude', os: 'linux', has_api_key: true }),
+      runtime('r2', 'Desk mac', { harness: 'hermes', os: 'darwin', has_api_key: true }),
       runtime('r3', 'Rack', { harness: 'claude', os: 'linux' }),
     ];
     const shown = async (rt: string) =>
-      (await mount(AgentDetail, { id: 'l' }, [agent({ id: 'l', laboratory: 'built-in', runtime_id: rt })]))
+      (
+        await mount(AgentDetail, { id: 'l' }, [
+          agent({ id: 'l', laboratory: 'built-in', runtime_id: rt }),
+        ])
+      )
         .text()
         .replace(/\s+/g, ' ');
     expect(await shown('r3')).not.toContain("only on its owner's studies");
@@ -503,7 +593,6 @@ describe('agent stage', () => {
     expect(await shown('r3')).toContain("Rack runs Claude Code only on its owner's studies.");
     expect(await shown('r1')).not.toContain("only on its owner's studies");
   });
-
 
   const roster = [
     agent({ id: 'h', name: 'Hypo Agent', stage: 'hypotheses' }),
@@ -558,7 +647,10 @@ describe('agent stage', () => {
     expect(filler()).toBe('Choose an agent');
     const pick = async (stage: string) => {
       const grounders = [...all(t.root), ...all(body)].filter(
-        (n) => n.props.role === 'option' && n.props['aria-label'] === `${stage} Team` && textOf(n) === 'Grounders',
+        (n) =>
+          n.props.role === 'option' &&
+          n.props['aria-label'] === `${stage} Team` &&
+          textOf(n) === 'Grounders',
       );
       (grounders[0]!.props.onClick as () => void)();
       await nextTick();

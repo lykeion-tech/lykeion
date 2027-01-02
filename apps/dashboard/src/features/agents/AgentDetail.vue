@@ -24,7 +24,7 @@ import Icon from '../../ui/Icon.vue';
 import Modal from '../../ui/Modal.vue';
 import EmojiIcon from '../../ui/EmojiIcon.vue';
 import { useStudyComposer } from '../../state/study-composer';
-import { backends, backendLabel, lendsKey, reportedBackends } from '../../lib/backends';
+import { backends, backendLabel, reportedBackends } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
 import {
   boardColumnOf,
@@ -62,7 +62,9 @@ const startItems = () => [
 async function openStart(last = false) {
   startOpen.value = true;
   await nextTick();
-  startItems().at(last ? -1 : 0)?.focus();
+  startItems()
+    .at(last ? -1 : 0)
+    ?.focus();
 }
 function closeStart() {
   startOpen.value = false;
@@ -160,7 +162,11 @@ const modelChoices = computed(() => {
 });
 const harnessChoices = computed(() => [
   ...reportedBackends(
-    (runtimes.data.value ?? []).filter((r) => r.owner_id === me.data.value?.id && r.status === 'online' && !r.unhealthy_reason).map((r) => r.harness),
+    (runtimes.data.value ?? [])
+      .filter(
+        (r) => r.owner_id === me.data.value?.id && r.status === 'online' && !r.unhealthy_reason,
+      )
+      .map((r) => r.harness),
     general.value.harness,
   ).map((backend) => ({ value: backend.id, label: backend.label })),
   ...(backends.some((backend) => backend.id === general.value.harness)
@@ -172,8 +178,10 @@ const denied = computed(
   () => detail.error.value instanceof ApiError && [403, 404].includes(detail.error.value.status),
 );
 const agent = computed(() => (denied.value ? undefined : detail.data.value));
-const work = useAgentWork(() => (builtin.value ? '' : agent.value?.id ?? ''));
-const workLoading = computed(() => !builtin.value && (work.isPending.value || cards.isPending.value));
+const work = useAgentWork(() => (builtin.value ? '' : (agent.value?.id ?? '')));
+const workLoading = computed(
+  () => !builtin.value && (work.isPending.value || cards.isPending.value),
+);
 const available = computed(
   () => !!agent.value && agentAvailable(agent.value, runtimes.data.value ?? [], me.data.value?.id),
 );
@@ -200,7 +208,10 @@ const turnedOff = computed(
   () => agents.data.value?.find((item) => item.id === props.id)?.turned_off,
 );
 const customAgent = computed(
-  () => !lab.value && !builtin.value && agents.data.value?.find((item) => item.id === props.id)?.source === 'custom',
+  () =>
+    !lab.value &&
+    !builtin.value &&
+    agents.data.value?.find((item) => item.id === props.id)?.source === 'custom',
 );
 const machineName = (r: Runtime) => r.custom_name || r.device_name;
 const boundMachine = computed(() =>
@@ -238,10 +249,14 @@ const owner = computed(() => {
   return m ? m.name || m.email : 'Former member';
 });
 const harnessName = backendLabel;
-const studyWork = computed(() => new Map(work.data.value?.map((row) => [row.card_id, row.active_role])));
-const directlyAssigned = (card: Card) => card.assignee_type === 'agent' && card.assignee_id === props.id;
+const studyWork = computed(
+  () => new Map(work.data.value?.map((row) => [row.card_id, row.active_role])),
+);
+const directlyAssigned = (card: Card) =>
+  card.assignee_type === 'agent' && card.assignee_id === props.id;
 const activeRole = (card: Card) =>
-  studyWork.value.get(card.id) ?? (directlyAssigned(card) ? card.role || (card.queued ? 'Queued' : '') : '');
+  studyWork.value.get(card.id) ??
+  (directlyAssigned(card) ? card.role || (card.queued ? 'Queued' : '') : '');
 const assigned = computed(() =>
   (cards.data.value ?? [])
     .filter((c) => directlyAssigned(c) || studyWork.value.has(c.id))
@@ -339,7 +354,10 @@ async function patch(body: Record<string, unknown>) {
       workspace: ws,
     });
     if (!current()) return;
-    client.setQueryData(keys.agent(ws, id), { ...saved, default_report_template: defaultReportTemplate.value });
+    client.setQueryData(keys.agent(ws, id), {
+      ...saved,
+      default_report_template: defaultReportTemplate.value,
+    });
     void detail.refetch();
     await client.invalidateQueries({ queryKey: keys.agents(ws) });
     if (current()) notify('Agent saved.');
@@ -392,9 +410,7 @@ function toggle(id: string) {
             <Icon name="trash" :size="14" />Delete agent
           </button>
           <template
-            v-if="
-              !agent.archived_at && !turnedOff && (agent.visibility === 'workspace' || mine)
-            "
+            v-if="!agent.archived_at && !turnedOff && (agent.visibility === 'workspace' || mine)"
           >
             <button
               v-if="agent.stage === 'proof'"
@@ -495,7 +511,7 @@ function toggle(id: string) {
                     <p
                       v-if="
                         boundMachine &&
-                        (boundMachine.os !== 'linux' || !lendsKey(boundMachine.harness)) &&
+                        (boundMachine.os !== 'linux' || !boundMachine.has_api_key) &&
                         (members.data.value?.length ?? 0) > 1
                       "
                       class="agent-hint"
@@ -667,7 +683,12 @@ function toggle(id: string) {
                       ? agent.name
                       : general.name,
                   conversation_starters: starters,
-                  ...(customAgent ? { report_template: reportTemplate === defaultReportTemplate ? '' : reportTemplate } : {}),
+                  ...(customAgent
+                    ? {
+                        report_template:
+                          reportTemplate === defaultReportTemplate ? '' : reportTemplate,
+                      }
+                    : {}),
                 })
               "
             >
@@ -696,9 +717,9 @@ function toggle(id: string) {
               </div>
               <h3>Stage</h3>
               <div class="agent-card agent-execution">
-                <div class="agent-model-field"
-                  ><span>Stage</span><span v-if="builtin" class="agent-stage-none">No stage</span
-                  ><div v-else id="agent-stage" class="coresearch agent-model-picker">
+                <div class="agent-model-field">
+                  <span>Stage</span><span v-if="builtin" class="agent-stage-none">No stage</span>
+                  <div v-else id="agent-stage" class="coresearch agent-model-picker">
                     <ModelSwitcher
                       v-model="general.stage"
                       label="Stage"
@@ -709,8 +730,8 @@ function toggle(id: string) {
                       open-up
                       :disabled="!editable"
                     />
-                  </div></div
-                >
+                  </div>
+                </div>
               </div>
               <h3>Execution</h3>
               <p class="agent-hint">An empty model uses the harness default.</p>
@@ -860,12 +881,22 @@ function toggle(id: string) {
       {{ detail.error.value.message }} <button @click="detail.refetch()">Retry</button>
     </p>
     <NewProof v-if="creatingProof" :agent-id="id" @close="creatingProof = false" />
-    <Modal v-if="studyUnavailable" class="study-unavailable" title="Study unavailable" aria-describedby="study-unavailable-description" @close="studyUnavailable = false">
+    <Modal
+      v-if="studyUnavailable"
+      class="study-unavailable"
+      title="Study unavailable"
+      aria-describedby="study-unavailable-description"
+      @close="studyUnavailable = false"
+    >
       <div class="study-unavailable-heading">
-        <span class="study-unavailable-icon" aria-hidden="true"><Icon name="bot" :size="20" /></span>
+        <span class="study-unavailable-icon" aria-hidden="true"
+          ><Icon name="bot" :size="20"
+        /></span>
         <h2>Study unavailable</h2>
       </div>
-      <p id="study-unavailable-description">Aristotle cannot be assigned to a study. Choose an agent with a research stage instead.</p>
+      <p id="study-unavailable-description">
+        Aristotle cannot be assigned to a study. Choose an agent with a research stage instead.
+      </p>
       <div class="study-unavailable-actions">
         <button class="button primary" @click="studyUnavailable = false">Got it</button>
       </div>
@@ -880,11 +911,34 @@ function toggle(id: string) {
   width: min(420px, calc(100vw - 32px));
   padding: 28px;
 }
-.study-unavailable-heading { display: flex; align-items: center; gap: 12px; }
-.study-unavailable-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--hover); color: var(--muted); }
-.study-unavailable h2 { margin: 0; font-size: 18px; }
-.study-unavailable p { margin: 16px 0 24px; color: var(--muted); line-height: 1.5; }
-.study-unavailable-actions { display: flex; justify-content: flex-end; }
+.study-unavailable-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.study-unavailable-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--hover);
+  color: var(--muted);
+}
+.study-unavailable h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.study-unavailable p {
+  margin: 16px 0 24px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.study-unavailable-actions {
+  display: flex;
+  justify-content: flex-end;
+}
 :deep(.aristotle-avatar .agent-avatar) {
   background: var(--palette-accent);
 }
