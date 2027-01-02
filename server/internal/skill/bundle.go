@@ -13,7 +13,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"lykeion/server/internal/science"
@@ -85,8 +84,16 @@ func validateDescription(description string) error {
 	if utf8.RuneCountInString(description) > MaxDescriptionChars {
 		return fmt.Errorf("description must be at most %d characters", MaxDescriptionChars)
 	}
+	// Joiners U+200C (ZWNJ) and U+200D (ZWJ) remain valid: Persian, Indic
+	// scripts and combined emoji need them.
 	for _, r := range description {
-		if unicode.Is(unicode.Cf, r) {
+		switch {
+		case r == 0x061c, r == 0x200e, r == 0x200f,
+			r >= 0x202a && r <= 0x202e,
+			r >= 0x2066 && r <= 0x2069,
+			r >= 0x2060 && r <= 0x2064,
+			r == 0xfeff,
+			r >= 0xe0000 && r <= 0xe007f:
 			return fmt.Errorf("description contains a Unicode format or bidirectional control character (U+%04X)", r)
 		}
 	}

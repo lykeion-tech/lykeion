@@ -40,7 +40,7 @@ func TestSkillDescriptionValidationOnCreateAndUpdate(t *testing.T) {
 		{strings.Repeat("😀", 1025), "at most 1024 characters"},
 		{strings.Repeat("AUV skill. ", 2000), "at most 1024 characters"},
 	}
-	for _, r := range []rune{0x00ad, 0x061c, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0xfeff, 0xe0001} {
+	for _, r := range []rune{0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x2066, 0x2067, 0x2068, 0x2069, 0xfeff, 0xe0000, 0xe0001, 0xe0041, 0xe007f} {
 		cases = append(cases, invalidCase{"AUV " + string(r) + "skill", fmt.Sprintf("U+%04X", r)})
 	}
 	for i, tc := range cases {
@@ -152,6 +152,24 @@ func TestLegacySkillDescriptionsRemainReadable(t *testing.T) {
 			if c := s.call(t, "DELETE", "/api/skills/"+original.ID, owner, ws.ID, map[string]any{"revision": 2}, nil); c != 204 {
 				t.Fatalf("deleting legacy skill: %d", c)
 			}
+		}
+	}
+}
+
+func TestSkillDescriptionAllowsJoiners(t *testing.T) {
+	s := newServer(t)
+	owner := s.signIn(t, "owner@lab.org")
+	ws := s.workspace(t, owner, "lab")
+	persian := "تحلیل داده\u200cهای زیرآبی"
+	emoji := "Research 🔬 with a scientist 👩\u200d🔬"
+	var got skillView
+	if c := s.call(t, "POST", "/api/skills", owner, ws.ID, map[string]string{"name": "joined-description", "description": persian}, &got); c != 201 || got.Description != persian {
+		t.Fatalf("create with ZWNJ: %d, %q", c, got.Description)
+	}
+	for _, description := range []string{emoji, persian} {
+		body := map[string]any{"revision": got.Revision, "content": skillDescriptionContent(got.Name, description)}
+		if c := s.call(t, "PATCH", "/api/skills/"+got.ID, owner, ws.ID, body, &got); c != 200 || got.Description != description {
+			t.Fatalf("update %q: %d, %q", description, c, got.Description)
 		}
 	}
 }
