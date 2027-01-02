@@ -158,12 +158,13 @@ describe('New agent menu', () => {
 });
 
 describe('import screen', () => {
-  it("lists the person's own computers, without Hermes", async () => {
+  it("lists the person's own computers, without Hermes or Grok Build", async () => {
     await openImport({
       'GET /api/runtimes': [
         mac(),
         mac({ id: 'r2', harness: 'codex', status: 'offline' }),
         mac({ id: 'r3', harness: 'hermes' }),
+        mac({ id: 'r5', harness: 'grok' }),
         mac({ id: 'r4', harness: 'codex', owner_id: 'u2', device_name: 'Other Mac' }),
       ],
     });

@@ -194,6 +194,7 @@ Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have a
 | Codex          | `codex`    | Native                | Seatbelt      | bubblewrap    |
 | OpenCode       | `opencode` | Agent Client Protocol | Seatbelt      | bubblewrap    |
 | Kimi Code      | `kimi`     | Agent Client Protocol | Seatbelt      | bubblewrap    |
+| Grok Build     | `grok`     | Agent Client Protocol | Seatbelt      | bubblewrap    |
 | Kiro           | `kiro-cli` | Agent Client Protocol | Seatbelt      | bubblewrap    |
 | Devin          | `devin`    | Agent Client Protocol | Seatbelt      | bubblewrap    |
 | GitHub Copilot | `copilot`  | Agent Client Protocol | Seatbelt      | bubblewrap    |
@@ -201,7 +202,7 @@ Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have a
 | Hermes Agent   | `hermes`   | Agent Client Protocol | Seatbelt      | bubblewrap    |
 | Qwen Code      | `qwen`     | Agent Client Protocol | Seatbelt      | bubblewrap    |
 
-Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files; Hermes Agent is the exception, and lends only the configured provider's API key and model settings. Hermes loads your own Hermes setup, but runs can't call its MCP servers or personal tools.
+Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files; Hermes Agent is the exception, and lends only the configured provider's API key and model settings. Hermes loads your own Hermes setup, but runs can't call its MCP servers or personal tools. Grok Build needs version 2.0 or later, and its runs use only your Grok sign-in; the old Cursor CLI isn't supported.
 
 ### Open models through OpenRouter
 
