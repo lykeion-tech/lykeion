@@ -14,6 +14,9 @@ func TestProviderQuotaClassification(t *testing.T) {
 		"provider quota exhausted: usage limit reached, token budget 0 left",
 		"Weekly usage limit reached. It resets in 1 day.", // Grok
 		"Your credit balance is too low to access the Anthropic API.",
+		"API Error: 400 You have reached your specified API usage limits. You will regain access on 2027-02-01 at 00:00 UTC.",
+		"Quota exceeded. Check your plan and billing details.",
+		"unexpected status 400 Bad Request: Billing hard limit has been reached",
 	} {
 		if got := classify(text); got != "provider_quota" {
 			t.Errorf("%q: %s", text, got)

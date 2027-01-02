@@ -74,7 +74,7 @@ func StartKeyProxy(u KeyUpstream, key func() string) (*KeyProxy, error) {
 		}
 		res.Body.Close()
 		body := keyRefusal(u.Name + " refused the API key saved on this machine. Its owner must replace it.")
-		res.Header = http.Header{"Content-Type": {"application/json"}}
+		res.Header = http.Header{"Content-Type": {"application/json"}, "X-Should-Retry": {"false"}}
 		res.Body, res.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 		return nil
 	}
@@ -104,6 +104,7 @@ func keyRefusal(message string) []byte {
 
 func refuseKey(w http.ResponseWriter, message string) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Should-Retry", "false")
 	w.WriteHeader(http.StatusUnauthorized)
 	w.Write(keyRefusal(message))
 }

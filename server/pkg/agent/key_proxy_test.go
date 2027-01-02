@@ -182,7 +182,8 @@ func TestKeyProxyHidesARefusedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.StatusCode != 401 || resp.Header.Get("X-Key") != "" || strings.Contains(string(b), "wxyz") ||
+	// Claude Code asks again for minutes unless it is told not to.
+	if resp.StatusCode != 401 || resp.Header.Get("X-Key") != "" || resp.Header.Get("X-Should-Retry") != "false" || strings.Contains(string(b), "wxyz") ||
 		!strings.Contains(string(b), "Anthropic refused the API key saved on this machine. Its owner must replace it.") {
 		t.Fatalf("%d %v %s", resp.StatusCode, resp.Header, b)
 	}

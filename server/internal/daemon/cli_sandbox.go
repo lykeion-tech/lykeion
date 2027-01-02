@@ -430,7 +430,11 @@ func guestCLIPackagePaths(cli agent.CLIPaths, bin string) ([]string, error) {
 	default:
 		return nil, errors.New("unsupported Codex platform package")
 	}
-	native := filepath.Join(filepath.Dir(root), "codex-linux-"+arch)
+	// Inside Codex's own package, as npm installs it globally, or next to it.
+	native := filepath.Join(root, "node_modules", "@openai", "codex-linux-"+arch)
+	if _, err := os.Lstat(native); errors.Is(err, os.ErrNotExist) {
+		native = filepath.Join(filepath.Dir(root), "codex-linux-"+arch)
+	}
 	for path, name := range map[string]string{root: "@openai/codex", native: "@openai/codex"} {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {

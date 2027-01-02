@@ -1144,6 +1144,14 @@ func TestGuestCodexPackagesAreVerified(t *testing.T) {
 	if got, err := guestCLIPackagePaths(cli, bin); err != nil || !slices.Equal(got, []string{root, native}) {
 		t.Fatalf("%v %v", got, err)
 	}
+	// npm installs a global Codex's platform package inside it, and Node looks
+	// there first.
+	nested := filepath.Join(root, "node_modules", "@openai", filepath.Base(native))
+	must(t, os.MkdirAll(filepath.Dir(nested), 0o755))
+	must(t, os.Rename(native, nested))
+	if got, err := guestCLIPackagePaths(cli, bin); err != nil || !slices.Equal(got, []string{root, nested}) {
+		t.Fatalf("installed with npm: %v %v", got, err)
+	}
 	// Any other program is granted no package.
 	for _, other := range []string{"/usr/bin/codex", filepath.Join(filepath.Dir(root), "other", "bin", "codex.js")} {
 		if got, err := guestCLIPackagePaths(cli, other); err != nil || got != nil {
