@@ -41,15 +41,29 @@ var openRouter = func() map[string][][]float64 {
 
 // grokModels maps the bare name Grok Build gives a model, dots as dashes, to
 // its OpenRouter id. Grok runs several makers' models and reports no cost on a
-// subscription.
-var grokModels = func() map[string]string {
-	m := make(map[string]string, len(openRouter))
-	for id := range openRouter {
-		_, name, _ := strings.Cut(id, "/")
-		m[strings.ReplaceAll(name, ".", "-")] = id
+// subscription. An empty id marks an ambiguous bare name: only the
+// maker-qualified key identifies its price.
+var grokModels = indexGrokModels(openRouter)
+
+func indexGrokModels(catalog map[string][][]float64) map[string]string {
+	m := make(map[string]string, 2*len(catalog))
+	add := func(name, id string) {
+		key := strings.ReplaceAll(name, ".", "-")
+		if _, seen := m[key]; seen {
+			m[key] = ""
+			return
+		}
+		m[key] = id
+	}
+	for id := range catalog {
+		_, name, qualified := strings.Cut(id, "/")
+		add(name, id)
+		if qualified {
+			add(id, id)
+		}
 	}
 	return m
-}()
+}
 
 // openRouterPrice is OpenRouter's price for a model a CLI names with that
 // provider, "openrouter:maker/model" (Hermes) or "openrouter/maker/model".
@@ -89,10 +103,15 @@ func ConservativeUpperBound(model string, input, cacheRead, cacheWrite int64) bo
 // long-prompt price is applied to a whole run.
 func CostFor(provider, model string, input, output, cacheRead, cacheWrite int64) (usd float64, estimated bool) {
 	p, ok := Prices[model]
-	if id := grokModels[strings.ReplaceAll(model, ".", "-")]; provider == "grok" && id != "" {
-		model, ok = "openrouter/"+id, false
+	ambiguous := false
+	if id, found := grokModels[strings.ReplaceAll(model, ".", "-")]; provider == "grok" && found {
+		if id == "" {
+			p, ok, ambiguous = Price{}, false, true
+		} else {
+			model, ok = "openrouter/"+id, false
+		}
 	}
-	if !ok {
+	if !ok && !ambiguous {
 		p, estimated, ok = openRouterPrice(model, input+cacheRead+cacheWrite)
 		if estimated {
 			warnUpperBound(model)

@@ -146,3 +146,50 @@ func TestShippedOpenRouterPrices(t *testing.T) {
 		}
 	}
 }
+
+func TestGrokDuplicateBareModelNames(t *testing.T) {
+	oldPrices, oldModels := openRouter, grokModels
+	prev := slog.Default()
+	t.Cleanup(func() {
+		openRouter, grokModels = oldPrices, oldModels
+		slog.SetDefault(prev)
+	})
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+
+	openRouter = map[string][][]float64{
+		"first/shared.1":  {{1, 2, 0, 0}},
+		"second/shared-1": {{3, 4, 0, 0}},
+		"third/shared-1":  {{5, 6, 0, 0}},
+		"first/unique.1":  {{7, 8, 0, 0}},
+		"first/gpt-5":     {{1, 1, 0, 0}},
+		"second/gpt-5":    {{2, 2, 0, 0}},
+	}
+	fallback, _ := CostFor("grok", "no-such-model", 1e6, 0, 0, 0)
+	for range 20 {
+		grokModels = indexGrokModels(openRouter)
+		for _, name := range []string{"shared.1", "shared-1", "gpt-5"} {
+			if id, found := grokModels[strings.ReplaceAll(name, ".", "-")]; !found || id != "" {
+				t.Fatalf("%s: indexed as %q, found=%v; want ambiguous", name, id, found)
+			}
+			got, estimated := CostFor("grok", name, 1e6, 0, 0, 0)
+			if !estimated || got != fallback {
+				t.Errorf("%s: cost %v estimated=%v, want fallback %v", name, got, estimated, fallback)
+			}
+		}
+		for _, tc := range []struct {
+			name string
+			want float64
+		}{
+			{"first/shared.1", 1},
+			{"first/shared-1", 1},
+			{"second/shared-1", 3},
+			{"third/shared-1", 5},
+			{"unique.1", 7},
+			{"first/unique-1", 7},
+		} {
+			if got, estimated := CostFor("grok", tc.name, 1e6, 0, 0, 0); estimated || got != tc.want {
+				t.Errorf("%s: cost %v estimated=%v, want %v", tc.name, got, estimated, tc.want)
+			}
+		}
+	}
+}
