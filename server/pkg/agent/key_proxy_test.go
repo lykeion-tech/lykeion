@@ -219,6 +219,37 @@ func TestKeyProxyHidesARefusedKey(t *testing.T) {
 	}
 }
 
+// Any refusal could quote the key, whole or in part, and a run's transcript
+// keeps what it reads.
+func TestKeyProxyHidesAKeyInAnyError(t *testing.T) {
+	for _, status := range []int{400, 403, 429, 500} {
+		said := `{"error":{"message":"insufficient_quota for ` + testRealKey + `, sk-proj-****wxyz and sk-pr...wxyz. Retry task-12."}}`
+		p := testKeyProxy(t, OpenAIKeys, realKey, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(status)
+			io.WriteString(w, said)
+		})
+		code, body := askKeyProxy(t, p, "POST", "/v1/responses", "Authorization", "Bearer "+p.Key())
+		const want = "insufficient_quota for [REDACTED], [REDACTED] and [REDACTED]. Retry task-12."
+		if code != status || body != `{"error":{"message":"`+want+`"}}` {
+			t.Errorf("%d: %d %s", status, code, body)
+		}
+		res := Result{Err: errors.New("Internal error"), Reason: ReasonAgentError}
+		if p.Explain(&res); res.Err.Error() != want {
+			t.Errorf("%d: the run failed with %v", status, res.Err)
+		}
+	}
+}
+
+// A colour code before a key leaves a letter there.
+func TestDiagnosticHidesAKeyAfterALetter(t *testing.T) {
+	var tail diagnosticTail
+	tail.Write([]byte("\x1b[0m" + testRealKey + " in task-12"))
+	if got := tail.String(); got != "[0m[REDACTED] in task-12" {
+		t.Fatal(got)
+	}
+}
+
 func TestKeyProxyOutage(t *testing.T) {
 	p := testKeyProxy(t, AnthropicKeys, realKey, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
 	code, body := askKeyProxy(t, p, "POST", "/v1/messages", "x-api-key", p.Key())

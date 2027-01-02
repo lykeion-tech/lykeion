@@ -7,7 +7,9 @@ import (
 )
 
 var diagnosticSecrets = regexp.MustCompile(`(?i)(authorization|auth|api[_-]?key|token|secret|password)(["']?\s*[:=]\s*["']?)([^\s,;"']+)`)
-var diagnosticTokens = regexp.MustCompile(`(?:lyk_|ltk_|sk-)[A-Za-z0-9_-]+`)
+
+// Providers also quote a key with its middle left out: sk-ab****yz, sk-ab...yz.
+var diagnosticTokens = regexp.MustCompile(`(?:lyk_|ltk_|\bsk-)[A-Za-z0-9_*-]+(?:\.{2,}[A-Za-z0-9]+)?|sk-[A-Za-z0-9_-]{16,}`)
 var diagnosticBearer = regexp.MustCompile(`(?i)bearer\s+[^\s,;"']+`)
 
 // diagnosticTail bounds retained stderr and redacts common credential shapes

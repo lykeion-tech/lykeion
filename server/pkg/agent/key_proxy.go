@@ -77,14 +77,24 @@ func StartKeyProxy(u KeyUpstream, key func() string) (*KeyProxy, error) {
 			routes.ServeHTTP(w, r)
 		})
 	}
-	// A provider quotes part of a key it refuses.
+	// A provider quotes part of a key it refuses, and other errors could too.
 	read := func(res *http.Response) error {
-		if res.StatusCode != http.StatusUnauthorized {
+		if res.StatusCode < 400 {
 			return nil
 		}
-		res.Body.Close()
-		body := keyRefusal(u.Name + " refused the API key saved on this machine. Its owner must replace it.")
-		res.Header = http.Header{"Content-Type": {"application/json"}, "X-Should-Retry": {"false"}}
+		defer res.Body.Close()
+		var body []byte
+		if res.StatusCode == http.StatusUnauthorized {
+			body = keyRefusal(u.Name + " refused the API key saved on this machine. Its owner must replace it.")
+			res.Header = http.Header{"Content-Type": {"application/json"}, "X-Should-Retry": {"false"}}
+		} else {
+			said, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+			if err != nil {
+				return err
+			}
+			body = diagnosticTokens.ReplaceAll(said, []byte("[REDACTED]"))
+			res.Header.Del("Content-Length")
+		}
 		res.Body, res.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 		return nil
 	}
