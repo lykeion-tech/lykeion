@@ -9,6 +9,7 @@ import { useAllAgents, useMe, useMembers, useProofs } from '../../api/queries';
 import type { ResearchDetail, Research } from '../../api/types';
 import Icon from '../../ui/Icon.vue';
 import { usePaneResize } from '../../lib/resize';
+import { isStudyDone } from '../../lib/studies';
 import { readText } from '../../storage';
 import ProofsView from '../proofs/ProofsView.vue';
 import StudyBoard from '../studies/StudyBoard.vue';
@@ -72,7 +73,7 @@ watch(
     } else descriptionConflict.value = true;
   },
 );
-const done = computed(() => props.project.studies.filter((s) => s.board_column === 'done').length);
+const done = computed(() => props.project.studies.filter(isStudyDone).length);
 const usableAgents = computed(() =>
   (agents.data.value ?? []).filter(
     (a) =>

@@ -85,6 +85,11 @@ export function boardColumnOf(card: Card): BoardColumn {
     : card.board_column;
 }
 
+// Count a study as done exactly when the board shows it in Done.
+export function isStudyDone(card: Card): boolean {
+  return boardColumnOf(card) === 'done';
+}
+
 export const studyDisplayTitle = (title: string) => title.replace(/\s+\[[a-z][0-9a-f]{12}\]$/i, '');
 
 export const studyNumber = (ws: { display_prefix: string } | undefined, card: { number: number }) =>
@@ -467,7 +472,8 @@ export function decisionRaiser(item: { raised_by: string; from_member: string })
 
 // Who may answer a decision, for a person who may not.
 export function whoAnswers(item: Pick<DecisionItem, 'cause' | 'proof_title'>): string {
-  if (item.cause === 'statement_approval') return "Only the proof's owner can decide on its statement.";
+  if (item.cause === 'statement_approval')
+    return "Only the proof's owner can decide on its statement.";
   return `Only the ${item.proof_title ? 'proof' : 'study'} owner or a workspace owner or admin can answer this decision.`;
 }
 
@@ -505,7 +511,9 @@ export function inboxText(
     case 'blocked': {
       // A column stopped by its agent's failed runs: the server's text names why.
       if (item.text.includes(' column stopped: ')) return null;
-      const column = /'s (\w+) column failed (?:Jev's )?review (?:again|twice)/.exec(item.text)?.[1];
+      const column = /'s (\w+) column failed (?:Jev's )?review (?:again|twice)/.exec(
+        item.text,
+      )?.[1];
       return column
         ? `${study}'s ${columnName(column)} column failed review again and is waiting for you`
         : `${study} scored low twice and is waiting for you`;
@@ -519,8 +527,9 @@ export function inboxText(
         return `${study}: Lykeion couldn't read your saved TypeSafe key and will retry`;
       }
       const detail = item.text.split('Lykeion keeps retrying.')[1]?.trim();
-      return detail ? `${study}: ${detail} Lykeion will retry.` :
-        `${study} couldn't be scored; Lykeion will retry`;
+      return detail
+        ? `${study}: ${detail} Lykeion will retry.`
+        : `${study} couldn't be scored; Lykeion will retry`;
     }
     case 'study_report':
       return 'Report';

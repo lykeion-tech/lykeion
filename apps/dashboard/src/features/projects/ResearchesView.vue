@@ -19,7 +19,7 @@ import {
 import type { Research } from '../../api/types';
 import Modal from '../../ui/Modal.vue';
 import ProjectDetail from './ProjectDetail.vue';
-import { timeAgo } from '../../lib/studies';
+import { isStudyDone, timeAgo } from '../../lib/studies';
 import Icon from '../../ui/Icon.vue';
 import ComposerCalendar from '../studies/ComposerCalendar.vue';
 const props = defineProps<{ id?: string }>();
@@ -36,7 +36,7 @@ const canDelete = computed(() => {
 const cards = useCards();
 const metrics = (id: string) => {
   const linked = (cards.data.value ?? []).filter((c) => c.research_id === id);
-  return { total: linked.length, done: linked.filter((c) => c.board_column === 'done').length };
+  return { total: linked.length, done: linked.filter(isStudyDone).length };
 };
 const actorName = (r: Research) =>
   r.lead_type === 'member'

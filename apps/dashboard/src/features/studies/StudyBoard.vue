@@ -45,6 +45,7 @@ import {
   filterCategories as categories,
   filterOptions,
   boardColumnOf,
+  isStudyDone,
   groupByColumn,
   boardActivity,
   matchesFilters,
@@ -390,7 +391,7 @@ function finalStage(card: Card) {
     card.scope_to === 'validation'
   )
     return 'Full study';
-  return boardColumnOf(card) === 'done' && stages.includes(card.board_column)
+  return isStudyDone(card) && stages.includes(card.board_column)
     ? columnName(card.board_column)
     : '';
 }
@@ -907,7 +908,7 @@ onUnmounted(() => {
             <small class="card-id"
               >{{ number(card)
               }}<span
-                v-if="card.ending && !(card.ending === 'stopped' && boardColumnOf(card) === 'done')"
+                v-if="card.ending && !(card.ending === 'stopped' && isStudyDone(card))"
                 class="chip"
                 :class="'chip-' + card.ending"
                 >{{ endLabel(card) }}</span
@@ -1025,7 +1026,7 @@ onUnmounted(() => {
               }}</span>
               <span v-if="finalStage(card)" class="chip">{{ finalStage(card) }}</span>
               <span
-                v-if="card.ending && !(card.ending === 'stopped' && boardColumnOf(card) === 'done')"
+                v-if="card.ending && !(card.ending === 'stopped' && isStudyDone(card))"
                 class="chip"
                 :class="'chip-' + card.ending"
                 >{{ endLabel(card) }}</span
