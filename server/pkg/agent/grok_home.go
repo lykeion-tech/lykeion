@@ -114,13 +114,21 @@ var grokSessionTrees = []string{"sessions", "agent-host/sessions"}
 // session trees are about 4 folders deep.
 const grokMaxDepth = 32
 
-// copyGrokSessions copies the folders and regular files of the session trees.
-// Sockets and other special files are left behind. A link fails the copy,
-// and so does a tree too deep.
-func copyGrokSessions(src *os.Root, to string) error {
-	take := func(name string, e fs.DirEntry, err error) error {
+// grokSessionCopier copies one entry of a walk over the session trees. Grok's
+// temporary files come and go, so one that is gone by then is skipped.
+func grokSessionCopier(src *os.Root, to string) fs.WalkDirFunc {
+	// A missing destination gives the same error, so ask the source.
+	unlessGone := func(name string, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			if _, now := src.Lstat(name); errors.Is(now, fs.ErrNotExist) {
+				return nil
+			}
+		}
+		return err
+	}
+	return func(name string, e fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return unlessGone(name, err)
 		}
 		switch {
 		case strings.Count(name, "/") > grokMaxDepth:
@@ -130,10 +138,16 @@ func copyGrokSessions(src *os.Root, to string) error {
 		case e.IsDir():
 			return os.MkdirAll(filepath.Join(to, name), 0o700)
 		case e.Type().IsRegular():
-			return copyFromRoot(src, name, filepath.Join(to, name))
+			return unlessGone(name, copyFromRoot(src, name, filepath.Join(to, name)))
 		}
 		return nil
 	}
+}
+
+// copyGrokSessions copies the folders and regular files of the session trees.
+// Sockets and other special files are left behind. A link fails the copy,
+// and so does a tree too deep.
+func copyGrokSessions(src *os.Root, to string) error {
 	for _, tree := range grokSessionTrees {
 		// The walk would follow a link at its own top or above it.
 		found := true
@@ -156,7 +170,7 @@ func copyGrokSessions(src *os.Root, to string) error {
 		if err := os.MkdirAll(filepath.Join(to, path.Dir(tree)), 0o700); err != nil {
 			return err
 		}
-		if err := fs.WalkDir(src.FS(), tree, take); err != nil {
+		if err := fs.WalkDir(src.FS(), tree, grokSessionCopier(src, to)); err != nil {
 			return err
 		}
 	}

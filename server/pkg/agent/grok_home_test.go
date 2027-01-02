@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"net"
 	"os"
@@ -336,5 +337,51 @@ func TestGrokSessionRoundTrip(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(store); len(left) != 1 {
 		t.Errorf("too deep: left behind %v", left)
+	}
+}
+
+// Grok's temporary files can vanish while a session is saved. What is gone is
+// left out; a copy that can't be written still fails.
+func TestGrokSessionEntryGone(t *testing.T) {
+	for _, c := range []struct {
+		name, gone string // removed once the walk reaches it
+		dest       bool   // the destination is removed then, not the source
+		want       []string
+	}{
+		{"file", "sessions/a/b.tmp", false, []string{"sessions/a/c", "sessions/d"}},
+		{"folder", "sessions/a", false, []string{"sessions/d"}},
+		{"destination", "sessions/a/b.tmp", true, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, to := t.TempDir(), t.TempDir()
+			writeFiles(t, home, "sessions/a/b.tmp", "sessions/a/c", "sessions/d")
+			src, err := os.OpenRoot(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer src.Close()
+			take := grokSessionCopier(src, to)
+			err = fs.WalkDir(src.FS(), "sessions", func(name string, e fs.DirEntry, err error) error {
+				if name == c.gone {
+					remove := filepath.Join(home, name)
+					if c.dest {
+						remove = filepath.Dir(filepath.Join(to, name))
+					}
+					if err := os.RemoveAll(remove); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return take(name, e, err)
+			})
+			if c.dest {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("a file that could not be written: %v", err)
+				}
+				return
+			}
+			if got := homeFiles(t, to); err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("copied %v, %v, want %v", got, err, c.want)
+			}
+		})
 	}
 }
