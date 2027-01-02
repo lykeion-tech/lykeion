@@ -44,7 +44,6 @@ import {
   endLabel,
   filterCategories as categories,
   filterOptions,
-  boardColumnOf,
   isStudyDone,
   groupByColumn,
   boardActivity,
