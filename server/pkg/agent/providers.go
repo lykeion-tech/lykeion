@@ -15,7 +15,7 @@ const (
 
 // Provider describes one agent CLI Lykeion can run. Claude and Codex have
 // their own adapters, which own their paths, so only Key, Name, Bin and
-// Protocol are filled for them.
+// Protocol are filled for them, and Claude's MinVersion.
 type Provider struct {
 	Key, Name, Bin string
 	Protocol       Protocol
@@ -63,7 +63,9 @@ type Provider struct {
 // file stays readable: hiding it would drop the CLI's own setup, sign-in type
 // included. The fence still refuses any tool call that isn't the door's.
 var Providers = []Provider{
-	{Key: "claude", Name: "Claude Code", Bin: "claude", Protocol: ProtocolClaude},
+	// 2.1.69 is the first Claude Code with --append-system-prompt-file, which
+	// hands a run its role.
+	{Key: "claude", Name: "Claude Code", Bin: "claude", Protocol: ProtocolClaude, MinVersion: "2.1.69"},
 	{Key: "codex", Name: "Codex", Bin: "codex", Protocol: ProtocolCodex},
 	{
 		Key: "opencode", Name: "OpenCode", Bin: "opencode", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/opencode",
