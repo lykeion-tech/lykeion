@@ -5,12 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"io"
-	"log"
 	"mime"
-	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"path"
 	"strings"
 	"sync"
@@ -33,8 +29,7 @@ const openRouterMeterLine = 1 << 20
 // ponytail: a call cut off before its last chunk carries no usage and isn't
 // counted; OpenRouter's /generation endpoint could fill it in.
 type openRouterMeter struct {
-	ln     net.Listener
-	srv    *http.Server
+	*localProxy
 	secret string // the first part of its path
 
 	mu    sync.Mutex
@@ -42,50 +37,27 @@ type openRouterMeter struct {
 }
 
 func startOpenRouterMeter() (*openRouterMeter, error) {
-	upstream, err := url.Parse(openRouterUpstream)
-	if err != nil {
+	m := &openRouterMeter{secret: "/" + rand.Text()}
+	guard := func(pass http.Handler) http.Handler {
+		return http.StripPrefix(m.secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Cleaned, so that ".." can't lead out, encoded or not.
+			if !strings.HasPrefix(path.Clean(r.URL.Path), "/api/v1/") {
+				http.NotFound(w, r)
+				return
+			}
+			pass.ServeHTTP(w, r)
+		}))
+	}
+	identity := func(r *http.Request) { r.Header.Set("Accept-Encoding", "identity") } // or usage can't be read
+	var err error
+	if m.localProxy, err = startLocalProxy("OpenRouter", openRouterUpstream, identity, m.read, guard); err != nil {
 		return nil, err
 	}
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		return nil, err
-	}
-	m := &openRouterMeter{ln: ln, secret: "/" + rand.Text()}
-	quiet := log.New(io.Discard, "", 0)
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(upstream)
-			r.Out.Header.Set("Accept-Encoding", "identity") // or usage can't be read
-		},
-		ModifyResponse: m.read,
-		FlushInterval:  -1,
-		ErrorLog:       quiet,
-		// In words classify knows, so an outage doesn't count against the agent.
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadGateway)
-			io.WriteString(w, `{"error":{"code":502,"message":"connection error: could not reach OpenRouter"}}`)
-		},
-	}
-	m.srv = &http.Server{ErrorLog: quiet, Handler: http.StripPrefix(m.secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Cleaned, so that ".." can't lead out, encoded or not.
-		if !strings.HasPrefix(path.Clean(r.URL.Path), "/api/v1/") {
-			http.NotFound(w, r)
-			return
-		}
-		proxy.ServeHTTP(w, r)
-	}))}
-	go m.srv.Serve(ln)
 	return m, nil
 }
 
 func (m *openRouterMeter) url() string {
 	return "http://" + m.ln.Addr().String() + m.secret + "/api/v1"
-}
-
-func (m *openRouterMeter) close() {
-	m.ln.Close() // Serve may not have taken it over yet
-	m.srv.Close()
 }
 
 // usage is what the run's calls came to, and whether any response said. The
