@@ -124,10 +124,35 @@ var grokSessionTrees = []string{"sessions", "agent-host/sessions"}
 // session trees are about 4 folders deep.
 const grokMaxDepth = 32
 
-// grokSessionCopier copies one entry of a walk over the session trees. Grok's
+// grokMaxSessionBytes bounds one save across both session trees, and
+// grokMaxSessionEntries bounds the folders and files, which take disk even
+// when empty.
+const (
+	grokMaxSessionBytes   int64 = 64 << 20
+	grokMaxSessionEntries       = 10000
+)
+
+type grokSessionBudget struct {
+	limit   int64
+	used    int64
+	entries int
+}
+
+func (b *grokSessionBudget) tooLarge() error {
+	if b.limit%(1<<20) == 0 {
+		return fmt.Errorf("Grok's session exceeds the size limit of %d MiB; session not copied", b.limit>>20)
+	}
+	return fmt.Errorf("Grok's session exceeds the size limit of %d bytes; session not copied", b.limit)
+}
+
+func grokSessionCopier(src *os.Root, to string) fs.WalkDirFunc {
+	return limitedGrokSessionCopier(src, to, &grokSessionBudget{limit: grokMaxSessionBytes})
+}
+
+// limitedGrokSessionCopier copies one entry of a walk over the session trees. Grok's
 // temporary files (*.tmp) come and go, so one that is gone by then is skipped.
 // Anything else gone fails the copy, which would hold only part of a session.
-func grokSessionCopier(src *os.Root, to string) fs.WalkDirFunc {
+func limitedGrokSessionCopier(src *os.Root, to string, budget *grokSessionBudget) fs.WalkDirFunc {
 	// A missing destination gives the same error, so ask the source.
 	unlessGone := func(name string, err error) error {
 		if strings.HasSuffix(name, ".tmp") && errors.Is(err, fs.ErrNotExist) {
@@ -141,6 +166,10 @@ func grokSessionCopier(src *os.Root, to string) fs.WalkDirFunc {
 		if err != nil {
 			return unlessGone(name, err)
 		}
+		budget.entries++
+		if budget.entries > grokMaxSessionEntries {
+			return fmt.Errorf("Grok's session has more than %d files and folders; session not copied", grokMaxSessionEntries)
+		}
 		switch {
 		case strings.Count(name, "/") > grokMaxDepth:
 			return fmt.Errorf("Grok's sessions are more than %d folders deep", grokMaxDepth)
@@ -149,7 +178,7 @@ func grokSessionCopier(src *os.Root, to string) fs.WalkDirFunc {
 		case e.IsDir():
 			return os.MkdirAll(filepath.Join(to, name), 0o700)
 		case e.Type().IsRegular():
-			return unlessGone(name, copyFromRoot(src, name, filepath.Join(to, name)))
+			return unlessGone(name, copyFromRootLimited(src, name, filepath.Join(to, name), budget))
 		}
 		return nil
 	}
@@ -159,6 +188,10 @@ func grokSessionCopier(src *os.Root, to string) fs.WalkDirFunc {
 // Sockets and other special files are left behind. A link fails the copy,
 // and so does a tree too deep.
 func copyGrokSessions(src *os.Root, to string) error {
+	return copyGrokSessionsLimited(src, to, &grokSessionBudget{limit: grokMaxSessionBytes})
+}
+
+func copyGrokSessionsLimited(src *os.Root, to string, budget *grokSessionBudget) error {
 	for _, tree := range grokSessionTrees {
 		// The walk would follow a link at its own top or above it.
 		found := true
@@ -181,17 +214,9 @@ func copyGrokSessions(src *os.Root, to string) error {
 		if err := os.MkdirAll(filepath.Join(to, path.Dir(tree)), 0o700); err != nil {
 			return err
 		}
-		if err := fs.WalkDir(src.FS(), tree, grokSessionCopier(src, to)); err != nil {
+		if err := fs.WalkDir(src.FS(), tree, limitedGrokSessionCopier(src, to, budget)); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func saveGrokSession(home, store, id string) error {
-	return saveSession(home, store, id, copyGrokSessions)
-}
-
-func restoreGrokSession(store, id, home string) error {
-	return restoreSession(store, id, home, copyGrokSessions)
 }

@@ -232,8 +232,8 @@ func (d *daemon) runCacheDir(guest string) string {
 
 // homeSessions keeps the sessions of runs with a private home between runs,
 // in the state folder no run can read; each guest has its own.
-// ponytail: stores are never pruned (a small database or a few files per
-// session); prune by age if machines with many such runs fill up.
+// Grok prunes its stores on each save.
+// ponytail: Hermes stores are never pruned (a small database per session).
 func (d *daemon) homeSessions(harness, guest string) string {
 	if d.cfg.StateDir == "" || harness != "hermes" && harness != "grok" {
 		return ""

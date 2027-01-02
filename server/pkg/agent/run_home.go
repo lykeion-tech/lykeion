@@ -218,6 +218,11 @@ func restoreSession(store, id, home string, take func(src *os.Root, to string) e
 }
 
 func copyFromRoot(r *os.Root, name, to string) error {
+	return copyFromRootLimited(r, name, to, nil)
+}
+
+// copyFromRootLimited copies one file, within budget when one is given.
+func copyFromRootLimited(r *os.Root, name, to string, budget *grokSessionBudget) error {
 	// A process the run left behind can swap the entry at any time: a pipe
 	// must not hold the open, and a link must not be followed.
 	in, err := r.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -236,11 +241,26 @@ func copyFromRoot(r *os.Root, name, to string) error {
 	if !opened.Mode().IsRegular() || !os.SameFile(opened, named) {
 		return fmt.Errorf("%s is not a regular file", name)
 	}
+	if budget != nil && opened.Size() > budget.limit-budget.used {
+		return budget.tooLarge()
+	}
 	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	var reader io.Reader = in
+	if budget != nil {
+		// A process the run left behind can grow the file while it is copied.
+		reader = io.LimitReader(in, budget.limit-budget.used+1)
+	}
+	n, err := io.Copy(out, reader)
+	if err == nil && budget != nil {
+		budget.used += n
+		if budget.used > budget.limit {
+			err = budget.tooLarge()
+		}
+	}
+	if err != nil {
 		out.Close()
 		return err
 	}
