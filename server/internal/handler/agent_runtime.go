@@ -54,7 +54,7 @@ func (h *H) bindAgentRuntime(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	switch {
-	case errors.Is(err, service.ErrNotGuestCapable):
+	case errors.Is(err, service.ErrOwnersOnly):
 		writeErr(w, 422, err.Error())
 	case errors.Is(err, service.ErrNotLaboratory), errors.Is(err, service.ErrRuntimeNotAllowed), errors.Is(err, service.ErrHarnessUnsupported):
 		writeErr(w, 400, err.Error())

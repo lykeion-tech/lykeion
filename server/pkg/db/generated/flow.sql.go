@@ -60,7 +60,7 @@ const cardHasOnlineRuntime = `-- name: CardHasOnlineRuntime :one
 SELECT EXISTS (SELECT 1 FROM runtime r JOIN card c ON c.id = $1 AND c.workspace_id = r.workspace_id
   WHERE r.workspace_id = $2 AND r.harness = $3 AND r.status = 'online' AND r.unhealthy_reason IS NULL
     AND ((c.machine IS NULL AND r.owner_id = c.owner_id)
-      OR (c.machine = r.daemon_id AND (r.owner_id = c.owner_id OR (r.os = 'linux' AND lends_key(r.harness) AND (r.visibility = 'workspace'
+      OR (c.machine = r.daemon_id AND (r.owner_id = c.owner_id OR (r.os = 'linux' AND r.has_api_key AND (r.visibility = 'workspace'
         OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = c.owner_id))))))) AS ok
 `
 

@@ -160,8 +160,8 @@ SELECT cr.comment_id, cr.agent_run_id, t.status,
       WHEN r.id IS NULL THEN 'Waiting for the study''s machine: it was removed.'
       WHEN NOT EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = t.workspace_id AND m.user_id = t.responsible_user_id)
         THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': the study owner is no longer a member of this workspace.'
-      WHEN r.owner_id <> t.responsible_user_id AND NOT lends_key(r.harness)
-        THEN 'Waiting for a machine: ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ' runs ' || cli_name(r.harness) || ' only on its owner''s studies.'
+      WHEN r.owner_id <> t.responsible_user_id AND (r.os <> 'linux' OR NOT r.has_api_key)
+        THEN 'Waiting for a machine: ' || guest_refusal(COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine'), r.os, r.harness)
       WHEN r.status <> 'online' THEN 'Waiting for ' || COALESCE(r.custom_name, NULLIF(r.device_name, ''), 'the study''s machine') || ': it is offline.'
       WHEN t.own_machine THEN agent_run_waiting(t.workspace_id, t.id) END
     FROM (SELECT 1) one LEFT JOIN runtime r ON r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id)

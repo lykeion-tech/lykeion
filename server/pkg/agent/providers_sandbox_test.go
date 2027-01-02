@@ -596,17 +596,6 @@ func TestSandboxPathsACPRefusesUnknown(t *testing.T) {
 	}
 }
 
-func TestGuestCapable(t *testing.T) {
-	for _, p := range Providers {
-		if got := GuestCapable(p.Key); got != (p.Key == "hermes") {
-			t.Errorf("GuestCapable(%q) = %v", p.Key, got)
-		}
-	}
-	if GuestCapable("nope") {
-		t.Error("an unknown CLI is lent")
-	}
-}
-
 func TestScratchHasNoPersonalMCP(t *testing.T) {
 	withProvider(t, testKimi("credentials.json"))
 	home := t.TempDir()

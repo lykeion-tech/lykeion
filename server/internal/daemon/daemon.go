@@ -189,6 +189,7 @@ type daemon struct {
 	keyChanged        chan string          // CLIs whose saved key changed
 	routerKeySeen     *string              // the OpenRouter key version OpenCode was last checked with
 	quotaPaused       map[string]time.Time // CLIs waiting for provider quota recovery
+	keyProblems       map[string]string    // each CLI's last logged API key problem
 	selfClearing      map[string]bool      // CLIs whose last check failed for a cause that clears by itself
 	out, messages     *Outbox
 	wake              chan struct{}
@@ -441,7 +442,7 @@ func (d *daemon) register(ctx context.Context, id string) error {
 			Harness string    `json:"harness"`
 		}
 		body := map[string]any{"workspace_id": ws.ID, "daemon_id": id, "device_name": d.cfg.Device, "harnesses": harnesses, "versions": d.versions, "platform": d.platform}
-		err := d.api.Do(ctx, "POST", "/api/daemon/register"+workModelsFlag, body, &runtimes)
+		err := d.api.Do(ctx, "POST", "/api/daemon/register"+d.support(), body, &runtimes)
 		// A server older than the provider registry refuses any CLI it
 		// doesn't know: register the ones it does.
 		var he *apiclient.HTTPError
@@ -455,7 +456,7 @@ func (d *daemon) register(ctx context.Context, id string) error {
 			if len(old) > 0 {
 				slog.Warn("daemon register: server knows only Claude Code and Codex; registering those", "workspace_id", ws.ID, "detected", harnesses)
 				body["harnesses"] = old
-				err = d.api.Do(ctx, "POST", "/api/daemon/register"+workModelsFlag, body, &runtimes)
+				err = d.api.Do(ctx, "POST", "/api/daemon/register"+d.support(), body, &runtimes)
 			}
 		}
 		if err != nil {
@@ -479,6 +480,26 @@ func (d *daemon) register(ctx context.Context, id string) error {
 // workModelsFlag tells the server this daemon can run a study's work model. It
 // goes in the URL: an older server refuses a body with a field it doesn't know.
 const workModelsFlag = "?work_models=" + agent.WorkModelProtocol
+
+// support is the query that tells the server what this daemon can do: study
+// work models, and the CLIs it has an API key for now. Only a Linux machine
+// runs colleagues' studies.
+func (d *daemon) support() string {
+	var clis []string
+	for cli := range d.cfg.Harnesses {
+		if d.platform.OS != "linux" || !agent.TakesAPIKey(cli) {
+			continue
+		}
+		if _, _, err := d.guestKey(cli); err == nil {
+			clis = append(clis, cli)
+		}
+	}
+	if len(clis) == 0 {
+		return workModelsFlag
+	}
+	sort.Strings(clis)
+	return workModelsFlag + "&api_key_clis=" + strings.Join(clis, ",")
+}
 
 func (d *daemon) heartbeat(ctx context.Context) {
 	if err := d.refreshReferences(ctx); err != nil {
@@ -504,6 +525,7 @@ func (d *daemon) heartbeat(ctx context.Context) {
 	if err := d.sandboxStatus(); err != nil {
 		bases["sandbox"] = envs.Failed(err)
 	}
+	support := d.support()
 	for i := 0; i < len(refs); i += 64 {
 		body := map[string]any{"runtimes": refs[i:min(i+64, len(refs))], "models": models, "proofs": agent.ProofProtocol}
 		if pairs != nil {
@@ -518,7 +540,7 @@ func (d *daemon) heartbeat(ctx context.Context) {
 		var beat struct {
 			OpenRouterKey *string `json:"openrouter_key"`
 		}
-		if err := d.api.Do(ctx, "POST", "/api/daemon/heartbeat"+workModelsFlag, body, &beat); err != nil {
+		if err := d.api.Do(ctx, "POST", "/api/daemon/heartbeat"+support, body, &beat); err != nil {
 			slog.Warn("heartbeat failed", "err", err)
 		}
 		d.sawOpenRouterKey(beat.OpenRouterKey)
@@ -752,7 +774,7 @@ func (d *daemon) send(ctx context.Context, r Report) error {
 	}
 	// Only once the server holds the failure: a pass reported before it
 	// would leave the machine flagged.
-	if r.Kind == "fail" {
+	if r.Kind == "fail" && !r.keyFailure() {
 		d.mu.Lock()
 		harness := d.harnessOf[r.RuntimeID]
 		d.mu.Unlock()

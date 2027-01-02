@@ -349,7 +349,7 @@ func (d *daemon) pauseQuota(harness string) {
 }
 
 func (d *daemon) pauseQuotaReport(r Report) {
-	if r.Kind != "fail" || r.FailureReason != agent.ReasonProviderQuota {
+	if r.Kind != "fail" || r.FailureReason != agent.ReasonProviderQuota || r.keyFailure() {
 		return
 	}
 	d.mu.Lock()

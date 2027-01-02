@@ -121,13 +121,17 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	guest := ""
 	if c.AgentRun.ResponsibleUserID != owner {
 		guest = c.AgentRun.ResponsibleUserID.String()
+		r.Guest = true
 	}
 	var provider agent.KeyUpstream
 	var savedKey string
 	if guest != "" {
 		var err error
 		if provider, savedKey, err = d.guestKey(c.AgentRun.Harness); err != nil {
+			// The key was there at the last heartbeat. The run goes back to the
+			// queue, and after the next one waits for a key.
 			fail(err)
+			r.FailureReason = agent.ReasonRuntimeOffline
 			return nil
 		}
 	}

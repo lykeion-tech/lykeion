@@ -60,5 +60,6 @@ RETURNS text LANGUAGE sql STABLE AS $$
   )
 $$;
 
-DROP FUNCTION lends_key(text);
+DROP FUNCTION guest_refusal(text, text, text);
 DROP FUNCTION cli_name(text);
+ALTER TABLE runtime DROP COLUMN has_api_key;

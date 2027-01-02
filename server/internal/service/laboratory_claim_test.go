@@ -77,10 +77,11 @@ func (l *labFixture) agent(t *testing.T) db.Agent {
 	return a
 }
 
-// register brings one runtime online for user on daemon.
+// register brings one runtime online for user on daemon, which has a key for
+// Hermes alone.
 func (l *labFixture) register(t *testing.T, user uuid.UUID, daemon, harness, os string) RuntimeRef {
 	t.Helper()
-	rs, err := l.T.Register(t.Context(), user, l.WS, daemon, daemon, []string{harness}, nil, agent.Platform{OS: os})
+	rs, err := l.T.Register(t.Context(), user, l.WS, daemon, daemon, []string{harness}, nil, agent.Platform{OS: os, APIKeyCLIs: []string{"hermes"}})
 	if err != nil || len(rs) != 1 {
 		t.Fatalf("register %s: %v", daemon, err)
 	}
@@ -387,13 +388,16 @@ func TestOfflineNoticeNamesTheBoundMachine(t *testing.T) {
 	}
 }
 
-// A machine runs Claude Code, Codex and the other CLIs that work with a
-// person's own sign-in only for that person. A laboratory agent bound to its
-// owner's machine keeps their studies; a colleague's waits, whatever its
-// daemon supports, and says why.
+// A machine runs a colleague's study only on an API key, never on its owner's
+// sign-in. A laboratory agent bound to its owner's machine keeps their studies;
+// a colleague's waits, and says why.
 func TestBoundMachineKeepsItsSignInForItsOwner(t *testing.T) {
-	for _, tc := range []struct{ harness, os, cli string }{
-		{"claude", "darwin", "Claude Code"}, {"claude", "linux", "Claude Code"}, {"codex", "linux", "Codex"}, {"devin", "linux", "Devin"}, {"hermes", "darwin", "Hermes Agent"},
+	for _, tc := range []struct{ harness, os, why string }{
+		{"claude", "darwin", "owner-box runs Claude Code only on its owner's studies."},
+		{"claude", "linux", "owner-box has no API key for Claude Code, so it runs it only on its owner's studies."},
+		{"codex", "linux", "owner-box has no API key for Codex, so it runs it only on its owner's studies."},
+		{"devin", "linux", "owner-box runs Devin only on its owner's studies."},
+		{"hermes", "darwin", "owner-box runs Hermes Agent only on its owner's studies."},
 	} {
 		t.Run(tc.harness+"/"+tc.os, func(t *testing.T) {
 			l := newLabFixture(t)
@@ -403,8 +407,7 @@ func TestBoundMachineKeepsItsSignInForItsOwner(t *testing.T) {
 			if got := l.claims(t, l.Owner, box, guest); len(got) != 0 {
 				t.Fatal("a colleague's study ran on the owner's sign-in")
 			}
-			want := "Waiting for a machine: " + l.leader.Name + " is bound to owner-box, which runs " + tc.cli +
-				" only on its owner's studies. Agents you create run on your own machine."
+			want := "Waiting for a machine: " + tc.why + " " + l.leader.Name + " is bound to it; agents you create run on your own machine."
 			if got := l.waits(t, run.ID); got != want {
 				t.Fatalf("study's wait: %q, want %q", got, want)
 			}
@@ -442,7 +445,7 @@ func TestSharedMachineKeepsItsSignInForItsOwner(t *testing.T) {
 	if err := f.Env.Owner.QueryRow(t.Context(), `SELECT agent_run_waiting(workspace_id, id) FROM agent_run WHERE card_id = $1`, f.Card).Scan(&waiting); err != nil {
 		t.Fatal(err)
 	}
-	if want := "Waiting for a machine: laptop runs Claude Code only on its owner's studies. Choose another machine."; waiting == nil || *waiting != want {
+	if want := "Waiting for a machine: laptop has no API key for Claude Code, so it runs it only on its owner's studies. Choose another machine."; waiting == nil || *waiting != want {
 		t.Fatalf("study's wait: %v, want %q", waiting, want)
 	}
 	if _, err := f.Env.Owner.Exec(t.Context(), `UPDATE agent_run SET status = 'cancelled' WHERE card_id = $1`, f.Card); err != nil {
@@ -459,17 +462,163 @@ func TestSharedMachineKeepsItsSignInForItsOwner(t *testing.T) {
 	}
 }
 
-// The claim and the daemon agree on which CLIs a colleague's run may use.
-func TestGuestCapableMatchesSQL(t *testing.T) {
+// The server and the database agree on which CLIs take a key, and on names.
+func TestGuestRefusalMatchesRegistry(t *testing.T) {
 	f := setup(t)
 	for _, p := range agent.Providers {
-		var lends bool
-		var name string
-		if err := f.Env.Owner.QueryRow(t.Context(), `SELECT lends_key($1), cli_name($1)`, p.Key).Scan(&lends, &name); err != nil {
+		for _, os := range []string{"linux", "darwin"} {
+			var got string
+			if err := f.Env.Owner.QueryRow(t.Context(), `SELECT guest_refusal('Box', $1, $2)`, os, p.Key).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			want := "Box runs " + p.Name + " only on its owner's studies."
+			if os == "linux" && agent.TakesAPIKey(p.Key) {
+				want = "Box has no API key for " + p.Name + ", so it runs it only on its owner's studies."
+			}
+			if got != want {
+				t.Errorf("%s on %s: %q", p.Key, os, got)
+			}
+		}
+	}
+}
+
+// beat is a heartbeat from a daemon with keys for these CLIs.
+func (f *fixture) beat(t *testing.T, owner uuid.UUID, ref RuntimeRef, clis ...string) {
+	t.Helper()
+	if n, err := f.T.Heartbeat(t.Context(), owner, []RuntimeRef{ref}, nil, RuntimeTelemetry{APIKeyCLIs: clis}); err != nil || n != 1 {
+		t.Fatalf("heartbeat: %d, %v", n, err)
+	}
+}
+
+// A shared machine takes colleagues' runs while it has a key for the CLI, and
+// its owner's with or without one. The key's coming and going reaches open pages.
+func TestColleagueRunNeedsAnAPIKey(t *testing.T) {
+	f, owner, _ := sharedClaimFixture(t, true)
+	claude := f.runtime(t, owner, "shared", "claude")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.Env.Owner.Exec(t.Context(), sql, args...); err != nil {
 			t.Fatal(err)
 		}
-		if lends != agent.GuestCapable(p.Key) || name != p.Name {
-			t.Errorf("%s: lends_key %v, cli_name %q", p.Key, lends, name)
+	}
+	exec(`UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, claude.RuntimeID)
+	exec(`UPDATE agent_run SET harness = 'claude' WHERE card_id = $1`, f.Card)
+	claims := func() int {
+		t.Helper()
+		got, err := f.T.Claim(t.Context(), owner, []RuntimeRef{claude}, 1, guest)
+		if err != nil {
+			t.Fatal(err)
 		}
+		exec(`UPDATE agent_run SET status = 'cancelled' WHERE card_id = $1 AND status = 'dispatched'`, f.Card)
+		return len(got)
+	}
+	updates := func() (n int) {
+		t.Helper()
+		if err := f.Env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM event WHERE type = 'runtime.updated' AND payload->>'action' = 'support'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if claims() != 0 {
+		t.Fatal("a colleague's study ran without a key")
+	}
+	f.beat(t, owner, claude, "codex")
+	if claims() != 0 {
+		t.Fatal("a colleague's study ran on another CLI's key")
+	}
+	before := updates()
+	f.beat(t, owner, claude, "claude")
+	f.beat(t, owner, claude, "claude")
+	if n := updates() - before; n != 1 {
+		t.Fatalf("a new key told open pages %d times", n)
+	}
+	if claims() != 1 {
+		t.Fatal("a colleague's study did not run on the key")
+	}
+	f.beat(t, owner, claude)
+	f.enqueue(t, 1, "claude")
+	if claims() != 0 {
+		t.Fatal("a colleague's study ran after the key was removed")
+	}
+	var waiting string
+	if err := f.Env.Owner.QueryRow(t.Context(), `SELECT agent_run_waiting(workspace_id, id) FROM agent_run WHERE card_id = $1 AND status = 'queued'`, f.Card).Scan(&waiting); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Waiting for a machine: laptop has no API key for Claude Code, so it runs it only on its owner's studies. Choose another machine."; waiting != want {
+		t.Fatalf("wait %q", waiting)
+	}
+	exec(`UPDATE card SET owner_id = $2 WHERE id = $1`, f.Card, owner)
+	exec(`UPDATE agent_run SET responsible_user_id = $2 WHERE card_id = $1`, f.Card, owner)
+	if claims() != 1 {
+		t.Fatal("the machine owner's own study needed a key")
+	}
+}
+
+// Built-in agents bound to a machine run colleagues' studies on its keys; a CLI
+// without one waits by name.
+func TestBuiltInTeamsRunForColleagues(t *testing.T) {
+	l := newLabFixture(t)
+	rs, err := l.T.Register(t.Context(), l.Owner, l.WS, "owner-box", "owner-box", []string{"claude", "codex"}, nil, agent.Platform{OS: "linux", APIKeyCLIs: []string{"claude"}})
+	if err != nil || len(rs) != 2 {
+		t.Fatalf("register: %v", err)
+	}
+	refs := map[string]RuntimeRef{}
+	for _, r := range rs {
+		refs[r.Harness] = RuntimeRef{WorkspaceID: l.WS, RuntimeID: r.ID}
+	}
+	var codexAgent uuid.UUID
+	var codexName string
+	if err := l.Env.Owner.QueryRow(t.Context(), `SELECT id, name FROM agent WHERE workspace_id = $1 AND laboratory <> '' AND id <> $2 ORDER BY id LIMIT 1`, l.WS, l.leader.ID).Scan(&codexAgent, &codexName); err != nil {
+		t.Fatal(err)
+	}
+	l.exec(t, `UPDATE agent SET runtime_id = $2 WHERE id = $1`, codexAgent, refs["codex"].RuntimeID)
+	leader, codex := l.run(t, l.leader.ID, "claude"), l.run(t, codexAgent, "codex")
+	if got := l.claims(t, l.Owner, refs["claude"], guest); len(got) != 1 || got[0].AgentRun.ID != leader.ID {
+		t.Fatalf("leader's run: %d claims", len(got))
+	}
+	if got := l.claims(t, l.Owner, refs["codex"], guest); len(got) != 0 {
+		t.Fatal("the Codex agent ran without a key")
+	}
+	if got, want := l.waits(t, codex.ID), "Waiting for a machine: owner-box has no API key for Codex, so it runs it only on its owner's studies. "+codexName+" is bound to it; agents you create run on your own machine."; got != want {
+		t.Fatalf("wait %q, want %q", got, want)
+	}
+	l.beat(t, l.Owner, refs["codex"], "claude", "codex")
+	if got := l.claims(t, l.Owner, refs["codex"], guest); len(got) != 1 || got[0].AgentRun.ID != codex.ID {
+		t.Fatalf("the Codex agent's run with a key: %d claims", len(got))
+	}
+}
+
+// A refused or spent key stops the colleague's study, not the machine: its
+// owner's own runs use their sign-in. After five tries the study's owner reads why.
+func TestColleaguesKeyFailureLeavesTheMachineOnline(t *testing.T) {
+	for reason, words := range map[string]string{
+		agent.ReasonSignIn:        "the machine's API key was missing or refused",
+		agent.ReasonProviderQuota: "the machine's API key reached its usage limit",
+	} {
+		t.Run(reason, func(t *testing.T) {
+			f, owner, ref := sharedClaimFixture(t, true)
+			for n := 1; n <= ParkLimit; n++ {
+				got, err := f.T.Claim(t.Context(), owner, []RuntimeRef{ref}, 1, guest)
+				if err != nil || len(got) != 1 {
+					t.Fatalf("claim %d: %d, %v", n, len(got), err)
+				}
+				at := ref
+				at.Attempt = got[0].AgentRun.Attempt
+				if err := f.T.Start(t.Context(), owner, at, got[0].AgentRun.ID); err != nil {
+					t.Fatal(err)
+				}
+				if run, err := f.T.Fail(t.Context(), owner, at, got[0].AgentRun.ID, Report{FailureReason: reason, Error: "401"}); err != nil || run.Status != "queued" {
+					t.Fatalf("park %d: %+v, %v", n, run, err)
+				}
+				if why := f.unhealthy(t, ref.RuntimeID); why != "" || len(f.openWaits(t, ref.RuntimeID)) != 0 {
+					t.Fatalf("the machine was flagged: %q", why)
+				}
+				f.clearBackoff(t)
+			}
+			d := f.openDecisions(t)
+			if len(d) != 1 || d[0].User != f.Owner || !strings.Contains(d[0].Text, "last because "+words+" (401)") {
+				t.Fatalf("items %+v", d)
+			}
+		})
 	}
 }

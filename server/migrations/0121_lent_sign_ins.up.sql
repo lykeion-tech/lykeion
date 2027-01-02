@@ -1,12 +1,18 @@
--- Whether a colleague's run may use this CLI on a shared machine: only one
--- that works with an API key, never the machine owner's own subscription.
--- Mirrors agent.GuestCapable (TestGuestCapableMatchesSQL).
-CREATE FUNCTION lends_key(harness text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
-  SELECT harness = 'hermes'
-$$;
+-- Whether the machine has an API key for this CLI, as its daemon last reported.
+-- A colleague's run needs one: it never uses the machine owner's own sign-in.
+ALTER TABLE runtime ADD COLUMN has_api_key boolean NOT NULL DEFAULT false;
 
 CREATE FUNCTION cli_name(harness text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE harness WHEN 'claude' THEN 'Claude Code' WHEN 'codex' THEN 'Codex' WHEN 'opencode' THEN 'OpenCode' WHEN 'kimi' THEN 'Kimi Code' WHEN 'grok' THEN 'Grok Build' WHEN 'kiro' THEN 'Kiro' WHEN 'devin' THEN 'Devin' WHEN 'copilot' THEN 'GitHub Copilot' WHEN 'antigravity' THEN 'Antigravity' WHEN 'qwen' THEN 'Qwen Code' WHEN 'hermes' THEN 'Hermes Agent' ELSE harness END
+$$;
+
+-- Why a machine runs a CLI only for its owner. The CLIs that take a key are
+-- agent.TakesAPIKey's (TestGuestRefusalMatchesRegistry), on a machine that can
+-- be shared.
+CREATE FUNCTION guest_refusal(machine text, os text, harness text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT machine || CASE WHEN os = 'linux' AND harness IN ('claude', 'codex', 'hermes')
+    THEN ' has no API key for ' || cli_name(harness) || ', so it runs it only on its owner''s studies.'
+    ELSE ' runs ' || cli_name(harness) || ' only on its owner''s studies.' END
 $$;
 
 -- As 0120 left it, and says when a shared machine runs the CLI only for its owner.
@@ -19,7 +25,7 @@ RETURNS text LANGUAGE sql STABLE AS $$
     JOIN agent_run_receipt rc ON rc.workspace_id = t.workspace_id AND rc.agent_run_id = t.id AND rc.attempt = t.attempt
     JOIN runtime r ON r.workspace_id = rc.workspace_id AND r.id = rc.runtime_id
     WHERE (t.kind = 'rerun' OR r.harness = t.harness)
-      AND (t.responsible_user_id = r.owner_id OR (r.os = 'linux' AND (t.kind = 'rerun' OR lends_key(r.harness))))
+      AND (t.responsible_user_id = r.owner_id OR (r.os = 'linux' AND (t.kind = 'rerun' OR r.has_api_key)))
       AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun' OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
   ), candidates AS (
     SELECT r.* FROM t
@@ -30,7 +36,7 @@ RETURNS text LANGUAGE sql STABLE AS $$
       AND (t.kind = 'role' OR (t.own_machine AND t.kind IN ('report', 'reply') AND r.id = t.pinned_runtime_id))
       AND t.responsible_user_id = c.owner_id AND (t.kind = 'reply' OR (c.flag = '' AND c.ending = ''))
       AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))
-      AND (t.responsible_user_id = r.owner_id OR (r.os = 'linux' AND lends_key(r.harness)))
+      AND (t.responsible_user_id = r.owner_id OR (r.os = 'linux' AND r.has_api_key))
       AND (t.kind <> 'role' OR (la.id IS NOT NULL AND r.id = la.runtime_id AND (r.owner_id = la.owner_id OR (r.os = 'linux' AND (r.visibility = 'workspace'
           OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.workspace_id = r.workspace_id AND s.runtime_id = r.id AND s.user_id = la.owner_id)))))
         OR (la.id IS NULL AND ((c.machine IS NULL AND c.owner_id = r.owner_id)
@@ -50,17 +56,17 @@ RETURNS text LANGUAGE sql STABLE AS $$
     (SELECT 'Waiting for ' || name || ': ' || COALESCE(wait, 'it is offline.')
      FROM why WHERE wait IS NOT NULL OR offline ORDER BY wait IS NULL, created_at LIMIT 1),
     (SELECT 'Waiting for a machine: ' || CASE WHEN la.runtime_id IS NULL THEN la.name || ' is not bound to one yet.'
-       WHEN b.owner_id <> t.responsible_user_id AND (b.os <> 'linux' OR NOT lends_key(b.harness)) THEN la.name || ' is bound to '
-         || COALESCE(b.custom_name, b.device_name) || ', which runs ' || cli_name(b.harness) || ' only on its owner''s studies. Agents you create run on your own machine.'
+       WHEN b.owner_id <> t.responsible_user_id AND (b.os <> 'linux' OR NOT b.has_api_key) THEN guest_refusal(COALESCE(b.custom_name, b.device_name), b.os, b.harness)
+         || ' ' || la.name || ' is bound to it; agents you create run on your own machine.'
        ELSE la.name || ' is bound to a machine the workspace owner may no longer use.' END
-       || CASE WHEN b.owner_id <> t.responsible_user_id AND (b.os <> 'linux' OR NOT lends_key(b.harness)) THEN '' ELSE ' The workspace owner chooses its machine in Agents.' END
+       || CASE WHEN b.owner_id <> t.responsible_user_id AND (b.os <> 'linux' OR NOT b.has_api_key) THEN '' ELSE ' The workspace owner chooses its machine in Agents.' END
      FROM t CROSS JOIN agent_run_laboratory(t.workspace_id, t.id) la
      LEFT JOIN runtime b ON b.workspace_id = t.workspace_id AND b.id = la.runtime_id
      WHERE t.kind = 'role' AND NOT EXISTS (SELECT 1 FROM machines)),
-    (SELECT 'Waiting for a machine: ' || COALESCE(r.custom_name, r.device_name) || ' runs ' || cli_name(r.harness) || ' only on its owner''s studies. Choose another machine.'
+    (SELECT 'Waiting for a machine: ' || guest_refusal(COALESCE(r.custom_name, r.device_name), r.os, r.harness) || ' Choose another machine.'
      FROM t JOIN card c ON c.workspace_id = t.workspace_id AND c.id = t.card_id
      JOIN runtime r ON r.workspace_id = t.workspace_id AND r.daemon_id = c.machine AND r.harness = t.harness
-       AND r.owner_id <> t.responsible_user_id AND NOT lends_key(r.harness)
+       AND r.owner_id <> t.responsible_user_id AND (r.os <> 'linux' OR NOT r.has_api_key)
      WHERE t.kind = 'role' AND NOT t.own_machine AND NOT EXISTS (SELECT 1 FROM machines)
        AND NOT EXISTS (SELECT 1 FROM agent_run_laboratory(t.workspace_id, t.id)) LIMIT 1),
     (SELECT 'Update Lykeion on ' || COALESCE(r.custom_name, r.device_name) || ' to run this model.'
@@ -81,7 +87,8 @@ $$;
 
 -- A queued report pinned to a machine that no longer runs its CLI for the
 -- study's owner can never be claimed. Without a machine it is ended like one
--- whose machine was removed (report_builds_to_resume).
+-- whose machine was removed (report_builds_to_resume). Hermes always works on a
+-- key, which its machine's daemon reports after updating.
 UPDATE agent_run t SET pinned_runtime_id = NULL FROM runtime r
 WHERE t.kind = 'report' AND t.status = 'queued' AND r.workspace_id = t.workspace_id AND r.id = t.pinned_runtime_id
-  AND r.owner_id <> t.responsible_user_id AND NOT lends_key(r.harness);
+  AND r.owner_id <> t.responsible_user_id AND r.harness <> 'hermes';

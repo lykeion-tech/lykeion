@@ -387,8 +387,9 @@ func TestGuestRunWithoutAKey(t *testing.T) {
 				return nil, errors.New("fixture")
 			}
 			report := guestRun(t, d, rt, uuid.New(), harness, "")
-			if report.Kind != "fail" || report.Error != want {
-				t.Errorf("%s: %s %q", harness, report.Kind, report.Error)
+			// The run waits for the key to come back instead of failing the study.
+			if report.Kind != "fail" || report.Error != want || report.FailureReason != agent.ReasonRuntimeOffline {
+				t.Errorf("%s: %+v", harness, report)
 			}
 			if _, err := os.Lstat(filepath.Join(d.cfg.StateDir, "guests")); !os.IsNotExist(err) {
 				t.Errorf("a guest home was made: %v", err)
@@ -532,6 +533,79 @@ func TestGuestIsolationCapabilityRequest(t *testing.T) {
 		}
 		if calls != 2 {
 			t.Fatalf("expected one request for each claim mode, got %d", calls)
+		}
+	}
+}
+
+// The daemon reports the keys of the CLIs it found, as they are now, and only
+// on Linux, where machines are shared.
+func TestDaemonReportsItsKeys(t *testing.T) {
+	d, _, _, _ := keyDaemon(t)
+	d.platform.OS = "linux"
+	if got := d.support(); got != workModelsFlag {
+		t.Fatalf("no CLI found: %q", got)
+	}
+	hermes := filepath.Join(os.Getenv("HOME"), ".hermes")
+	t.Setenv("HERMES_HOME", "")
+	must(t, os.MkdirAll(hermes, 0o700))
+	must(t, os.WriteFile(filepath.Join(hermes, "config.yaml"), []byte("model: {provider: openrouter, default: x}\n"), 0o600))
+	must(t, os.WriteFile(filepath.Join(hermes, ".env"), []byte("OPENROUTER_API_KEY=key-fixture\n"), 0o600))
+	d.cfg.Harnesses = map[string]string{"codex": "x", "claude": "x", "hermes": "x", "devin": "x"}
+	if got, want := d.support(), workModelsFlag+"&api_key_clis=claude,codex,hermes"; got != want {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	must(t, apikeys.Remove("anthropic"))
+	if got, want := d.support(), workModelsFlag+"&api_key_clis=codex,hermes"; got != want {
+		t.Fatalf("after removing a key: %q, want %q", got, want)
+	}
+	d.platform.OS = "darwin"
+	if got := d.support(); got != workModelsFlag {
+		t.Fatalf("on a Mac: %q", got)
+	}
+}
+
+// A heartbeat comes every few seconds: a damaged keys file is logged once.
+func TestKeyProblemIsLoggedOnce(t *testing.T) {
+	d, _, _, _ := keyDaemon(t)
+	d.platform.OS, d.cfg.Harnesses = "linux", map[string]string{"claude": "x"}
+	path, err := configpath.Keys()
+	must(t, err)
+	good, err := os.ReadFile(path)
+	must(t, err)
+	var log strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	for i, want := range []int{1, 1, 1, 2} {
+		must(t, os.WriteFile(path, [][]byte{[]byte("not JSON"), []byte("not JSON"), good, []byte("not JSON")}[i], 0o600))
+		d.support()
+		if got := strings.Count(log.String(), "level=WARN"); got != want {
+			t.Fatalf("heartbeat %d: %d warnings, want %d\n%s", i, got, want, log.String())
+		}
+	}
+}
+
+// A colleague's run that the provider refuses says nothing of the owner's
+// sign-in: the machine keeps taking runs, and no check follows.
+func TestGuestKeyFailureLeavesTheMachineOnline(t *testing.T) {
+	for _, reason := range []string{agent.ReasonProviderQuota, agent.ReasonSignIn} {
+		for _, guest := range []bool{true, false} {
+			d, rt, _, _ := keyDaemon(t)
+			d.harnessOf, d.refs, d.rechecks = map[uuid.UUID]string{rt: "claude"}, []runtimeRef{{RuntimeID: rt}}, make(chan string, 1)
+			var health int
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/health") {
+					health++
+				}
+				fmt.Fprint(w, `{}`)
+			}))
+			t.Cleanup(srv.Close)
+			d.api = &apiclient.Client{Server: srv.URL}
+			must(t, d.send(t.Context(), Report{AgentRunID: uuid.New(), RuntimeID: rt, Attempt: 1, Kind: "fail", FailureReason: reason, Guest: guest}))
+			touched := health+len(d.rechecks) > 0 || len(d.claimableReferences(d.refs)) == 0
+			if touched == guest {
+				t.Errorf("%s, guest %v: %d health reports, %d checks", reason, guest, health, len(d.rechecks))
+			}
 		}
 	}
 }

@@ -167,7 +167,7 @@ func (f *fixture) enqueue(t *testing.T, n int, harness string) {
 
 func (f *fixture) runtime(t *testing.T, user uuid.UUID, daemon, harness string) RuntimeRef {
 	t.Helper()
-	rs, err := f.T.Register(context.Background(), user, f.WS, daemon, "laptop", []string{harness}, nil, agent.Platform{OS: "linux"})
+	rs, err := f.T.Register(context.Background(), user, f.WS, daemon, "laptop", []string{harness}, nil, agent.Platform{OS: "linux", APIKeyCLIs: []string{"hermes"}})
 	if err != nil {
 		t.Fatal(err)
 	}

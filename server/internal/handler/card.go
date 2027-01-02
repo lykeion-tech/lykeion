@@ -1333,8 +1333,8 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 			continue
 		}
 		allowedAny = true
-		// A CLI that isn't lent runs only its owner's studies.
-		if rt.OwnerID == v.OwnerID || agent.GuestCapable(rt.Harness) {
+		// Without an API key a CLI runs only its owner's studies.
+		if rt.OwnerID == v.OwnerID || rt.HasApiKey {
 			available[rt.Harness] = true
 		}
 	}

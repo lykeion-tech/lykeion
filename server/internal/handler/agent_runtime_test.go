@@ -30,7 +30,7 @@ func TestBindRuntimeRules(t *testing.T) {
 	}
 	machine := func(user uuid.UUID, daemon, harness string) string {
 		t.Helper()
-		rs, err := s.H.AgentRuns.Register(ctx, user, wsID, daemon, daemon, []string{harness}, nil, agent.Platform{OS: "linux"})
+		rs, err := s.H.AgentRuns.Register(ctx, user, wsID, daemon, daemon, []string{harness}, nil, agent.Platform{OS: "linux", APIKeyCLIs: []string{"hermes"}})
 		if err != nil || len(rs) != 1 {
 			t.Fatalf("register %s: %v", daemon, err)
 		}

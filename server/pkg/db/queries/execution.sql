@@ -3,18 +3,18 @@
 SELECT id FROM workspace WHERE id = @id FOR NO KEY UPDATE;
 
 -- name: UpsertRuntime :one
-INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, work_models, status, last_seen_at)
-VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, @codex_steering, @work_models, 'online', now())
+INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, work_models, has_api_key, status, last_seen_at)
+VALUES (@workspace_id, @owner_id, @daemon_id, @harness, @device_name, @cli_version, @os, @arch, @kernel, @language, @codex_steering, @work_models, @has_api_key, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, work_models = EXCLUDED.work_models, status = 'online', last_seen_at = now()
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, work_models = EXCLUDED.work_models, has_api_key = EXCLUDED.has_api_key, status = 'online', last_seen_at = now()
   WHERE runtime.owner_id = EXCLUDED.owner_id
 RETURNING *;
 
 -- name: SetRuntimeSupport :execrows
-UPDATE runtime SET work_models = @work_models, proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs)
+UPDATE runtime SET work_models = @work_models, has_api_key = harness = ANY(@api_key_clis::text[]), proofs = @proofs, lean_pairs = COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs)
 WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id
-  AND (work_models, proofs, lean_pairs) IS DISTINCT FROM (@work_models, @proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
+  AND (work_models, has_api_key, proofs, lean_pairs) IS DISTINCT FROM (@work_models, harness = ANY(@api_key_clis::text[]), @proofs, COALESCE(sqlc.narg(lean_pairs)::jsonb, lean_pairs));
 
 -- name: SetRuntimeAgentImport :exec
 UPDATE runtime SET agent_import = @agent_import WHERE id = @id AND workspace_id = @workspace_id AND owner_id = @owner_id;
@@ -83,9 +83,9 @@ WHERE id = (
     AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
       OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
-    -- a colleague's run gets only a CLI that works with an API key, never the
-    -- machine owner's sign-in; a rerun starts no CLI
-    AND (t.responsible_user_id = r.owner_id OR (@guest_isolation::boolean AND r.os = 'linux' AND (t.kind = 'rerun' OR lends_key(r.harness))))
+    -- a colleague's run gets only a CLI the machine has an API key for, never
+    -- its owner's sign-in; a rerun starts no CLI
+    AND (t.responsible_user_id = r.owner_id OR (@guest_isolation::boolean AND r.os = 'linux' AND (t.kind = 'rerun' OR r.has_api_key)))
     AND (
       -- role runs and reruns use the study's chosen machine with consent, or
       -- the card owner's runtimes; a laboratory agent's go to its bound

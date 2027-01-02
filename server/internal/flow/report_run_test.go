@@ -239,7 +239,7 @@ func TestReportRunNeedsTheShareItWasPinnedUnder(t *testing.T) {
 	l.in(t, func(tx *store.Tx) error {
 		return tx.Q.AddMember(ctx, db.AddMemberParams{WorkspaceID: l.ws, UserID: guest.ID, Role: "member"})
 	})
-	rts, err := l.e.AgentRuns.Register(ctx, guest.ID, l.ws, "gd", "gd", []string{"hermes"}, nil, agent.Platform{OS: "linux"})
+	rts, err := l.e.AgentRuns.Register(ctx, guest.ID, l.ws, "gd", "gd", []string{"hermes"}, nil, agent.Platform{OS: "linux", APIKeyCLIs: []string{"hermes"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1014,7 +1014,7 @@ func (l *lab) lendOut(t *testing.T, rt uuid.UUID) {
 }
 
 // A study whose final run used a colleague's machine gets no report run there
-// once that machine keeps its CLI for its owner: it could never be claimed.
+// once that machine has no key for the CLI: it could never be claimed.
 func TestFinishQueuesNoReportOnAColleaguesSignIn(t *testing.T) {
 	l := newLab(t)
 	c, lead := l.finishedStudy(t)
@@ -1033,9 +1033,9 @@ func TestFinishQueuesNoReportOnAColleaguesSignIn(t *testing.T) {
 	if b := requeue(); b.Status != "skipped" || b.AgentRunID != nil {
 		t.Fatalf("report build %+v", b)
 	}
-	l.exec(t, `UPDATE runtime SET harness = 'hermes' WHERE id = $1`, *lead.RuntimeID)
+	l.exec(t, `UPDATE runtime SET has_api_key = true WHERE id = $1`, *lead.RuntimeID)
 	if b := requeue(); b.Status != "queued" || b.AgentRunID == nil {
-		t.Fatalf("with a lent key: report build %+v", b)
+		t.Fatalf("with a key: report build %+v", b)
 	}
 }
 
@@ -1069,7 +1069,7 @@ func TestMigration0121EndsReportsNoMachineMayRun(t *testing.T) {
 	}
 	l.in(t, func(tx *store.Tx) error {
 		rows, err := tx.Q.CommentReplies(t.Context(), db.CommentRepliesParams{WorkspaceID: l.ws, CardID: c.ID})
-		if err == nil && (len(rows) != 1 || !strings.HasSuffix(rows[0].Waiting, " only on its owner's studies.")) {
+		if err == nil && (len(rows) != 1 || !strings.HasSuffix(rows[0].Waiting, ", so it runs it only on its owner's studies.")) {
 			t.Errorf("reply waits: %+v", rows)
 		}
 		return err

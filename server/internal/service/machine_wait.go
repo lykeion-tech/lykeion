@@ -43,7 +43,7 @@ var failureWords = map[string]string{
 // holdForOwner holds a study's run parked ParkLimit times and asks the
 // study's owner, once per study, to decide on it; resolving that item
 // releases the run (ReleaseParkedRuns).
-func holdForOwner(ctx context.Context, tx *store.Tx, run db.AgentRun, reason, detail string) error {
+func holdForOwner(ctx context.Context, tx *store.Tx, run db.AgentRun, why, detail string) error {
 	if err := tx.Q.HoldAgentRun(ctx, db.HoldAgentRunParams{WorkspaceID: tx.WS, ID: run.ID, HeldUntil: &HeldUntil}); err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func holdForOwner(ctx context.Context, tx *store.Tx, run db.AgentRun, reason, de
 	if c.Kind == "proof" {
 		what = "Proof"
 	}
-	text := fmt.Sprintf("%s #%d “%s” has stopped trying: its run failed %d times for reasons outside the agent's work, last because %s", what, c.Number, name, ParkLimit, failureWords[reason])
+	text := fmt.Sprintf("%s #%d “%s” has stopped trying: its run failed %d times for reasons outside the agent's work, last because %s", what, c.Number, name, ParkLimit, why)
 	if detail != "" {
 		text += " (" + detail + ")"
 	}
@@ -142,15 +142,30 @@ func (s *AgentRuns) parkInfra(ctx context.Context, tx *store.Tx, run db.AgentRun
 	if err := tx.Q.ParkAgentRun(ctx, db.ParkAgentRunParams{WorkspaceID: tx.WS, ID: run.ID, CostUsd: spent, Error: detail, FailureReason: &reason}); err != nil {
 		return err
 	}
+	// A colleague's run uses the machine's API key, so a refused or spent one
+	// says nothing of the sign-in its owner's runs use.
+	words, key := failureWords[reason], false
+	if run.RuntimeID != nil && (reason == agent.ReasonSignIn || reason == agent.ReasonProviderQuota) {
+		rt, err := tx.Q.GetRuntime(ctx, db.GetRuntimeParams{WorkspaceID: tx.WS, ID: *run.RuntimeID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if key = err == nil && rt.OwnerID != run.ResponsibleUserID; key {
+			words = map[string]string{
+				agent.ReasonSignIn:        "the machine's API key was missing or refused",
+				agent.ReasonProviderQuota: "the machine's API key reached its usage limit",
+			}[reason]
+		}
+	}
 	if run.InfraFailures+1 >= ParkLimit {
-		if err := holdForOwner(ctx, tx, run, reason, detail); err != nil {
+		if err := holdForOwner(ctx, tx, run, words, detail); err != nil {
 			return err
 		}
 	}
 	// A machine that went offline already shows as offline, so a lost
 	// attempt neither counts toward its streak nor flags it. One that can't set
 	// up Lean still works studies.
-	if run.RuntimeID == nil || reason == agent.ReasonRuntimeOffline || reason == agent.ReasonLeanSetup {
+	if key || run.RuntimeID == nil || reason == agent.ReasonRuntimeOffline || reason == agent.ReasonLeanSetup {
 		return nil
 	}
 	streak, err := tx.Q.BumpRuntimeStreak(ctx, db.BumpRuntimeStreakParams{WorkspaceID: tx.WS, ID: *run.RuntimeID})

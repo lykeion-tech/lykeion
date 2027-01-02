@@ -18,11 +18,6 @@ func AccountHome(harness string) string {
 	return accountHome(harness)
 }
 
-// GuestCapable says whether a shared machine may run a CLI for a colleague:
-// only one that works with an API key. A subscription is its owner's alone, so
-// it is never lent. The SQL function lends_key says the same to the claim.
-func GuestCapable(key string) bool { return key == "hermes" }
-
 // TakesAPIKey says whether a CLI can work on an API key the machine's owner
 // saved, the only way a colleague's run works. A subscription is its owner's
 // alone, so it is never lent.

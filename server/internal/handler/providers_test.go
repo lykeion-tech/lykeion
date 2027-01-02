@@ -179,7 +179,7 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 	t.Run("machine notice", func(t *testing.T) {
 		f, guest, _ := machineStudy(t)
 		var rts []struct{ ID string }
-		if code := f.s.call(t, "POST", "/api/daemon/register", f.token, "", map[string]any{"workspace_id": f.ws, "daemon_id": "skills-daemon", "device_name": "laptop",
+		if code := f.s.call(t, "POST", "/api/daemon/register?api_key_clis=hermes", f.token, "", map[string]any{"workspace_id": f.ws, "daemon_id": "skills-daemon", "device_name": "laptop",
 			"platform": map[string]string{"os": "linux"}, "harnesses": []string{"claude", "kimi", "hermes"}}, &rts); code != 200 || len(rts) != 3 {
 			t.Fatalf("register: %d %+v", code, rts)
 		}
@@ -195,7 +195,7 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 		if code := f.s.call(t, "POST", "/api/cards", guest, f.ws, map[string]any{"question": "q", "machine": "skills-daemon"}, &c); code != 201 {
 			t.Fatal(code)
 		}
-		// A guest's study can use only a CLI that works with an API key.
+		// A guest's study can use only a CLI the machine has an API key for.
 		for _, tc := range []struct{ harness, notice string }{
 			{"kimi", "This study's machine has no Kimi Code shared with you; choose another."},
 			{"claude", "This study's machine has no Claude Code shared with you; choose another."},
@@ -236,7 +236,7 @@ func TestSharedMachineRefusesSignIns(t *testing.T) {
 	}
 	machine := func(user uuid.UUID, daemon, harness string, os ...string) string {
 		t.Helper()
-		platform := agent.Platform{OS: "linux"}
+		platform := agent.Platform{OS: "linux", APIKeyCLIs: []string{"hermes"}}
 		if len(os) > 0 {
 			platform.OS = os[0]
 		}
@@ -256,8 +256,8 @@ func TestSharedMachineRefusesSignIns(t *testing.T) {
 			t.Fatalf("bind %s: %d %v, want %d %q", runtime, got, out, want, text)
 		}
 	}
-	bind(machine(member, "member-kimi", "kimi"), 422, "Kimi Code runs only its owner's studies on a shared machine")
-	bind(machine(member, "member-claude", "claude"), 422, "Claude Code runs only its owner's studies on a shared machine")
+	bind(machine(member, "member-kimi", "kimi"), 422, "this machine runs Kimi Code only on its owner's studies")
+	bind(machine(member, "member-claude", "claude"), 422, "this machine has no API key for Claude Code, so it runs it only on its owner's studies")
 	bind(machine(member, "member-hermes", "hermes"), 200, "")
 	// On the owner's own machine their studies run, and colleagues' wait.
 	bind(machine(owner, "owner-kimi", "kimi"), 200, "")

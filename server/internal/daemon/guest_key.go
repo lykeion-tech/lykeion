@@ -27,8 +27,8 @@ func (d *daemon) guestKey(harness string) (agent.KeyUpstream, string, error) {
 	case "hermes":
 		// Hermes already works on a key: the one in the owner's ~/.hermes.
 		provider, key, err := agent.HermesKey(agent.AccountHome(harness))
+		d.logKeyProblem(harness, err)
 		if err != nil {
-			slog.Warn("API key for colleagues' Hermes runs", "error", err)
 			err = noKey(p)
 		}
 		return provider, key, err
@@ -36,13 +36,32 @@ func (d *daemon) guestKey(harness string) (agent.KeyUpstream, string, error) {
 		return provider, "", fmt.Errorf("%s runs only its owner's studies: its sign-in isn't lent to colleagues", p.Name)
 	}
 	keys, err := apikeys.Load()
-	if err != nil {
-		slog.Warn("API keys for colleagues' runs", "error", err)
-	}
+	d.logKeyProblem(harness, err)
 	if keys[vendor] == "" {
 		return provider, "", noKey(p)
 	}
 	return provider, keys[vendor], nil
+}
+
+// logKeyProblem logs why a CLI's key can't be read when that changes, not at
+// every heartbeat.
+func (d *daemon) logKeyProblem(harness string, err error) {
+	problem := ""
+	if err != nil {
+		problem = err.Error()
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.keyProblems[harness] == problem {
+		return
+	}
+	if d.keyProblems == nil {
+		d.keyProblems = map[string]string{}
+	}
+	d.keyProblems[harness] = problem
+	if err != nil {
+		slog.Warn("API key for colleagues' runs", "cli", harness, "error", err)
+	}
 }
 
 func noKey(p agent.Provider) error {
