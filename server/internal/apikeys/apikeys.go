@@ -19,23 +19,28 @@ import (
 )
 
 // Vendors are the providers a key can be saved for.
-var Vendors = []string{"anthropic", "openai"}
+var Vendors = []string{"anthropic", "openai", "openrouter", "deepseek"}
 
-// Name is the provider's own name, and CLI the one its key runs.
-func Name(vendor string) string { return upstream(vendor).Name }
+// provider is what saving a key for a vendor needs to know. ask is a request
+// that costs nothing and only a working key gets an answer to.
+type provider struct{ name, an, prefix, ask string }
 
-func CLI(vendor string) string {
-	if vendor == "anthropic" {
-		return "Claude Code"
-	}
-	return "Codex"
+var providers = map[string]provider{
+	"anthropic":  {"Anthropic", "an", "sk-ant-", agent.AnthropicKeys.Base + "/v1/models"},
+	"openai":     {"OpenAI", "an", "sk-", agent.OpenAIKeys.Base + "/v1/models"},
+	"openrouter": {"OpenRouter", "an", "sk-or-", "https://openrouter.ai/api/v1/key"}, // it lists its models to anyone
+	"deepseek":   {"DeepSeek", "a", "sk-", "https://api.deepseek.com/v1/models"},
 }
 
-func upstream(vendor string) agent.KeyUpstream {
-	if vendor == "anthropic" {
-		return agent.AnthropicKeys
+// Name is the provider's own name.
+func Name(vendor string) string { return providers[vendor].name }
+
+// Known refuses a vendor no key can be saved for.
+func Known(vendor string) error {
+	if _, ok := providers[vendor]; !ok {
+		return fmt.Errorf("unknown provider %q; use anthropic, openai, openrouter or deepseek", vendor)
 	}
-	return agent.OpenAIKeys
+	return nil
 }
 
 // Load returns the saved keys by vendor. A file that others could read or
@@ -114,38 +119,34 @@ func save(keys map[string]string) error {
 
 // Shape refuses what can't be vendor's API key before it is sent anywhere.
 func Shape(vendor, key string) error {
-	prefix, name := "sk-ant-", "an Anthropic"
-	switch vendor {
-	case "anthropic":
-	case "openai":
-		prefix, name = "sk-", "an OpenAI"
-	default:
-		return fmt.Errorf("unknown provider %q; use anthropic or openai", vendor)
+	if err := Known(vendor); err != nil {
+		return err
 	}
 	if strings.HasPrefix(key, "sk-ant-oat") {
 		return errors.New("That is a Claude subscription token, not an API key.")
 	}
-	if len(key) < 20 || !strings.HasPrefix(key, prefix) ||
-		vendor == "openai" && (strings.HasPrefix(key, "sk-ant-") || strings.HasPrefix(key, "sk-or-")) ||
+	p := providers[vendor]
+	if len(key) < 20 || !strings.HasPrefix(key, p.prefix) ||
+		p.prefix == "sk-" && (strings.HasPrefix(key, "sk-ant-") || strings.HasPrefix(key, "sk-or-")) ||
 		strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) {
-		return fmt.Errorf("That doesn't look like %s API key.", name)
+		return fmt.Errorf("That doesn't look like %s %s API key.", p.an, p.name)
 	}
 	return nil
 }
 
 // Check asks the provider whether key works, with a request that costs nothing.
 func Check(ctx context.Context, vendor, key string) error {
-	return check(ctx, upstream(vendor).Base, vendor, key)
+	return check(ctx, providers[vendor].ask, vendor, key)
 }
 
-func check(ctx context.Context, base, vendor, key string) error {
+func check(ctx context.Context, ask, vendor, key string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/models", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ask, nil)
 	if err != nil {
 		return err
 	}
-	if upstream(vendor).XAPIKey {
+	if vendor == "anthropic" {
 		req.Header.Set("X-Api-Key", key)
 		req.Header.Set("Anthropic-Version", "2023-06-01")
 	} else {

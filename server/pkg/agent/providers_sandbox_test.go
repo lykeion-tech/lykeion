@@ -729,11 +729,11 @@ func writeHermesOwner(t *testing.T, root, config string) {
 // key made for that address, never the real one.
 func TestHermesGuestNeverHoldsTheKey(t *testing.T) {
 	const real = "sk-real-key-fixture"
-	for _, tc := range []struct{ provider, env, base, host string }{
-		{"openai-api", "OPENAI_API_KEY", "/v1", "https://api.openai.com"},
-		{"openrouter", "OPENROUTER_API_KEY", "/api/v1", "https://openrouter.ai/api"},
-		{" DeepSeek ", "DEEPSEEK_API_KEY", "/v1", "https://api.deepseek.com"},
-		{"anthropic", "ANTHROPIC_API_KEY", "/anthropic", "https://api.anthropic.com"},
+	for _, tc := range []struct{ provider, env, base, host, vendor string }{
+		{"openai-api", "OPENAI_API_KEY", "/v1", "https://api.openai.com", "openai"},
+		{"openrouter", "OPENROUTER_API_KEY", "/api/v1", "https://openrouter.ai/api", "openrouter"},
+		{" DeepSeek ", "DEEPSEEK_API_KEY", "/v1", "https://api.deepseek.com", "deepseek"},
+		{"anthropic", "ANTHROPIC_API_KEY", "/anthropic", "https://api.anthropic.com", "anthropic"},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			owner := filepath.Join(t.TempDir(), ".hermes")
@@ -742,9 +742,9 @@ func TestHermesGuestNeverHoldsTheKey(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(owner, ".env"), []byte(env), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			upstream, key, err := HermesKey(owner)
-			if err != nil || key != real || upstream.Base != tc.host || !slices.Contains(upstream.Routes, "GET /v1/models") {
-				t.Fatalf("%+v %q %v", upstream, key, err)
+			upstream, vendor, err := HermesProvider(owner)
+			if err != nil || vendor != tc.vendor || upstream.Base != tc.host || !slices.Contains(upstream.Routes, "GET /v1/models") {
+				t.Fatalf("%+v %q %v", upstream, vendor, err)
 			}
 			home := filepath.Join(t.TempDir(), "guest")
 			if err := PrepareGuestHome("hermes", owner, home, "http://127.0.0.1:9", "sk-lyk-run"); err != nil {
@@ -777,15 +777,12 @@ func TestHermesGuestNeverHoldsTheKey(t *testing.T) {
 	}
 }
 
-func TestHermesKeyRefuses(t *testing.T) {
+func TestHermesProviderRefuses(t *testing.T) {
 	for _, tc := range []struct{ why, config, env string }{
 		{"a provider picked at run time", "provider: auto", "OPENAI_API_KEY=a"},
 		{"a sign-in", "provider: nous", "OPENAI_API_KEY=a"},
 		{"a provider not on the list", "provider: xai", "XAI_API_KEY=a"},
 		{"a provider not on the list", "provider: kimi-coding", "KIMI_API_KEY=a"},
-		{"a subscription's token", "provider: anthropic", "ANTHROPIC_API_KEY='sk-ant-oat01-x'\nANTHROPIC_TOKEN=sk-ant-oat01-x"},
-		{"no key", "provider: anthropic", "ANTHROPIC_TOKEN=a"},
-		{"an empty key", "provider: deepseek", "DEEPSEEK_API_KEY=''"},
 		{"another host in the config", "{provider: openai-api, base_url: 'https://gateway.example.test/v1'}", "OPENAI_API_KEY=a"},
 		{"another host in .env", "provider: openai-api", "OPENAI_API_KEY=a\nOPENAI_BASE_URL=https://api.openai.com.example.test/v1"},
 		{"an address without encryption", "{provider: openai-api, base_url: 'http://api.openai.com/v1'}", "OPENAI_API_KEY=a"},
@@ -799,8 +796,8 @@ func TestHermesKeyRefuses(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(owner, ".env"), []byte(tc.env+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, key, err := HermesKey(owner); !errors.Is(err, errNotLendable) || key != "" {
-			t.Errorf("%s: %q %v", tc.why, key, err)
+		if _, vendor, err := HermesProvider(owner); !errors.Is(err, errNotLendable) || vendor != "" {
+			t.Errorf("%s: %q %v", tc.why, vendor, err)
 		}
 		home := filepath.Join(t.TempDir(), "guest")
 		if err := PrepareGuestHome("hermes", owner, home, "http://127.0.0.1:9", "sk-lyk-run"); !errors.Is(err, errNotLendable) {
@@ -809,6 +806,18 @@ func TestHermesKeyRefuses(t *testing.T) {
 		if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s: wrote the guest home: %v", tc.why, err)
 		}
+	}
+}
+
+// Colleagues work on the key saved for them, so the owner's own isn't needed.
+func TestHermesProviderNeedsNoKeyOfTheOwners(t *testing.T) {
+	owner := filepath.Join(t.TempDir(), ".hermes")
+	writeHermesOwner(t, owner, hermesOwnerConfig)
+	if err := os.Remove(filepath.Join(owner, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	if _, vendor, err := HermesProvider(owner); err != nil || vendor != "openrouter" {
+		t.Fatalf("%q %v", vendor, err)
 	}
 }
 

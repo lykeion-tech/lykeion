@@ -825,7 +825,7 @@ lyk daemon key add openai
 
 Paste the key when asked; it isn't shown as you type, and Lykeion checks it with the provider before saving it. \`lyk daemon key list\` shows the last four characters of each saved key, and \`lyk daemon key remove anthropic\` deletes one, after which colleagues' open runs can no longer use it. If that machine has only the desktop app, install the \`lyk\` command line on it first, as above.
 
-Hermes Agent uses the key already in your own Hermes setup, when your active profile names Anthropic, OpenAI, OpenRouter or DeepSeek as its provider. A provider signed in with OAuth, a subscription plan, an address of your own and the default \`provider: auto\` don't work for colleagues.
+Hermes Agent uses the key you save here for the provider your active Hermes profile names: Anthropic, OpenAI, OpenRouter or DeepSeek. For the last two, run \`lyk daemon key add openrouter\` or \`lyk daemon key add deepseek\`. The key in your own Hermes setup is never lent. Subscription plans, an address of your own and the default \`provider: auto\` don't work for colleagues.
 
 Then open the machine in Machines and choose the CLIs and the people to share it with. The key stays on that machine: a run never sees it, and neither does Lykeion's server. While a run is open it can spend on the key. Your own studies there keep using your own sign-in.
 

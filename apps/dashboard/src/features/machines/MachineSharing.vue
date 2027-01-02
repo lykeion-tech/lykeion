@@ -218,8 +218,9 @@ function cancel() {
             this machine, run: <code>lyk daemon key add {{ vendors[harness].toLowerCase() }}</code>
           </p>
           <p v-else-if="harness === 'hermes'" class="type-caption">
-            {{ backendLabel(harness) }} needs its own API key for Anthropic, OpenAI, OpenRouter or
-            DeepSeek.
+            {{ backendLabel(harness) }} needs an API key for the provider its profile uses:
+            Anthropic, OpenAI, OpenRouter or DeepSeek. For OpenRouter, for example, run:
+            <code>lyk daemon key add openrouter</code>
           </p>
         </template>
         <p v-if="ownersOnly.length" class="type-caption">

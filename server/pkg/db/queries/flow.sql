@@ -71,7 +71,7 @@ WHERE workspace_id = @workspace_id AND card_id = @card_id AND agent_run_id = @ag
 -- card owner's own when the card chose none.
 -- name: CardHasOnlineRuntime :one
 SELECT EXISTS (SELECT 1 FROM runtime r JOIN card c ON c.id = @card_id AND c.workspace_id = r.workspace_id
-  WHERE r.workspace_id = @workspace_id AND r.harness = @harness AND r.status = 'online' AND runtime_works(r.unhealthy_reason, r.harness, r.owner_id <> c.owner_id)
+  WHERE r.workspace_id = @workspace_id AND r.harness = @harness AND r.status = 'online' AND runtime_works(r.unhealthy_reason, r.owner_id <> c.owner_id)
     AND ((c.machine IS NULL AND r.owner_id = c.owner_id)
       OR (c.machine = r.daemon_id AND (r.owner_id = c.owner_id OR (r.os = 'linux' AND r.has_api_key AND (r.visibility = 'workspace'
         OR EXISTS (SELECT 1 FROM runtime_share s WHERE s.runtime_id = r.id AND s.user_id = c.owner_id))))))) AS ok;

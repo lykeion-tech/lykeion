@@ -36,11 +36,16 @@ func TestKeyAdd(t *testing.T) {
 	if err != nil || asked != "anthropic "+key {
 		t.Fatalf("%v, asked %q", err, asked)
 	}
-	if strings.Contains(out, key) || !strings.Contains(out, "Saved. Colleagues you share Claude Code with can now use it on this machine, and your key pays for their runs. Set a spending limit with Anthropic.") {
+	if strings.Contains(out, key) || !strings.Contains(out, "Saved. On this machine, colleagues can now use Claude Code, and Hermes Agent if its profile uses Anthropic, when you share them. Your key pays for their runs, so set a spending limit with Anthropic.") {
 		t.Fatalf("output %q", out)
 	}
 	if keys, err := apikeys.Load(); err != nil || keys["anthropic"] != key {
 		t.Fatalf("%v %v", keys, err)
+	}
+
+	out, err = keyCommand(t, "linux", "sk-or-v1-made-up-key-0000\n", accept, "add", "openrouter")
+	if err != nil || !strings.Contains(out, "Saved. On this machine, colleagues can now use Hermes Agent if its profile uses OpenRouter, when you share it. Your key pays") {
+		t.Fatalf("%q %v", out, err)
 	}
 
 	// The wrong thing is refused before the provider is asked, and the saved
@@ -70,13 +75,13 @@ func TestKeyListAndRemove(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if out, err := keyCommand(t, "linux", "", nil, "list"); err != nil || out != "Anthropic  …wxyz\nOpenAI     …abcd\n" {
+	if out, err := keyCommand(t, "linux", "", nil, "list"); err != nil || out != "Anthropic   …wxyz\nOpenAI      …abcd\n" {
 		t.Fatalf("%q %v", out, err)
 	}
 	if out, err := keyCommand(t, "linux", "", nil, "remove", "openai"); err != nil || out != "Removed. Colleagues' open runs can no longer use it.\n" {
 		t.Fatalf("%q %v", out, err)
 	}
-	if out, err := keyCommand(t, "linux", "", nil, "list"); err != nil || out != "Anthropic  …wxyz\n" {
+	if out, err := keyCommand(t, "linux", "", nil, "list"); err != nil || out != "Anthropic   …wxyz\n" {
 		t.Fatalf("%q %v", out, err)
 	}
 	if _, err := keyCommand(t, "linux", "", nil, "remove", "openai"); err == nil || err.Error() != "no OpenAI API key is saved" {

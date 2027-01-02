@@ -210,22 +210,21 @@ func (s *standIn) serve(w http.ResponseWriter, r *http.Request) {
 // it may call, and the run knows only its own key. A later run goes on with the
 // session through another pass-through, and a refused or spent key says so.
 func TestRealGuestReachesItsPassThrough(t *testing.T) {
-	for _, tc := range []struct{ name, harness, provider, env, key string }{
-		{"claude", "claude", "", "", guestKeys["claude"]},
-		{"codex", "codex", "", "", guestKeys["codex"]},
-		{"hermes on OpenAI", "hermes", "openai-api", "OPENAI_API_KEY", "sk-proj-hermes-fixture-0000000000"},
-		{"hermes on OpenRouter", "hermes", "openrouter", "OPENROUTER_API_KEY", "sk-or-v1-hermes-fixture-0000000000"},
-		{"hermes on DeepSeek", "hermes", "deepseek", "DEEPSEEK_API_KEY", "sk-hermes-fixture-0000000000000000"},
-		{"hermes on Anthropic", "hermes", "anthropic", "ANTHROPIC_API_KEY", "sk-ant-api03-hermes-fixture-00000000"},
+	for _, tc := range []struct{ name, harness, provider, vendor, key string }{
+		{"claude", "claude", "", "anthropic", guestKeys["claude"]},
+		{"codex", "codex", "", "openai", guestKeys["codex"]},
+		{"hermes on OpenAI", "hermes", "openai-api", "openai", "sk-proj-hermes-fixture-0000000000"},
+		{"hermes on OpenRouter", "hermes", "openrouter", "openrouter", "sk-or-v1-hermes-fixture-0000000000"},
+		{"hermes on DeepSeek", "hermes", "deepseek", "deepseek", "sk-hermes-fixture-0000000000000000"},
+		{"hermes on Anthropic", "hermes", "anthropic", "anthropic", "sk-ant-api03-hermes-fixture-00000000"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newRealGuest(t, tc.harness)
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-			must(t, apikeys.Set("anthropic", guestKeys["claude"]))
-			must(t, apikeys.Set("openai", guestKeys["codex"]))
+			must(t, apikeys.Set(tc.vendor, tc.key))
 			if tc.harness == "hermes" {
 				setup := agent.AccountHome("hermes")
-				for name, text := range map[string]string{"config.yaml": "model: {provider: " + tc.provider + ", default: fixture/model}\n", ".env": tc.env + "=" + tc.key + "\n"} {
+				for name, text := range map[string]string{"config.yaml": "model: {provider: " + tc.provider + ", default: fixture/model}\n", ".env": "OPENROUTER_API_KEY=the-owners-own-fixture\n"} {
 					path := filepath.Join(setup, name)
 					if b, err := os.ReadFile(path); err == nil && !strings.Contains(string(b), "fixture") {
 						t.Skip("this machine has a Hermes setup of its own")

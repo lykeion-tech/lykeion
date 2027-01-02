@@ -104,9 +104,12 @@ func TestCheckKey(t *testing.T) {
 		{"anthropic", "X-Api-Key", anthropicKey, 401, "Anthropic refused this key."},
 		{"openai", "Authorization", "Bearer " + anthropicKey, 500, "OpenAI answered 500; try again."},
 		{"anthropic", "X-Api-Key", anthropicKey, 302, "Anthropic answered 302; try again."},
+		{"openrouter", "Authorization", "Bearer " + anthropicKey, 200, ""},
+		{"openrouter", "Authorization", "Bearer " + anthropicKey, 401, "OpenRouter refused this key."},
+		{"deepseek", "Authorization", "Bearer " + anthropicKey, 200, ""},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method+" "+r.URL.Path != "GET /v1/models" || r.Header.Get(tc.header) != tc.want {
+			if r.Method+" "+r.URL.Path != "GET /ask" || r.Header.Get(tc.header) != tc.want {
 				t.Errorf("%s: got %s %s %v", tc.vendor, r.Method, r.URL, r.Header)
 			}
 			if tc.status == 302 {
@@ -114,12 +117,12 @@ func TestCheckKey(t *testing.T) {
 			}
 			w.WriteHeader(tc.status)
 		}))
-		err := check(t.Context(), srv.URL, tc.vendor, anthropicKey)
+		err := check(t.Context(), srv.URL+"/ask", tc.vendor, anthropicKey)
 		if got := errText(err); got != tc.err {
 			t.Errorf("%s %d: %q, want %q", tc.vendor, tc.status, got, tc.err)
 		}
 		srv.Close()
-		if err := check(t.Context(), srv.URL, tc.vendor, anthropicKey); err == nil || strings.Contains(err.Error(), anthropicKey) {
+		if err := check(t.Context(), srv.URL+"/ask", tc.vendor, anthropicKey); err == nil || strings.Contains(err.Error(), anthropicKey) {
 			t.Errorf("%s out of reach: %v", tc.vendor, err)
 		}
 	}
@@ -137,7 +140,12 @@ func TestKeyShape(t *testing.T) {
 		{"openai", "sk-or-v1-made-up-key-00000", "That doesn't look like an OpenAI API key."},
 		{"openai", "", "That doesn't look like an OpenAI API key."},
 		{"openai", "sk-two words-and-more-00", "That doesn't look like an OpenAI API key."},
-		{"xai", "xai-made-up-key-0000000", `unknown provider "xai"; use anthropic or openai`},
+		{"xai", "xai-made-up-key-0000000", `unknown provider "xai"; use anthropic, openai, openrouter or deepseek`},
+		{"openrouter", "sk-or-v1-made-up-key-00000", ""},
+		{"openrouter", "sk-proj-made-up-key-00000", "That doesn't look like an OpenRouter API key."},
+		{"deepseek", "sk-00000000000000000000made", ""},
+		{"deepseek", "sk-or-v1-made-up-key-00000", "That doesn't look like a DeepSeek API key."},
+		{"deepseek", anthropicKey, "That doesn't look like a DeepSeek API key."},
 	} {
 		if got := errText(Shape(tc.vendor, tc.key)); got != tc.err {
 			t.Errorf("%s %q: %q, want %q", tc.vendor, tc.key, got, tc.err)
@@ -150,4 +158,23 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// Each key goes only to its own provider, at an address that refuses a wrong
+// one: OpenRouter lists its models to anyone.
+func TestKeysAreCheckedAtTheirProvider(t *testing.T) {
+	want := map[string]string{
+		"anthropic":  "https://api.anthropic.com/v1/models",
+		"openai":     "https://api.openai.com/v1/models",
+		"openrouter": "https://openrouter.ai/api/v1/key",
+		"deepseek":   "https://api.deepseek.com/v1/models",
+	}
+	if len(Vendors) != len(want) || len(providers) != len(want) {
+		t.Fatalf("%v, %v", Vendors, providers)
+	}
+	for _, vendor := range Vendors {
+		if got := providers[vendor].ask; got != want[vendor] {
+			t.Errorf("%s: %s", vendor, got)
+		}
+	}
 }

@@ -92,6 +92,8 @@ func TestAGuestRunGetsItsOwnHomeAndCache(t *testing.T) {
 	writeOwner("config.yaml", "model:\n  provider: openrouter\n  default: x\nmcp_servers: {mine: {}}\n")
 	writeOwner(".env", "OPENROUTER_API_KEY=key-fixture\nANTHROPIC_TOKEN=subscription-fixture\n")
 	writeOwner("auth.json", "sign-in-fixture")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	must(t, apikeys.Set("openrouter", "sk-or-v1-saved-key-fixture"))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{}`)
@@ -527,6 +529,9 @@ func TestMacGuestFailsClosedBeforeBackend(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS process-environment isolation guard")
 	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	must(t, apikeys.Set("anthropic", guestKeys["claude"]))
 	state := t.TempDir()
 	called := false
 	rt, owner := uuid.New(), uuid.New()
@@ -535,7 +540,7 @@ func TestMacGuestFailsClosedBeforeBackend(t *testing.T) {
 	c := claimed{}
 	c.AgentRun.ID, c.AgentRun.WorkspaceID, c.AgentRun.ResponsibleUserID = uuid.New(), uuid.New(), uuid.New()
 	c.AgentRun.RuntimeID = &rt
-	c.AgentRun.Harness = "hermes"
+	c.AgentRun.Harness = "claude"
 	c.AgentRun.Attempt = 1
 	must(t, d.runAgentRun(t.Context(), c))
 	report, err := readReport(d.out.file(Report{AgentRunID: c.AgentRun.ID, Attempt: 1}))
@@ -629,6 +634,14 @@ func TestDaemonReportsItsKeys(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(hermes, "config.yaml"), []byte("model: {provider: openrouter, default: x}\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(hermes, ".env"), []byte("OPENROUTER_API_KEY=key-fixture\n"), 0o600))
 	d.cfg.Harnesses = map[string]string{"codex": "x", "claude": "x", "hermes": "x", "devin": "x"}
+	// The owner's own Hermes key is never lent: they save one for colleagues.
+	if got, want := d.support(), workModelsFlag+"&api_key_clis=claude,codex"; got != want {
+		t.Fatalf("with only the owner's Hermes key: %q, want %q", got, want)
+	}
+	must(t, apikeys.Set("openrouter", "sk-or-v1-saved-key-fixture"))
+	if _, key, err := d.guestKey("hermes"); err != nil || key != "sk-or-v1-saved-key-fixture" {
+		t.Fatalf("Hermes would use %q, %v", key, err)
+	}
 	if got, want := d.support(), workModelsFlag+"&api_key_clis=claude,codex,hermes"; got != want {
 		t.Fatalf("%q, want %q", got, want)
 	}

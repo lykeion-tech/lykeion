@@ -389,7 +389,7 @@ describe('Shared machines', () => {
       // A server that says nothing of keys counts as having none.
       expect(box('Hermes Agent').disabled).toBe(true);
       expect(says()).toContain(
-        'Hermes Agent needs its own API key for Anthropic, OpenAI, OpenRouter or DeepSeek.',
+        'Hermes Agent needs an API key for the provider its profile uses: Anthropic, OpenAI, OpenRouter or DeepSeek. For OpenRouter, for example, run: lyk daemon key add openrouter',
       );
       expect(box('Grok Build').disabled).toBe(true);
       expect(says()).toContain(

@@ -590,8 +590,7 @@ func TestBuiltInTeamsRunForColleagues(t *testing.T) {
 }
 
 // Its owner's missing sign-in or spent limit stops the owner's studies there,
-// not colleagues', which use the key. Hermes has one key for both, and any
-// other trouble is the machine's.
+// not colleagues', which use the key. Any other trouble is the machine's.
 func TestOwnersSignInDoesNotStopColleagues(t *testing.T) {
 	f, owner, hermes := sharedClaimFixture(t, true)
 	claude := f.runtime(t, owner, "shared", "claude")
@@ -611,7 +610,7 @@ func TestOwnersSignInDoesNotStopColleagues(t *testing.T) {
 		{"claude", agent.ReasonProviderQuota, claude, false, true},
 		{"claude", agent.ReasonSandbox, claude, false, false},
 		{"claude", agent.ReasonSignIn, claude, true, false},
-		{"hermes", agent.ReasonSignIn, hermes, false, false},
+		{"hermes", agent.ReasonSignIn, hermes, false, true},
 	} {
 		t.Run(fmt.Sprintf("%s %s mine=%v", tc.harness, tc.reason, tc.mine), func(t *testing.T) {
 			study := f.Owner

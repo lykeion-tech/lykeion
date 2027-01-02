@@ -25,13 +25,12 @@ func (d *daemon) guestKey(harness string) (agent.KeyUpstream, string, error) {
 	case "codex":
 		vendor, provider = "openai", agent.OpenAIKeys
 	case "hermes":
-		// Hermes already works on a key: the one in the owner's ~/.hermes.
-		provider, key, err := agent.HermesKey(agent.AccountHome(harness))
-		d.logKeyProblem(harness, err)
-		if err != nil {
-			err = noKey(p)
+		// The owner's profile says whose models it uses. Its own key is theirs.
+		var err error
+		if provider, vendor, err = agent.HermesProvider(agent.AccountHome(harness)); err != nil {
+			d.logKeyProblem(harness, err)
+			return provider, "", noKey(p)
 		}
-		return provider, key, err
 	default:
 		return provider, "", fmt.Errorf("%s runs only its owner's studies: its sign-in isn't lent to colleagues", p.Name)
 	}

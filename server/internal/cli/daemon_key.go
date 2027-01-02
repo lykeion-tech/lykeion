@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -26,14 +25,14 @@ func daemonKeyCmd(e *env, goos string, check func(ctx context.Context, vendor, k
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
 	}
 	add := &cobra.Command{
-		Use: "add anthropic|openai", Short: "Save an API key; it stays on this machine and pays for colleagues' runs",
+		Use: "add anthropic|openai|openrouter|deepseek", Short: "Save an API key; it stays on this machine and pays for colleagues' runs",
 		Args: cobra.ExactArgs(1), ValidArgs: apikeys.Vendors,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if goos != "linux" {
 				return errors.New("Colleagues' studies run only on shared Linux machines.")
 			}
 			vendor := args[0]
-			if err := knownVendor(vendor); err != nil {
+			if err := apikeys.Known(vendor); err != nil {
 				return err
 			}
 			value, err := readSecret(cmd.Context(), e.in, e.out, apikeys.Name(vendor)+" API key: ")
@@ -49,7 +48,8 @@ func daemonKeyCmd(e *env, goos string, check func(ctx context.Context, vendor, k
 			if err := apikeys.Set(vendor, value); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(e.out, "Saved. Colleagues you share %s with can now use it on this machine, and your key pays for their runs. Set a spending limit with %s.\n", apikeys.CLI(vendor), apikeys.Name(vendor))
+			clis, them := whoUses(vendor)
+			_, err = fmt.Fprintf(e.out, "Saved. On this machine, colleagues can now use %s, when you share %s. Your key pays for their runs, so set a spending limit with %s.\n", clis, them, apikeys.Name(vendor))
 			return err
 		},
 	}
@@ -64,7 +64,7 @@ func daemonKeyCmd(e *env, goos string, check func(ctx context.Context, vendor, k
 			for _, vendor := range apikeys.Vendors {
 				if k := keys[vendor]; k != "" {
 					none = false
-					fmt.Fprintf(e.out, "%-9s  …%s\n", apikeys.Name(vendor), k[max(0, len(k)-4):])
+					fmt.Fprintf(e.out, "%-10s  …%s\n", apikeys.Name(vendor), k[max(0, len(k)-4):])
 				}
 			}
 			if none {
@@ -74,9 +74,9 @@ func daemonKeyCmd(e *env, goos string, check func(ctx context.Context, vendor, k
 		},
 	}
 	remove := &cobra.Command{
-		Use: "remove anthropic|openai", Short: "Delete a saved key", Args: cobra.ExactArgs(1), ValidArgs: apikeys.Vendors,
+		Use: "remove anthropic|openai|openrouter|deepseek", Short: "Delete a saved key", Args: cobra.ExactArgs(1), ValidArgs: apikeys.Vendors,
 		RunE: func(_ *cobra.Command, args []string) error {
-			if err := knownVendor(args[0]); err != nil {
+			if err := apikeys.Known(args[0]); err != nil {
 				return err
 			}
 			if err := apikeys.Remove(args[0]); err != nil {
@@ -90,11 +90,17 @@ func daemonKeyCmd(e *env, goos string, check func(ctx context.Context, vendor, k
 	return key
 }
 
-func knownVendor(vendor string) error {
-	if !slices.Contains(apikeys.Vendors, vendor) {
-		return fmt.Errorf("unknown provider %q; use anthropic or openai", vendor)
+// whoUses names the CLIs colleagues can use with vendor's key, and how to say
+// "share".
+func whoUses(vendor string) (string, string) {
+	hermes := "Hermes Agent if its profile uses " + apikeys.Name(vendor)
+	switch vendor {
+	case "anthropic":
+		return "Claude Code, and " + hermes, "them"
+	case "openai":
+		return "Codex, and " + hermes, "them"
 	}
-	return nil
+	return hermes, "it"
 }
 
 // readSecret reads one line. At a terminal the line isn't shown, and the

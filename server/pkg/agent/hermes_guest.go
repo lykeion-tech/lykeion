@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -14,35 +15,35 @@ import (
 var errNotLendable = errors.New("CLI sign-in cannot be lent on a shared machine")
 
 // hermesProvider is a model provider a colleague's Hermes run reaches through
-// its pass-through, on the key the owner gave Hermes.
+// its pass-through, on the key the owner saved for colleagues.
 type hermesProvider struct {
 	KeyUpstream
-	env  string // the .env variable with the key
-	base string // what Hermes's model.base_url adds to the pass-through's address
+	vendor string // whom that key is saved for
+	env    string // the .env variable Hermes reads a key from
+	base   string // what Hermes's model.base_url adds to the pass-through's address
 }
 
 // hermesProviders are the ones whose calls go where model.base_url says. The
 // others run only for the machine's owner: they sign in by OAuth or a cloud
 // SDK, are a subscription, or haven't been checked with a pass-through.
 var hermesProviders = map[string]hermesProvider{
-	"openai-api": {KeyUpstream{Name: "OpenAI", Base: "https://api.openai.com", Routes: []string{"GET /v1/models", "POST /v1/responses", "POST /v1/chat/completions"}}, "OPENAI_API_KEY", "/v1"},
-	"openrouter": {KeyUpstream{Name: "OpenRouter", Base: "https://openrouter.ai/api", Strip: "/api", Routes: []string{"GET /v1/models", "POST /v1/chat/completions"}}, "OPENROUTER_API_KEY", "/api/v1"},
-	"deepseek":   {KeyUpstream{Name: "DeepSeek", Base: "https://api.deepseek.com", Routes: []string{"GET /v1/models", "POST /v1/chat/completions"}}, "DEEPSEEK_API_KEY", "/v1"},
-	"anthropic":  {KeyUpstream{Name: "Anthropic", Base: "https://api.anthropic.com", Strip: "/anthropic", XAPIKey: true, Routes: []string{"GET /v1/models", "POST /v1/messages", "POST /v1/messages/count_tokens"}}, "ANTHROPIC_API_KEY", "/anthropic"},
+	"openai-api": {KeyUpstream{Name: "OpenAI", Base: "https://api.openai.com", Routes: []string{"GET /v1/models", "POST /v1/responses", "POST /v1/chat/completions"}}, "openai", "OPENAI_API_KEY", "/v1"},
+	"openrouter": {KeyUpstream{Name: "OpenRouter", Base: "https://openrouter.ai/api", Strip: "/api", Routes: []string{"GET /v1/models", "POST /v1/chat/completions"}}, "openrouter", "OPENROUTER_API_KEY", "/api/v1"},
+	"deepseek":   {KeyUpstream{Name: "DeepSeek", Base: "https://api.deepseek.com", Routes: []string{"GET /v1/models", "POST /v1/chat/completions"}}, "deepseek", "DEEPSEEK_API_KEY", "/v1"},
+	"anthropic":  {KeyUpstream{Name: "Anthropic", Base: "https://api.anthropic.com", Strip: "/anthropic", XAPIKey: true, Routes: []string{"GET /v1/models", "POST /v1/messages", "POST /v1/messages/count_tokens"}}, "anthropic", "ANTHROPIC_API_KEY", "/anthropic"},
 }
 
-// HermesKey reads which provider the owner's active Hermes profile uses, and
-// its key. ownerHome is the owner's ~/.hermes. It is errNotLendable when a
-// colleague's run can't use that provider, or there is no key for it.
-func HermesKey(ownerHome string) (KeyUpstream, string, error) {
-	p, _, key, err := hermesOwner(ownerHome)
-	return p.KeyUpstream, key, err
+// HermesProvider reads which provider the owner's active Hermes profile uses,
+// and whom a key for it is saved for. ownerHome is the owner's ~/.hermes, whose
+// own key stays the owner's. It is errNotLendable when a colleague's run can't
+// use that provider.
+func HermesProvider(ownerHome string) (KeyUpstream, string, error) {
+	p, _, err := hermesOwner(ownerHome)
+	return p.KeyUpstream, p.vendor, err
 }
 
-func hermesOwner(ownerHome string) (p hermesProvider, model map[string]any, key string, err error) {
-	none := func(err error) (hermesProvider, map[string]any, string, error) {
-		return hermesProvider{}, nil, "", err
-	}
+func hermesOwner(ownerHome string) (hermesProvider, map[string]any, error) {
+	none := func(err error) (hermesProvider, map[string]any, error) { return hermesProvider{}, nil, err }
 	root, err := hermesProfileRoot(filepath.Dir(ownerHome))
 	if err != nil {
 		return none(err)
@@ -62,24 +63,19 @@ func hermesOwner(ownerHome string) (p hermesProvider, model map[string]any, key 
 	if !ok {
 		return none(errNotLendable)
 	}
-	if b, err = readRegular(filepath.Join(root, ".env")); err != nil {
+	if b, err = readRegular(filepath.Join(root, ".env")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return none(err)
 	}
-	env := dotenv(b)
-	// An address of the owner's own, such as a gateway, could need more than
-	// the key, and the key may be good only there.
+	// The profile's model may be one only an address of the owner's own has,
+	// such as a gateway.
 	inConfig, _ := config.Model["base_url"].(string)
-	for _, base := range []string{inConfig, env[strings.TrimSuffix(p.env, "API_KEY")+"BASE_URL"]} {
+	for _, base := range []string{inConfig, dotenv(b)[strings.TrimSuffix(p.env, "API_KEY")+"BASE_URL"]} {
 		u, err := url.Parse(strings.TrimSpace(base))
 		if base != "" && (err != nil || u.Scheme+"://"+u.Host != p.origin()) {
 			return none(errNotLendable)
 		}
 	}
-	// Hermes also takes a Claude subscription's token where a key goes.
-	if key = env[p.env]; key == "" || strings.HasPrefix(key, "sk-ant-oat") {
-		return none(errNotLendable)
-	}
-	return p, config.Model, key, nil
+	return p, config.Model, nil
 }
 
 func (p hermesProvider) origin() string {
@@ -91,7 +87,7 @@ func (p hermesProvider) origin() string {
 // provider with the run's own address and key. Nothing is written when the
 // provider can't be used.
 func stageHermesGuest(ownerHome, home, modelURL, modelKey string) error {
-	p, owner, _, err := hermesOwner(ownerHome)
+	p, owner, err := hermesOwner(ownerHome)
 	if err != nil {
 		return err
 	}
