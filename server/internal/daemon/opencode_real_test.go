@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,11 +27,19 @@ import (
 //go:linkname openRouterUpstream lykeion/server/pkg/agent.openRouterUpstream
 var openRouterUpstream string
 
-// scriptedModel is an OpenAI-compatible model on 127.0.0.1 that searches the
-// sources door, hands in {"a":"hello","b":1} and then says it is done. As
-// OpenRouter does, it says what each answer cost.
-func scriptedModel(t *testing.T) (url string, tools func() []string) {
+// scriptedCall is a tool call the scripted model makes: the end of the tool's
+// name, and its arguments.
+type scriptedCall struct{ tool, args string }
+
+// scriptedModel is an OpenAI-compatible model on 127.0.0.1 that makes calls in
+// order and then says it is done. Given none, it searches the sources door and
+// hands in {"a":"hello","b":1}. As OpenRouter does, it says what each answer
+// cost.
+func scriptedModel(t *testing.T, calls ...scriptedCall) (url string, tools func() []string) {
 	t.Helper()
+	if calls == nil {
+		calls = []scriptedCall{{"call_tool", `{"server":"sources","tool":"search_literature","args":{"query":"metformin"}}`}, {"submit_output", `{"a":"hello","b":1}`}}
+	}
 	var mu sync.Mutex
 	var offered []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,30 +61,25 @@ func scriptedModel(t *testing.T) (url string, tools func() []string) {
 		for i, tool := range in.Tools {
 			names[i] = tool.Function.Name
 		}
-		if len(names) > 0 {
+		// A request with no tools, or with one, is the CLI naming its session.
+		working := len(names) > 1
+		if working {
 			mu.Lock()
 			offered = names
 			mu.Unlock()
 		}
-		tool := func(suffix string) string {
-			for _, n := range names {
-				if strings.HasSuffix(n, suffix) {
-					return n
-				}
-			}
-			return suffix
-		}
 		delta, finish := map[string]any{"role": "assistant", "content": "Done."}, "stop"
-		call := func(name, args string) {
+		if working && answered < len(calls) {
+			name, args := calls[answered].tool, calls[answered].args
+			if i := slices.IndexFunc(names, func(n string) bool { return strings.HasSuffix(n, name) }); i >= 0 {
+				name = names[i]
+			} else if slices.Contains(names, "CallMcpTool") {
+				// Grok offers one tool that calls any server's.
+				name, args = "CallMcpTool", fmt.Sprintf(`{"server":"lyk_door","toolName":%q,"arguments":%s}`, name, args)
+			}
 			finish = "tool_calls"
 			delta = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_%d", len(in.Messages)), "type": "function",
 				"function": map[string]string{"name": name, "arguments": args}}}}
-		}
-		// A request without tools is the CLI naming its session.
-		if len(names) > 0 && answered == 0 {
-			call(tool("call_tool"), `{"server":"sources","tool":"search_literature","args":{"query":"metformin"}}`)
-		} else if len(names) > 0 && answered == 1 {
-			call(tool("submit_output"), `{"a":"hello","b":1}`)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, choice := range []map[string]any{{"index": 0, "delta": delta}, {"index": 0, "delta": map[string]any{}, "finish_reason": finish}} {
