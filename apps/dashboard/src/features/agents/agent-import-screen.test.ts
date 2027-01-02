@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nextTick } from 'vue';
 import {
   agent,
   allOf,
@@ -192,12 +193,23 @@ describe('import screen', () => {
     button('Choose an agent file');
   });
 
-  it('shows a file name only once a file is chosen', async () => {
+  it('says which agents need a file until one is chosen', async () => {
     await openImport();
     const shown = () => document.querySelector('.import-file small')?.textContent;
-    expect(shown()).toBeUndefined();
+    expect(shown()).toBe('For agents kept in a project folder');
     await chooseFile('scout.md');
     expect(shown()).toBe('scout.md');
+  });
+
+  it('opens a menu only as wide as the computers in it', async () => {
+    await openImport();
+    document
+      .querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Import from"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await nextTick();
+    expect(document.querySelector<HTMLElement>('.select-picker-popup')!.style.width).toBe(
+      'max-content',
+    );
   });
 
   it('lists agents with their paths, and a broken one with its reason', async () => {
@@ -418,7 +430,8 @@ describe('imported form', () => {
       { skills },
       {
         ...missing,
-        'POST /api/runtimes/r1/local-skills': () => new Promise<object>((resolve) => (found = resolve)),
+        'POST /api/runtimes/r1/local-skills': () =>
+          new Promise<object>((resolve) => (found = resolve)),
       },
     );
     await chooseStage();

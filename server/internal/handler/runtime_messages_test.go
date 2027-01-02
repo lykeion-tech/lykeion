@@ -64,13 +64,21 @@ func TestRunMessagesKeepEarlierAttempts(t *testing.T) {
 			Attempt       int
 			FailureReason string `json:"failure_reason"`
 			Machine       string
+			APIKey        bool `json:"api_key"`
 		} `json:"attempt_ends"`
 	}
 	if code := s.call(t, "GET", "/api/cards/"+c.ID+"/runs", a, w.ID, nil, &runs); code != 200 || len(runs) != 1 {
 		t.Fatalf("runs: %d %+v", code, runs)
 	}
-	if ends := runs[0].AttemptEnds; len(ends) != 1 || ends[0].Attempt != 1 || ends[0].FailureReason != "runtime_offline" || ends[0].Machine != "laptop" {
+	if ends := runs[0].AttemptEnds; len(ends) != 1 || ends[0].Attempt != 1 || ends[0].FailureReason != "runtime_offline" || ends[0].Machine != "laptop" || ends[0].APIKey {
 		t.Fatalf("attempt ends: %+v", ends)
+	}
+
+	// On a colleague's machine the attempt ran on its API key.
+	b := s.member(t, a, w.ID, "b@lab.org", "member")
+	s.mustUpdate(t, `UPDATE runtime SET owner_id = (SELECT id FROM "user" WHERE email = 'b@lab.org') WHERE id = $1`, rts[0].ID)
+	if code := s.call(t, "GET", "/api/cards/"+c.ID+"/runs", b, w.ID, nil, &runs); code != 200 || !runs[0].AttemptEnds[0].APIKey {
+		t.Fatalf("a colleague's machine: %d %+v", code, runs)
 	}
 }
 

@@ -431,20 +431,26 @@ func TestQwenAllowsOnlyTheDoor(t *testing.T) {
 // Codex's. Its own stays writable.
 func TestSandboxPathsACPHidesOtherSignIns(t *testing.T) {
 	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "elsewhere"))
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("HOME", home)
 	writeFiles(t, home, ".local/share/devin/credentials.toml", ".claude/.credentials.json", ".codex/auth.json", ".kimi-code/config.toml")
 	p, err := SandboxPaths("kimi", home, t.TempDir(), "", "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(home, ".local/share/devin/credentials.toml")}
-	if !slices.Equal(p.OtherSignIn, want) {
+	// Grok and Hermes aren't signed in: their files are hidden where they would
+	// be made.
+	want := []string{filepath.Join(home, "elsewhere/.credentials.json"), filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(home, ".grok/auth.json"), filepath.Join(home, ".local/share/devin/credentials.toml"), filepath.Join(home, ".hermes/.env"), filepath.Join(home, ".hermes/auth.json")}
+	slices.Sort(want)
+	if got := slices.Sorted(slices.Values(p.OtherSignIn)); !slices.Equal(got, want) {
 		t.Fatalf("other sign-ins %v", p.OtherSignIn)
 	}
 	p, err = SandboxPaths("devin", home, t.TempDir(), "", "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(p.OtherSignIn, filepath.Join(home, ".local/share/devin/credentials.toml")) || len(p.OtherSignIn) != 2 {
+	if slices.Contains(p.OtherSignIn, filepath.Join(home, ".local/share/devin/credentials.toml")) || len(p.OtherSignIn) != 6 {
 		t.Fatalf("devin's own sign-in hidden: %v", p.OtherSignIn)
 	}
 }
@@ -520,62 +526,73 @@ func TestGrokPrograms(t *testing.T) {
 	}
 }
 
-func TestSandboxPathsACPRefusesUnknown(t *testing.T) {
-	if _, err := SandboxPaths("nope", t.TempDir(), t.TempDir(), "", "linux"); err == nil {
-		t.Fatal("unknown CLI accepted")
-	}
-}
-
-func TestPrepareGuestHomeACPCopiesOnlySignIn(t *testing.T) {
-	withProvider(t, testKimi("credentials.json"))
-	owner := filepath.Join(t.TempDir(), ".kimi")
-	writeFiles(t, owner, "credentials.json", "mcp.json", "config.toml")
-	guest := filepath.Join(t.TempDir(), "guest")
-	if err := PrepareGuestHome("kimi", owner, guest); err != nil {
+// Claude's and Codex's own runs are kept from the other CLIs' sign-ins too.
+func TestScratchHidesOtherSignIns(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := files(t, guest); !slices.Equal(got, []string{filepath.Join(".kimi", "credentials.json")}) {
-		t.Fatalf("guest files %v", got)
-	}
-	for name, mode := range map[string]os.FileMode{"": 0700, ".kimi": 0700, ".kimi/credentials.json": 0600} {
-		st, err := os.Stat(filepath.Join(guest, name))
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	files := map[string]string{"claude": ".claude/.credentials.json", "codex": ".codex/auth.json"}
+	writeFiles(t, home, files["claude"], files["codex"])
+	for key, own := range files {
+		o := ExecOptions{Dir: t.TempDir(), Sandbox: testSandbox}
+		_, cleanup, err := prepareScratch(&o, key)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st.Mode().Perm() != mode {
-			t.Errorf("%q mode %o", name, st.Mode().Perm())
+		cleanup(true)
+		for other, rel := range files {
+			if got := slices.Contains(o.CLIPaths.OtherSignIn, filepath.Join(home, rel)); got != (other != key) {
+				t.Errorf("%s: %s hidden = %v (own %s)", key, rel, got, own)
+			}
 		}
-	}
-	// A link where the sign-in belongs is refused: it could lead anywhere.
-	creds := filepath.Join(owner, "credentials.json")
-	if err := os.Remove(creds); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(owner, "mcp.json"), creds); err != nil {
-		t.Fatal(err)
-	}
-	if err := PrepareGuestHome("kimi", owner, filepath.Join(t.TempDir(), "guest")); err == nil {
-		t.Fatal("linked sign-in lent")
+		if !slices.Contains(o.CLIPaths.OtherSignIn, filepath.Join(home, ".qwen")) {
+			t.Errorf("%s: Qwen's folder is readable: %v", key, o.CLIPaths.OtherSignIn)
+		}
 	}
 }
 
-func TestPrepareGuestHomeRejectsKeychainProvider(t *testing.T) {
-	withProvider(t, testKimi())
-	owner := filepath.Join(t.TempDir(), ".kimi")
-	writeFiles(t, owner, "credentials.json")
-	err := PrepareGuestHome("kimi", owner, filepath.Join(t.TempDir(), "guest"))
-	if err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
-		t.Fatalf("got %v", err)
+// A sign-in that isn't there yet is hidden where it would be made, through a
+// link above it too.
+func TestHideSignInNotMadeYet(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, home, "dotfiles/claude/x")
+	for link, target := range map[string]string{".claude": "dotfiles/claude", ".broken": "gone"} {
+		if err := os.Symlink(filepath.Join(home, target), filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, want := range map[string]string{
+		".codex/auth.json":          ".codex/auth.json",
+		".a/b/c/auth.json":          ".a/b/c/auth.json",
+		".claude/.credentials.json": "dotfiles/claude/.credentials.json",
+		".claude/new/auth.json":     "dotfiles/claude/new/auth.json",
+		".broken/auth.json":         "",
+	} {
+		var got, wanted []string
+		if want != "" {
+			wanted = []string{filepath.Join(home, want)}
+		}
+		for range 2 { // listed once
+			if err := hideSignIn(&got, home, rel); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(got, wanted) {
+			t.Errorf("%s: hidden %v, want %v", rel, got, wanted)
+		}
 	}
 }
 
-func TestGuestCapable(t *testing.T) {
-	withProvider(t, testKimi("credentials.json"))
-	withProvider(t, Provider{Key: "keyring", Protocol: ProtocolACP, ConfigDir: ".keyring"})
-	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "hermes": true, "grok": false, "qwen": false, "antigravity": false, "copilot": false} {
-		if GuestCapable(key) != want {
-			t.Errorf("GuestCapable(%q) = %v", key, !want)
-		}
+func TestSandboxPathsACPRefusesUnknown(t *testing.T) {
+	if _, err := SandboxPaths("nope", t.TempDir(), t.TempDir(), "", "linux"); err == nil {
+		t.Fatal("unknown CLI accepted")
 	}
 }
 
@@ -708,64 +725,99 @@ func writeHermesOwner(t *testing.T, root, config string) {
 	}
 }
 
-func TestStageHermesGuestTrims(t *testing.T) {
-	owner := filepath.Join(t.TempDir(), ".hermes")
-	writeHermesOwner(t, owner, hermesOwnerConfig)
-	home := filepath.Join(t.TempDir(), "guest")
-	if err := stageHermesGuest(owner, home); err != nil {
-		t.Fatal(err)
+// A guest's Hermes gets the owner's model settings, its run's address and the
+// key made for that address, never the real one.
+func TestHermesGuestNeverHoldsTheKey(t *testing.T) {
+	const real = "sk-real-key-fixture"
+	for _, tc := range []struct{ provider, env, base, host, vendor string }{
+		{"openai-api", "OPENAI_API_KEY", "/v1", "https://api.openai.com", "openai"},
+		{"openrouter", "OPENROUTER_API_KEY", "/api/v1", "https://openrouter.ai/api", "openrouter"},
+		{" DeepSeek ", "DEEPSEEK_API_KEY", "/v1", "https://api.deepseek.com", "deepseek"},
+		{"anthropic", "ANTHROPIC_API_KEY", "/anthropic", "https://api.anthropic.com", "anthropic"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			owner := filepath.Join(t.TempDir(), ".hermes")
+			writeHermesOwner(t, owner, "model:\n  provider: '"+tc.provider+"'\n  default: x\n  api_key: "+real+"\n  base_url: "+tc.host+"/v1\nmcp_servers: {gh: {command: gh-mcp}}\n")
+			env := "# keys\nGITHUB_TOKEN=b\nexport " + tc.env + "='" + real + "' # mine\n"
+			if err := os.WriteFile(filepath.Join(owner, ".env"), []byte(env), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			upstream, vendor, err := HermesProvider(owner)
+			if err != nil || vendor != tc.vendor || upstream.Base != tc.host || !slices.Contains(upstream.Routes, "GET /v1/models") {
+				t.Fatalf("%+v %q %v", upstream, vendor, err)
+			}
+			home := filepath.Join(t.TempDir(), "guest")
+			if err := PrepareGuestHome("hermes", owner, home, "http://127.0.0.1:9", "sk-lyk-run"); err != nil {
+				t.Fatal(err)
+			}
+			if got := files(t, home); !slices.Equal(got, []string{".hermes/.env", ".hermes/config.yaml"}) {
+				t.Fatalf("guest files %v", got)
+			}
+			b, err := os.ReadFile(filepath.Join(home, ".hermes", "config.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var config map[string]map[string]any
+			if err := yaml.Unmarshal(b, &config); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]map[string]any{"model": {"provider": tc.provider, "default": "x", "base_url": "http://127.0.0.1:9" + tc.base}}
+			if !reflect.DeepEqual(config, want) {
+				t.Errorf("guest config %v", config)
+			}
+			if b, err := os.ReadFile(filepath.Join(home, ".hermes", ".env")); err != nil || string(b) != tc.env+"=sk-lyk-run\n" {
+				t.Errorf("guest .env %q %v", b, err)
+			}
+			for _, name := range []string{".env", "config.yaml"} {
+				if st, err := os.Stat(filepath.Join(home, ".hermes", name)); err != nil || st.Mode().Perm() != 0o600 {
+					t.Errorf("%s: %v %v", name, st, err)
+				}
+			}
+		})
 	}
-	if got := files(t, home); !slices.Equal(got, []string{filepath.Join(".hermes", ".env"), filepath.Join(".hermes", "config.yaml")}) {
-		t.Fatalf("guest files %v", got)
-	}
-	var config map[string]map[string]any
-	b, err := os.ReadFile(filepath.Join(home, ".hermes", "config.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(b, &config); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]map[string]any{"model": {"provider": "openrouter", "default": "x", "base_url": "https://openrouter.ai/api/v1"}}
-	if !reflect.DeepEqual(config, want) {
-		t.Fatalf("guest config %v", config)
-	}
-	if b, err := os.ReadFile(filepath.Join(home, ".hermes", ".env")); err != nil || string(b) != "OPENROUTER_API_KEY=a\n" {
-		t.Fatalf("guest .env %q %v", b, err)
-	}
-	for _, name := range []string{".env", "config.yaml"} {
-		if st, err := os.Stat(filepath.Join(home, ".hermes", name)); err != nil || st.Mode().Perm() != 0600 {
-			t.Fatalf("%s: %v %v", name, st, err)
+}
+
+func TestHermesProviderRefuses(t *testing.T) {
+	for _, tc := range []struct{ why, config, env string }{
+		{"a provider picked at run time", "provider: auto", "OPENAI_API_KEY=a"},
+		{"a sign-in", "provider: nous", "OPENAI_API_KEY=a"},
+		{"a provider not on the list", "provider: xai", "XAI_API_KEY=a"},
+		{"a provider not on the list", "provider: kimi-coding", "KIMI_API_KEY=a"},
+		{"another host in the config", "{provider: openai-api, base_url: 'https://gateway.example.test/v1'}", "OPENAI_API_KEY=a"},
+		{"another host in .env", "provider: openai-api", "OPENAI_API_KEY=a\nOPENAI_BASE_URL=https://api.openai.com.example.test/v1"},
+		{"an address without encryption", "{provider: openai-api, base_url: 'http://api.openai.com/v1'}", "OPENAI_API_KEY=a"},
+	} {
+		owner := filepath.Join(t.TempDir(), ".hermes")
+		config := "model:\n  " + tc.config + "\n"
+		if strings.HasPrefix(tc.config, "{") {
+			config = "model: " + tc.config + "\n"
+		}
+		writeHermesOwner(t, owner, config)
+		if err := os.WriteFile(filepath.Join(owner, ".env"), []byte(tc.env+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, vendor, err := HermesProvider(owner); !errors.Is(err, errNotLendable) || vendor != "" {
+			t.Errorf("%s: %q %v", tc.why, vendor, err)
+		}
+		home := filepath.Join(t.TempDir(), "guest")
+		if err := PrepareGuestHome("hermes", owner, home, "http://127.0.0.1:9", "sk-lyk-run"); !errors.Is(err, errNotLendable) {
+			t.Errorf("%s: %v", tc.why, err)
+		}
+		if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: wrote the guest home: %v", tc.why, err)
 		}
 	}
 }
 
-func TestStageHermesGuestRefusesOAuth(t *testing.T) {
-	for _, provider := range []string{"nous", "openai-codex", "auto", "custom", "bedrock"} {
-		owner := filepath.Join(t.TempDir(), ".hermes")
-		writeHermesOwner(t, owner, "model:\n  provider: "+provider+"\n  default: x\n")
-		home := filepath.Join(t.TempDir(), "guest")
-		err := stageHermesGuest(owner, home)
-		if err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
-			t.Fatalf("%s: got %v", provider, err)
-		}
-		if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("%s: wrote the guest home: %v", provider, err)
-		}
-	}
-	// A provider whose key is not in .env has nothing to lend either: a
-	// subscription token and a base URL are not keys.
+// Colleagues work on the key saved for them, so the owner's own isn't needed.
+func TestHermesProviderNeedsNoKeyOfTheOwners(t *testing.T) {
 	owner := filepath.Join(t.TempDir(), ".hermes")
-	writeHermesOwner(t, owner, "model:\n  provider: anthropic\n")
-	if err := os.WriteFile(filepath.Join(owner, ".env"), []byte("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\nANTHROPIC_BASE_URL=https://example.test\n"), 0o600); err != nil {
+	writeHermesOwner(t, owner, hermesOwnerConfig)
+	if err := os.Remove(filepath.Join(owner, ".env")); err != nil {
 		t.Fatal(err)
 	}
-	home := filepath.Join(t.TempDir(), "guest")
-	if err := stageHermesGuest(owner, home); err == nil || err.Error() != "CLI sign-in cannot be lent on a shared machine" {
-		t.Fatalf("anthropic without a key: %v", err)
-	}
-	if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("anthropic without a key wrote the guest home: %v", err)
+	if _, vendor, err := HermesProvider(owner); err != nil || vendor != "openrouter" {
+		t.Fatalf("%q %v", vendor, err)
 	}
 }
 
@@ -775,7 +827,7 @@ func TestPrepareGuestHomeHermesCopiesNoSkills(t *testing.T) {
 	writeHermesOwner(t, root, hermesOwnerConfig)
 	writeFiles(t, root, "auth.json", "SOUL.md", "skills/a/SKILL.md", "memories/MEMORY.md", "plugins/p/plugin.yaml")
 	guest := filepath.Join(t.TempDir(), "guest")
-	if err := PrepareGuestHome("hermes", root, guest); err != nil {
+	if err := PrepareGuestHome("hermes", root, guest, "http://127.0.0.1:9", "sk-lyk-run"); err != nil {
 		t.Fatal(err)
 	}
 	if got := files(t, guest); !slices.Equal(got, []string{filepath.Join(".hermes", ".env"), filepath.Join(".hermes", "config.yaml")}) {
@@ -788,7 +840,7 @@ func TestPrepareGuestHomeHermesCopiesNoSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	guest = filepath.Join(t.TempDir(), "guest")
-	if err := PrepareGuestHome("hermes", root, guest); err != nil {
+	if err := PrepareGuestHome("hermes", root, guest, "http://127.0.0.1:9", "sk-lyk-run"); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(filepath.Join(guest, ".hermes", "config.yaml")); err != nil || !strings.Contains(string(b), "default: work-model") {

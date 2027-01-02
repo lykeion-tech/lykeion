@@ -1158,6 +1158,7 @@ type Runtime struct {
 	Proofs          bool            `json:"proofs"`
 	AgentImport     bool            `json:"agent_import"`
 	WorkModels      bool            `json:"work_models"`
+	HasApiKey       bool            `json:"has_api_key"`
 }
 
 type RuntimeShare struct {

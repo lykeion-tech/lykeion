@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 
 	"lykeion/server/internal/apiclient"
+	"lykeion/server/internal/apikeys"
 	"lykeion/server/internal/auth"
 	"lykeion/server/internal/daemon"
 	"lykeion/server/internal/handler"
@@ -860,9 +861,9 @@ func TestAColleaguesStudyRunsOnASharedMachine(t *testing.T) {
 	must(t, err)
 	_, err = l.env.Owner.Exec(t.Context(), "INSERT INTO runtime_share(workspace_id,runtime_id,user_id) VALUES($1,$2,$3)", l.ws, runtimes[0].ID, researcher)
 	must(t, err)
-	if runtime.GOOS == "linux" {
-		must(t, os.WriteFile(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".credentials.json"), []byte("guest-signin-fixture"), 0600))
-	}
+	// The daemon gets a HOME of its own, so the key is saved outside it.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	must(t, apikeys.Set("anthropic", "sk-ant-api03-made-up-key-fixture"))
 	stop := startDaemon(t, cfg)
 	if runtime.GOOS != "linux" {
 		waitFor(t, "native runtime registration", func() bool {

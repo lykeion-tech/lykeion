@@ -179,8 +179,8 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 	t.Run("machine notice", func(t *testing.T) {
 		f, guest, _ := machineStudy(t)
 		var rts []struct{ ID string }
-		if code := f.s.call(t, "POST", "/api/daemon/register", f.token, "", map[string]any{"workspace_id": f.ws, "daemon_id": "skills-daemon", "device_name": "laptop",
-			"platform": map[string]string{"os": "linux"}, "harnesses": []string{"claude", "kimi", "devin"}}, &rts); code != 200 || len(rts) != 3 {
+		if code := f.s.call(t, "POST", "/api/daemon/register?api_key_clis=hermes", f.token, "", map[string]any{"workspace_id": f.ws, "daemon_id": "skills-daemon", "device_name": "laptop",
+			"platform": map[string]string{"os": "linux"}, "harnesses": []string{"claude", "kimi", "hermes"}}, &rts); code != 200 || len(rts) != 3 {
 			t.Fatalf("register: %d %+v", code, rts)
 		}
 		if code := f.s.call(t, "PUT", "/api/runtimes/"+f.rt+"/sharing", f.jwt, f.ws, map[string]any{"visibility": "workspace"}, nil); code != 200 {
@@ -195,11 +195,11 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 		if code := f.s.call(t, "POST", "/api/cards", guest, f.ws, map[string]any{"question": "q", "machine": "skills-daemon"}, &c); code != 201 {
 			t.Fatal(code)
 		}
-		// Kimi Code's sign-in can't be lent, so a guest's study can't use it;
-		// Devin's can.
+		// A guest's study can use only a CLI the machine has an API key for.
 		for _, tc := range []struct{ harness, notice string }{
-			{"kimi", "This study's machine has no Kimi Code shared with you; choose another."},
-			{"devin", ""},
+			{"kimi", "This study's machine runs Kimi Code only on its owner's studies; choose another."},
+			{"claude", "This study's machine has no API key for Claude Code, so it runs it only on its owner's studies; choose another."},
+			{"hermes", ""},
 		} {
 			if _, err := f.s.Env.Owner.Exec(t.Context(), "UPDATE agent SET harness=$1 WHERE workspace_id=$2", tc.harness, f.ws); err != nil {
 				t.Fatal(err)
@@ -212,13 +212,9 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 	})
 }
 
-// A provider whose sign-in can't be lent as files isn't bound to any machine
-// that would run colleagues' studies as guest runs: a colleague's machine, or
-// the agent owner's own Linux machine. The owner's macOS machine is fine.
-func TestSharedMachineRefusesKeychainProvider(t *testing.T) {
-	if p, _ := agent.ProviderByKey("kimi"); len(p.SignIn) != 0 || agent.GuestCapable("kimi") {
-		t.Fatal("the fixture needs a provider with no lendable sign-in")
-	}
+// A laboratory agent isn't bound to a colleague's machine whose CLI works with
+// that colleague's own sign-in. The agent owner's own machine is fine.
+func TestSharedMachineRefusesSignIns(t *testing.T) {
 	s, a, b, _, ws, _ := csFixture(t)
 	ctx := t.Context()
 	owner, member, wsID := uuid.MustParse(s.userID(t, a)), uuid.MustParse(s.userID(t, b)), uuid.MustParse(ws)
@@ -235,12 +231,12 @@ func TestSharedMachineRefusesKeychainProvider(t *testing.T) {
 		WHERE t.workspace_id = $1 AND t.user_id IS NULL AND t.member = 'leader' AND p.source = 'shipped' AND p.stage = 'grounding'`, ws).Scan(&leader, &packID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Env.Owner.Exec(ctx, `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"kimi": "k2", "devin": "g"}') WHERE id = $1`, packID); err != nil {
+	if _, err := s.Env.Owner.Exec(ctx, `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"kimi": "k2", "claude": "sonnet", "hermes": "h"}') WHERE id = $1`, packID); err != nil {
 		t.Fatal(err)
 	}
 	machine := func(user uuid.UUID, daemon, harness string, os ...string) string {
 		t.Helper()
-		platform := agent.Platform{OS: "linux"}
+		platform := agent.Platform{OS: "linux", APIKeyCLIs: []string{"hermes"}}
 		if len(os) > 0 {
 			platform.OS = os[0]
 		}
@@ -260,18 +256,18 @@ func TestSharedMachineRefusesKeychainProvider(t *testing.T) {
 			t.Fatalf("bind %s: %d %v, want %d %q", runtime, got, out, want, text)
 		}
 	}
-	bind(machine(member, "member-kimi", "kimi"), 422, "Kimi Code can't run on shared machines")
-	bind(machine(member, "member-devin", "devin"), 200, "")
-	// A laboratory agent runs colleagues' studies, and its owner's Linux
-	// machine claims them as guest runs.
-	bind(machine(owner, "owner-kimi", "kimi"), 422, "Kimi Code can't run on shared machines")
-	// On macOS colleagues' runs wait for the owner's own studies only.
+	bind(machine(member, "member-kimi", "kimi"), 422, "this machine runs Kimi Code only on its owner's studies")
+	bind(machine(member, "member-claude", "claude"), 422, "this machine has no API key for Claude Code, so it runs it only on its owner's studies")
+	bind(machine(member, "member-hermes", "hermes"), 200, "")
+	// On the owner's own machine their studies run, and colleagues' wait.
+	bind(machine(owner, "owner-kimi", "kimi"), 200, "")
+	bind(machine(owner, "owner-claude", "claude"), 200, "")
 	bind(machine(owner, "owner-mac-kimi", "kimi", "darwin"), 200, "")
 }
 
-// A workspace owner's Linux registration never auto-binds a laboratory agent
-// to a provider that can't run colleagues' studies, and doesn't fail on it.
-func TestRegisterSkipsNonGuestCapableAutoBind(t *testing.T) {
+// A workspace owner's Linux machine takes the laboratory's unbound agents, as
+// their Mac does.
+func TestRegisterBindsTheOwnersLinuxMachine(t *testing.T) {
 	s, a, _, _, ws, _ := csFixture(t)
 	ctx := t.Context()
 	owner, wsID := uuid.MustParse(s.userID(t, a)), uuid.MustParse(ws)
@@ -294,7 +290,7 @@ func TestRegisterSkipsNonGuestCapableAutoBind(t *testing.T) {
 		return n
 	}
 	csRegister(t, s, a, ws, "owner-linux", "kimi")
-	if n := bound(); n != 0 {
-		t.Fatalf("%d laboratory agents bound to Kimi Code on Linux", n)
+	if n := bound(); n == 0 {
+		t.Fatal("no laboratory agent bound to its owner's machine")
 	}
 }

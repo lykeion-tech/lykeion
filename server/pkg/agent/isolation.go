@@ -133,6 +133,16 @@ func prepareScratch(o *ExecOptions, harness string) (home string, cleanup scratc
 	} else if o.CLIPaths, err = SandboxPaths(harness, runConfigHome(harness, o.ConfigHome), dir, o.Resume, runtime.GOOS); err != nil {
 		return "", cleanup, err
 	}
+	if !IsACP(harness) && !o.Guest {
+		// A guest's run reads nothing of the person's home.
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return "", cleanup, err
+		}
+		if err := o.CLIPaths.HideOtherSignIns(user, harness); err != nil {
+			return "", cleanup, err
+		}
+	}
 	if runtime.GOOS == "linux" {
 		if err = PlaceBlocked(o.CLIPaths); err != nil {
 			return "", cleanup, err

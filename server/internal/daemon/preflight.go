@@ -336,6 +336,14 @@ func (d *daemon) reportHealth(ctx context.Context, harness, reason, detail strin
 		body := map[string]any{"workspace_id": ref.WorkspaceID, "ok": reason == "", "start": start, "reason": reason, "detail": detail}
 		reports = errors.Join(reports, d.api.Do(ctx, "POST", "/api/daemon/runtimes/"+ref.RuntimeID.String()+"/health", body, nil))
 	}
+	if reports == nil && reason == agent.ReasonProviderQuota {
+		d.mu.Lock()
+		if d.quotaTold == nil {
+			d.quotaTold = map[string]bool{}
+		}
+		d.quotaTold[harness] = true
+		d.mu.Unlock()
+	}
 	return reports
 }
 
@@ -346,10 +354,11 @@ func (d *daemon) pauseQuota(harness string) {
 		d.quotaPaused = map[string]time.Time{}
 	}
 	d.quotaPaused[harness] = time.Now()
+	delete(d.quotaTold, harness)
 }
 
 func (d *daemon) pauseQuotaReport(r Report) {
-	if r.Kind != "fail" || r.FailureReason != agent.ReasonProviderQuota {
+	if r.Kind != "fail" || r.FailureReason != agent.ReasonProviderQuota || r.keyFailure() {
 		return
 	}
 	d.mu.Lock()
@@ -360,12 +369,17 @@ func (d *daemon) pauseQuotaReport(r Report) {
 	}
 }
 
+// claimableReferences leaves out the CLIs over their owner's limit, unless
+// colleagues' runs go on there with an API key: once told of the limit, the
+// server gives out only those.
 func (d *daemon) claimableReferences(refs []runtimeRef) []runtimeRef {
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	out := make([]runtimeRef, 0, len(refs))
 	for _, ref := range refs {
-		if d.quotaPaused[d.harnessOf[ref.RuntimeID]].IsZero() {
+		d.mu.Lock()
+		harness := d.harnessOf[ref.RuntimeID]
+		paused, told := !d.quotaPaused[harness].IsZero(), d.quotaTold[harness]
+		d.mu.Unlock()
+		if !paused || told && d.servesColleagues(harness) {
 			out = append(out, ref)
 		}
 	}

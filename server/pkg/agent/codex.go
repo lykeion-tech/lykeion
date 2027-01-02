@@ -169,6 +169,11 @@ func (c Codex) Execute(ctx context.Context, prompt string, o ExecOptions) (*Sess
 		}
 		args = append(args, "--output-schema", schema)
 	}
+	if o.ModelKey != "" {
+		// A colleague's run reaches OpenAI through its pass-through. Its key
+		// there stays out of argv. Codex tells its own provider by the name.
+		args = append(args, "-c", `model_provider="lykeion"`, "-c", fmt.Sprintf(`model_providers.lykeion={name="OpenAI",base_url=%s,env_key="OPENAI_API_KEY",wire_api="responses"}`, raw(o.ModelURL+"/v1")))
+	}
 	args = append(args, "--cd", o.Dir)
 	if o.Resume != "" {
 		args = append(args, "resume", o.Resume)
@@ -178,6 +183,9 @@ func (c Codex) Execute(ctx context.Context, prompt string, o ExecOptions) (*Sess
 	if err != nil {
 		cleanup(true)
 		return nil, err
+	}
+	if o.ModelKey != "" {
+		cmd.Env = append(cmd.Env, "OPENAI_API_KEY="+o.ModelKey)
 	}
 	parse, finish := parseCodex(model), func(res *Result, _ emitMessage) { res.Model = model }
 	if o.Input != nil {

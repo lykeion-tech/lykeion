@@ -133,12 +133,12 @@ func TestMigration0120KeepsTheWaitingMessage(t *testing.T) {
 func TestWaitingMessageNamesEveryProvider(t *testing.T) {
 	env := testutil.Setup(t)
 	var def string
-	if err := env.Owner.QueryRow(t.Context(), `SELECT pg_get_functiondef('agent_run_waiting'::regproc)`).Scan(&def); err != nil {
+	if err := env.Owner.QueryRow(t.Context(), `SELECT pg_get_functiondef('cli_name'::regproc)`).Scan(&def); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range agent.Providers {
 		if !strings.Contains(def, "WHEN '"+p.Key+"' THEN '"+p.Name+"'") {
-			t.Errorf("agent_run_waiting does not name %s as %q", p.Key, p.Name)
+			t.Errorf("cli_name does not name %s as %q", p.Key, p.Name)
 		}
 	}
 }

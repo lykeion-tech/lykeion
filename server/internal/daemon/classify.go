@@ -37,6 +37,10 @@ func classify(harness string, err error, stderr string, _ []agent.Message) strin
 	if errors.As(err, &scope) {
 		return agent.ReasonRuntimeOffline
 	}
+	var gone errKeyGone
+	if errors.As(err, &gone) {
+		return agent.ReasonSignIn
+	}
 	text := stderr
 	if err != nil {
 		text = err.Error() + "\n" + stderr

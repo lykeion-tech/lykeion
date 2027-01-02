@@ -118,6 +118,15 @@ describe('a retried run', () => {
       'Attempt 1 — laptop could not set up Lean; continued below',
     );
   });
+  it.each([
+    ['sign_in', 'the API key saved on box was missing or refused'],
+    ['provider_quota', 'the API key saved on box is out of credit or over its limit'],
+    ['runtime_offline', 'box went offline'],
+  ])("says what happened to a colleague's machine's API key: %s", (failure_reason, why) => {
+    expect(attemptDivider(1, { attempt: 1, failure_reason, machine: 'box', api_key: true })).toBe(
+      `Attempt 1 — ${why}; continued below`,
+    );
+  });
   it('says plainly when an earlier attempt ended for another reason', async () => {
     const html = await render([{ ...msg(1, 'text', 'One.'), attempt: 1 }, msg(1, 'text', 'Two.')], {
       attempt_ends: [{ attempt: 1, failure_reason: 'sign_in', machine: 'laptop' }],

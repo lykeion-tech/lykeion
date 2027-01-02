@@ -55,7 +55,17 @@ watch(
   },
 );
 onUnmounted(() => generation++);
-const supported = computed(() => owned.value.some((r) => r.os === 'linux'));
+const shareable = (r: Runtime) => r.os === 'linux' && !!r.has_api_key;
+// The CLIs on Linux that can't be shared yet, and what each one needs.
+const vendors: Record<string, string> = { claude: 'Anthropic', codex: 'OpenAI' };
+const keyless = computed(() =>
+  owned.value.filter((r) => r.os === 'linux' && !r.has_api_key).map((r) => r.harness),
+);
+const ownersOnly = computed(() =>
+  keyless.value.filter((h) => !vendors[h] && h !== 'hermes').map(backendLabel),
+);
+const names = new Intl.ListFormat('en-GB');
+const supported = computed(() => owned.value.some(shareable));
 const unsupported = computed(() => owned.value.some((r) => r.os !== 'linux'));
 const unsupportedSelected = computed(() =>
   owned.value.some((r) => r.os !== 'linux' && selected.value.includes(r.id)),
@@ -68,8 +78,7 @@ const people = computed(() =>
   (members.data.value ?? []).filter((m) => m.user_id !== me.data.value?.id),
 );
 function chooseMode() {
-  if (selected.value.length === 0)
-    selected.value = owned.value.filter((r) => r.os === 'linux').map((r) => r.id);
+  if (selected.value.length === 0) selected.value = owned.value.filter(shareable).map((r) => r.id);
 }
 const changes = computed(() =>
   owned.value
@@ -199,12 +208,26 @@ function cancel() {
             type="checkbox"
             :value="runtime.id"
             :aria-label="`Share ${backendLabel(runtime.harness)}`"
-            :disabled="
-              (runtime.os !== 'linux' || mode === 'mixed') && !selected.includes(runtime.id)
-            "
+            :disabled="(!shareable(runtime) || mode === 'mixed') && !selected.includes(runtime.id)"
           />
           {{ backendLabel(runtime.harness) }}
         </label>
+        <template v-for="harness in keyless" :key="harness">
+          <p v-if="vendors[harness]" class="type-caption">
+            {{ backendLabel(harness) }} needs an {{ vendors[harness] }} API key. In a terminal on
+            this machine, run: <code>lyk daemon key add {{ vendors[harness].toLowerCase() }}</code>
+          </p>
+          <p v-else-if="harness === 'hermes'" class="type-caption">
+            {{ backendLabel(harness) }} needs an API key for the provider its profile uses:
+            Anthropic, OpenAI, OpenRouter or DeepSeek. For OpenRouter, for example, run:
+            <code>lyk daemon key add openrouter</code>
+          </p>
+        </template>
+        <p v-if="ownersOnly.length" class="type-caption">
+          {{ names.format(ownersOnly) }}
+          {{ ownersOnly.length > 1 ? 'use' : 'uses' }} your own sign-in, so
+          {{ ownersOnly.length > 1 ? 'they run' : 'it runs' }} only your studies.
+        </p>
       </fieldset>
       <fieldset :disabled="locked || mode !== 'chosen' || clearOnly">
         <legend class="type-caption">Colleagues</legend>
@@ -230,8 +253,11 @@ function cancel() {
     </p>
     <div v-if="warnings" class="sharing-warnings type-caption">
       <p>
-        Colleagues' agents can read this CLI's sign-in. Share only with people you trust. After you
-        stop sharing, sign out of the CLI and sign in again to cut off any copy.
+        Your API keys pay for colleagues' runs, so set a spending limit with each provider. A run
+        can't see a key, but it can spend on it while it is open. Share only with people you trust.
+        If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in
+        again to cut off any copy. If you shared Hermes Agent, give it a new API key and delete the
+        old one.
       </p>
       <p>
         This machine's owner can read colleagues' study files stored here. Shared runs are isolated

@@ -587,7 +587,8 @@ func (s *AgentRuns) Register(ctx context.Context, user, ws uuid.UUID, daemonID, 
 		}
 		for _, h := range harnesses {
 			r, err := tx.Q.UpsertRuntime(ctx, db.UpsertRuntimeParams{WorkspaceID: ws, OwnerID: user, DaemonID: daemonID, Harness: h, DeviceName: device, CliVersion: agent.VersionLine(versions[h]),
-				Os: platform.OS, Arch: platform.Arch, Kernel: platform.Kernel, Language: platform.Language, CodexSteering: platform.CodexSteering && h == "codex", WorkModels: platform.WorkModels})
+				Os: platform.OS, Arch: platform.Arch, Kernel: platform.Kernel, Language: platform.Language, CodexSteering: platform.CodexSteering && h == "codex", WorkModels: platform.WorkModels,
+				HasApiKey: slices.Contains(platform.APIKeyCLIs, h)})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotYours // the daemon id belongs to someone else
 			}
@@ -613,10 +614,18 @@ var (
 	ErrNotLaboratory      = errors.New("only laboratory agents are bound to a machine")
 	ErrRuntimeNotAllowed  = errors.New("this machine isn't shared with the workspace owner")
 	ErrHarnessUnsupported = errors.New("this agent can't run on that CLI")
-	// ErrNotGuestCapable wraps a provider whose sign-in can't be lent to a
-	// shared machine's guest runs; its message starts with the provider's name.
-	ErrNotGuestCapable = errors.New("can't run on shared machines")
+	// ErrOwnersOnly ends the reason a colleague's machine keeps a CLI for its owner.
+	ErrOwnersOnly = errors.New("only on its owner's studies")
 )
+
+// OwnersOnly says, after "this machine", why it keeps harness for its owner.
+func OwnersOnly(harness string) error {
+	name := harnessName(harness)
+	if agent.TakesAPIKey(harness) {
+		return fmt.Errorf("has no API key for %s, so it runs it %w", name, ErrOwnersOnly)
+	}
+	return fmt.Errorf("runs %s %w", name, ErrOwnersOnly)
+}
 
 // BindLaboratoryRuntime sends every run of a laboratory agent to rt, a
 // runtime that allows the agent's owner and whose CLI the agent's Team member
@@ -636,11 +645,10 @@ func BindLaboratoryRuntime(ctx context.Context, tx *store.Tx, a db.Agent, rt db.
 	if !allowed {
 		return ErrRuntimeNotAllowed
 	}
-	// A laboratory agent runs colleagues' studies: a colleague's machine, or
-	// any Linux machine (ClaimAgentRun lends it to guests), would run them as
-	// guest runs. On macOS colleagues' runs wait instead.
-	if p, ok := agent.ProviderByKey(rt.Harness); ok && !agent.GuestCapable(rt.Harness) && (rt.OwnerID != a.OwnerID || rt.Os == "linux") {
-		return fmt.Errorf("%s %w", p.Name, ErrNotGuestCapable)
+	// On a colleague's machine the agent's owner is a guest. On the owner's own,
+	// their studies run and colleagues' wait for a key.
+	if rt.OwnerID != a.OwnerID && !rt.HasApiKey {
+		return fmt.Errorf("this machine %w", OwnersOnly(rt.Harness))
 	}
 	def, err := team.LaboratoryDef(ctx, tx, a.ID)
 	if err != nil {
@@ -730,7 +738,7 @@ func bindUnbound(ctx context.Context, tx *store.Tx, runtimes []db.Runtime) error
 	for _, a := range agents {
 		for _, rt := range runtimes {
 			err := BindLaboratoryRuntime(ctx, tx, a, rt)
-			if errors.Is(err, ErrRuntimeNotAllowed) || errors.Is(err, ErrHarnessUnsupported) || errors.Is(err, ErrNotGuestCapable) {
+			if errors.Is(err, ErrRuntimeNotAllowed) || errors.Is(err, ErrHarnessUnsupported) || errors.Is(err, ErrOwnersOnly) {
 				continue
 			}
 			if err != nil {
@@ -803,6 +811,8 @@ type RuntimeTelemetry struct {
 	LeanPairs json.RawMessage
 	// WorkModels says the daemon can run a study's work model.
 	WorkModels bool
+	// APIKeyCLIs are the CLIs the machine has an API key for.
+	APIKeyCLIs []string
 }
 
 func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []RuntimeRef, bases map[string]string, telemetry ...RuntimeTelemetry) (int, error) {
@@ -818,7 +828,10 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 	if len(telemetry) > 0 && telemetry[0].Proofs {
 		proofs, pairs = true, telemetry[0].LeanPairs
 	}
-	workModels := len(telemetry) > 0 && telemetry[0].WorkModels
+	workModels, keyed := false, []string{}
+	if len(telemetry) > 0 {
+		workModels, keyed = telemetry[0].WorkModels, append(keyed, telemetry[0].APIKeyCLIs...)
+	}
 	n := 0
 	err := s.runtimeBatch(ctx, user, refs, func(tx *store.Tx, refs []RuntimeRef) error {
 		changed := map[uuid.UUID]bool{}
@@ -851,7 +864,7 @@ func (s *AgentRuns) Heartbeat(ctx context.Context, user uuid.UUID, refs []Runtim
 					}
 				}
 			}
-			moved, err := tx.Q.SetRuntimeSupport(ctx, db.SetRuntimeSupportParams{WorkModels: workModels, Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
+			moved, err := tx.Q.SetRuntimeSupport(ctx, db.SetRuntimeSupportParams{WorkModels: workModels, ApiKeyClis: keyed, Proofs: proofs, LeanPairs: pairs, ID: ref.RuntimeID, WorkspaceID: ref.WorkspaceID, OwnerID: user})
 			if err != nil {
 				return err
 			}

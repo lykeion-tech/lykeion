@@ -466,11 +466,11 @@ func (l *labFixture) hold(t *testing.T, user uuid.UUID, ref RuntimeRef, run uuid
 // CLI it is free, and the next breach is that CLI's first.
 func TestAHeldRunIsFreeOnceItsCLIChanges(t *testing.T) {
 	l := newLabFixture(t)
-	bound := l.register(t, l.Owner, "owner-bound", "claude", "linux")
+	bound := l.register(t, l.Owner, "owner-bound", "hermes", "linux")
 	l.bind(t, bound)
 	own := l.register(t, l.member, "member-own", "opencode", "darwin")
 	l.lists(t, own, true)
-	run := l.run(t, l.leader.ID, "claude")
+	run := l.run(t, l.leader.ID, "hermes")
 	l.hold(t, l.Owner, bound, run.ID, guest)
 	l.retarget(t, run.ID, "opencode", openModel, true)
 	if s := l.waits(t, run.ID); s != "" {
@@ -485,13 +485,15 @@ func TestAHeldRunIsFreeOnceItsCLIChanges(t *testing.T) {
 // for its study's owner.
 func TestRebindingTheLabFreesItsHeldRuns(t *testing.T) {
 	l := newLabFixture(t)
-	flagged := l.register(t, l.Owner, "claude-box", "claude", "linux")
+	flagged := l.register(t, l.Owner, "claude-box", "hermes", "linux")
 	l.bind(t, flagged)
-	run := l.run(t, l.leader.ID, "claude")
+	run := l.run(t, l.leader.ID, "hermes")
 	l.hold(t, l.Owner, flagged, run.ID, guest)
 	codex := l.register(t, l.Owner, "codex-box", "codex", "linux")
 	l.rebind(t, codex)
-	if out := l.breach(t, l.Owner, codex, run.ID, 3, guest); out.RetryAfter.Equal(HeldUntil) {
+	l.exec(t, `UPDATE card SET owner_id = $2 WHERE id = $1`, l.study, l.Owner)
+	l.exec(t, `UPDATE agent_run SET responsible_user_id = $2 WHERE id = $1`, run.ID, l.Owner)
+	if out := l.breach(t, l.Owner, codex, run.ID, 3); out.RetryAfter.Equal(HeldUntil) {
 		t.Fatal("Codex's first breach held the run")
 	}
 	l.exec(t, `UPDATE agent_run SET harness = 'claude', retry_after = $2, infra_failures = $3 WHERE id = $1`, run.ID, HeldUntil, ParkLimit)
@@ -567,7 +569,7 @@ func TestRetargetKeepsTheHoldsThatStillApply(t *testing.T) {
 // the one its last attempt ran on.
 func TestAClearedRunSaysWhatItsNewCLIWaitsFor(t *testing.T) {
 	l := newLabFixture(t)
-	bound := l.register(t, l.Owner, "claude-box", "claude", "linux")
+	bound := l.register(t, l.Owner, "claude-box", "hermes", "linux")
 	l.bind(t, bound)
 	open := l.register(t, l.member, "open-box", "opencode", "darwin")
 	l.lists(t, open, true)
@@ -578,7 +580,7 @@ func TestAClearedRunSaysWhatItsNewCLIWaitsFor(t *testing.T) {
 	if _, err := l.T.Fail(t.Context(), l.member, open, run.ID, Report{FailureReason: agent.ReasonRuntimeOffline}); err != nil {
 		t.Fatal(err)
 	}
-	l.retarget(t, run.ID, "claude", "", false)
+	l.retarget(t, run.ID, "hermes", "", false)
 	for _, tc := range []struct{ claude, opencode, want string }{
 		{"online", "offline", ""},
 		{"offline", "online", "Waiting for claude-box: it is offline."},

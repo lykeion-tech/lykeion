@@ -77,6 +77,10 @@ type ExecOptions struct {
 	// OpenRouterKey is the person's saved OpenRouter key. Only OpenCode's own
 	// process gets it, never a guest's run, another CLI or the door's commands.
 	OpenRouterKey string
+	// ModelURL is the address a colleague's run sends its model calls to, and
+	// ModelKey the key made for it there (StartKeyProxy). Only the CLI's own
+	// process gets them, never the door's commands.
+	ModelURL, ModelKey string
 	// OutputSchema, when set, is a JSON Schema the CLI holds its final
 	// answer to; Result.Output carries that answer.
 	OutputSchema string
@@ -172,7 +176,7 @@ func New(harness, bin string) (Backend, error) {
 func raw(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 func classify(text string) string {
 	s := strings.ToLower(text)
-	for _, h := range []string{"insufficient_quota", "insufficient_balance", "credit balance is too low", "provider quota exhausted", "you've hit your limit", "you’ve hit your limit", "you've hit your usage limit", "you’ve hit your usage limit", "hit your session limit", "hit your weekly limit", "reached your 5-hour usage limit", "reached your weekly usage limit", "weekly usage limit reached", "exceeded your current quota"} {
+	for _, h := range []string{"insufficient_quota", "insufficient_balance", "credit balance is too low", "provider quota exhausted", "you've hit your limit", "you’ve hit your limit", "you've hit your usage limit", "you’ve hit your usage limit", "hit your session limit", "hit your weekly limit", "reached your 5-hour usage limit", "reached your weekly usage limit", "weekly usage limit reached", "exceeded your current quota", "quota exceeded. check your plan", "reached your specified api usage limits", "billing hard limit has been reached"} {
 		if strings.Contains(s, h) {
 			return ReasonProviderQuota
 		}

@@ -833,7 +833,7 @@ func TestAbsentPrivatePathDoesNotReExposeHiddenHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(strings.Join(args, " "), "--ro-bind "+secret+" ") {
+	if joined := strings.Join(args, " "); strings.Contains(joined, "--ro-bind "+secret+" ") || strings.Contains(joined, "--ro-bind-try "+secret+" ") {
 		t.Fatal("private mask reopened hidden home sibling")
 	}
 }
@@ -869,7 +869,7 @@ func TestAbsentExternalPrivatePathsUseClosedProjection(t *testing.T) {
 	if !strings.Contains(joined, "--tmpfs "+root+" ") || !strings.Contains(joined, "--remount-ro "+root) {
 		t.Fatal("missing parent projection", joined)
 	}
-	if !strings.Contains(joined, "--ro-bind "+ordinary+" "+ordinary) {
+	if !strings.Contains(joined, "--ro-bind-try "+ordinary+" "+ordinary) {
 		t.Fatal("unrelated readable sibling lost")
 	}
 	for _, hidden := range private {
@@ -879,7 +879,7 @@ func TestAbsentExternalPrivatePathsUseClosedProjection(t *testing.T) {
 		if !strings.Contains(joined, "--ro-bind /dev/null "+hidden) {
 			t.Fatal("missing late-private mask", joined)
 		}
-		if strings.Contains(joined, "--ro-bind "+hidden+" ") {
+		if strings.Contains(joined, "--ro-bind "+hidden+" ") || strings.Contains(joined, "--ro-bind-try "+hidden+" ") {
 			t.Fatal("private path reopened", joined)
 		}
 	}
@@ -926,7 +926,7 @@ func TestExternalPrivateProjectionDoesNotReopenHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
-	projectedHome := strings.Index(joined, "--ro-bind "+home+" "+home)
+	projectedHome := strings.Index(joined, "--ro-bind-try "+home+" "+home)
 	maskedHome := strings.LastIndex(joined, "--tmpfs "+home+" ")
 	writeGrant := strings.Index(joined, "--bind "+run+" "+run)
 	if projectedHome < 0 || maskedHome < projectedHome || writeGrant < maskedHome {
@@ -950,7 +950,7 @@ func TestAbsentPrivatePathsDoNotReExposeSystemNamespaces(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i, arg := range args {
-				if arg == "--ro-bind" && i+1 < len(args) && isAtOrUnder(args[i+1], root) && args[i+1] != "/dev/null" {
+				if (arg == "--ro-bind" || arg == "--ro-bind-try") && i+1 < len(args) && isAtOrUnder(args[i+1], root) && args[i+1] != "/dev/null" {
 					t.Fatalf("private projection reopened host namespace entry %s", args[i+1])
 				}
 			}
@@ -1014,7 +1014,7 @@ func TestServicePrivateStateProjectionKeepsOnlyOwnGrants(t *testing.T) {
 		}
 	}
 	for _, path := range []string{sibling, metadata, otherRun, otherStudy} {
-		if strings.Contains(joined, "--ro-bind "+path+" ") || strings.Contains(joined, "--bind "+path+" ") {
+		if strings.Contains(joined, "--ro-bind "+path+" ") || strings.Contains(joined, "--ro-bind-try "+path+" ") || strings.Contains(joined, "--bind "+path+" ") {
 			t.Fatalf("private sibling rebound: %s", joined)
 		}
 	}
@@ -1039,7 +1039,7 @@ func TestServicePrivateStateProjectionKeepsOnlyOwnGrants(t *testing.T) {
 		}
 	}
 	for _, path := range []string{otherRun, otherStudy} {
-		if strings.Contains(joined, "--ro-bind "+path+" ") {
+		if strings.Contains(joined, "--ro-bind "+path+" ") || strings.Contains(joined, "--ro-bind-try "+path+" ") {
 			t.Fatal("Door reopened another run/study", joined)
 		}
 	}

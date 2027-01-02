@@ -40,6 +40,21 @@ func Actual() (string, error) {
 	return Default()
 }
 
+// Keys is where the API keys for colleagues' runs are kept. LYK_CONFIG doesn't
+// move it: every daemon of this account uses the same keys.
+func Keys() (string, error) {
+	def, err := Default()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(def), "keys.json"), nil
+}
+
+// inConfig lists what a run must never see in a lyk configuration folder.
+func inConfig(dir string) []string {
+	return []string{filepath.Join(dir, "config.json"), filepath.Join(dir, "profiles"), filepath.Join(dir, "keys.json")}
+}
+
 // Private includes absent names: a login can create a config during a run.
 // XDG is also protected on macOS for configurations shared with Linux tooling.
 func Private() ([]string, error) {
@@ -51,13 +66,13 @@ func private(lookup func(string) (*user.User, error)) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	paths := []string{def, filepath.Join(filepath.Dir(def), "profiles")}
+	paths := inConfig(filepath.Dir(def))
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		paths = append(paths, filepath.Join(home, ".config", "lyk", "config.json"), filepath.Join(home, ".config", "lyk", "profiles"))
+		paths = append(paths, inConfig(filepath.Join(home, ".config", "lyk"))...)
 		uid := strconv.Itoa(os.Geteuid())
 		account, err := lookup(uid)
 		if err != nil || account == nil || account.Uid != uid || !filepath.IsAbs(account.HomeDir) || account.HomeDir == "/" || filepath.Clean(account.HomeDir) != account.HomeDir || strings.ContainsFunc(account.HomeDir, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
@@ -81,16 +96,14 @@ func private(lookup func(string) (*user.User, error)) ([]string, error) {
 			paths = append(paths, CredentialPaths(actualHome)...)
 		}
 		for _, accountRoot := range []string{account.HomeDir, actualHome} {
-			config := filepath.Join(accountRoot, ".config", "lyk")
-			paths = append(paths, filepath.Join(config, "config.json"), filepath.Join(config, "profiles"))
+			paths = append(paths, inConfig(filepath.Join(accountRoot, ".config", "lyk"))...)
 			if runtime.GOOS == "darwin" {
-				config = filepath.Join(accountRoot, "Library", "Application Support", "lyk")
-				paths = append(paths, filepath.Join(config, "config.json"), filepath.Join(config, "profiles"))
+				paths = append(paths, inConfig(filepath.Join(accountRoot, "Library", "Application Support", "lyk"))...)
 			}
 		}
 	}
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		paths = append(paths, filepath.Join(xdg, "lyk", "config.json"), filepath.Join(xdg, "lyk", "profiles"))
+		paths = append(paths, inConfig(filepath.Join(xdg, "lyk"))...)
 	}
 	if actual := os.Getenv("LYK_CONFIG"); actual != "" {
 		paths = append(paths, actual)

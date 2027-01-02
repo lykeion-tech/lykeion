@@ -578,6 +578,12 @@ func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
 		r.sessionID = s.SessionID
 	}
 	model := s.current()
+	// Hermes stores a session's address, here that of an earlier run's
+	// pass-through. Setting the model takes the address in its config.
+	moved := o.Resume != "" && o.ModelURL != ""
+	if moved && o.Model == "" {
+		o.Model = model
+	}
 	if o.Model != "" {
 		model = o.Model
 		method, params := "session/set_model", map[string]any{"sessionId": r.sessionID, "modelId": o.Model}
@@ -585,6 +591,9 @@ func (r *acpRun) drive(ctx context.Context, prompt string) (res Result) {
 			method, params = "session/set_config_option", map[string]any{"sessionId": r.sessionID, "configId": opt.ID, "value": o.Model}
 		}
 		if err := r.startCall(ctx, method, params, nil); err != nil {
+			if moved && ctx.Err() == nil {
+				return Result{Err: fmt.Errorf("%w: %v", errResumeRefused, err), ResumeRefused: true}
+			}
 			return r.failed(ctx, err)
 		}
 	}

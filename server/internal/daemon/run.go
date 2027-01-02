@@ -121,10 +121,19 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	guest := ""
 	if c.AgentRun.ResponsibleUserID != owner {
 		guest = c.AgentRun.ResponsibleUserID.String()
+		r.Guest = true
 	}
-	if p, ok := agent.ProviderByKey(c.AgentRun.Harness); ok && guest != "" && !agent.GuestCapable(c.AgentRun.Harness) {
-		fail(fmt.Errorf("%s can't run on shared machines: its sign-in can't be lent", p.Name))
-		return nil
+	var provider agent.KeyUpstream
+	var savedKey string
+	if guest != "" {
+		var err error
+		if provider, savedKey, err = d.guestKey(c.AgentRun.Harness); err != nil {
+			// The key was there at the last heartbeat. The run goes back to the
+			// queue, and after the next one waits for a key.
+			fail(err)
+			r.FailureReason = agent.ReasonRuntimeOffline
+			return nil
+		}
 	}
 	lab := c.AgentRun.Kind == "aristotle"
 	// An ACP provider's lab turn has the ACP fence: the door and thinking.
@@ -371,8 +380,15 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			return nil
 		}
 	}
+	var proxy *agent.KeyProxy // a colleague's run's
+	currentKey := func() string {
+		if _, now, err := d.guestKey(c.AgentRun.Harness); err != nil || now != savedKey {
+			return ""
+		}
+		return savedKey
+	}
 	if guest != "" {
-		opts.ConfigHome = filepath.Join(d.cfg.StateDir, "guests", guest, c.AgentRun.Harness)
+		opts.ConfigHome = guestKeyHome(d.cfg.StateDir, guest, c.AgentRun.Harness, savedKey)
 		if acp {
 			// A fresh home per run, so nothing a guest run leaves there
 			// (MCP servers, settings) reaches the next one.
@@ -380,16 +396,17 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			os.RemoveAll(filepath.Dir(opts.ConfigHome))
 			defer os.RemoveAll(filepath.Dir(opts.ConfigHome))
 		}
-		if err = agent.PrepareGuestHome(c.AgentRun.Harness, agent.AccountHome(c.AgentRun.Harness), opts.ConfigHome); err != nil {
+		proxy, err = agent.StartKeyProxy(provider, currentKey)
+		if err != nil {
 			fail(err)
 			return nil
 		}
-		auth, authErr := agent.GuestAuthEnv(runCtx, c.AgentRun.Harness)
-		if authErr != nil {
-			fail(authErr)
+		defer proxy.Close()
+		opts.ModelURL, opts.ModelKey = proxy.URL(), proxy.Key()
+		if err = agent.PrepareGuestHome(c.AgentRun.Harness, agent.AccountHome(c.AgentRun.Harness), opts.ConfigHome, opts.ModelURL, opts.ModelKey); err != nil {
+			fail(err)
 			return nil
 		}
-		opts.Env = append(opts.Env, auth...)
 	}
 	// A colleague's run on this machine never gets the owner's key.
 	if guest == "" {
@@ -530,6 +547,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	turn := func(prompt string, turnOpts agent.ExecOptions) (res agent.Result, streamErr, launchErr error) {
 		lastTextSeq = 0
 		pendingIDs = nil
+		if proxy != nil && currentKey() == "" {
+			return res, nil, errKeyGone(provider.Name)
+		}
 		var taken []service.SentComment
 		var takenMu sync.Mutex
 		endRelay := func() {}
@@ -685,6 +705,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 		res, handInProblems, handInErr = d.handIn(runCtx, c, res, reask, sink, door, opts.OpenRouterKey)
 	}
+	if proxy != nil {
+		proxy.Explain(&res)
+	}
 	final = res
 	if final.Err == nil && streamErr != nil {
 		final.Err = streamErr
@@ -702,6 +725,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	r.Usage, r.SessionID, r.Model = res.Usage, res.SessionID, res.Model
 	if res.Err != nil {
 		failResult(&r, c.AgentRun.Harness, res)
+		if guest != "" && r.FailureReason == agent.ReasonProviderQuota {
+			r.Error = "The " + provider.Name + " API key saved on this machine is out of credit or over its limit. " + r.Error
+		}
 	}
 	if streamErr != nil {
 		fail(streamErr)
@@ -1403,11 +1429,9 @@ func skillsNote(harness string, skills []toolroute.RoutedSkill) string {
 	return "\n\nYour skills are installed under these names: " + strings.Join(names, ", ") + ". Use one when its task comes up."
 }
 
-// guestDoorOptions excludes CLI-only authentication from connectors and code.
-// An empty override also prevents inheritance from the daemon environment.
+// guestDoorOptions keeps the run's way to its model from connectors and code.
 func guestDoorOptions(opts agent.ExecOptions) agent.ExecOptions {
 	opts.Guest = true
-	opts.Env = slices.DeleteFunc(slices.Clone(opts.Env), func(entry string) bool { return strings.HasPrefix(entry, "CLAUDE_CODE_OAUTH_TOKEN=") })
-	opts.Env = append(opts.Env, "CLAUDE_CODE_OAUTH_TOKEN=")
+	opts.ModelURL, opts.ModelKey = "", ""
 	return opts
 }

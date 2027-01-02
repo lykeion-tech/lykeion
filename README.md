@@ -202,7 +202,7 @@ Lykeion does not ship a model. The `lyk` daemon drives the agent CLIs you have a
 | Hermes Agent   | `hermes`   | Agent Client Protocol | Seatbelt      | bubblewrap    |
 | Qwen Code      | `qwen`     | Agent Client Protocol | Seatbelt      | bubblewrap    |
 
-Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. A shared machine offers a CLI only when its sign-in can be lent as files; Hermes Agent is the exception, and lends only the configured provider's API key and model settings. Hermes loads your own Hermes setup, but runs can't call its MCP servers or personal tools. Grok Build needs version 2.0 or later, and its runs use only your Grok sign-in, which isn't lent to colleagues' studies; the old Cursor CLI isn't supported.
+Every CLI can run stage work, single-agent studies, reports, replies, Coresearch and Aristotle. Runs never load your personal MCP servers. On a shared Linux machine, colleagues' studies can use Claude Code once its owner saves an API key with `lyk daemon key add anthropic`, Codex with `lyk daemon key add openai`, and Hermes Agent with a key saved the same way for the provider its profile uses: Anthropic, OpenAI, OpenRouter or DeepSeek. The key's owner pays for those runs, and the key stays on that machine. Every other CLI works with its owner's own sign-in, so it runs only its owner's studies. Hermes loads your own Hermes setup, but runs can't call its MCP servers or personal tools. Grok Build needs version 2.0 or later, and its runs use only your Grok sign-in; the old Cursor CLI isn't supported.
 
 ### Open models through OpenRouter
 

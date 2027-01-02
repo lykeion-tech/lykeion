@@ -261,6 +261,129 @@ func TestHiddenProjectionPreservesApprovedHomeView(t *testing.T) {
 	}
 }
 
+// runAround starts script under p, which says READY and waits, calls change,
+// lets it go on, and returns what it prints then.
+func runAround(t *testing.T, p Policy, script string, change func(), args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd, err := p.Command(ctx, "sh", append([]string{"-c", "echo READY; read go; " + script, "sh"}, args...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseCommand(cmd)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(stdout)
+	if line, err := reader.ReadString('\n'); err != nil || line != "READY\n" {
+		t.Fatalf("start: %q %v", line, err)
+	}
+	change()
+	if _, err := io.WriteString(stdin, "go\n"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("child: %v %q", err, out)
+	}
+	return string(out)
+}
+
+// Programs save a file by renaming a new one over it, and the kernel then
+// drops a mount that covered the old one. What is hidden stays hidden, in the
+// home and outside it, file or folder.
+func TestHiddenStaysHiddenWhenReplaced(t *testing.T) {
+	requireSandbox(t)
+	home := tempDir(t)
+	raw, err := os.MkdirTemp(".", ".replaced-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(raw) })
+	outside, err := filepath.Abs(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outside, err = filepath.EvalSymlinks(outside); err != nil {
+		t.Fatal(err)
+	}
+	put := func(path, value string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path+".tmp", []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".tmp", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	top, nested, external := filepath.Join(home, ".netrc"), filepath.Join(home, ".codex", "auth.json"), filepath.Join(outside, "auth.json")
+	folder := filepath.Join(home, ".config", "gh")
+	key := filepath.Join(folder, "hosts.yml")
+	secrets := []string{top, nested, external, key}
+	for _, path := range secrets {
+		put(path, "secret\n")
+	}
+	sibling := filepath.Join(home, ".codex", "config.toml")
+	put(sibling, "visible\n")
+	p := Policy{Home: home, HomeRead: true, Hidden: []string{top, nested, external, folder}}
+	out := runAround(t, p, `for path do cat "$path" 2>/dev/null; done; :`, func() {
+		if err := os.Rename(folder, folder+".old"); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range secrets {
+			put(path, "secret\n")
+		}
+	}, append(secrets, filepath.Join(folder+".old", "hosts.yml"), sibling)...)
+	if out != "visible\n" {
+		t.Fatalf("after the replacement the run reads %q", out)
+	}
+}
+
+// A folder granted to the run stays live, though something in it is hidden.
+func TestHiddenInAGrantedFolderKeepsItLive(t *testing.T) {
+	requireSandbox(t)
+	home := tempDir(t)
+	for _, grant := range []string{"read", "write"} {
+		t.Run(grant, func(t *testing.T) {
+			dir := mkdir(t, filepath.Join(home, grant))
+			hidden := filepath.Join(dir, "token")
+			if err := os.WriteFile(hidden, []byte("secret\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			p := Policy{Home: home, HomeRead: true, Hidden: []string{hidden}}
+			if grant == "read" {
+				p.Read = []string{dir}
+			} else {
+				p.Write = []string{dir}
+			}
+			late := filepath.Join(dir, "late")
+			out := runAround(t, p, `cat "$1" "$2" 2>/dev/null; :`, func() {
+				if err := os.WriteFile(late, []byte("late\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}, hidden, late)
+			if out != "late\n" {
+				t.Fatalf("the run reads %q", out)
+			}
+		})
+	}
+}
+
 func TestAbsentHiddenInMaskedTempDoesNotExposeSiblings(t *testing.T) {
 	requireSandbox(t)
 	home, outside := tempDir(t), shortDir(t)

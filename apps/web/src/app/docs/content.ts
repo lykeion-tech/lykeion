@@ -647,7 +647,7 @@ An agent with no stage needs an appropriate stage selection before stage-specifi
 You can copy an agent you already wrote for Claude Code, Codex, OpenCode, GitHub Copilot, Kiro, Devin, Antigravity, Qwen Code or Kimi Code.
 
 1. Open Agents and select **New agent**, then **Import agent**.
-2. Under **Choose a computer**, select one of your connected computers. Lykeion lists the agents in that provider's personal folder. You can also select **Choose an agent file**, which works without a connected computer.
+2. Under **Import from**, choose one of your connected computers. Lykeion lists the agents in that provider's personal folder. You can also select **Choose an agent file**, which works without a connected computer.
 3. Select **Continue** and check the form. The name, description, instructions, model and harness come from the file where Lykeion can use them.
 4. Choose a stage, or No stage, then select **Create**.
 
@@ -801,8 +801,6 @@ Grok Build needs version 2.0 or later, on macOS or Linux. Sign in with \`grok lo
 
 Use the macOS / Linux instructions on the [download page](/download/). Linux also needs bubblewrap; macOS uses its built-in sandbox. Install and sign in to a supported agent CLI on that machine first.
 
-On a shared Linux machine, only Claude Code, Codex, Devin and Hermes Agent are offered. The first three have a sign-in that can be lent to a run as plain files; for Hermes Agent only your model provider's API key and its model and provider settings are lent, so providers signed in with OAuth, and the default \`provider: auto\`, can't be lent and the owner must set a specific provider. OpenCode, Kimi Code, Kiro, GitHub Copilot, Antigravity and Qwen Code keep their sign-in in a keychain or database, so they run only on a machine you own. Grok Build also runs only your own studies: your Grok sign-in isn't lent to colleagues' runs.
-
 Run the published installer, sign in to Lykeion, select your workspace and start the daemon:
 
 \`\`\`sh
@@ -813,6 +811,27 @@ lyk daemon start
 \`\`\`
 
 Replace the email and workspace slug with your own, and enter the emailed code in the terminal. Follow the installer's PATH instructions if lyk is not found. These commands also work over SSH. Use your actual hosted origin if it differs.
+
+## Share a Linux machine with colleagues
+
+Colleagues' studies can run on your Linux machine with Claude Code, Codex or Hermes Agent, on an API key that you save there. They never use your own sign-in or subscription, and you pay for what they spend, so set a spending limit with each provider first.
+
+For Claude Code save an Anthropic key, and for Codex an OpenAI key. In a terminal on the shared machine:
+
+\`\`\`sh
+lyk daemon key add anthropic
+lyk daemon key add openai
+\`\`\`
+
+Paste the key when asked; it isn't shown as you type, and Lykeion checks it with the provider before saving it. \`lyk daemon key list\` shows the last four characters of each saved key, and \`lyk daemon key remove anthropic\` deletes one, after which colleagues' open runs can no longer use it. If that machine has only the desktop app, install the \`lyk\` command line on it first, as above.
+
+Hermes Agent uses the key you save here for the provider your active Hermes profile names: Anthropic, OpenAI, OpenRouter or DeepSeek. For the last two, run \`lyk daemon key add openrouter\` or \`lyk daemon key add deepseek\`. The key in your own Hermes setup is never lent. Subscription plans, an address of your own and the default \`provider: auto\` don't work for colleagues.
+
+Then open the machine in Machines and choose the CLIs and the people to share it with. The key stays on that machine: a run never sees it, and neither does Lykeion's server. While a run is open it can spend on the key. Your own studies there keep using your own sign-in.
+
+OpenCode, Kimi Code, Grok Build, Kiro, Devin, GitHub Copilot, Antigravity and Qwen Code use your own sign-in, so they run only your studies, on any of your machines. A colleague's study that needs one of them, or a CLI without a key, waits and says why. The built-in Teams work with Claude Code or Codex, so they need a key too before they can run colleagues' studies.
+
+If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again: that cuts off any copy a colleague's run kept. If you shared Hermes Agent, give it a new API key and delete the old one with its provider.
 
 ## Operate your lab from Claude Code or Codex
 

@@ -167,7 +167,7 @@ func (f *fixture) enqueue(t *testing.T, n int, harness string) {
 
 func (f *fixture) runtime(t *testing.T, user uuid.UUID, daemon, harness string) RuntimeRef {
 	t.Helper()
-	rs, err := f.T.Register(context.Background(), user, f.WS, daemon, "laptop", []string{harness}, nil, agent.Platform{OS: "linux"})
+	rs, err := f.T.Register(context.Background(), user, f.WS, daemon, "laptop", []string{harness}, nil, agent.Platform{OS: "linux", APIKeyCLIs: []string{"hermes"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1436,7 +1436,7 @@ func sharedClaimFixture(t *testing.T, share bool) (*fixture, uuid.UUID, RuntimeR
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ref := f.runtime(t, other.ID, "shared", "codex")
+	ref := f.runtime(t, other.ID, "shared", "hermes")
 	if _, err = f.Env.Owner.Exec(ctx, "UPDATE card SET machine='shared' WHERE id=$1", f.Card); err != nil {
 		t.Fatal(err)
 	}
@@ -1445,7 +1445,7 @@ func sharedClaimFixture(t *testing.T, share bool) (*fixture, uuid.UUID, RuntimeR
 			t.Fatal(err)
 		}
 	}
-	f.enqueue(t, 1, "codex")
+	f.enqueue(t, 1, "hermes")
 	return f, other.ID, ref
 }
 func TestASharedMachineRunsAColleaguesStudy(t *testing.T) {
@@ -1487,7 +1487,7 @@ func TestAMachineNotSharedNeverClaims(t *testing.T) {
 }
 func TestAPinnedStudyIgnoresTheOwnersOtherMachines(t *testing.T) {
 	f, _, _ := sharedClaimFixture(t, true)
-	own := f.runtime(t, f.Owner, "own", "codex")
+	own := f.runtime(t, f.Owner, "own", "hermes")
 	got, err := f.T.Claim(t.Context(), f.Owner, []RuntimeRef{own}, 1, ClaimOptions{GuestIsolation: agent.GuestIsolationProtocol})
 	if err != nil {
 		t.Fatal(err)
@@ -1580,7 +1580,7 @@ func TestAutoresearchStaysOnTheRequestersMachines(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := f.T.Store.InWorkspace(t.Context(), f.WS, f.Owner, func(tx *store.Tx) error {
-		_, err := tx.Q.EnqueueAutoresearchAgentRun(t.Context(), db.EnqueueAutoresearchAgentRunParams{WorkspaceID: f.WS, RequesterID: f.Owner, Harness: "codex", Prompt: "p"})
+		_, err := tx.Q.EnqueueAutoresearchAgentRun(t.Context(), db.EnqueueAutoresearchAgentRunParams{WorkspaceID: f.WS, RequesterID: f.Owner, Harness: "hermes", Prompt: "p"})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -1592,7 +1592,7 @@ func TestAutoresearchStaysOnTheRequestersMachines(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatal("guest autoresearch delivered")
 	}
-	own := f.runtime(t, f.Owner, "own", "codex")
+	own := f.runtime(t, f.Owner, "own", "hermes")
 	got, err = f.T.Claim(t.Context(), f.Owner, []RuntimeRef{own}, 1, ClaimOptions{GuestIsolation: agent.GuestIsolationProtocol})
 	if err != nil {
 		t.Fatal(err)
@@ -1636,7 +1636,7 @@ func TestUnsupportedRuntimeNeverClaimsAGuest(t *testing.T) {
 func TestPlatformChangeBeforeDeliveryDeniesGuest(t *testing.T) {
 	f, owner, ref := sharedClaimFixture(t, true)
 	f.T.afterClaim = func(ctx context.Context, tx *store.Tx, run db.AgentRun) error {
-		_, err := tx.Q.UpsertRuntime(ctx, db.UpsertRuntimeParams{WorkspaceID: f.WS, OwnerID: owner, DaemonID: "shared", Harness: "codex", DeviceName: "laptop", Os: "darwin"})
+		_, err := tx.Q.UpsertRuntime(ctx, db.UpsertRuntimeParams{WorkspaceID: f.WS, OwnerID: owner, DaemonID: "shared", Harness: "hermes", DeviceName: "laptop", Os: "darwin"})
 		return err
 	}
 	got, err := f.T.Claim(t.Context(), owner, []RuntimeRef{ref}, 1, ClaimOptions{GuestIsolation: agent.GuestIsolationProtocol})
@@ -1737,7 +1737,7 @@ func TestGuestAutoresearchRequiresRequesterIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := f.T.Store.InWorkspace(t.Context(), f.WS, f.Owner, func(tx *store.Tx) error {
-		_, err := tx.Q.EnqueueAutoresearchAgentRun(t.Context(), db.EnqueueAutoresearchAgentRunParams{WorkspaceID: f.WS, RequesterID: f.Owner, Harness: "codex", Prompt: "p"})
+		_, err := tx.Q.EnqueueAutoresearchAgentRun(t.Context(), db.EnqueueAutoresearchAgentRunParams{WorkspaceID: f.WS, RequesterID: f.Owner, Harness: "hermes", Prompt: "p"})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -1745,7 +1745,7 @@ func TestGuestAutoresearchRequiresRequesterIdentity(t *testing.T) {
 	if _, err := f.Env.Owner.Exec(t.Context(), "UPDATE agent_run SET responsible_user_id=$1 WHERE workspace_id=$2", other, f.WS); err != nil {
 		t.Fatal(err)
 	}
-	own := f.runtime(t, f.Owner, "own", "codex")
+	own := f.runtime(t, f.Owner, "own", "hermes")
 	got, err := f.T.Claim(t.Context(), f.Owner, []RuntimeRef{own}, 1, ClaimOptions{GuestIsolation: agent.GuestIsolationProtocol})
 	if err != nil {
 		t.Fatal(err)

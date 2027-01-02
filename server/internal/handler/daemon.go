@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +60,12 @@ func runsWorkModels(r *http.Request) bool {
 	return r.URL.Query().Get("work_models") == agent.WorkModelProtocol
 }
 
+// apiKeyCLIs are the CLIs the daemon has an API key for. Only those that can
+// work on one count: no other sign-in is ever lent.
+func apiKeyCLIs(r *http.Request) []string {
+	return slices.DeleteFunc(strings.Split(r.URL.Query().Get("api_key_clis"), ","), func(cli string) bool { return !agent.TakesAPIKey(cli) })
+}
+
 func (h *H) daemonRegister(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		WorkspaceID uuid.UUID         `json:"workspace_id"`
@@ -86,7 +93,7 @@ func (h *H) daemonRegister(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, fmt.Sprintf("unknown harness %q", in.Harnesses[0]))
 		return
 	}
-	in.Platform.WorkModels = runsWorkModels(r)
+	in.Platform.WorkModels, in.Platform.APIKeyCLIs = runsWorkModels(r), apiKeyCLIs(r)
 	rts, err := h.AgentRuns.Register(r.Context(), user(r), in.WorkspaceID, in.DaemonID, in.DeviceName, known, in.Versions, in.Platform)
 	if err != nil {
 		agentRunFail(w, r, err)
@@ -130,7 +137,7 @@ func (h *H) daemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.Proofs == agent.ProofProtocol || in.LeanPairs != nil, WorkModels: runsWorkModels(r)}
+	telemetry := service.RuntimeTelemetry{Models: map[string]json.RawMessage{}, Proofs: in.Proofs == agent.ProofProtocol || in.LeanPairs != nil, WorkModels: runsWorkModels(r), APIKeyCLIs: apiKeyCLIs(r)}
 	if in.LeanPairs != nil {
 		telemetry.LeanPairs, _ = json.Marshal(proof.ReadyVersions(in.LeanPairs))
 	}

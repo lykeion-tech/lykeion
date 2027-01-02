@@ -16,6 +16,7 @@ const runtime = (extra: Record<string, unknown> = {}) => ({
   device_name: 'Bench',
   owner_id: 'u1',
   harness: 'claude',
+  has_api_key: true,
   status: 'offline',
   last_seen_at: '2026-10-25T10:00:00Z',
   active_runs: 0,
@@ -223,7 +224,7 @@ async function mount(
 
 const platform = 'Shared runs require Linux. On a Mac, register a Linux VM as a separate machine.';
 const signIn =
-  "Colleagues' agents can read this CLI's sign-in. Share only with people you trust. After you stop sharing, sign out of the CLI and sign in again to cut off any copy.";
+  "Your API keys pay for colleagues' runs, so set a spending limit with each provider. A run can't see a key, but it can spend on it while it is open. Share only with people you trust. If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again to cut off any copy. If you shared Hermes Agent, give it a new API key and delete the old one.";
 const files =
   "This machine's owner can read colleagues' study files stored here. Shared runs are isolated from the owner's private files and other runs' processes.";
 const revoke =
@@ -360,6 +361,61 @@ describe('Shared machines', () => {
       }
     },
   );
+  it('offers colleagues the CLIs the machine has an API key for', async () => {
+    const f = fetching();
+    const t = await mount(
+      MachinesView,
+      () => ({ machineId: 'd1' }),
+      '/',
+      (c) =>
+        c.setQueryData(keys.runtimes('w'), [
+          runtime({ harness: 'claude' }),
+          runtime({ id: 'r2', harness: 'codex', has_api_key: false, shared_with: ['u2'] }),
+          runtime({ id: 'r3', harness: 'hermes', has_api_key: undefined }),
+          runtime({ id: 'r4', harness: 'grok', has_api_key: false }),
+          runtime({ id: 'r5', harness: 'kiro', has_api_key: false }),
+        ]),
+    );
+    const box = (cli: string) =>
+      t.all().find((n) => n.props['aria-label'] === `Share ${cli}`)!.props;
+    const says = () => t.text().replace(/\s+/g, ' ');
+    try {
+      expect(box('Claude Code').disabled).toBe(false);
+      expect(says()).not.toContain('Claude Code needs');
+      expect(says()).toContain(
+        'Codex needs an OpenAI API key. In a terminal on this machine, run: lyk daemon key add openai',
+      );
+      expect(says()).not.toContain('key add anthropic');
+      // A server that says nothing of keys counts as having none.
+      expect(box('Hermes Agent').disabled).toBe(true);
+      expect(says()).toContain(
+        'Hermes Agent needs an API key for the provider its profile uses: Anthropic, OpenAI, OpenRouter or DeepSeek. For OpenRouter, for example, run: lyk daemon key add openrouter',
+      );
+      expect(box('Grok Build').disabled).toBe(true);
+      expect(says()).toContain(
+        'Grok Build and Kiro use your own sign-in, so they run only your studies.',
+      );
+      // One shared while it had a key can still be taken back.
+      expect(box('Codex').disabled).toBe(false);
+      await change(t, 'Share Codex', []);
+      expect(box('Codex').disabled).toBe(true);
+      await change(t, 'Share Claude Code', ['r1']);
+      await change(t, 'Share', 'workspace');
+      await t.click(/^Save sharing$/);
+      await vi.waitFor(() =>
+        expect(
+          bodies(f)
+            .map((b) => [b.path, b.body.visibility])
+            .sort(),
+        ).toEqual([
+          ['/api/runtimes/r1/sharing', 'workspace'],
+          ['/api/runtimes/r2/sharing', 'private'],
+        ]),
+      );
+    } finally {
+      t.unmount();
+    }
+  });
   it('offers two audiences and only switches to Stop sharing for saved grants', async () => {
     const f = fetching();
     const t = await mount(MachinesView, () => ({ machineId: 'd1' }));
@@ -398,7 +454,7 @@ describe('Shared machines', () => {
             new Response(
               path === '/api/runtimes'
                 ? JSON.stringify([
-                    runtime({ visibility: 'workspace' }),
+                    runtime({ harness: 'claude', visibility: 'workspace' }),
                     runtime({ id: 'r2', harness: 'codex', visibility: 'workspace' }),
                   ])
                 : init?.method === 'GET'
@@ -413,7 +469,10 @@ describe('Shared machines', () => {
       () => ({ machineId: 'd1' }),
       '/',
       (c) =>
-        c.setQueryData(keys.runtimes('w'), [runtime(), runtime({ id: 'r2', harness: 'codex' })]),
+        c.setQueryData(keys.runtimes('w'), [
+          runtime({ harness: 'claude' }),
+          runtime({ id: 'r2', harness: 'codex' }),
+        ]),
     );
     try {
       await change(t, 'Share', 'workspace');
@@ -502,7 +561,7 @@ describe('Shared machines', () => {
   });
   it('requires deliberate harmonization again after a partial save and refresh', async () => {
     let rows = [
-      runtime({ shared_with: ['u2'] }),
+      runtime({ harness: 'claude', shared_with: ['u2'] }),
       runtime({ id: 'r2', harness: 'codex', shared_with: ['u3'] }),
     ];
     let fail = true;
@@ -845,7 +904,7 @@ describe('Shared machines', () => {
       '/',
       (c) =>
         c.setQueryData(keys.runtimes('w'), [
-          runtime(),
+          runtime({ harness: 'claude' }),
           runtime({ id: 'r2', harness: 'codex', visibility: 'workspace' }),
         ]),
     );

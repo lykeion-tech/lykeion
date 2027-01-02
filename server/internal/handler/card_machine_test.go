@@ -142,6 +142,10 @@ func TestChangingTheMachineResumesTheCancelledStep(t *testing.T) {
 	if err := f.s.Env.Owner.QueryRow(t.Context(), "SELECT agent_id::text FROM agent_run WHERE card_id=$1 AND status='queued' AND role='leader'", c.ID).Scan(&leader); err != nil {
 		t.Fatal(err)
 	}
+	// Only a machine with an API key runs a colleague's study.
+	if _, err := f.s.Env.Owner.Exec(t.Context(), "UPDATE runtime SET has_api_key=true WHERE id=$1", f.rt); err != nil {
+		t.Fatal(err)
+	}
 	if code := f.s.call(t, "PUT", "/api/agents/"+leader+"/runtime", f.jwt, f.ws, map[string]any{"runtime_id": f.rt}, nil); code != 200 {
 		t.Fatal(code)
 	}
@@ -197,5 +201,105 @@ func TestUnsupportedRuntimeCannotBeSelectedForStudy(t *testing.T) {
 		if code := f.s.call(t, "POST", "/api/cards", guest, f.ws, map[string]any{"question": "unsupported", "machine": "skills-daemon"}, &out); code != 400 || out["error"] != "No machine named skills-daemon is shared with you" {
 			t.Fatalf("%s: %d %+v", platform, code, out)
 		}
+	}
+}
+
+// hasKey is what the server knows of a runtime's API key.
+func (f runtimeSkillFixture) hasKey(t *testing.T, runtime string) (got bool) {
+	t.Helper()
+	if err := f.s.Env.Owner.QueryRow(t.Context(), `SELECT has_api_key FROM runtime WHERE id = $1`, runtime).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// registers reports clis from a daemon whose URL ends in query, and returns
+// each CLI's runtime.
+func (f runtimeSkillFixture) registers(t *testing.T, query string, clis ...string) map[string]string {
+	t.Helper()
+	var rs []struct{ ID, Harness string }
+	if code := f.s.call(t, "POST", "/api/daemon/register"+query, f.token, "", map[string]any{"workspace_id": f.ws, "daemon_id": "keyed", "platform": map[string]string{"os": "linux"}, "harnesses": clis}, &rs); code != 200 || len(rs) != len(clis) {
+		t.Fatalf("register %q: %d %v", query, code, rs)
+	}
+	out := map[string]string{}
+	for _, r := range rs {
+		out[r.Harness] = r.ID
+	}
+	return out
+}
+
+func TestServerIgnoresAKeyForOtherCLIs(t *testing.T) {
+	f, _, _ := machineStudy(t)
+	rts := f.registers(t, "?api_key_clis=devin,grok,claude,,nope", "devin", "grok", "claude", "codex")
+	check := func(when string, want bool) {
+		t.Helper()
+		for cli, id := range rts {
+			if got := f.hasKey(t, id); got != (want && cli == "claude") {
+				t.Errorf("%s, %s: has_api_key %v", when, cli, got)
+			}
+		}
+	}
+	check("registered", true)
+	beat := func(query string) {
+		t.Helper()
+		refs := []map[string]string{}
+		for _, id := range rts {
+			refs = append(refs, map[string]string{"workspace_id": f.ws, "runtime_id": id})
+		}
+		if code := f.s.call(t, "POST", "/api/daemon/heartbeat"+query, f.token, "", map[string]any{"runtimes": refs}, nil); code/100 != 2 {
+			t.Fatalf("heartbeat %q: %d", query, code)
+		}
+	}
+	beat("")
+	check("heartbeat without keys", false)
+	beat("?api_key_clis=grok,claude,devin")
+	check("heartbeat with keys", true)
+}
+
+func TestOlderDaemonHasNoKey(t *testing.T) {
+	f, _, _ := machineStudy(t)
+	f.registers(t, "?api_key_clis=hermes,claude", "hermes", "claude")
+	for cli, id := range f.registers(t, "", "hermes", "claude") {
+		if f.hasKey(t, id) {
+			t.Errorf("%s has a key no daemon reported", cli)
+		}
+	}
+}
+
+func TestKeyOfAnotherWorkspace(t *testing.T) {
+	f, guest, _ := machineStudy(t)
+	other := f.s.workspace(t, guest, "other")
+	for _, ws := range []string{f.ws, other.ID} {
+		f.s.call(t, "POST", "/api/daemon/heartbeat?api_key_clis=claude", f.s.personalToken(t, guest), "", map[string]any{"runtimes": []map[string]string{{"workspace_id": ws, "runtime_id": f.rt}}}, nil)
+		if f.hasKey(t, f.rt) {
+			t.Fatalf("a colleague's daemon gave the machine a key through %s", ws)
+		}
+	}
+}
+
+// People reading a study on a colleague's machine see which CLIs work there.
+func TestRuntimesSayWhetherTheyHaveAKey(t *testing.T) {
+	f, guest, _ := machineStudy(t)
+	want := f.registers(t, "?api_key_clis=claude", "claude", "codex")
+	if code := f.s.call(t, "PUT", "/api/runtimes/"+want["claude"]+"/sharing", f.jwt, f.ws, map[string]any{"visibility": "workspace"}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	var list []map[string]any
+	if code := f.s.call(t, "GET", "/api/runtimes", guest, f.ws, nil, &list); code != 200 {
+		t.Fatal(code)
+	}
+	seen := 0
+	for _, r := range list {
+		for cli, id := range want {
+			if r["id"] == id {
+				seen++
+				if r["has_api_key"] != (cli == "claude") {
+					t.Errorf("%s: has_api_key %v", cli, r["has_api_key"])
+				}
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatalf("no runtime listed: %v", list)
 	}
 }

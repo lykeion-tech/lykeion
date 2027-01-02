@@ -274,7 +274,8 @@ WHERE id = (
     AND (c.kind IS DISTINCT FROM 'proof' OR $5::boolean)
  AND (($6::boolean AND t.kind='coresearch') OR (NOT $6::boolean AND t.kind IN ('role','autoresearch','rerun','aristotle','report','reply')))
     -- a rerun runs no agent CLI, so any of the machine's runtimes may take it
-    AND (t.harness = r.harness OR t.kind = 'rerun') AND (t.kind NOT IN ('role', 'autoresearch', 'coresearch') OR t.harness <> 'cursor') AND r.status = 'online' AND r.unhealthy_reason IS NULL
+    AND (t.harness = r.harness OR t.kind = 'rerun') AND (t.kind NOT IN ('role', 'autoresearch', 'coresearch') OR t.harness <> 'cursor') AND r.status = 'online'
+    AND runtime_works(r.unhealthy_reason, t.responsible_user_id <> r.owner_id)
     -- a turn frozen to a model runs on a runtime whose CLI lists it; when none
     -- of the owner's online runtimes lists it, any runs it on the CLI default
     AND (t.kind NOT IN ('coresearch','aristotle') OR t.requested_model='' OR r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))
@@ -286,7 +287,9 @@ WHERE id = (
     AND (NOT t.own_machine OR (r.owner_id = t.responsible_user_id AND (t.kind = 'rerun'
       OR (r.work_models AND r.models @> jsonb_build_array(jsonb_build_object('value', t.requested_model))))))
     AND (t.retry_after IS NULL OR t.retry_after <= now())
-    AND (t.responsible_user_id = r.owner_id OR ($7::boolean AND r.os = 'linux'))
+    -- a colleague's run gets only a CLI the machine has an API key for, never
+    -- its owner's sign-in; a rerun starts no CLI
+    AND (t.responsible_user_id = r.owner_id OR ($7::boolean AND r.os = 'linux' AND (t.kind = 'rerun' OR r.has_api_key)))
     AND (
       -- role runs and reruns use the study's chosen machine with consent, or
       -- the card owner's runtimes; a laboratory agent's go to its bound
@@ -873,7 +876,7 @@ func (q *Queries) GetAgentRun(ctx context.Context, arg GetAgentRunParams) (Agent
 }
 
 const getRuntime = `-- name: GetRuntime :one
-SELECT id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models FROM runtime WHERE id = $1 AND workspace_id = $2
+SELECT id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models, has_api_key FROM runtime WHERE id = $1 AND workspace_id = $2
 `
 
 type GetRuntimeParams struct {
@@ -912,6 +915,7 @@ func (q *Queries) GetRuntime(ctx context.Context, arg GetRuntimeParams) (Runtime
 		&i.Proofs,
 		&i.AgentImport,
 		&i.WorkModels,
+		&i.HasApiKey,
 	)
 	return i, err
 }
@@ -1148,7 +1152,7 @@ func (q *Queries) ListRecords(ctx context.Context, arg ListRecordsParams) ([]Rec
 }
 
 const listRuntimes = `-- name: ListRuntimes :many
-SELECT r.id, r.workspace_id, r.owner_id, r.daemon_id, r.harness, r.device_name, r.custom_name, r.status, r.last_seen_at, r.max_concurrent, r.created_at, r.cli_version, r.os, r.arch, r.kernel, r.language, r.bases, r.visibility, r.models, r.metrics, r.unhealthy_reason, r.infra_streak, r.codex_steering, r.lean_pairs, r.proofs, r.agent_import, r.work_models, (SELECT count(*) FROM agent_run t WHERE t.workspace_id = r.workspace_id AND t.runtime_id = r.id
+SELECT r.id, r.workspace_id, r.owner_id, r.daemon_id, r.harness, r.device_name, r.custom_name, r.status, r.last_seen_at, r.max_concurrent, r.created_at, r.cli_version, r.os, r.arch, r.kernel, r.language, r.bases, r.visibility, r.models, r.metrics, r.unhealthy_reason, r.infra_streak, r.codex_steering, r.lean_pairs, r.proofs, r.agent_import, r.work_models, r.has_api_key, (SELECT count(*) FROM agent_run t WHERE t.workspace_id = r.workspace_id AND t.runtime_id = r.id
   AND t.status IN ('dispatched', 'running'))::int AS active_runs,
   COALESCE((SELECT array_agg(s.user_id ORDER BY s.user_id) FROM runtime_share s
     WHERE s.runtime_id = r.id AND s.workspace_id = r.workspace_id), '{}'::uuid[])::uuid[] AS shared_with
@@ -1183,6 +1187,7 @@ type ListRuntimesRow struct {
 	Proofs          bool            `json:"proofs"`
 	AgentImport     bool            `json:"agent_import"`
 	WorkModels      bool            `json:"work_models"`
+	HasApiKey       bool            `json:"has_api_key"`
 	ActiveRuns      int32           `json:"active_runs"`
 	SharedWith      []uuid.UUID     `json:"shared_with"`
 }
@@ -1225,6 +1230,7 @@ func (q *Queries) ListRuntimes(ctx context.Context, workspaceID uuid.UUID) ([]Li
 			&i.Proofs,
 			&i.AgentImport,
 			&i.WorkModels,
+			&i.HasApiKey,
 			&i.ActiveRuns,
 			&i.SharedWith,
 		); err != nil {
@@ -2394,13 +2400,14 @@ func (q *Queries) SetRuntimeSharing(ctx context.Context, arg SetRuntimeSharingPa
 }
 
 const setRuntimeSupport = `-- name: SetRuntimeSupport :execrows
-UPDATE runtime SET work_models = $1, proofs = $2, lean_pairs = COALESCE($3::jsonb, lean_pairs)
-WHERE id = $4 AND workspace_id = $5 AND owner_id = $6
-  AND (work_models, proofs, lean_pairs) IS DISTINCT FROM ($1, $2, COALESCE($3::jsonb, lean_pairs))
+UPDATE runtime SET work_models = $1, has_api_key = harness = ANY($2::text[]), proofs = $3, lean_pairs = COALESCE($4::jsonb, lean_pairs)
+WHERE id = $5 AND workspace_id = $6 AND owner_id = $7
+  AND (work_models, has_api_key, proofs, lean_pairs) IS DISTINCT FROM ($1, harness = ANY($2::text[]), $3, COALESCE($4::jsonb, lean_pairs))
 `
 
 type SetRuntimeSupportParams struct {
 	WorkModels  bool      `json:"work_models"`
+	ApiKeyClis  []string  `json:"api_key_clis"`
 	Proofs      bool      `json:"proofs"`
 	LeanPairs   []byte    `json:"lean_pairs"`
 	ID          uuid.UUID `json:"id"`
@@ -2411,6 +2418,7 @@ type SetRuntimeSupportParams struct {
 func (q *Queries) SetRuntimeSupport(ctx context.Context, arg SetRuntimeSupportParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setRuntimeSupport,
 		arg.WorkModels,
+		arg.ApiKeyClis,
 		arg.Proofs,
 		arg.LeanPairs,
 		arg.ID,
@@ -2540,13 +2548,13 @@ func (q *Queries) UndoClaimAttempt(ctx context.Context, arg UndoClaimAttemptPara
 }
 
 const upsertRuntime = `-- name: UpsertRuntime :one
-INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, work_models, status, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'online', now())
+INSERT INTO runtime (workspace_id, owner_id, daemon_id, harness, device_name, cli_version, os, arch, kernel, language, codex_steering, work_models, has_api_key, status, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'online', now())
 ON CONFLICT (workspace_id, daemon_id, harness) DO UPDATE
   SET device_name = EXCLUDED.device_name, cli_version = EXCLUDED.cli_version, os = EXCLUDED.os, arch = EXCLUDED.arch,
-    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, work_models = EXCLUDED.work_models, status = 'online', last_seen_at = now()
+    kernel = EXCLUDED.kernel, language = EXCLUDED.language, codex_steering = EXCLUDED.codex_steering, work_models = EXCLUDED.work_models, has_api_key = EXCLUDED.has_api_key, status = 'online', last_seen_at = now()
   WHERE runtime.owner_id = EXCLUDED.owner_id
-RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models
+RETURNING id, workspace_id, owner_id, daemon_id, harness, device_name, custom_name, status, last_seen_at, max_concurrent, created_at, cli_version, os, arch, kernel, language, bases, visibility, models, metrics, unhealthy_reason, infra_streak, codex_steering, lean_pairs, proofs, agent_import, work_models, has_api_key
 `
 
 type UpsertRuntimeParams struct {
@@ -2562,6 +2570,7 @@ type UpsertRuntimeParams struct {
 	Language      string    `json:"language"`
 	CodexSteering bool      `json:"codex_steering"`
 	WorkModels    bool      `json:"work_models"`
+	HasApiKey     bool      `json:"has_api_key"`
 }
 
 func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (Runtime, error) {
@@ -2578,6 +2587,7 @@ func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (R
 		arg.Language,
 		arg.CodexSteering,
 		arg.WorkModels,
+		arg.HasApiKey,
 	)
 	var i Runtime
 	err := row.Scan(
@@ -2608,6 +2618,7 @@ func (q *Queries) UpsertRuntime(ctx context.Context, arg UpsertRuntimeParams) (R
 		&i.Proofs,
 		&i.AgentImport,
 		&i.WorkModels,
+		&i.HasApiKey,
 	)
 	return i, err
 }

@@ -22,6 +22,7 @@ type Provider struct {
 	Args           []string // ACP launch args
 	ConfigDir      string   // relative to $HOME
 	SignIn         []string // files under ConfigDir lent to guest runs; empty = not offered on shared machines
+	Private        []string // folders relative to $HOME, besides ConfigDir, that may hold a sign-in SignIn doesn't name
 	Hidden         []string // paths relative to $HOME a study run may not read (not to ConfigDir: some live beside it)
 	// State are folders relative to $HOME the CLI writes on the owner's
 	// machine; nothing else of its config is writable. The person's own CLI
@@ -68,7 +69,7 @@ var Providers = []Provider{
 	{Key: "claude", Name: "Claude Code", Bin: "claude", Protocol: ProtocolClaude, MinVersion: "2.1.69"},
 	{Key: "codex", Name: "Codex", Bin: "codex", Protocol: ProtocolCodex},
 	{
-		Key: "opencode", Name: "OpenCode", Bin: "opencode", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/opencode",
+		Key: "opencode", Name: "OpenCode", Bin: "opencode", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".config/opencode", Private: []string{".local/share/opencode"},
 		// ACPUsage.totalSessionCost sums the session's stored messages (1.19.6).
 		SessionCost: true,
 		State:       []string{".local/share/opencode/storage", ".local/share/opencode/log", ".local/state/opencode", ".local/share/opencode/opencode.db"},
@@ -91,7 +92,7 @@ var Providers = []Provider{
 		Hidden: []string{".claude", ".claude.json", ".agents", ".cursor/rules", ".cursor/skills", ".cursor/skills-cursor", ".cursor/commands", ".cursor/agents", ".cursor/plugins", ".cursor/projects", ".cursor/chats", ".cursor/mcp.json", ".cursor/hooks.json", ".cursor/AGENTS.md"},
 	},
 	{
-		Key: "kiro", Name: "Kiro", Bin: "kiro-cli", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kiro",
+		Key: "kiro", Name: "Kiro", Bin: "kiro-cli", Protocol: ProtocolACP, Args: []string{"acp"}, ConfigDir: ".kiro", Private: []string{".local/share/kiro-cli", "Library/Application Support/kiro-cli"},
 		Hidden: []string{".kiro/settings/mcp.json", ".kiro/steering", ".kiro/agents", ".kiro/prompts", ".kiro/skills"},
 	},
 	{
@@ -118,7 +119,7 @@ var Providers = []Provider{
 	},
 	{
 		Key: "antigravity", Name: "Antigravity", Bin: "agy", Protocol: ProtocolACP, Args: []string{"acp"},
-		ConfigDir: ".gemini/antigravity-cli", SkillsDir: ".agents/skills", State: []string{".gemini/antigravity-cli/log"},
+		ConfigDir: ".gemini/antigravity-cli", Private: []string{".gemini"}, SkillsDir: ".agents/skills", State: []string{".gemini/antigravity-cli/log"},
 		Hidden: []string{".gemini/config/skills", ".gemini/config/plugins", ".gemini/antigravity-cli/skills", ".gemini/skills", ".gemini/config/mcp_config.json", ".antigravity/mcp_config.json"},
 	},
 	// Qwen loads only the door of all MCP servers, its settings.json's own

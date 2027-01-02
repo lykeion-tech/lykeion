@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"lykeion/server/internal/accountlookup"
+	"lykeion/server/internal/apikeys"
 	"lykeion/server/internal/daemon"
 	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/daemon/sandbox"
@@ -369,7 +370,7 @@ func daemonCmd(e *env) *cobra.Command {
 			return json.NewEncoder(e.out).Encode(prerequisiteFacts(sandboxErr, tools))
 		},
 	}
-	d.AddCommand(run, start, stop, status, logs, prerequisites)
+	d.AddCommand(run, start, stop, status, logs, prerequisites, daemonKeyCmd(e, runtime.GOOS, apikeys.Check))
 	return d
 }
 

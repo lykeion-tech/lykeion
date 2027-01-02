@@ -28,6 +28,14 @@ const releases: Record<string, readonly Highlight[]> = {
       color: 'green',
       details: ['Install Grok Build', 'Sign in to Grok', 'Pick its runtime'],
     },
+    {
+      title: 'Share a machine with an API key',
+      description:
+        'Colleagues’ studies no longer use your own sign-ins. On a shared Linux machine, save your provider’s API key, and colleagues can run on Claude Code, Codex or Hermes Agent, paid by that key. If you shared Claude Code, Codex or Devin before, sign out of it and sign in again. If you shared Hermes Agent, give it a new API key and delete the old one.',
+      icon: 'share',
+      color: 'violet',
+      details: ['Save an API key', 'Share the machine', 'Your key pays'],
+    },
   ],
   '0.2.11': [
     {

@@ -108,7 +108,7 @@ var cardQueries = map[string]sorted{
 
 	// SQL functions and policies, as the newest migration leaves them.
 	"function agent_run_laboratory":      {everyKind, 1},
-	"function agent_run_waiting":         {everyKind, 3},
+	"function agent_run_waiting":         {everyKind, 4},
 	"function autoresearch_drift":        {everyKind, 1},
 	"function board_candidates":          {everyKind, 1},
 	"function due_manual_reminders":      {everyKind, 1},

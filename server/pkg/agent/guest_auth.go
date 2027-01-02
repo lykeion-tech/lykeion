@@ -1,11 +1,8 @@
 package agent
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 )
 
 // AccountHome returns the owner's configured CLI home before a run overrides
@@ -21,19 +18,9 @@ func AccountHome(harness string) string {
 	return accountHome(harness)
 }
 
-// GuestCapable says whether a CLI's sign-in can be lent to a shared machine's
-// guest runs: Claude and Codex, and an ACP provider whose sign-in is plain
-// files the registry names.
-func GuestCapable(key string) bool {
-	p, ok := ProviderByKey(key)
-	return ok && (p.Protocol != ProtocolACP || len(p.SignIn) > 0)
-}
-
-// GuestAuthEnv refuses unsupported platforms before accessing any sign-in.
-// Linux uses only the credential file prepared in the guest's config home.
-func GuestAuthEnv(_ context.Context, _ string) ([]string, error) {
-	if runtime.GOOS != "linux" {
-		return nil, errors.New("shared CLI sign-in requires Linux")
-	}
-	return nil, nil
+// TakesAPIKey says whether a CLI can work on an API key the machine's owner
+// saved, the only way a colleague's run works. A subscription is its owner's
+// alone, so it is never lent.
+func TakesAPIKey(harness string) bool {
+	return harness == "claude" || harness == "codex" || harness == "hermes"
 }

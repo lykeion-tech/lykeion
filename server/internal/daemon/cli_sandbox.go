@@ -58,12 +58,16 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 	}
 	cache := d.runCacheDir(guest)
 	if guest != "" {
-		harness := filepath.Base(cli.ConfigHome)
-		want := filepath.Join(d.cfg.StateDir, "guests", guest, harness)
-		if agent.IsACP(harness) {
-			want = guestACPHome(d.cfg.StateDir, guest, filepath.Base(runDir), harness)
+		harness := guestCLI(cli)
+		want := guestACPHome(d.cfg.StateDir, guest, filepath.Base(runDir), harness)
+		if !agent.IsACP(harness) {
+			_, key, err := d.guestKey(harness)
+			if err != nil {
+				return p, err
+			}
+			want = guestKeyHome(d.cfg.StateDir, guest, harness, key)
 		}
-		if d.cfg.StateDir == "" || !agent.GuestCapable(harness) || cli.ConfigHome != want {
+		if d.cfg.StateDir == "" || !agent.TakesAPIKey(harness) || cli.ConfigHome != want {
 			return p, errors.New("guest CLI home does not match responsible user")
 		}
 		p = sandbox.Policy{StrictRead: true, Home: home, Write: []string{cache, cli.ConfigHome}, Blocked: cli.Blocked}
@@ -186,8 +190,7 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 			p.Read = append(p.Read, self)
 		}
 	}
-	if p.Keychain && runtime.GOOS == "darwin" {
-		root := filepath.Join(home, "Library", "Keychains")
+	if root := filepath.Join(home, agent.KeychainDir); p.Keychain && runtime.GOOS == "darwin" && !slices.Contains(p.Hidden, root) {
 		err = filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
@@ -411,7 +414,7 @@ func protectCLIExecutable(p *sandbox.Policy, cli agent.CLIPaths, name string) er
 // Codex's npm wrapper resolves a separate platform package at runtime. Grant
 // those verified code packages individually, never their node_modules parent.
 func guestCLIPackagePaths(cli agent.CLIPaths, bin string) ([]string, error) {
-	if runtime.GOOS != "linux" || filepath.Base(cli.ConfigHome) != "codex" || filepath.Base(bin) != "codex.js" || filepath.Base(filepath.Dir(bin)) != "bin" {
+	if runtime.GOOS != "linux" || guestCLI(cli) != "codex" || filepath.Base(bin) != "codex.js" || filepath.Base(filepath.Dir(bin)) != "bin" {
 		return nil, nil
 	}
 	root := filepath.Dir(filepath.Dir(bin))
@@ -427,7 +430,11 @@ func guestCLIPackagePaths(cli agent.CLIPaths, bin string) ([]string, error) {
 	default:
 		return nil, errors.New("unsupported Codex platform package")
 	}
-	native := filepath.Join(filepath.Dir(root), "codex-linux-"+arch)
+	// Inside Codex's own package, as npm installs it globally, or next to it.
+	native := filepath.Join(root, "node_modules", "@openai", "codex-linux-"+arch)
+	if _, err := os.Lstat(native); errors.Is(err, os.ErrNotExist) {
+		native = filepath.Join(filepath.Dir(root), "codex-linux-"+arch)
+	}
 	for path, name := range map[string]string{root: "@openai/codex", native: "@openai/codex"} {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {

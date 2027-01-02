@@ -43,10 +43,12 @@ type Report struct {
 	SessionID     string        `json:"session_id,omitempty"`
 	Error         string        `json:"error,omitempty"`
 	FailureReason string        `json:"failure_reason,omitempty"`
-	Mode          string        `json:"mode,omitempty"`
-	PolicyDigest  string        `json:"policy_digest,omitempty"`
-	Model         string        `json:"model,omitempty"`
-	Messages      []wireMsg     `json:"messages,omitempty"`
+	// Guest marks a colleague's run, which uses the machine's API key.
+	Guest        bool      `json:"guest,omitempty"`
+	Mode         string    `json:"mode,omitempty"`
+	PolicyDigest string    `json:"policy_digest,omitempty"`
+	Model        string    `json:"model,omitempty"`
+	Messages     []wireMsg `json:"messages,omitempty"`
 	// HandIn is a completed attempt's final answer the server has not yet
 	// taken: it is posted as the hand-in before the report itself.
 	HandIn              json.RawMessage `json:"hand_in,omitempty"`
@@ -59,6 +61,13 @@ type Report struct {
 	ProofRecheck *records.ProofRecheck `json:"proof_recheck,omitempty"`
 	Rejections   []time.Time           `json:"rejections,omitempty"`
 }
+
+// keyFailure says whether the machine's API key failed a colleague's run. The
+// owner's own runs use their sign-in, so the machine goes on taking runs.
+func (r Report) keyFailure() bool {
+	return r.Guest && (r.FailureReason == agent.ReasonSignIn || r.FailureReason == agent.ReasonProviderQuota)
+}
+
 type wireMsg struct {
 	Seq     int32           `json:"seq"`
 	Type    string          `json:"type"`

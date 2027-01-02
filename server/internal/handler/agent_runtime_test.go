@@ -30,7 +30,7 @@ func TestBindRuntimeRules(t *testing.T) {
 	}
 	machine := func(user uuid.UUID, daemon, harness string) string {
 		t.Helper()
-		rs, err := s.H.AgentRuns.Register(ctx, user, wsID, daemon, daemon, []string{harness}, nil, agent.Platform{OS: "linux"})
+		rs, err := s.H.AgentRuns.Register(ctx, user, wsID, daemon, daemon, []string{harness}, nil, agent.Platform{OS: "linux", APIKeyCLIs: []string{"hermes"}})
 		if err != nil || len(rs) != 1 {
 			t.Fatalf("register %s: %v", daemon, err)
 		}
@@ -49,7 +49,10 @@ func TestBindRuntimeRules(t *testing.T) {
 			t.Fatalf("bound to %v, want %s", out["runtime_id"], runtime)
 		}
 	}
-	shared := machine(member, "member-shared", "claude")
+	if _, err := s.Env.Owner.Exec(ctx, `UPDATE field_pack SET manifest = jsonb_set(manifest, '{leader,agent,models}', '{"claude": "sonnet", "hermes": "h"}') WHERE id = $1`, packID); err != nil {
+		t.Fatal(err)
+	}
+	shared := machine(member, "member-shared", "hermes")
 	if _, err := s.Env.Owner.Exec(ctx, `UPDATE runtime SET visibility = 'workspace' WHERE id = $1`, shared); err != nil {
 		t.Fatal(err)
 	}

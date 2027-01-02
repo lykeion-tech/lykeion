@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lykeion/server/internal/apiclient"
+	"lykeion/server/internal/apikeys"
 
 	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/pkg/agent"
@@ -418,6 +419,34 @@ func TestQuotaPreflightDoesNotRetryOrRequestImmediateCheck(t *testing.T) {
 	d.recheck("claude", "provider_quota")
 	if calls != 1 || len(d.rechecks) != 0 || d.selfClearing["claude"] {
 		t.Fatalf("quota: calls=%d immediate=%d soft=%v", calls, len(d.rechecks), d.selfClearing["claude"])
+	}
+}
+
+// The owner's spent limit doesn't keep colleagues off the key. Hermes has one
+// key for both.
+func TestQuotaPauseLeavesColleaguesTheKey(t *testing.T) {
+	d, rt, _, _ := keyDaemon(t)
+	d.harnessOf = map[uuid.UUID]string{rt: "claude"}
+	refs := []runtimeRef{{RuntimeID: rt}}
+	d.refs = refs
+	d.platform.OS = "linux"
+	d.pauseQuota("claude")
+	// Until the server knows of the limit it could give out the owner's runs.
+	if got := d.claimableReferences(refs); len(got) != 0 {
+		t.Fatalf("before the server was told: %v", got)
+	}
+	must(t, d.reportHealth(t.Context(), "claude", agent.ReasonProviderQuota, "limit", false))
+	if got := d.claimableReferences(refs); len(got) != 1 || got[0].RuntimeID != rt {
+		t.Fatalf("with a key: %v", got)
+	}
+	d.pauseQuota("claude")
+	if got := d.claimableReferences(refs); len(got) != 0 {
+		t.Fatalf("a new refusal the server wasn't told of: %v", got)
+	}
+	must(t, d.reportHealth(t.Context(), "claude", agent.ReasonProviderQuota, "limit", false))
+	must(t, apikeys.Remove("anthropic"))
+	if got := d.claimableReferences(refs); len(got) != 0 {
+		t.Fatalf("without a key: %v", got)
 	}
 }
 

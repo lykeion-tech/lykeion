@@ -239,12 +239,15 @@ func TestReportRunNeedsTheShareItWasPinnedUnder(t *testing.T) {
 	l.in(t, func(tx *store.Tx) error {
 		return tx.Q.AddMember(ctx, db.AddMemberParams{WorkspaceID: l.ws, UserID: guest.ID, Role: "member"})
 	})
-	rts, err := l.e.AgentRuns.Register(ctx, guest.ID, l.ws, "gd", "gd", []string{"claude"}, nil, agent.Platform{OS: "linux"})
+	rts, err := l.e.AgentRuns.Register(ctx, guest.ID, l.ws, "gd", "gd", []string{"hermes"}, nil, agent.Platform{OS: "linux", APIKeyCLIs: []string{"hermes"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rt := rts[0].ID
-	l.reportRun(t, c, rt)
+	r := l.reportRun(t, c, rt)
+	if _, err := l.env.Owner.Exec(ctx, `UPDATE agent_run SET harness = 'hermes' WHERE id = $1`, r.ID); err != nil {
+		t.Fatal(err)
+	}
 	claim := func() bool {
 		ok := false
 		l.in(t, func(tx *store.Tx) error {
@@ -995,4 +998,80 @@ func TestReportSkillNamesWhatCantBeLinked(t *testing.T) {
 			t.Errorf("the report skill's link rule does not say %q", s)
 		}
 	}
+}
+
+// lendOut gives a runtime to a colleague who shares it with the workspace.
+func (l *lab) lendOut(t *testing.T, rt uuid.UUID) {
+	t.Helper()
+	u, err := l.st.Global().UpsertUserByEmail(t.Context(), "colleague@lab.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.in(t, func(tx *store.Tx) error {
+		return tx.Q.AddMember(t.Context(), db.AddMemberParams{WorkspaceID: l.ws, UserID: u.ID, Role: "member"})
+	})
+	l.exec(t, `UPDATE runtime SET owner_id = $2, os = 'linux', visibility = 'workspace' WHERE id = $1`, rt, u.ID)
+}
+
+// A study whose final run used a colleague's machine gets no report run there
+// once that machine has no key for the CLI: it could never be claimed.
+func TestFinishQueuesNoReportOnAColleaguesSignIn(t *testing.T) {
+	l := newLab(t)
+	c, lead := l.finishedStudy(t)
+	l.lendOut(t, *lead.RuntimeID)
+	requeue := func() db.ReportBuild {
+		t.Helper()
+		l.in(t, func(tx *store.Tx) error {
+			if err := l.e.ResetReport(t.Context(), tx, c.ID); err != nil {
+				return err
+			}
+			return l.e.queueReport(t.Context(), tx, l.card(t, c.ID))
+		})
+		b, _ := l.reportBuild(t, c.ID)
+		return b
+	}
+	if b := requeue(); b.Status != "skipped" || b.AgentRunID != nil {
+		t.Fatalf("report build %+v", b)
+	}
+	l.exec(t, `UPDATE runtime SET has_api_key = true WHERE id = $1`, *lead.RuntimeID)
+	if b := requeue(); b.Status != "queued" || b.AgentRunID == nil {
+		t.Fatalf("with a key: report build %+v", b)
+	}
+}
+
+// 0121 unpins a queued report that only a colleague's sign-in could run, so
+// its build ends; one on its owner's own machine stays. A reply says why it waits.
+func TestMigration0121EndsReportsNoMachineMayRun(t *testing.T) {
+	l := newLab(t)
+	c, lead := l.finishedStudy(t)
+	l.say(t, c, l.owner, "Why?")
+	migrate := func(name string) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("..", "..", "migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.exec(t, string(b))
+	}
+	pinned := func(kind string) int {
+		return l.count(t, `SELECT count(*) FROM agent_run WHERE card_id = $1 AND kind = '`+kind+`' AND status = 'queued' AND pinned_runtime_id IS NOT NULL`, c.ID)
+	}
+	migrate("0121_lent_sign_ins.down.sql")
+	migrate("0121_lent_sign_ins.up.sql")
+	if pinned("report") != 1 {
+		t.Fatal("the owner's own report lost its machine")
+	}
+	migrate("0121_lent_sign_ins.down.sql")
+	l.lendOut(t, *lead.RuntimeID)
+	migrate("0121_lent_sign_ins.up.sql")
+	if pinned("report") != 0 || pinned("reply") != 1 {
+		t.Fatalf("pinned: %d reports, %d replies", pinned("report"), pinned("reply"))
+	}
+	l.in(t, func(tx *store.Tx) error {
+		rows, err := tx.Q.CommentReplies(t.Context(), db.CommentRepliesParams{WorkspaceID: l.ws, CardID: c.ID})
+		if err == nil && (len(rows) != 1 || !strings.HasSuffix(rows[0].Waiting, ", so it runs it only on its owner's studies.")) {
+			t.Errorf("reply waits: %+v", rows)
+		}
+		return err
+	})
 }

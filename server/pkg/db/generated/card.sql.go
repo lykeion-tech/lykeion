@@ -56,7 +56,8 @@ SELECT t.id, t.workspace_id, t.card_id, t.responsible_user_id, t.board_column, t
   COALESCE(agent_run_excerpt(t.workspace_id, t.id, t.attempt, t.harness NOT IN ('claude', 'codex')), '')::text AS latest_text,
   m.created_at AS last_activity_at,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('attempt', rc.attempt, 'failure_reason', COALESCE(rc.result->>'failure_reason', ''),
-      'machine', COALESCE(rc.result->>'machine_name', rt.custom_name, rt.device_name, '')) ORDER BY rc.attempt)
+      'machine', COALESCE(rc.result->>'machine_name', rt.custom_name, rt.device_name, ''),
+      'api_key', COALESCE(rt.owner_id <> t.responsible_user_id, false)) ORDER BY rc.attempt)
     FROM agent_run_receipt rc LEFT JOIN runtime rt ON rt.workspace_id = rc.workspace_id AND rt.id = rc.runtime_id
     WHERE rc.workspace_id = t.workspace_id AND rc.agent_run_id = t.id AND rc.attempt < t.attempt), '[]')::jsonb AS attempt_ends,
   COALESCE(card_run_waiting(t.workspace_id, t.id), '')::text AS waiting,

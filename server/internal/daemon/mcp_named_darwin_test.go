@@ -88,7 +88,8 @@ func TestNamedMCPReadGrantForGuestAndReadOnly(t *testing.T) {
 	scratch, state := t.TempDir(), t.TempDir()
 	run := filepath.Join(scratch, "run")
 	must(t, os.Mkdir(run, 0700))
-	guestHome := filepath.Join(state, "guests", "test-guest", "claude")
+	saveGuestKeys(t)
+	guestHome := guestKeyHome(state, "test-guest", "claude", guestKeys["claude"])
 	must(t, os.MkdirAll(guestHome, 0700))
 	d := &daemon{cfg: Config{Home: scratch, StateDir: state}}
 	for _, tc := range []struct {
