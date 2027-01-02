@@ -85,6 +85,12 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 			return p, err
 		}
 		p.Write = append(p.Write, cli.RunHome)
+		if strings.HasPrefix(filepath.Base(cli.RunHome), "lyk-grok-") {
+			// Or a run could turn history sync or plan mode back on.
+			for _, name := range []string{"config.toml", "requirements.toml", "hooks"} {
+				p.ReadOnly = append(p.ReadOnly, filepath.Join(cli.RunHome, name))
+			}
+		}
 	}
 	if err = os.MkdirAll(cache, 0700); err != nil {
 		return p, err
@@ -129,6 +135,21 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		if filepath.Base(cli.ConfigHome) == "hermes" {
 			if p.Hidden, p.Read, err = guestHermesInstall(p.Hidden, p.Read, home); err != nil {
 				return p, err
+			}
+		}
+	}
+	if cli.ClosedRoot != "" {
+		// Closed, not hidden: a hidden folder's program couldn't be read.
+		p.Hidden = slices.DeleteFunc(p.Hidden, func(path string) bool { return path == cli.ClosedRoot })
+		roots = append(roots, cli.ClosedRoot)
+		p.Read = append(p.Read, cli.Programs...)
+	} else if guest == "" {
+		// No other CLI's run reads anything of Grok's. The whole
+		// folder is hidden. auth.json may be a link out of it.
+		for _, rel := range []string{".grok", ".grok/auth.json"} {
+			path := agent.InHome(home, rel)
+			if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+				p.Hidden = append(p.Hidden, path)
 			}
 		}
 	}
@@ -648,6 +669,9 @@ func hideCLIHomes(hidden []string, home string) []string {
 		}
 	}
 	for _, path := range paths {
+		if rel, err := filepath.Rel(home, path); err == nil {
+			path = agent.InHome(home, rel)
+		}
 		if path != "" && !slices.Contains(hidden, path) {
 			hidden = append(hidden, path)
 		}

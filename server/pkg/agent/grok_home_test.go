@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -130,6 +131,13 @@ func TestGrokRunUsesPrivateHome(t *testing.T) {
 			if c.guest {
 				o.Guest, o.ConfigHome = true, t.TempDir()
 			}
+			inner := o.Sandbox
+			o.Sandbox = func(ctx context.Context, cli CLIPaths, name string, args ...string) (*exec.Cmd, error) {
+				if root := filepath.Join(owner, ".grok"); cli.ClosedRoot != root {
+					t.Errorf("closed %q, want %q", cli.ClosedRoot, root)
+				}
+				return inner(ctx, cli, name, args...)
+			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			if c.name == "cancel" {
@@ -163,6 +171,14 @@ func TestGrokRunUsesPrivateHome(t *testing.T) {
 			}
 			if wantHome := map[bool]string{false: owner, true: o.ConfigHome}[c.guest]; env["HOME"] != wantHome {
 				t.Errorf("HOME %q, want %q", env["HOME"], wantHome)
+			}
+			// A guest's Grok can't use the owner's unpacked runtime.
+			wantRuntime := ""
+			if c.guest {
+				wantRuntime = filepath.Join(o.CacheDir, "grok-runtime")
+			}
+			if got := env["GROK_AGENT_HOST_RUNTIME_DIR"]; got != wantRuntime {
+				t.Errorf("runtime folder %q, want %q", got, wantRuntime)
 			}
 			if auth := rs[0].GrokAuth; !strings.Contains(auth, `"key":"fake-key"`) || strings.Contains(auth, "refresh_token") {
 				t.Errorf("the run's sign-in: %q", auth)

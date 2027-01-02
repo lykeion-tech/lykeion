@@ -966,6 +966,162 @@ func TestCLIPolicyGrantsHermesHome(t *testing.T) {
 	}
 }
 
+// grokFixture is a daemon with a signed-in owner, a run folder, and a run home
+// as prepareGrokHome makes it. The program is found as Grok installs it:
+// ~/.local/bin/grok -> ~/.grok/bin/grok -> ~/.grok/downloads/grok-2, where
+// ~/.grok is real or a link to root.
+func grokFixture(t *testing.T, script string, linked bool) (d *daemon, home, run, runHome, root string) {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	t.Setenv("HOME", home)
+	t.Setenv("LYK_CONFIG", filepath.Join(home, ".config", "lyk", "config.json"))
+	d = &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
+	run = filepath.Join(d.cfg.Home, "run-1")
+	must(t, os.MkdirAll(run, 0o700))
+	must(t, os.WriteFile(filepath.Join(run, ".agent-process"), []byte("test-owned-process-marker"), 0o600))
+	root = filepath.Join(home, ".grok")
+	if linked {
+		root = filepath.Join(home, "dotfiles", "grok")
+		must(t, os.MkdirAll(filepath.Dir(root), 0o700))
+		must(t, os.Symlink(root, filepath.Join(home, ".grok")))
+	}
+	for _, dir := range []string{"bin", "downloads", "skills"} {
+		must(t, os.MkdirAll(filepath.Join(root, dir), 0o700))
+	}
+	must(t, os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o700))
+	must(t, os.WriteFile(filepath.Join(root, "auth.json"), []byte("secret-sign-in"), 0o600))
+	must(t, os.WriteFile(filepath.Join(root, "skills", "mine"), []byte("personal"), 0o600))
+	must(t, os.WriteFile(filepath.Join(root, "downloads", "grok-2"), []byte("#!/bin/sh\n"+script), 0o700))
+	must(t, os.Symlink(filepath.Join("..", "downloads", "grok-2"), filepath.Join(root, "bin", "grok")))
+	must(t, os.Symlink(filepath.Join(home, ".grok", "bin", "grok"), filepath.Join(home, ".local", "bin", "grok")))
+	tmp := "/tmp"
+	if runtime.GOOS == "darwin" {
+		tmp = "/private/tmp"
+	}
+	runHome, err = os.MkdirTemp(tmp, "lyk-grok-1-")
+	must(t, err)
+	t.Cleanup(func() { os.RemoveAll(runHome) })
+	must(t, os.Mkdir(filepath.Join(runHome, "hooks"), 0o700))
+	for _, name := range []string{"config.toml", "requirements.toml", "hooks/lykeion.json", "auth.json"} {
+		must(t, os.WriteFile(filepath.Join(runHome, name), []byte("ours"), 0o600))
+	}
+	return d, home, run, runHome, root
+}
+
+func grokSettings(home string) []string {
+	return []string{filepath.Join(home, "config.toml"), filepath.Join(home, "requirements.toml"), filepath.Join(home, "hooks")}
+}
+
+// An owner's Grok run reads only the program in ~/.grok, and can't change its
+// own home's settings.
+func TestCLIPolicyGrokHome(t *testing.T) {
+	d, home, run, runHome, root := grokFixture(t, "", false)
+	paths, err := agent.SandboxPaths("grok", home, run, "", runtime.GOOS)
+	must(t, err)
+	paths.RunHome = runHome
+	p, err := d.cliPolicy(run, nil, false, paths)
+	must(t, err)
+	if !slices.Contains(p.RestrictedRoots, root) {
+		t.Errorf("~/.grok isn't closed: %v", p.RestrictedRoots)
+	}
+	for _, name := range []string{"bin", "downloads"} {
+		if !slices.Contains(p.Read, filepath.Join(root, name)) {
+			t.Errorf("the program's %s isn't readable: %v", name, p.Read)
+		}
+	}
+	if !slices.Contains(p.Write, runHome) || !slices.Equal(p.ReadOnly, grokSettings(runHome)) {
+		t.Errorf("run home: write %v, read-only %v", p.Write, p.ReadOnly)
+	}
+	_, err = p.Command(t.Context(), "/bin/true")
+	must(t, err)
+
+	hermes, err := os.MkdirTemp(filepath.Dir(runHome), "lyk-hermes-")
+	must(t, err)
+	t.Cleanup(func() { os.RemoveAll(hermes) })
+	if p, err := d.cliPolicy(run, nil, false, agent.CLIPaths{RunHome: hermes}); err != nil || len(p.ReadOnly) != 0 || slices.Contains(p.RestrictedRoots, root) {
+		t.Errorf("Hermes home: %v, read-only %v, closed %v", err, p.ReadOnly, p.RestrictedRoots)
+	}
+	link := filepath.Join(filepath.Dir(runHome), "lyk-grok-link-"+uuid.NewString()[:8])
+	must(t, os.Symlink(runHome, link))
+	t.Cleanup(func() { os.Remove(link) })
+	outside := filepath.Join(home, "lyk-grok-1")
+	must(t, os.Mkdir(outside, 0o700))
+	for _, bad := range []string{link, outside} {
+		paths.RunHome = bad
+		if _, err := d.cliPolicy(run, nil, false, paths); err == nil {
+			t.Errorf("%s granted as a Grok home", bad)
+		}
+	}
+	must(t, os.Chmod(runHome, 0o755))
+	paths.RunHome = runHome
+	if _, err := d.cliPolicy(run, nil, false, paths); err == nil {
+		t.Error("an open folder granted as a Grok home")
+	}
+}
+
+// Dotfiles setups make the CLI folders links. Every policy still builds, and
+// closes what the links lead to.
+func TestCLIPolicyGrokLinkedFolders(t *testing.T) {
+	d, home, run, runHome, root := grokFixture(t, "", true)
+	link := func(name string) string {
+		to := filepath.Join(home, "dotfiles", name)
+		must(t, os.MkdirAll(filepath.Join(to, "rules"), 0o700))
+		must(t, os.Symlink(to, filepath.Join(home, "."+name)))
+		return to
+	}
+	claude, agents, cursor := link("claude"), link("agents"), link("cursor")
+	paths, err := agent.SandboxPaths("grok", home, run, "", runtime.GOOS)
+	must(t, err)
+	paths.RunHome = runHome
+	p, err := d.cliPolicy(run, nil, false, paths)
+	must(t, err)
+	if !slices.Contains(p.RestrictedRoots, root) || !slices.Contains(p.Read, filepath.Join(root, "downloads")) {
+		t.Errorf("closed %v, read %v", p.RestrictedRoots, p.Read)
+	}
+	for _, path := range []string{claude, agents, filepath.Join(cursor, "rules")} {
+		if !slices.Contains(p.Hidden, path) {
+			t.Errorf("%s not hidden: %v", path, p.Hidden)
+		}
+	}
+	_, err = p.Command(t.Context(), "/bin/true")
+	must(t, err)
+
+	guest := uuid.NewString()
+	p, err = d.cliPolicy(run, nil, false, grokGuestPaths(t, d, guest, root), guest)
+	must(t, err)
+	if !slices.Contains(p.RestrictedRoots, root) || !slices.Contains(p.Hidden, claude) {
+		t.Errorf("guest: closed %v, hidden %v", p.RestrictedRoots, p.Hidden)
+	}
+	_, err = p.Command(t.Context(), "/bin/true")
+	must(t, err)
+	// The scripts a door runs, in any CLI's run.
+	scripts := sandbox.Policy{Home: home, Write: []string{run}, Hidden: hideCLIHomes(nil, home)}
+	if !slices.Contains(scripts.Hidden, root) {
+		t.Errorf("door scripts: hidden %v", scripts.Hidden)
+	}
+	_, err = scripts.Command(t.Context(), "/bin/true")
+	must(t, err)
+
+	// A link that leads nowhere could lead to a sign-in later.
+	must(t, os.Remove(filepath.Join(home, ".grok")))
+	must(t, os.Symlink(filepath.Join(home, "gone"), filepath.Join(home, ".grok")))
+	if paths, err = agent.SandboxPaths("grok", home, run, "", runtime.GOOS); err == nil {
+		_, err = d.cliPolicy(run, nil, false, paths)
+	}
+	if err == nil {
+		t.Error("a run started with ~/.grok leading nowhere")
+	}
+}
+
+// grokGuestPaths are the paths launch gives a guest's Grok run.
+func grokGuestPaths(t *testing.T, d *daemon, guest, root string) agent.CLIPaths {
+	t.Helper()
+	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "grok")
+	must(t, os.MkdirAll(config, 0o700))
+	return agent.CLIPaths{ConfigHome: config, Write: []string{config}, ClosedRoot: root}
+}
+
 // Codex's npm launcher needs its platform package. A guest is given those two
 // packages and nothing that has been swapped in for them.
 func TestGuestCodexPackagesAreVerified(t *testing.T) {

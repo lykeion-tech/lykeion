@@ -324,6 +324,11 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 				slog.Warn("lend Grok sign-in", "path", home, "err", err)
 			}
 			extra = append(extra, grokEnv(home)...)
+			if o.Guest && o.CacheDir != "" {
+				// A guest can't read the owner's unpacked runtime, and Grok would
+				// unpack its 356 MB again for every run.
+				extra = append(extra, "GROK_AGENT_HOST_RUNTIME_DIR="+filepath.Join(o.CacheDir, "grok-runtime"))
+			}
 			ready = func() error {
 				keepCtx, stop := context.WithCancel(ctx)
 				kept := make(chan struct{})
