@@ -12,6 +12,7 @@ func TestProviderQuotaClassification(t *testing.T) {
 		"You have reached your weekly usage limit",
 		"API Error: 429 {\"error\":{\"type\":\"insufficient_quota\"}}",
 		"provider quota exhausted: usage limit reached, token budget 0 left",
+		"Rate limited: Weekly usage limit reached. It resets in 1 day.", // Grok, with code -32003
 		"Your credit balance is too low to access the Anthropic API.",
 	} {
 		if got := classify(text); got != "provider_quota" {
