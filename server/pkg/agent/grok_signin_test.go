@@ -92,11 +92,10 @@ func TestGrokLentSignIn(t *testing.T) {
 		in, want string
 		expires  time.Time
 	}{
-		"text":         {`{"a":{"key":"k","refresh_token":"k","expires_at":"2027-01-15T08:00:00Z","n":12345678901234567890}}`, `{"a":{"expires_at":"2027-01-15T08:00:00Z","key":"k","n":12345678901234567890}}`, soon},
-		"latest":       {`{"a":{"refresh_token":"k","expires_at":1800009000},"b":{"refresh_token":"l","expires_at":1800000000}}`, `{"a":{"expires_at":1800009000},"b":{"expires_at":1800000000}}`, later},
-		"milliseconds": {`{"a":{"expires_at":1800000000000}}`, `{"a":{"expires_at":1800000000000}}`, soon},
-		"no expiry":    {`{"a":{"key":"k","refresh_token":"k"},"version":2}`, `{"a":{"key":"k"},"version":2}`, time.Time{}},
-		"odd expiry":   {`{"a":{"expires_at":"soon"},"b":{"expires_at":null},"c":{"expires_at":-1},"d":{"expires_at":1e300},"e":{"expires_at":{}}}`, `{"a":{"expires_at":"soon"},"b":{"expires_at":null},"c":{"expires_at":-1},"d":{"expires_at":1e300},"e":{"expires_at":{}}}`, time.Time{}},
+		"one":        {`{"a":{"key":"k","refresh_token":"k","expires_at":"2027-01-15T08:00:00Z","n":12345678901234567890}}`, `{"a":{"expires_at":"2027-01-15T08:00:00Z","key":"k","n":12345678901234567890}}`, soon},
+		"latest":     {`{"a":{"refresh_token":"k","expires_at":"2027-01-15T10:30:00Z"},"b":{"refresh_token":"l","expires_at":"2027-01-15T08:00:00Z"}}`, `{"a":{"expires_at":"2027-01-15T10:30:00Z"},"b":{"expires_at":"2027-01-15T08:00:00Z"}}`, later},
+		"no expiry":  {`{"a":{"key":"k","refresh_token":"k"},"version":2}`, `{"a":{"key":"k"},"version":2}`, time.Time{}},
+		"odd expiry": {`{"a":{"expires_at":"soon"},"b":{"expires_at":null},"c":{"expires_at":1800000000},"d":{"expires_at":{}}}`, `{"a":{"expires_at":"soon"},"b":{"expires_at":null},"c":{"expires_at":1800000000},"d":{"expires_at":{}}}`, time.Time{}},
 	} {
 		lent, expires, err := grokLentSignIn([]byte(c.in))
 		if err != nil || string(lent) != c.want || !expires.Equal(c.expires) {
@@ -152,6 +151,43 @@ func TestLendGrokSignInRenewsFirst(t *testing.T) {
 				t.Errorf("home holds %v", got)
 			}
 		})
+	}
+}
+
+// The person may keep auth.json elsewhere behind a link, which grok login
+// keeps. Only a regular file is read there.
+func TestLendGrokSignInLinked(t *testing.T) {
+	owner, elsewhere := t.TempDir(), t.TempDir()
+	link := filepath.Join(owner, ".grok", "auth.json")
+	if err := os.Mkdir(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivate(filepath.Join(elsewhere, "auth.json"), []byte(grokAuth("linked", time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(elsewhere, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		to string
+		ok bool
+	}{{"auth.json", true}, {"pipe", false}, {".", false}} {
+		os.Remove(link)
+		if err := os.Symlink(filepath.Join(elsewhere, c.to), link); err != nil {
+			t.Fatal(err)
+		}
+		home := t.TempDir()
+		_, err := lendGrokSignIn(t.Context(), "grok", owner, home, nil)
+		if (err == nil) != c.ok {
+			t.Errorf("link to %s: %v", c.to, err)
+		}
+		if c.ok && err == nil {
+			if key := lentKey(t, home); key != "linked" {
+				t.Errorf("lent %q", key)
+			}
+		} else if left := files(t, home); len(left) != 0 {
+			t.Errorf("link to %s: lent %v", c.to, left)
+		}
 	}
 }
 

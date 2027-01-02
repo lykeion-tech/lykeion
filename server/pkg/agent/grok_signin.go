@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,7 +52,8 @@ func grokLentSignIn(data []byte) (lent []byte, expires time.Time, err error) {
 			continue // not a sign-in entry
 		}
 		delete(entry, "refresh_token")
-		if at := grokExpiry(entry["expires_at"]); at.After(expires) {
+		var at time.Time
+		if json.Unmarshal(entry["expires_at"], &at) == nil && at.After(expires) {
 			expires = at
 		}
 		if entries[name], err = json.Marshal(entry); err != nil {
@@ -64,24 +64,6 @@ func grokLentSignIn(data []byte) (lent []byte, expires time.Time, err error) {
 		return nil, time.Time{}, errGrokSignIn
 	}
 	return lent, expires, nil
-}
-
-// grokExpiry reads RFC 3339 text, or a Unix time in seconds or milliseconds.
-// Anything else is no expiry.
-func grokExpiry(raw json.RawMessage) time.Time {
-	var at time.Time
-	if json.Unmarshal(raw, &at) == nil {
-		return at
-	}
-	const maxSeconds = 1e11 // past the year 5000
-	var n float64
-	if json.Unmarshal(raw, &n) != nil || n <= 0 || n > maxSeconds*1000 {
-		return time.Time{}
-	}
-	if n > maxSeconds {
-		n /= 1000
-	}
-	return time.Unix(int64(math.Round(n)), 0)
 }
 
 // grokRenew has the person's own grok renew their sign-in, outside the
@@ -119,7 +101,13 @@ func currentGrokSignIn(ctx context.Context, bin, owner string) ([]byte, error) {
 	}
 	unlock := func() { <-grokSignInLock }
 	read := func() ([]byte, time.Time, error) {
-		data, err := readRegular(filepath.Join(owner, ".grok", "auth.json"))
+		// The person may keep the file elsewhere behind a link, which grok
+		// login keeps. No run can write in ~/.grok to plant one.
+		file, err := filepath.EvalSymlinks(filepath.Join(owner, ".grok", "auth.json"))
+		if err != nil {
+			return nil, time.Time{}, err
+		}
+		data, err := readRegular(file)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
