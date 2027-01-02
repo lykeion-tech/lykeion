@@ -1300,7 +1300,7 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 	if err != nil {
 		return err
 	}
-	available := map[string]bool{}
+	available, ownersOnly := map[string]bool{}, map[string]bool{}
 	allowedAny := false
 	for _, row := range rows {
 		if row.DaemonID != *v.Machine {
@@ -1336,6 +1336,8 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 		// Without an API key a CLI runs only its owner's studies.
 		if rt.OwnerID == v.OwnerID || rt.HasApiKey {
 			available[rt.Harness] = true
+		} else {
+			ownersOnly[rt.Harness] = true
 		}
 	}
 	if v.MachineLabel == "" {
@@ -1377,6 +1379,9 @@ func machineView(ctx context.Context, tx *store.Tx, v *studyView) error {
 	for _, p := range agent.Providers {
 		if needed[p.Key] && !available[p.Key] {
 			v.MachineNotice = "This " + v.Kind + "'s machine has no " + p.Name + " shared with you; choose another."
+			if ownersOnly[p.Key] {
+				v.MachineNotice = "This " + v.Kind + "'s machine " + service.OwnersOnly(p.Key).Error() + "; choose another."
+			}
 			break
 		}
 	}

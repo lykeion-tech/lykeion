@@ -618,6 +618,15 @@ var (
 	ErrOwnersOnly = errors.New("only on its owner's studies")
 )
 
+// OwnersOnly says, after "this machine", why it keeps harness for its owner.
+func OwnersOnly(harness string) error {
+	name := harnessName(harness)
+	if agent.TakesAPIKey(harness) {
+		return fmt.Errorf("has no API key for %s, so it runs it %w", name, ErrOwnersOnly)
+	}
+	return fmt.Errorf("runs %s %w", name, ErrOwnersOnly)
+}
+
 // BindLaboratoryRuntime sends every run of a laboratory agent to rt, a
 // runtime that allows the agent's owner and whose CLI the agent's Team member
 // runs on. Its queued runs move to that CLI, and its waiting notice is
@@ -639,11 +648,7 @@ func BindLaboratoryRuntime(ctx context.Context, tx *store.Tx, a db.Agent, rt db.
 	// On a colleague's machine the agent's owner is a guest. On the owner's own,
 	// their studies run and colleagues' wait for a key.
 	if rt.OwnerID != a.OwnerID && !rt.HasApiKey {
-		name := harnessName(rt.Harness)
-		if agent.TakesAPIKey(rt.Harness) {
-			return fmt.Errorf("this machine has no API key for %s, so it runs it %w", name, ErrOwnersOnly)
-		}
-		return fmt.Errorf("this machine runs %s %w", name, ErrOwnersOnly)
+		return fmt.Errorf("this machine %w", OwnersOnly(rt.Harness))
 	}
 	def, err := team.LaboratoryDef(ctx, tx, a.ID)
 	if err != nil {

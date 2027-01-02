@@ -197,8 +197,8 @@ func TestHandlersAcceptRegistryHarness(t *testing.T) {
 		}
 		// A guest's study can use only a CLI the machine has an API key for.
 		for _, tc := range []struct{ harness, notice string }{
-			{"kimi", "This study's machine has no Kimi Code shared with you; choose another."},
-			{"claude", "This study's machine has no Claude Code shared with you; choose another."},
+			{"kimi", "This study's machine runs Kimi Code only on its owner's studies; choose another."},
+			{"claude", "This study's machine has no API key for Claude Code, so it runs it only on its owner's studies; choose another."},
 			{"hermes", ""},
 		} {
 			if _, err := f.s.Env.Owner.Exec(t.Context(), "UPDATE agent SET harness=$1 WHERE workspace_id=$2", tc.harness, f.ws); err != nil {
