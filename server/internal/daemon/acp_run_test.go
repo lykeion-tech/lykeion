@@ -541,6 +541,7 @@ func TestACPRunCannotReadOtherSignIns(t *testing.T) {
 	scratch := t.TempDir()
 	run := filepath.Join(scratch, "run")
 	must(t, os.MkdirAll(run, 0o700))
+	must(t, os.WriteFile(filepath.Join(run, ".agent-process"), nil, 0o600)) // the supervisor's
 	real, err := filepath.EvalSymlinks(run)
 	must(t, err)
 	d := &daemon{cfg: Config{Home: scratch, StateDir: t.TempDir()}}
@@ -549,13 +550,84 @@ func TestACPRunCannotReadOtherSignIns(t *testing.T) {
 		must(t, err)
 		paths.Keychain, paths.ManagedSkills = false, managed
 		for _, f := range []string{devin, codex} {
-			cmd, err := d.cliSandbox(run, nil, false)(t.Context(), paths, "/bin/cat", f)
+			cmd, err := d.cliSandbox(run, nil, false)(t.Context(), paths, "/bin/sh", "-c", `cat "$1" 2>/dev/null; echo DONE`, "sh", f)
 			must(t, err)
 			cmd.Dir = run
-			if out, err := cmd.Output(); err == nil {
-				t.Errorf("managed=%q read %s: %q", managed, f, out)
+			if out, err := cmd.CombinedOutput(); err != nil || string(out) != "DONE\n" {
+				t.Errorf("managed=%q %s: %v %q", managed, f, err, out)
 			}
 		}
+	}
+}
+
+// The person may use another CLI during a run: its sign-in is renewed, by
+// renaming a new file over the old one, or made for the first time. Neither
+// opens it to the run.
+func TestACPRunCannotReadOtherSignInsMadeLater(t *testing.T) {
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	for _, prov := range agent.Providers {
+		if prov.Protocol != agent.ProtocolACP {
+			continue
+		}
+		t.Run(prov.Key, func(t *testing.T) {
+			home, err := filepath.EvalSymlinks(t.TempDir())
+			must(t, err)
+			t.Setenv("HOME", home)
+			run := filepath.Join(home, ".lyk", "runs", "run")
+			for _, dir := range append([]string{".lyk/runs/run", "dotfiles/claude", prov.ConfigDir}, prov.State...) {
+				if filepath.Ext(dir) != ".db" {
+					must(t, os.MkdirAll(filepath.Join(home, dir), 0o700))
+				}
+			}
+			must(t, os.WriteFile(filepath.Join(run, ".agent-process"), nil, 0o600)) // the supervisor's
+			must(t, os.Symlink(filepath.Join(home, "dotfiles", "claude"), filepath.Join(home, ".claude")))
+			put := func(path string) {
+				must(t, os.MkdirAll(filepath.Dir(path), 0o700))
+				must(t, os.WriteFile(path+".tmp", []byte("secret"), 0o600))
+				must(t, os.Rename(path+".tmp", path))
+			}
+			renewed := filepath.Join(home, ".codex", "auth.json")
+			put(renewed)
+			signIns := []string{renewed, filepath.Join(home, ".claude", ".credentials.json")}
+			for _, other := range agent.Providers {
+				for _, name := range other.SignIn {
+					if other.Key != prov.Key {
+						signIns = append(signIns, filepath.Join(home, other.ConfigDir, name))
+					}
+				}
+			}
+			d := &daemon{cfg: Config{Home: filepath.Join(home, ".lyk", "runs"), StateDir: filepath.Join(home, ".lyk", "daemon")}}
+			paths, err := agent.SandboxPaths(prov.Key, home, run, "", runtime.GOOS)
+			must(t, err)
+			paths.Keychain = false
+			script := `echo READY; read go; for f do cat "$f" 2>/dev/null; done; echo DONE`
+			cmd, err := d.cliSandbox(run, nil, false)(t.Context(), paths, "/bin/sh", append([]string{"-c", script, "sh"}, signIns...)...)
+			must(t, err)
+			defer sandbox.CloseCommand(cmd)
+			cmd.Dir, cmd.Stderr = run, t.Output()
+			in, err := cmd.StdinPipe()
+			must(t, err)
+			out, err := cmd.StdoutPipe()
+			must(t, err)
+			must(t, cmd.Start())
+			r := bufio.NewReader(out)
+			if line, err := r.ReadString('\n'); err != nil || line != "READY\n" {
+				t.Fatalf("start: %q %v", line, err)
+			}
+			for _, path := range signIns {
+				put(path)
+			}
+			_, err = io.WriteString(in, "go\n")
+			must(t, err)
+			rest, err := io.ReadAll(r)
+			must(t, err)
+			must(t, cmd.Wait())
+			if string(rest) != "DONE\n" {
+				t.Errorf("the run read %q", rest)
+			}
+		})
 	}
 }
 

@@ -83,7 +83,9 @@ func (p Policy) bwrapArgs(name string, args ...string) ([]string, error) {
 	}
 	type bind struct{ flag, dir string }
 	// A hidden file is covered by /dev/null and a hidden folder by an empty
-	// read-only tmpfs.
+	// read-only tmpfs. Such a cover goes with what it covers: the kernel drops
+	// it when a process outside replaces that, so hiddenProjections also
+	// leaves the path out of its folder.
 	var binds []bind
 	projected, err := r.hiddenProjections(p.HomeRead, p.StrictRead)
 	if err != nil {
@@ -109,7 +111,9 @@ func (p Policy) bwrapArgs(name string, args ...string) ([]string, error) {
 				links[path] = target
 				binds = append(binds, bind{"--symlink", path})
 			} else {
-				binds = append(binds, bind{"--ro-bind", path})
+				// Programs make and remove files there all the time; one that is
+				// gone by the launch is left out.
+				binds = append(binds, bind{"--ro-bind-try", path})
 			}
 		}
 	}
@@ -232,20 +236,25 @@ func homeSockets(home string, skip []string) ([]string, error) {
 }
 
 // hiddenProjections finds readable directories whose entries must be fixed for
-// this run. An absent mount target cannot be masked inside a read-only bind.
-// Reconstructing its nearest existing parent in the namespace keeps that name
-// hidden without creating placeholders in the account's home. Existing bound
-// entries stay live, but replacements and new siblings appear on the next run.
+// this run. An absent mount target cannot be masked inside a read-only bind,
+// and an existing one is unmasked when it is replaced, as programs do to save a
+// file. Reconstructing the nearest existing parent in the namespace keeps that
+// name hidden without creating placeholders in the account's home. Existing
+// bound entries stay live, but replacements and new siblings appear on the next
+// run. Folders granted to the run stay live as a whole: an existing path in one
+// is only covered.
 func (r resolved) hiddenProjections(homeRead, strictRead bool) ([]string, error) {
 	var parents []string
 	for _, hidden := range r.hidden {
 		if strictRead && !(homeRead && isAtOrUnder(hidden, r.home)) && !slices.ContainsFunc(slices.Concat(linuxSystemRoots, r.read, r.write), func(root string) bool { return isAtOrUnder(hidden, root) }) {
 			continue
 		}
-		if _, err := os.Lstat(hidden); err == nil {
-			continue
-		} else if !errors.Is(err, os.ErrNotExist) {
+		_, err := os.Lstat(hidden)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
+		}
+		if err == nil && (!replaceable(hidden) || slices.ContainsFunc(slices.Concat(r.read, r.write), func(grant string) bool { return isAtOrUnder(hidden, grant) })) {
+			continue
 		}
 
 		// Private paths below replacement namespaces must not restore host
@@ -287,4 +296,12 @@ func (r resolved) hiddenProjections(homeRead, strictRead bool) ([]string, error)
 		}
 	}
 	return parents, nil
+}
+
+// replaceable says whether this account can put something else at path. In a
+// folder it can't write, such as /etc or a package store, only the system can,
+// and rebuilding one could take thousands of mounts.
+func replaceable(path string) bool {
+	parent := filepath.Dir(path)
+	return parent != "/" && canWrite(parent)
 }

@@ -255,7 +255,7 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 				return p, err
 			}
 		}
-		// A run reads no other CLI's sign-in. Absent files hold nothing.
+		// A run reads no other CLI's sign-in, nor one made during the run.
 		// Grok's own is listed too: it may be a link out of the closed ~/.grok.
 		hermesRoot := sync.OnceValues(func() (string, error) { return hermesProfileRoot(home) })
 		others := []string{".claude/.credentials.json", ".codex/auth.json", ".grok/auth.json"}
@@ -275,7 +275,7 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			}
 		}
 		for _, rel := range others {
-			if err := hideIn(&p.OtherSignIn, InHome(home, rel)); err != nil {
+			if err := hideSignIn(&p.OtherSignIn, home, rel); err != nil {
 				return p, err
 			}
 		}
@@ -336,6 +336,44 @@ func hideIn(list *[]string, path string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if !slices.Contains(*list, path) {
+		*list = append(*list, path)
+	}
+	return nil
+}
+
+// hideSignIn lists rel in home as hidden even when absent: the person may sign
+// in during the run. A link above an absent file is followed, as the sandbox
+// refuses links in the home; one that leads nowhere is left out.
+func hideSignIn(list *[]string, home, rel string) error {
+	path := filepath.Join(home, rel)
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return hideIn(list, InHome(home, rel))
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) && dir != home {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		base, err := filepath.EvalSymlinks(home)
+		if err != nil {
+			return err
+		}
+		below, err := filepath.Rel(home, dir)
+		if err != nil {
+			return err
+		}
+		if real != filepath.Join(base, below) {
+			path = filepath.Join(real, strings.TrimPrefix(path, dir))
+		}
+		break
 	}
 	if !slices.Contains(*list, path) {
 		*list = append(*list, path)

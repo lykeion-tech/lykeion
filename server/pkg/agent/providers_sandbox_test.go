@@ -436,7 +436,9 @@ func TestSandboxPathsACPHidesOtherSignIns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(home, ".local/share/devin/credentials.toml")}
+	// Grok and Hermes aren't signed in: their files are hidden where they would
+	// be made.
+	want := []string{filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(home, ".grok/auth.json"), filepath.Join(home, ".local/share/devin/credentials.toml"), filepath.Join(home, ".hermes/.env"), filepath.Join(home, ".hermes/auth.json")}
 	if !slices.Equal(p.OtherSignIn, want) {
 		t.Fatalf("other sign-ins %v", p.OtherSignIn)
 	}
@@ -444,7 +446,7 @@ func TestSandboxPathsACPHidesOtherSignIns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(p.OtherSignIn, filepath.Join(home, ".local/share/devin/credentials.toml")) || len(p.OtherSignIn) != 2 {
+	if slices.Contains(p.OtherSignIn, filepath.Join(home, ".local/share/devin/credentials.toml")) || len(p.OtherSignIn) != 5 {
 		t.Fatalf("devin's own sign-in hidden: %v", p.OtherSignIn)
 	}
 }
@@ -517,6 +519,41 @@ func TestGrokPrograms(t *testing.T) {
 	}
 	if got := GrokPrograms(home); !slices.Equal(got, []string{real}) {
 		t.Fatalf("programs %v, want only %s", got, real)
+	}
+}
+
+// A sign-in that isn't there yet is hidden where it would be made, through a
+// link above it too.
+func TestHideSignInNotMadeYet(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, home, "dotfiles/claude/x")
+	for link, target := range map[string]string{".claude": "dotfiles/claude", ".broken": "gone"} {
+		if err := os.Symlink(filepath.Join(home, target), filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, want := range map[string]string{
+		".codex/auth.json":          ".codex/auth.json",
+		".a/b/c/auth.json":          ".a/b/c/auth.json",
+		".claude/.credentials.json": "dotfiles/claude/.credentials.json",
+		".claude/new/auth.json":     "dotfiles/claude/new/auth.json",
+		".broken/auth.json":         "",
+	} {
+		var got, wanted []string
+		if want != "" {
+			wanted = []string{filepath.Join(home, want)}
+		}
+		for range 2 { // listed once
+			if err := hideSignIn(&got, home, rel); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(got, wanted) {
+			t.Errorf("%s: hidden %v, want %v", rel, got, wanted)
+		}
 	}
 }
 
