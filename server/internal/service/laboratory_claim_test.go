@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -585,6 +586,73 @@ func TestBuiltInTeamsRunForColleagues(t *testing.T) {
 	l.beat(t, l.Owner, refs["codex"], "claude", "codex")
 	if got := l.claims(t, l.Owner, refs["codex"], guest); len(got) != 1 || got[0].AgentRun.ID != codex.ID {
 		t.Fatalf("the Codex agent's run with a key: %d claims", len(got))
+	}
+}
+
+// Its owner's missing sign-in or spent limit stops the owner's studies there,
+// not colleagues', which use the key. Hermes has one key for both, and any
+// other trouble is the machine's.
+func TestOwnersSignInDoesNotStopColleagues(t *testing.T) {
+	f, owner, hermes := sharedClaimFixture(t, true)
+	claude := f.runtime(t, owner, "shared", "claude")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.Env.Owner.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE runtime SET visibility = 'workspace', has_api_key = true WHERE owner_id = $1`, owner)
+	for _, tc := range []struct {
+		harness, reason string
+		ref             RuntimeRef
+		mine, runs      bool
+	}{
+		{"claude", agent.ReasonSignIn, claude, false, true},
+		{"claude", agent.ReasonProviderQuota, claude, false, true},
+		{"claude", agent.ReasonSandbox, claude, false, false},
+		{"claude", agent.ReasonSignIn, claude, true, false},
+		{"hermes", agent.ReasonSignIn, hermes, false, false},
+	} {
+		t.Run(fmt.Sprintf("%s %s mine=%v", tc.harness, tc.reason, tc.mine), func(t *testing.T) {
+			study := f.Owner
+			if tc.mine {
+				study = owner
+			}
+			exec(`UPDATE card SET owner_id = $2 WHERE id = $1`, f.Card, study)
+			exec(`DELETE FROM inbox_item`)
+			exec(`UPDATE runtime SET unhealthy_reason = NULL WHERE owner_id = $1`, owner)
+			exec(`UPDATE agent_run SET status = 'cancelled' WHERE card_id = $1`, f.Card)
+			exec(`UPDATE agent_run SET status = 'queued', harness = $2, responsible_user_id = $3 WHERE id = (SELECT id FROM agent_run WHERE card_id = $1 LIMIT 1)`, f.Card, tc.harness, study)
+			exec(`UPDATE runtime SET unhealthy_reason = $2 WHERE id = $1`, tc.ref.RuntimeID, tc.reason)
+			exec(`INSERT INTO inbox_item(workspace_id, user_id, kind, text, runtime_id, cause) VALUES ($1, $2, 'waiting_for_machine', 'the notice', $3, $4)`, f.WS, owner, tc.ref.RuntimeID, tc.reason)
+			wait := func() (text string) {
+				t.Helper()
+				if err := f.Env.Owner.QueryRow(t.Context(), `SELECT COALESCE(agent_run_waiting(workspace_id, id), '') FROM agent_run WHERE card_id = $1 AND status = 'queued'`, f.Card).Scan(&text); err != nil {
+					t.Fatal(err)
+				}
+				return text
+			}
+			if got := wait(); (got == "") != tc.runs {
+				t.Errorf("wait %q", got)
+			}
+			if tc.runs {
+				exec(`UPDATE runtime SET status = 'offline' WHERE id = $1`, tc.ref.RuntimeID)
+				if got := wait(); got != "Waiting for laptop: it is offline." {
+					t.Errorf("offline: %q", got)
+				}
+				exec(`UPDATE runtime SET status = 'online' WHERE id = $1`, tc.ref.RuntimeID)
+			}
+			var online bool
+			if err := f.T.Store.InWorkspace(t.Context(), f.WS, study, func(tx *store.Tx) (err error) {
+				online, err = tx.Q.CardHasOnlineRuntime(t.Context(), db.CardHasOnlineRuntimeParams{WorkspaceID: f.WS, CardID: f.Card, Harness: tc.harness})
+				return err
+			}); err != nil || online != tc.runs {
+				t.Errorf("online %v, %v", online, err)
+			}
+			if got, err := f.T.Claim(t.Context(), owner, []RuntimeRef{tc.ref}, 1, guest); err != nil || (len(got) == 1) != tc.runs {
+				t.Errorf("claims %d, %v", len(got), err)
+			}
+		})
 	}
 }
 

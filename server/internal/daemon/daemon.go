@@ -487,10 +487,7 @@ const workModelsFlag = "?work_models=" + agent.WorkModelProtocol
 func (d *daemon) support() string {
 	var clis []string
 	for cli := range d.cfg.Harnesses {
-		if d.platform.OS != "linux" || !agent.TakesAPIKey(cli) {
-			continue
-		}
-		if _, _, err := d.guestKey(cli); err == nil {
+		if d.servesColleagues(cli) {
 			clis = append(clis, cli)
 		}
 	}
@@ -499,6 +496,15 @@ func (d *daemon) support() string {
 	}
 	sort.Strings(clis)
 	return workModelsFlag + "&api_key_clis=" + strings.Join(clis, ",")
+}
+
+// servesColleagues says whether colleagues' runs can use this CLI here.
+func (d *daemon) servesColleagues(cli string) bool {
+	if d.platform.OS != "linux" || !agent.TakesAPIKey(cli) {
+		return false
+	}
+	_, _, err := d.guestKey(cli)
+	return err == nil
 }
 
 func (d *daemon) heartbeat(ctx context.Context) {

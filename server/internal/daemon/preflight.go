@@ -360,12 +360,17 @@ func (d *daemon) pauseQuotaReport(r Report) {
 	}
 }
 
+// claimableReferences leaves out the CLIs over their owner's limit, unless
+// colleagues' runs go on there with an API key: the server, told of the limit,
+// gives out only those. Hermes has one key for both.
 func (d *daemon) claimableReferences(refs []runtimeRef) []runtimeRef {
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	out := make([]runtimeRef, 0, len(refs))
 	for _, ref := range refs {
-		if d.quotaPaused[d.harnessOf[ref.RuntimeID]].IsZero() {
+		d.mu.Lock()
+		harness := d.harnessOf[ref.RuntimeID]
+		paused := !d.quotaPaused[harness].IsZero()
+		d.mu.Unlock()
+		if !paused || harness != "hermes" && d.servesColleagues(harness) {
 			out = append(out, ref)
 		}
 	}

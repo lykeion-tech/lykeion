@@ -15,6 +15,13 @@ CREATE FUNCTION guest_refusal(machine text, os text, harness text) RETURNS text 
     ELSE ' runs ' || cli_name(harness) || ' only on its owner''s studies.' END
 $$;
 
+-- Whether a CLI in trouble, or in none, can still run someone's study. Its
+-- owner's missing sign-in or spent limit doesn't stop a colleague's run, which
+-- uses the machine's API key. Hermes has one key for both.
+CREATE FUNCTION runtime_works(trouble text, harness text, colleague boolean) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT trouble IS NULL OR (colleague AND harness <> 'hermes' AND trouble IN ('sign_in', 'provider_quota'))
+$$;
+
 -- As 0120 left it, and says when a shared machine runs the CLI only for its owner.
 CREATE OR REPLACE FUNCTION agent_run_waiting(ws uuid, run uuid)
 RETURNS text LANGUAGE sql STABLE AS $$
@@ -47,10 +54,12 @@ RETURNS text LANGUAGE sql STABLE AS $$
   ), why AS (
     SELECT m.created_at, COALESCE(m.custom_name, m.device_name) AS name,
       (SELECT i.text FROM inbox_item i WHERE i.workspace_id = m.workspace_id AND i.runtime_id = m.id
-        AND i.kind = 'waiting_for_machine' AND i.resolved_at IS NULL ORDER BY i.created_at LIMIT 1) AS wait,
+        AND i.kind = 'waiting_for_machine' AND i.resolved_at IS NULL
+        AND NOT runtime_works(i.cause, m.harness, m.owner_id <> (SELECT responsible_user_id FROM t)) ORDER BY i.created_at LIMIT 1) AS wait,
       m.status <> 'online' AS offline
     FROM machines m
-    WHERE NOT EXISTS (SELECT 1 FROM machines a WHERE a.status = 'online' AND a.unhealthy_reason IS NULL)
+    WHERE NOT EXISTS (SELECT 1 FROM machines a WHERE a.status = 'online'
+      AND runtime_works(a.unhealthy_reason, a.harness, a.owner_id <> (SELECT responsible_user_id FROM t)))
   )
   SELECT COALESCE(
     (SELECT 'Waiting for ' || name || ': ' || COALESCE(wait, 'it is offline.')
