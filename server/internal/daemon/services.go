@@ -440,7 +440,8 @@ func publishServiceClient(ctx context.Context, code, client, study string) error
 		return err
 	}
 	// The directory handle stays confined even if running study code swaps bin.
-	bin, err := root.OpenRoot("bin")
+	// The "/." refuses a pipe there instead of waiting on it.
+	bin, err := root.OpenRoot("bin/.")
 	if err != nil {
 		return err
 	}

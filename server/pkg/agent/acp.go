@@ -1223,7 +1223,7 @@ func makeGrokRuntime(o ExecOptions) (string, error) {
 		return "", err
 	}
 	// As in removeRunCache, a planted link must not lead out of the cache.
-	r, err := os.OpenRoot(o.CacheDir)
+	r, err := openRealDir(o.CacheDir)
 	if err != nil {
 		return "", err
 	}
@@ -1245,13 +1245,13 @@ func removeRunCache(cache, key, dir string) {
 	if cache == "" {
 		return
 	}
-	r, err := os.OpenRoot(cache)
+	r, err := openRealDir(cache)
 	if err != nil {
 		return
 	}
 	defer r.Close()
 	rel := acpRunCacheRel(key, dir)
-	if parent, err := r.OpenRoot(filepath.Dir(rel)); err == nil {
+	if parent, err := openDirRoot(r, filepath.Dir(rel)); err == nil {
 		unlockRunHome(parent, filepath.Base(rel))
 		parent.Close()
 	}

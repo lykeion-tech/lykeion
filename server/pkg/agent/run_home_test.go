@@ -234,6 +234,86 @@ func TestRemoveRunHomeDeep(t *testing.T) {
 	}
 }
 
+// within fails the test if f waits on something, as opening a pipe does.
+func within(t *testing.T, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s is stuck", what)
+	}
+}
+
+// A run can put a pipe in the place of any folder of its cache, or of the
+// cache itself. Neither the removal nor the next guest's Grok waits on it.
+func TestRunCachePipe(t *testing.T) {
+	t.Setenv("HOME", grokOwner(t, grokAuth("fake-key", time.Hour)))
+	dir, err := filepath.EvalSymlinks(t.TempDir()) // as the run resolves it
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		at       string
+		recovers bool
+	}{{".", false}, {"xdg", false}, {"xdg/grok", false}, {acpRunCacheRel("grok", dir), true}} {
+		t.Run(c.at, func(t *testing.T) {
+			cache := filepath.Join(t.TempDir(), "guests", "g")
+			pipe := filepath.Join(cache, c.at)
+			plant := func() {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(pipe), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := syscall.Mkfifo(pipe, 0o600); err != nil && !os.IsExist(err) {
+					t.Fatal(err)
+				}
+			}
+			plant()
+			within(t, "the removal", func() { removeRunCache(cache, "grok", dir) })
+			plant()
+			o, _ := acpOptions(t)
+			o.Guest, o.ConfigHome, o.CacheDir, o.Dir = true, t.TempDir(), cache, dir
+			var s *Session
+			var err error
+			within(t, "the launch", func() { s, err = acpFixtureProvider("grok", "ok").Execute(t.Context(), "p", o) })
+			if (err == nil) != c.recovers {
+				t.Errorf("launch: %v", err)
+			}
+			if err == nil {
+				if _, res := collectWithin(t, s, 10*time.Second); res.Err != nil {
+					t.Error(res.Err)
+				}
+			}
+		})
+	}
+}
+
+// A run can swap its home too: a pipe is not waited on, and a link doesn't
+// bring another folder's sessions into the store.
+func TestSaveSessionRefusesSwappedHome(t *testing.T) {
+	theirs, store := t.TempDir(), t.TempDir()
+	writeFiles(t, theirs, "sessions/private")
+	for name, swap := range map[string]func(home string) error{
+		"pipe": func(home string) error { return syscall.Mkfifo(home, 0o600) },
+		"link": func(home string) error { return os.Symlink(theirs, home) },
+	} {
+		home := filepath.Join(t.TempDir(), "home")
+		if err := swap(home); err != nil {
+			t.Fatal(err)
+		}
+		within(t, name+": the save", func() {
+			if err := saveGrokSession(home, store, "s"); err == nil {
+				t.Errorf("%s: saved", name)
+			}
+		})
+		if left := files(t, store); len(left) != 0 {
+			t.Errorf("%s: the store holds %v", name, left)
+		}
+	}
+}
+
 // A pipe swapped in for a folder is refused, not waited on.
 func TestRunHomeOpenDirRefusesPipe(t *testing.T) {
 	dir := t.TempDir()

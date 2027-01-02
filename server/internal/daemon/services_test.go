@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -572,5 +573,22 @@ func TestServiceForgedClientCollisionFailsBeforeAnyStartup(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(d.cfg.StateDir, "services")); !os.IsNotExist(err) {
 		t.Fatal("downloaded or started a service before refusing forged collision")
+	}
+}
+
+// A study's code can put a pipe in bin's place, which must not hang the start.
+func TestServiceClientRefusesPipe(t *testing.T) {
+	code, study := t.TempDir(), t.TempDir()
+	must(t, os.WriteFile(filepath.Join(code, "client.sh"), nil, 0o600))
+	must(t, syscall.Mkfifo(filepath.Join(study, "bin"), 0o600))
+	done := make(chan error, 1)
+	go func() { done <- publishServiceClient(context.Background(), code, "client.sh", study) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("published through a pipe")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stuck")
 	}
 }

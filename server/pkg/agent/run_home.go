@@ -128,6 +128,17 @@ func openDirRoot(r *os.Root, name string) (*os.Root, error) {
 	return sub, nil
 }
 
+// openRealDir is openDirRoot for a path: a run can swap a folder it may write
+// for a pipe or a link, and one that may write the parent can swap that too.
+func openRealDir(path string) (*os.Root, error) {
+	parent, err := os.OpenRoot(filepath.Dir(path) + "/.")
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	return openDirRoot(parent, filepath.Base(path))
+}
+
 // unlockDir goes down one root per level, so that each step costs one name
 // however deep the run nested its folders. depth is r's, the home being 1.
 func unlockDir(r *os.Root, depth int) {
@@ -160,12 +171,13 @@ func sessionDir(store, id string) string {
 }
 
 // saveSession keeps what take copies out of a run's home as session id. The
-// home is read through a root, so nothing in it leads the copy out of it.
+// home is read through a root, so nothing in it, nor a link in its own place,
+// leads the copy out of it.
 func saveSession(home, store, id string, take func(src *os.Root, to string) error) error {
 	if store == "" || id == "" {
 		return nil
 	}
-	src, err := os.OpenRoot(home)
+	src, err := openRealDir(home)
 	if err != nil {
 		return err
 	}
