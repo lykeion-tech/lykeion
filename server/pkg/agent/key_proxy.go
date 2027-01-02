@@ -27,7 +27,7 @@ type KeyUpstream struct {
 // Model calls only: files, batches, stored answers and the account stay out.
 var (
 	AnthropicKeys = KeyUpstream{Name: "Anthropic", Base: "https://api.anthropic.com", XAPIKey: true, Routes: []string{"POST /v1/messages", "POST /v1/messages/count_tokens"}}
-	OpenAIKeys    = KeyUpstream{Name: "OpenAI", Base: "https://api.openai.com", Routes: []string{"POST /v1/responses"}}
+	OpenAIKeys    = KeyUpstream{Name: "OpenAI", Base: "https://api.openai.com", Routes: []string{"POST /v1/responses", "POST /v1/responses/compact"}}
 )
 
 // KeyProxy passes one colleague's run's model calls on with the real key, so
@@ -58,8 +58,10 @@ func StartKeyProxy(u KeyUpstream, key func() string) (*KeyProxy, error) {
 				refuseKey(w, "The machine's "+u.Name+" API key was removed or replaced during this run.")
 				return
 			}
-			r.Header.Del("X-Api-Key")
-			r.Header.Del("Authorization")
+			// Connection could name the key's header, which then isn't passed on.
+			for _, h := range []string{"X-Api-Key", "Authorization", "Connection", "Upgrade"} {
+				r.Header.Del(h)
+			}
 			if u.XAPIKey {
 				r.Header.Set("X-Api-Key", saved)
 			} else {

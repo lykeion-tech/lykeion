@@ -381,6 +381,54 @@ func TestGuestRunSaysWhyTheProviderRefused(t *testing.T) {
 	}
 }
 
+// A run starts its CLI again to correct a hand-in. With the key gone by then it
+// waits for the machine's owner instead of spending one of the study's attempts.
+func TestGuestRunWhoseKeyChangedBeforeItsNextTurn(t *testing.T) {
+	needsGuests(t)
+	for name, change := range map[string]func() error{
+		"replaced": func() error { return apikeys.Set("anthropic", "sk-ant-api03-another-key-fixture") },
+		"removed":  func() error { return apikeys.Remove("anthropic") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, rt, _, _ := keyDaemon(t)
+			turns := 0
+			d.cfg.NewBackend = func(string, string) (agent.Backend, error) {
+				return backendFunc(func(context.Context, string, agent.ExecOptions) (*agent.Session, error) {
+					turns++
+					must(t, change())
+					done := make(chan agent.Result, 1)
+					done <- agent.Result{SessionID: "s", Output: "{}", Pending: []string{"a comment"}}
+					messages := make(chan agent.Message)
+					close(messages)
+					return &agent.Session{Messages: messages, Done: done}, nil
+				}), nil
+			}
+			report := guestRun(t, d, rt, uuid.New(), "claude", "")
+			if turns != 1 || report.Kind != "fail" || report.FailureReason != agent.ReasonSignIn || report.Error != "The machine's Anthropic API key was removed or replaced during this run." {
+				t.Fatalf("%d turns, %+v", turns, report)
+			}
+		})
+	}
+}
+
+func TestGuestRunOutOfCredit(t *testing.T) {
+	needsGuests(t)
+	d, rt, _, _ := keyDaemon(t)
+	d.cfg.NewBackend = func(string, string) (agent.Backend, error) {
+		return backendFunc(func(context.Context, string, agent.ExecOptions) (*agent.Session, error) {
+			done := make(chan agent.Result, 1)
+			done <- agent.Result{Err: errors.New("Your credit balance is too low."), Reason: agent.ReasonProviderQuota}
+			messages := make(chan agent.Message)
+			close(messages)
+			return &agent.Session{Messages: messages, Done: done}, nil
+		}), nil
+	}
+	report := guestRun(t, d, rt, uuid.New(), "claude", "")
+	if report.FailureReason != agent.ReasonProviderQuota || report.Error != "The Anthropic API key saved on this machine is out of credit or over its limit. Your credit balance is too low." {
+		t.Fatalf("%+v", report)
+	}
+}
+
 // A study's next run goes on with its session, until the key changes.
 func TestGuestRunStartsFreshOnAnotherKey(t *testing.T) {
 	needsGuests(t)

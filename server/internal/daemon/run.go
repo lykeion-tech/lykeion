@@ -381,6 +381,12 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 		}
 	}
 	var proxy *agent.KeyProxy // a colleague's run's
+	currentKey := func() string {
+		if _, now, err := d.guestKey(c.AgentRun.Harness); err != nil || now != savedKey {
+			return ""
+		}
+		return savedKey
+	}
 	if guest != "" {
 		opts.ConfigHome = guestKeyHome(d.cfg.StateDir, guest, c.AgentRun.Harness, savedKey)
 		if acp {
@@ -390,12 +396,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			os.RemoveAll(filepath.Dir(opts.ConfigHome))
 			defer os.RemoveAll(filepath.Dir(opts.ConfigHome))
 		}
-		proxy, err = agent.StartKeyProxy(provider, func() string {
-			if _, now, err := d.guestKey(c.AgentRun.Harness); err != nil || now != savedKey {
-				return ""
-			}
-			return savedKey
-		})
+		proxy, err = agent.StartKeyProxy(provider, currentKey)
 		if err != nil {
 			fail(err)
 			return nil
@@ -546,6 +547,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	turn := func(prompt string, turnOpts agent.ExecOptions) (res agent.Result, streamErr, launchErr error) {
 		lastTextSeq = 0
 		pendingIDs = nil
+		if proxy != nil && currentKey() == "" {
+			return res, nil, errKeyGone(provider.Name)
+		}
 		var taken []service.SentComment
 		var takenMu sync.Mutex
 		endRelay := func() {}
@@ -721,6 +725,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 	r.Usage, r.SessionID, r.Model = res.Usage, res.SessionID, res.Model
 	if res.Err != nil {
 		failResult(&r, c.AgentRun.Harness, res)
+		if guest != "" && r.FailureReason == agent.ReasonProviderQuota {
+			r.Error = "The " + provider.Name + " API key saved on this machine is out of credit or over its limit. " + r.Error
+		}
 	}
 	if streamErr != nil {
 		fail(streamErr)

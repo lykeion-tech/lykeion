@@ -831,7 +831,7 @@ Then open the machine in Machines and choose the CLIs and the people to share it
 
 OpenCode, Kimi Code, Grok Build, Kiro, Devin, GitHub Copilot, Antigravity and Qwen Code use your own sign-in, so they run only your studies, on any of your machines. A colleague's study that needs one of them, or a CLI without a key, waits and says why. The built-in Teams work with Claude Code or Codex, so they need a key too before they can run colleagues' studies.
 
-If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again: that cuts off any copy a colleague's run kept.
+If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again: that cuts off any copy a colleague's run kept. If you shared Hermes Agent, give it a new API key and delete the old one with its provider.
 
 ## Operate your lab from Claude Code or Codex
 

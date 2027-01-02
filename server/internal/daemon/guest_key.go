@@ -80,3 +80,11 @@ func guestCLI(cli agent.CLIPaths) string {
 	harness, _, _ := strings.Cut(filepath.Base(cli.ConfigHome), "-")
 	return harness
 }
+
+// errKeyGone ends a colleague's run that would start its CLI again, for a
+// comment or a hand-in, after the key it began with. It names the provider.
+type errKeyGone string
+
+func (e errKeyGone) Error() string {
+	return "The machine's " + string(e) + " API key was removed or replaced during this run."
+}

@@ -151,6 +151,35 @@ func TestKeyProxyAllowsOnlyModelCalls(t *testing.T) {
 	}
 }
 
+// Codex shortens a long conversation with a call of its own.
+func TestKeyProxyLetsCodexCompact(t *testing.T) {
+	seen := make(chan string, 1)
+	p := testKeyProxy(t, OpenAIKeys, realKey, func(_ http.ResponseWriter, r *http.Request) { seen <- r.RequestURI })
+	if code, _ := askKeyProxy(t, p, "POST", "/v1/responses/compact", "x-api-key", p.Key()); code != 200 || <-seen != "/v1/responses/compact" {
+		t.Fatalf("answered %d", code)
+	}
+}
+
+// A run can't turn its call into another protocol, or drop the machine's key.
+func TestKeyProxyDropsConnectionHeaders(t *testing.T) {
+	seen := make(chan http.Header, 1)
+	p := testKeyProxy(t, AnthropicKeys, realKey, func(_ http.ResponseWriter, r *http.Request) { seen <- r.Header })
+	for _, connection := range []string{"Upgrade", "X-Api-Key"} {
+		req, _ := http.NewRequest("POST", p.URL()+"/v1/messages", strings.NewReader("{}"))
+		req.Header.Set("x-api-key", p.Key())
+		req.Header.Set("Connection", connection)
+		req.Header.Set("Upgrade", "websocket")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if h := <-seen; h.Get("Upgrade") != "" || h.Get("X-Api-Key") != testRealKey {
+			t.Errorf("Connection: %s: upstream got %v", connection, h)
+		}
+	}
+}
+
 func TestKeyProxyKeyRemovedMidRun(t *testing.T) {
 	now := testRealKey
 	calls := 0

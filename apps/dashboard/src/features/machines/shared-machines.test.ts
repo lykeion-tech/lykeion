@@ -224,7 +224,7 @@ async function mount(
 
 const platform = 'Shared runs require Linux. On a Mac, register a Linux VM as a separate machine.';
 const signIn =
-  "Your API keys pay for colleagues' runs, so set a spending limit with each provider. A run can't see a key, but it can spend on it while it is open. Share only with people you trust. If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again to cut off any copy.";
+  "Your API keys pay for colleagues' runs, so set a spending limit with each provider. A run can't see a key, but it can spend on it while it is open. Share only with people you trust. If you shared Claude Code, Codex or Devin before version 0.2.12, sign out of it and sign in again to cut off any copy. If you shared Hermes Agent, give it a new API key and delete the old one.";
 const files =
   "This machine's owner can read colleagues' study files stored here. Shared runs are isolated from the owner's private files and other runs' processes.";
 const revoke =

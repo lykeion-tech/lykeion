@@ -439,6 +439,7 @@ export interface AttemptEnd {
   attempt: number;
   failure_reason: string;
   machine: string;
+  api_key?: boolean; // a colleague's machine, so on its API key; absent from older servers
 }
 
 export interface RunMessage {

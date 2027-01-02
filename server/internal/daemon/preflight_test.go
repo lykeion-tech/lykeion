@@ -428,13 +428,26 @@ func TestQuotaPauseLeavesColleaguesTheKey(t *testing.T) {
 	d, rt, _, _ := keyDaemon(t)
 	hermes := uuid.New()
 	d.harnessOf = map[uuid.UUID]string{rt: "claude", hermes: "hermes"}
+	refs := []runtimeRef{{RuntimeID: rt}, {RuntimeID: hermes}}
+	d.refs = refs
+	d.platform.OS = "linux"
 	d.pauseQuota("claude")
 	d.pauseQuota("hermes")
-	refs := []runtimeRef{{RuntimeID: rt}, {RuntimeID: hermes}}
-	d.platform.OS = "linux"
+	// Until the server knows of the limit it could give out the owner's runs.
+	if got := d.claimableReferences(refs); len(got) != 0 {
+		t.Fatalf("before the server was told: %v", got)
+	}
+	for _, h := range []string{"claude", "hermes"} {
+		must(t, d.reportHealth(t.Context(), h, agent.ReasonProviderQuota, "limit", false))
+	}
 	if got := d.claimableReferences(refs); len(got) != 1 || got[0].RuntimeID != rt {
 		t.Fatalf("with a key: %v", got)
 	}
+	d.pauseQuota("claude")
+	if got := d.claimableReferences(refs); len(got) != 0 {
+		t.Fatalf("a new refusal the server wasn't told of: %v", got)
+	}
+	must(t, d.reportHealth(t.Context(), "claude", agent.ReasonProviderQuota, "limit", false))
 	must(t, apikeys.Remove("anthropic"))
 	if got := d.claimableReferences(refs); len(got) != 0 {
 		t.Fatalf("without a key: %v", got)

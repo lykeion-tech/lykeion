@@ -473,8 +473,12 @@ export function attemptDivider(attempt: number, end: AttemptEnd | undefined): st
     runtime_offline: `${on} went offline`,
     timeout: `${on} did not start it in time`,
     provider_network: 'the model provider could not be reached',
-    provider_quota: 'the provider account reached its usage limit',
-    sign_in: `the agent CLI on ${on} was signed out`,
+    provider_quota: end?.api_key
+      ? `the API key saved on ${on} is out of credit or over its limit`
+      : 'the provider account reached its usage limit',
+    sign_in: end?.api_key
+      ? `the API key saved on ${on} was missing or refused`
+      : `the agent CLI on ${on} was signed out`,
     cli_missing: `the agent CLI was missing on ${on}`,
     cli_too_old: `the agent CLI on ${on} was too old`,
     cli_broken: `the agent CLI on ${on} stopped working`,

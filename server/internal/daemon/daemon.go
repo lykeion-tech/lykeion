@@ -189,6 +189,7 @@ type daemon struct {
 	keyChanged        chan string          // CLIs whose saved key changed
 	routerKeySeen     *string              // the OpenRouter key version OpenCode was last checked with
 	quotaPaused       map[string]time.Time // CLIs waiting for provider quota recovery
+	quotaTold         map[string]bool      // those the server knows of, so it gives out none of their owner's runs
 	keyProblems       map[string]string    // each CLI's last logged API key problem
 	selfClearing      map[string]bool      // CLIs whose last check failed for a cause that clears by itself
 	out, messages     *Outbox
