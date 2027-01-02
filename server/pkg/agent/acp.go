@@ -533,7 +533,7 @@ func (r *acpRun) failed(ctx context.Context, err error) Result {
 		if rerr.Code == -32000 || strings.Contains(strings.ToLower(rerr.Message), "authenticat") {
 			return Result{Err: err, Reason: ReasonSignIn}
 		}
-		return Result{Err: err, Reason: classify(rerr.Message)}
+		return Result{Err: err, Reason: classify(rerr.Error())}
 	}
 	// The agent exited, stopped answering or can't be written to.
 	return Result{Err: err, Reason: ReasonCLIBroken}

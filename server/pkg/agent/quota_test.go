@@ -12,14 +12,14 @@ func TestProviderQuotaClassification(t *testing.T) {
 		"You have reached your weekly usage limit",
 		"API Error: 429 {\"error\":{\"type\":\"insufficient_quota\"}}",
 		"provider quota exhausted: usage limit reached, token budget 0 left",
-		"Rate limited: Weekly usage limit reached. It resets in 1 day.", // Grok, with code -32003
+		"Weekly usage limit reached. It resets in 1 day.", // Grok
 		"Your credit balance is too low to access the Anthropic API.",
 	} {
 		if got := classify(text); got != "provider_quota" {
 			t.Errorf("%q: %s", text, got)
 		}
 	}
-	for _, text := range []string{"The paper discusses quota sampling", "Please compute the weekly limit", "quota", "rate limited", "overloaded", "connection reset", "context_length_exceeded"} {
+	for _, text := range []string{"The paper discusses quota sampling", "Please compute the weekly limit", "quota", "Memory usage limit reached", "Context usage limit reached", "rate limited", "overloaded", "connection reset", "context_length_exceeded"} {
 		if got := classify(text); got == "provider_quota" {
 			t.Errorf("prose/transient/context failure %q became quota", text)
 		}

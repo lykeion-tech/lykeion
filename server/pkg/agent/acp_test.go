@@ -732,6 +732,43 @@ func TestACPNewTokens(t *testing.T) {
 	}
 }
 
+// Grok names its limit only in the error's data.
+func TestGrokWeeklyLimit(t *testing.T) {
+	const limit = `{"code": -32003, "message": "Rate limited", "data": {"message": "Weekly usage limit reached. It resets in 1 day.: Buy credits to keep going now, or upgrade your plan for more weekly usage.", "failure": "usage_pricing_required"}}`
+	const want = "Rate limited: Weekly usage limit reached. It resets in 1 day.: Buy credits to keep going now, or upgrade your plan for more weekly usage. (code -32003)"
+	t.Setenv("HOME", grokOwner(t, grokAuth("fake-key", time.Hour)))
+	for _, method := range []string{"session/new", "session/prompt"} {
+		o, _ := acpOptions(t)
+		_, res := runACPFixture(t, "grok", "error:"+method+":"+limit, o)
+		if res.Reason != ReasonProviderQuota || res.Err == nil || res.Err.Error() != want {
+			t.Errorf("%s: %s, %v", method, res.Reason, res.Err)
+		}
+	}
+}
+
+// An error's text holds what its data adds, when that is a message.
+func TestRPCErrorText(t *testing.T) {
+	for _, c := range []struct{ message, data, want string }{
+		{"boom", ``, "boom (code -1)"},
+		{"boom", `null`, "boom (code -1)"},
+		{"boom", `"why"`, "boom (code -1)"},
+		{"boom", `["why"]`, "boom (code -1)"},
+		{"boom", `{"message":7}`, "boom (code -1)"},
+		{"boom", `{"message":" "}`, "boom (code -1)"},
+		{"boom", `{"details":"why"}`, "boom (code -1)"},
+		{"boom: why", `{"message":"why"}`, "boom: why (code -1)"},
+		{"boom", `{"message":"why"}`, "boom: why (code -1)"},
+		{"", `{"message":"why"}`, "why (code -1)"},
+		// Cut between words, so never inside a key, which is blanked whole.
+		{"boom", `{"message":"` + strings.Repeat("a", 490) + ` sk-or-a-secret-key"}`, "boom: " + strings.Repeat("a", 490) + "… (code -1)"},
+		{"boom", `{"message":"` + strings.Repeat("a", 600) + `"}`, "boom (code -1)"},
+	} {
+		if got := (&rpcError{Code: -1, Message: c.message, Data: json.RawMessage(c.data)}).Error(); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.message, c.data, got, c.want)
+		}
+	}
+}
+
 func TestACPHandIn(t *testing.T) {
 	o, _ := acpOptions(t)
 	o.OutputSchema = `{"type":"object"}`

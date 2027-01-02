@@ -161,6 +161,13 @@ func acpFixture(scenario string) {
 		if !ok {
 			return
 		}
+		// "error:<method>:<error>" answers that method with the error.
+		if failing, ok := strings.CutPrefix(scenario, "error:"); ok {
+			if answer, ok := strings.CutPrefix(failing, m.Method+":"); ok {
+				send(map[string]any{"id": m.ID, "error": json.RawMessage(answer)})
+				continue
+			}
+		}
 		switch m.Method {
 		case "initialize":
 			if scenario == "hang-init" {
