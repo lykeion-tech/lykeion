@@ -349,47 +349,60 @@ func TestGrokSessionRoundTrip(t *testing.T) {
 	}
 }
 
-// Grok's temporary files can vanish while a session is saved. What is gone is
-// left out; a copy that can't be written still fails.
+// Grok's temporary files can vanish while a session is saved, and are left
+// out. Anything else that vanishes, or can't be written, fails the save and
+// keeps the session saved before.
 func TestGrokSessionEntryGone(t *testing.T) {
 	for _, c := range []struct {
 		name, gone string // removed once the walk reaches it
 		dest       bool   // the destination is removed then, not the source
 		want       []string
 	}{
-		{"file", "sessions/a/b.tmp", false, []string{"sessions/a/c", "sessions/d"}},
-		{"folder", "sessions/a", false, []string{"sessions/d"}},
+		{"temporary file", "sessions/a/b.tmp", false, []string{"sessions/a/c", "sessions/d"}},
+		{"temporary folder", "sessions/e.tmp", false, []string{"sessions/a/b.tmp", "sessions/a/c", "sessions/d"}},
+		{"file", "sessions/a/c", false, nil},
+		{"folder", "sessions/a", false, nil},
 		{"destination", "sessions/a/b.tmp", true, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			home, to := t.TempDir(), t.TempDir()
-			writeFiles(t, home, "sessions/a/b.tmp", "sessions/a/c", "sessions/d")
-			src, err := os.OpenRoot(home)
-			if err != nil {
+			home, store := t.TempDir(), t.TempDir()
+			writeFiles(t, home, "sessions/old")
+			if err := saveGrokSession(home, store, "s"); err != nil {
 				t.Fatal(err)
 			}
-			defer src.Close()
-			take := grokSessionCopier(src, to)
-			err = fs.WalkDir(src.FS(), "sessions", func(name string, e fs.DirEntry, err error) error {
-				if name == c.gone {
-					remove := filepath.Join(home, name)
-					if c.dest {
-						remove = filepath.Dir(filepath.Join(to, name))
-					}
-					if err := os.RemoveAll(remove); err != nil {
-						t.Fatal(err)
-					}
-				}
-				return take(name, e, err)
-			})
-			if c.dest {
-				if !errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("a file that could not be written: %v", err)
-				}
-				return
+			if err := os.Remove(filepath.Join(home, "sessions/old")); err != nil {
+				t.Fatal(err)
 			}
-			if got := homeFiles(t, to); err != nil || !slices.Equal(got, c.want) {
-				t.Errorf("copied %v, %v, want %v", got, err, c.want)
+			writeFiles(t, home, "sessions/a/b.tmp", "sessions/a/c", "sessions/d")
+			if c.gone == "sessions/e.tmp" {
+				writeFiles(t, home, "sessions/e.tmp/f")
+			}
+			err := saveSession(home, store, "s", func(src *os.Root, to string) error {
+				take := grokSessionCopier(src, to)
+				return fs.WalkDir(src.FS(), "sessions", func(name string, e fs.DirEntry, err error) error {
+					if name == c.gone {
+						remove := filepath.Join(home, name)
+						if c.dest {
+							remove = filepath.Dir(filepath.Join(to, name))
+						}
+						if err := os.RemoveAll(remove); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return take(name, e, err)
+				})
+			})
+			want := c.want
+			if want == nil {
+				want = []string{"sessions/old"}
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("the save ended with %v", err)
+				}
+			} else if err != nil {
+				t.Error(err)
+			}
+			if got := homeFiles(t, sessionDir(store, "s")); !slices.Equal(got, want) {
+				t.Errorf("the store holds %v, want %v", got, want)
 			}
 		})
 	}

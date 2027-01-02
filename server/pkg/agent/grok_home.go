@@ -115,11 +115,12 @@ var grokSessionTrees = []string{"sessions", "agent-host/sessions"}
 const grokMaxDepth = 32
 
 // grokSessionCopier copies one entry of a walk over the session trees. Grok's
-// temporary files come and go, so one that is gone by then is skipped.
+// temporary files (*.tmp) come and go, so one that is gone by then is skipped.
+// Anything else gone fails the copy, which would hold only part of a session.
 func grokSessionCopier(src *os.Root, to string) fs.WalkDirFunc {
 	// A missing destination gives the same error, so ask the source.
 	unlessGone := func(name string, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
+		if strings.HasSuffix(name, ".tmp") && errors.Is(err, fs.ErrNotExist) {
 			if _, now := src.Lstat(name); errors.Is(now, fs.ErrNotExist) {
 				return nil
 			}
