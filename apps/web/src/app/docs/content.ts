@@ -647,7 +647,7 @@ An agent with no stage needs an appropriate stage selection before stage-specifi
 You can copy an agent you already wrote for Claude Code, Codex, OpenCode, GitHub Copilot, Kiro, Devin, Antigravity, Qwen Code or Kimi Code.
 
 1. Open Agents and select **New agent**, then **Import agent**.
-2. Under **Choose a computer**, select one of your connected computers. Lykeion lists the agents in that provider's personal folder. You can also select **Choose an agent file**, which works without a connected computer.
+2. Under **Import from**, choose one of your connected computers. Lykeion lists the agents in that provider's personal folder. You can also select **Choose an agent file**, which works without a connected computer.
 3. Select **Continue** and check the form. The name, description, instructions, model and harness come from the file where Lykeion can use them.
 4. Choose a stage, or No stage, then select **Create**.
 

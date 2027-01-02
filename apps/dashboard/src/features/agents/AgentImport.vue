@@ -134,7 +134,7 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
 }
 </script>
 <template>
-  <Modal title="Import Agent" class="agent-import" @close="emit('close')">
+  <Modal title="Import Agent" @close="emit('close')">
     <form class="directory-form agent-form" @submit.prevent="next">
       <div class="agent-form-heading">
         <div>
@@ -149,25 +149,27 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
       <p v-if="runtimes.isSuccess.value && !computers.length" class="import-note">
         Connect a computer to find its agents.
       </p>
-      <SelectPicker v-else class="import-choice">
-        <select
-          :value="runtimeId"
-          aria-label="Import from"
-          :disabled="reading"
-          @change="pickComputer"
-        >
-          <option value="">Choose a computer</option>
-          <option
-            v-for="r in computers"
-            :key="r.id"
-            :value="r.id"
-            :disabled="r.status !== 'online'"
+      <label v-else
+        >Import from<SelectPicker :fit-content-width="280">
+          <select
+            :value="runtimeId"
+            aria-label="Import from"
+            :disabled="reading"
+            @change="pickComputer"
           >
-            {{ r.custom_name || r.device_name }} · {{ backendLabel(r.harness)
-            }}{{ r.status === 'online' ? '' : ' · Offline' }}
-          </option>
-        </select>
-      </SelectPicker>
+            <option value="">Choose a computer</option>
+            <option
+              v-for="r in computers"
+              :key="r.id"
+              :value="r.id"
+              :disabled="r.status !== 'online'"
+            >
+              {{ r.custom_name || r.device_name }} · {{ backendLabel(r.harness)
+              }}{{ r.status === 'online' ? '' : ' · Offline' }}
+            </option>
+          </select>
+        </SelectPicker></label
+      >
       <p v-if="looking" class="import-note" role="status">Looking for agents…</p>
       <p v-else-if="runtime && !runtime.agent_import" class="import-note" role="status">
         Update Lykeion on this computer to find its agents.
@@ -212,15 +214,10 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
           aria-label="Agent file"
           @change="pickFile"
         />
-        <button
-          type="button"
-          class="button import-choice"
-          :disabled="reading"
-          @click="fileInput?.click()"
-        >
+        <button type="button" class="button" :disabled="reading" @click="fileInput?.click()">
           Choose an agent file
         </button>
-        <small v-if="file">{{ file.name }}</small>
+        <small>{{ file ? file.name : 'For agents kept in a project folder' }}</small>
       </div>
       <label v-if="file && !providerOf(file.name)"
         >Which provider is it from?<SelectPicker>
@@ -243,13 +240,6 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
 </template>
 <style scoped src="./agent-form.css"></style>
 <style scoped>
-/* Found agents show descriptions and paths, which need the usual width. */
-.modal.agent-import:not(:has(.import-agents)) {
-  width: 320px;
-}
-.agent-form footer {
-  justify-content: flex-start;
-}
 .import-note {
   margin: 0;
   color: var(--muted);
@@ -307,25 +297,29 @@ async function fromFile(picked: File): Promise<ImportedAgent> {
   -webkit-line-clamp: 2;
 }
 .import-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--muted);
   font-size: 13px;
 }
-/* The two ways to import are the same size; a long computer name can still widen its own. */
-.agent-form .import-choice {
-  align-self: flex-start;
-  min-width: 160px;
-  font-size: 13px;
+.import-or::before,
+.import-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }
 .import-file {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
   color: var(--muted);
   font-size: 13px;
 }
 .import-file small {
-  max-width: 100%;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 </style>
