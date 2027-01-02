@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,13 +141,17 @@ type acpRun struct {
 	mu     sync.Mutex
 	replay bool // a session/load is replaying history
 	text   strings.Builder
-	cost   *float64 // what this run is charged
+	cost   *float64 // what usage_update messages say this run cost
+	ticks  *float64 // what Grok's ticks add up to, which wins over cost
 	total  float64  // with SessionCost, the session's cost as last known
 	usage  Usage
 	// counted is, with RunningTokens, the agent's totals already in usage. It
 	// starts at zero because each Hermes run starts its own gateway, which
 	// holds the totals (TestHermesRunsShareNoGateway).
-	counted                                Usage
+	counted Usage
+	// unpriced says a turn had no ticks: where others had some, their sum is
+	// too low, so the cost is unknown.
+	unpriced                               bool
 	sessionID                              string
 	pending                                []string
 	inflight, cancelled, closed, usageSeen bool
@@ -184,6 +190,11 @@ func (a ACP) args(o ExecOptions) []string {
 	if o.DoorURL != "" && a.alwaysHTTPDoor() {
 		args = append(args, "--process-per-session")
 	}
+	// xAI runs Grok's web search inside the model's answer, so it asks no
+	// permission the fence could refuse. The flag is grok's own, so it goes first.
+	if a.Provider.Key == "grok" && !o.nativeWebSearch() {
+		args = append([]string{"--disable-web-search"}, args...)
+	}
 	return args
 }
 
@@ -203,8 +214,8 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 	}
 	// The run's context outlives ctx so a cancel can reach the agent first.
 	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
-	// release ends what runs beside the agent: Hermes's gateway and home, or
-	// OpenCode's meter.
+	// release ends what runs beside the agent: the run's private home and
+	// Hermes's gateway, or OpenCode's meter.
 	release := func() {}
 	var meter *openRouterMeter
 	var startMeter func() (string, error)
@@ -229,6 +240,19 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 	// ready runs once the agent's process is recorded, before it starts.
 	ready := func() error { return nil }
 	bin := a.bin()
+	// endHome saves the run's session, then removes its private home.
+	endHome := func(home string, save func(home, store, id string) error) {
+		r.mu.Lock()
+		id := r.sessionID
+		r.mu.Unlock()
+		// A session that fails to save only makes a later resume refused, and
+		// the daemon then starts a fresh one.
+		if err := save(home, o.HomeSessions, id); err != nil {
+			slog.Warn("keep run session", "path", home, "err", err)
+		}
+		removeRunHome(home)
+	}
+	// Hermes has a private home for a guest's run too.
 	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
 		if err == nil && !o.Guest {
@@ -262,15 +286,15 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 			if err != nil {
 				return fail(err)
 			}
-			release = func() { removeHermesHome(home) }
-			o.CLIPaths.HermesHome = home
+			release = func() { removeRunHome(home) }
+			o.CLIPaths.RunHome = home
 			// Stands in for the install's state folder, which the run may
 			// neither read nor lock (hermes_install.go).
 			state := filepath.Join(home, "install-state")
 			if err := os.Mkdir(state, 0o700); err != nil {
 				return fail(err)
 			}
-			if err := restoreHermesSession(o.HermesSessions, o.Resume, home); err != nil {
+			if err := restoreHermesSession(o.HomeSessions, o.Resume, home); err != nil {
 				return fail(err)
 			}
 			extra = append(extra, "HERMES_HOME="+home, "HERMES_INSTALL_STATE_DIR="+state)
@@ -285,13 +309,42 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 				}
 				release = func() {
 					stop()
-					r.mu.Lock()
-					id := r.sessionID
-					r.mu.Unlock()
-					// A store that fails to save only makes a later resume
-					// refused, and the daemon then starts a fresh session.
-					_ = saveHermesSession(home, o.HermesSessions, id)
-					removeHermesHome(home)
+					endHome(home, saveHermesSession)
+				}
+				return nil
+			}
+		}
+		if a.Provider.Key == "grok" {
+			home, err := prepareGrokHome(o.nativeWebSearch())
+			if err != nil {
+				return fail(err)
+			}
+			release = func() { removeRunHome(home) }
+			o.CLIPaths.RunHome = home
+			if err := restoreGrokSession(o.HomeSessions, o.Resume, home); err != nil {
+				return fail(err)
+			}
+			// Without a sign-in the run still starts, and Grok asks for one.
+			lent, err := lendGrokSignIn(ctx, bin, owner, home, nil)
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("lend Grok sign-in", "path", home, "err", err)
+			}
+			extra = append(extra, grokEnv(home)...)
+			if !o.nativeWebSearch() {
+				// What xAI runs inside the answer, web search and code. One switch
+				// covers them and Grok's own web search, so a run that may search
+				// keeps them all. X search is apart: grokNoWebHook refuses it.
+				extra = append(extra, "GROK_BACKEND_SEARCH=false")
+			}
+			ready = func() error {
+				keepCtx, stop := context.WithCancel(ctx)
+				kept := make(chan struct{})
+				go func() { keepGrokSignIn(keepCtx, bin, owner, home, lent); close(kept) }()
+				release = func() {
+					stop()
+					<-kept
+					dropSignIn(home)
+					endHome(home, saveGrokSession)
 				}
 				return nil
 			}
@@ -312,10 +365,10 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 	defer stdin.Close()
 	cmd.Stdin = stdin
 	r = &acpRun{a: a, o: o, c: newACPConn(input), tools: map[string]acpTool{}, total: acpPriorCost(o)}
-	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.flushChunks
+	r.c.notify, r.c.request, r.c.replied = r.update, r.permit, r.settle
 	outcome := make(chan Result, 1)
 	finish := func(res *Result, emit emitMessage) {
-		r.flushChunks(emit)
+		r.settle(emit)
 		release()
 		removeRunCache(o.CacheDir, a.Provider.Key, o.Dir)
 		r.c.close()
@@ -327,6 +380,12 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 		if cost != nil {
 			if a.Provider.SessionCost {
 				res.ClaudeSnapshot, _ = json.Marshal(acpBaseline{CostUSD: r.total})
+			}
+		}
+		if r.ticks != nil {
+			cost = r.ticks
+			if r.unpriced {
+				cost = nil
 			}
 		}
 		u := r.usage
@@ -464,7 +523,7 @@ func (r *acpRun) failed(ctx context.Context, err error) Result {
 		if rerr.Code == -32000 || strings.Contains(strings.ToLower(rerr.Message), "authenticat") {
 			return Result{Err: err, Reason: ReasonSignIn}
 		}
-		return Result{Err: err, Reason: classify(rerr.Message)}
+		return Result{Err: err, Reason: classify(rerr.Error())}
 	}
 	// The agent exited, stopped answering or can't be written to.
 	return Result{Err: err, Reason: ReasonCLIBroken}
@@ -614,6 +673,7 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 			CacheWrite int64 `json:"cachedWriteTokens"`
 			Total      int64 `json:"totalTokens"`
 		} `json:"usage"`
+		Meta json.RawMessage `json:"_meta"`
 	}
 	err = r.c.await(ctx, ch, &resp)
 	if ctx.Err() != nil {
@@ -621,19 +681,62 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 		grace, cancel := context.WithTimeout(context.Background(), acpExitGrace)
 		_ = r.c.await(grace, ch, nil)
 		cancel()
+		r.mu.Lock()
+		r.unpriced = true
+		r.mu.Unlock()
 		return "", ctx.Err()
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.inflight = false
+	var t Usage
+	var total int64
+	var ticks *int64
+	seen := false
 	if u := resp.Usage; err == nil && u != nil {
-		t := Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite}
+		t = Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite}
+		total, seen = u.Total, true
+	} else if err == nil {
+		// Grok puts each prompt's counts and cost in _meta. Any other shape
+		// there is not usage.
+		var meta struct {
+			Usage *struct {
+				Input      int64  `json:"inputTokens"`
+				Output     int64  `json:"outputTokens"`
+				CacheRead  int64  `json:"cachedReadTokens"`
+				CacheWrite int64  `json:"cacheCreationTokens"`
+				Ticks      *int64 `json:"costUsdTicks"`
+				Incomplete bool   `json:"usageIsIncomplete"`
+				Partial    bool   `json:"costIsPartial"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal(resp.Meta, &meta) == nil && meta.Usage != nil {
+			m := meta.Usage
+			t = Usage{InputTokens: m.Input, OutputTokens: m.Output, CacheReadTokens: m.CacheRead, CacheWriteTokens: m.CacheWrite}
+			seen = true
+			if !m.Incomplete && !m.Partial && m.Ticks != nil && *m.Ticks >= 0 {
+				ticks = m.Ticks
+			}
+		}
+	}
+	if ticks == nil {
+		r.unpriced = true
+	} else {
+		cost := float64(*ticks) / 1e10 // Grok's ticks per dollar
+		if r.ticks != nil {
+			cost += *r.ticks
+		}
+		r.ticks = &cost
+	}
+	if seen {
+		t.InputTokens, t.OutputTokens = max(0, t.InputTokens), max(0, t.OutputTokens)
+		t.CacheReadTokens, t.CacheWriteTokens = max(0, t.CacheReadTokens), max(0, t.CacheWriteTokens)
 		if r.a.Provider.RunningTokens {
-			t = r.newTokens(t, u.Total)
-		} else if u.CacheRead >= 0 && u.CacheWrite >= 0 && u.CacheRead+u.CacheWrite <= u.Input {
+			t = r.newTokens(t, total)
+		} else if t.CacheReadTokens+t.CacheWriteTokens <= t.InputTokens {
 			// Usage counts input apart from cached input, where ACP's input
 			// tokens hold it.
-			t.InputTokens -= u.CacheRead + u.CacheWrite
+			t.InputTokens -= t.CacheReadTokens + t.CacheWriteTokens
 		}
 		r.usage.InputTokens += t.InputTokens
 		r.usage.OutputTokens += t.OutputTokens
@@ -776,11 +879,17 @@ func (r *acpRun) update(method string, params json.RawMessage, emit emitMessage,
 		if u.Status != "" {
 			t.status = u.Status
 		}
+		late := r.a.Provider.LateStatus
+		if late && t.status == "" {
+			t.status = "pending"
+		}
 		// A pending call waits for its permission request, which refuses
 		// what the run may not do. It is judged once it runs (or arrives
 		// with no status), and again whenever an update changes what it is.
-		// A refused call that only fails never ran.
-		running := t.status != "pending" && !(t.rejected && !t.emitted && t.status == "failed")
+		// A refused call that only fails never ran, nor did one that fails
+		// before a LateStatus CLI gave it both a kind and a title.
+		unrun := !t.emitted && t.status == "failed" && (t.rejected || late && (t.kind == "" || t.title == ""))
+		running := t.status != "pending" && !unrun
 		if running && (!t.emitted || t.judged != [2]string{t.kind, t.title}) {
 			t.emitted, t.judged = true, [2]string{t.kind, t.title}
 			emit(r.toolUse(u.ToolCallID, t.kind, t.title))
@@ -819,6 +928,23 @@ func (r *acpRun) addCost(amount float64) {
 		added += *r.cost
 	}
 	r.cost, r.total = &added, amount
+}
+
+// settle runs when a request is answered: it emits the buffered chunks and,
+// for a LateStatus CLI, judges the described calls that never got a status.
+// A call with no kind was only announced, as a turn can end right after that.
+func (r *acpRun) settle(emit emitMessage) {
+	r.flushChunks(emit)
+	if !r.a.Provider.LateStatus {
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(r.tools)) {
+		if t := r.tools[id]; t.kind != "" && !t.emitted && !t.rejected && t.status != "failed" {
+			t.emitted, t.judged = true, [2]string{t.kind, t.title}
+			r.tools[id] = t
+			emit(r.toolUse(id, t.kind, t.title))
+		}
+	}
 }
 
 // flushChunks emits the buffered chunks as one message.
@@ -1080,15 +1206,23 @@ func acpRunCacheRel(key, dir string) string {
 
 // removeRunCache removes a run's cache through the cache folder as a root:
 // every run can write that folder, so a link one planted there (xdg ->
-// ~/Documents) must not lead the daemon's removal out of it.
+// ~/Documents) must not lead the daemon's removal out of it. The run may have
+// locked what it left, so that is undone first.
 func removeRunCache(cache, key, dir string) {
 	if cache == "" {
 		return
 	}
-	r, err := os.OpenRoot(cache)
+	r, err := openRealDir(cache)
 	if err != nil {
 		return
 	}
 	defer r.Close()
-	r.RemoveAll(acpRunCacheRel(key, dir))
+	rel := acpRunCacheRel(key, dir)
+	if parent, err := openDirRoot(r, filepath.Dir(rel)); err == nil {
+		unlockRunHome(parent, filepath.Base(rel))
+		parent.Close()
+	}
+	if err := r.RemoveAll(rel); err != nil {
+		slog.Warn("remove run cache", "path", filepath.Join(cache, rel), "err", err)
+	}
 }

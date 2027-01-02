@@ -92,6 +92,26 @@ func TestProviderKeysMatchTS(t *testing.T) {
 	}
 }
 
+func TestGrokEntry(t *testing.T) {
+	p, ok := ProviderByKey("grok")
+	hidden := []string{".claude", ".claude.json", ".agents"}
+	for _, name := range []string{"rules", "skills", "skills-cursor", "commands", "agents", "plugins", "projects", "chats", "mcp.json", "hooks.json", "AGENTS.md"} {
+		hidden = append(hidden, ".cursor/"+name)
+	}
+	if !ok || p.Name != "Grok Build" || p.MinVersion != "2.0.0" || !slices.Equal(p.Hidden, hidden) || p.Bin != "grok" || !slices.Equal(p.Args, []string{"--no-plan", "--no-subagents", "--no-memory", "agent", "--no-leader", "stdio"}) ||
+		p.ConfigDir != ".grok" || len(p.SignIn) != 0 || !p.LateStatus || len(p.State) != 0 {
+		t.Fatalf("grok entry: %+v", p)
+	}
+	if _, err := New("cursor", "x"); !errors.Is(err, ErrHarnessRemoved) {
+		t.Fatalf("cursor: %v", err)
+	}
+	for _, k := range []string{"GROK_HOME", "GROK_AUTH_PATH", "GROK_AUTH", "GROK_CONFIG", "GROK_CONFIG_PATH", "GROK_AGENT"} {
+		if !filteredEnvKey(k) {
+			t.Errorf("%s is not filtered", k)
+		}
+	}
+}
+
 func TestHermesEntry(t *testing.T) {
 	p, ok := ProviderByKey("hermes")
 	if !ok || !slices.Equal(p.Args, []string{"acp"}) || p.ConfigDir != ".hermes" || !IsACP("hermes") {

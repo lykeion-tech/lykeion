@@ -138,8 +138,23 @@ func acpAllowed(o ExecOptions, p Provider, kind, title string) bool {
 	if kind == "think" || acpDoorCall(p, kind, title) {
 		return true
 	}
+	grok := p.Key == "grok" && kind == "other"
+	// Searching its tool list and reading the door's resources, the one
+	// server a run has. Plan mode is refused by Grok's own hook.
+	if grok && (strings.HasPrefix(title, "Search tools ") || title == "Plan: Enter" || title == "enter_plan_mode" ||
+		title == "List MCP resources" || strings.HasPrefix(title, "List MCP resources: ") || strings.HasPrefix(title, "Fetch MCP resource: ")) {
+		return true
+	}
 	if o.Lab || o.NoTools {
 		return false
+	}
+	// Its file search and its wait on its own shells.
+	if grok && (title == "get_command_or_subagent_output" || strings.HasPrefix(title, "List `") && strings.HasSuffix(title, "`")) {
+		return true
+	}
+	// Both report the kind of a file search.
+	if p.Key == "grok" && (strings.HasPrefix(title, "Web search: ") || strings.HasPrefix(title, "X search: ")) {
+		return o.nativeWebSearch()
 	}
 	if p.Key == "hermes" {
 		name := hermesToolName(title)

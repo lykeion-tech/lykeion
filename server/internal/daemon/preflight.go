@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,8 +106,9 @@ func (d *daemon) preflight(ctx context.Context, harness string) (reason string, 
 	if version == "" {
 		return agent.ReasonCLIMissing, harness + " did not report its version"
 	}
-	if harness == "claude" && claudeTooOld(version) {
-		return agent.ReasonCLITooOld, "claude " + version + " is older than 2.1.69"
+	if p, _ := agent.ProviderByKey(harness); cliTooOld(version, p.MinVersion) {
+		// Some version lines start with the CLI's name, some don't.
+		return agent.ReasonCLITooOld, harness + " " + strings.TrimPrefix(version, harness+" ") + " is older than " + p.MinVersion
 	}
 	acp := agent.IsACP(harness)
 	if probe, ok := schemaFlags[harness]; ok {
@@ -454,20 +456,20 @@ func (d *daemon) recheck(harness, reason string) {
 	}
 }
 
-// claudeVersion is the version number in Claude Code's version line.
-var claudeVersion = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
+// versionNumber is the version number in a CLI's version line.
+var versionNumber = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 
-// claudeTooOld says whether a Claude Code version line names a release
-// before 2.1.69, the first with --append-system-prompt-file, which hands a
-// run its role. A line with no version number is let through.
-func claudeTooOld(version string) bool {
-	m := claudeVersion.FindStringSubmatch(version)
-	if m == nil {
+// cliTooOld says whether a CLI's version line names a release before min,
+// going by the first number in the line. A line with no number, or an empty
+// min, is let through.
+func cliTooOld(version, min string) bool {
+	v, m := versionNumber.FindStringSubmatch(version), versionNumber.FindStringSubmatch(min)
+	if v == nil || m == nil {
 		return false
 	}
-	var v [3]int
-	for i := range v {
-		v[i], _ = strconv.Atoi(m[i+1])
-	}
-	return slices.Compare(v[:], []int{2, 1, 69}) < 0
+	return slices.CompareFunc(v[1:], m[1:], func(a, b string) int {
+		x, _ := strconv.Atoi(a)
+		y, _ := strconv.Atoi(b)
+		return cmp.Compare(x, y)
+	}) < 0
 }

@@ -37,6 +37,12 @@ type acpRecord struct {
 	Method           string          `json:"method"`
 	Params           json.RawMessage `json:"params"`
 	Result           json.RawMessage `json:"result"`
+
+	// Grok is the GROK_ variables and HOME a Grok run started with, GrokFiles
+	// what its home already held, and GrokAuth the auth.json there.
+	Grok      map[string]string `json:"grok"`
+	GrokFiles []string          `json:"grok_files"`
+	GrokAuth  string            `json:"grok_auth"`
 }
 
 func acpFixtureProvider(key, scenario string) ACP {
@@ -312,6 +318,93 @@ func TestACPPendingCallJudgedWhenItRuns(t *testing.T) {
 	}
 }
 
+// Grok reports a call before it says what it is or how it stands, so a call is
+// judged once it runs, or when its turn ends.
+func TestGrokLateStatus(t *testing.T) {
+	for _, c := range []struct {
+		key, scenario string
+		want          []string
+		door, breach  bool
+	}{
+		{"grok", "door", []string{"tool_use", "tool_result", "text"}, true, false},
+		{"grok", "other", []string{"tool_use", "tool_result", "text"}, false, true},
+		{"grok", "hook-refused", []string{"text"}, false, false},
+		{"grok", "silent", []string{"text", "tool_use"}, false, true},
+		{"grok", "dies", []string{"text", "tool_use"}, false, true},
+		{"grok", "rejected", []string{"text"}, false, false},
+		{"grok", "rejected-silent", []string{"text"}, false, false},
+		{"opencode", "silent", []string{"tool_use", "tool_use", "text"}, false, true}, // at once, then again by its title
+	} {
+		o, _ := acpOptions(t)
+		ms, res := runACPFixture(t, c.key, "late-status:"+c.scenario, o)
+		if (res.Err != nil) != (c.scenario == "dies") {
+			t.Fatalf("%s %s: %v", c.key, c.scenario, res.Err)
+		}
+		var types []string
+		for _, m := range ms {
+			types = append(types, m.Type)
+			if m.Type != "tool_use" {
+				continue
+			}
+			b, _ := FencedRun(c.key, m, ExecOptions{})
+			if b != c.breach || (m.Server == doorServer) != c.door {
+				t.Errorf("%s %s: breach=%v server=%q for %s", c.key, c.scenario, b, m.Server, m.Content)
+			}
+		}
+		if !slices.Equal(types, c.want) {
+			t.Errorf("%s %s: messages %v, want %v", c.key, c.scenario, types, c.want)
+		}
+	}
+}
+
+// A call Grok only announced, with its raw name, never ran as far as anyone
+// knows: however the turn ends, it is no breach. One it reports completed is.
+func TestGrokAnnouncedCall(t *testing.T) {
+	for _, c := range []struct {
+		last string
+		want []string
+	}{
+		{"steered", []string{"text", "text"}},
+		{"stopped", []string{"text"}},
+		{"dies", []string{"text"}},
+		{"failed", []string{"text"}},
+		{"completed", []string{"tool_use", "tool_result", "text"}},
+	} {
+		o, _ := acpOptions(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if c.last == "steered" {
+			input := make(chan string, 1)
+			input <- "also check this"
+			o.Input = input
+		}
+		var types []string
+		o.OnMessage = func(m Message) error {
+			types = append(types, m.Type)
+			if c.last == "stopped" {
+				cancel()
+			}
+			if m.Type == "tool_use" {
+				if b, _ := FencedRun("grok", m, ExecOptions{}); !b {
+					t.Errorf("%s: no breach for %s", c.last, m.Content)
+				}
+			}
+			return nil
+		}
+		s, err := acpFixtureProvider("grok", "late-status:announced-"+c.last).Execute(ctx, "do the thing", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, res := collectWithin(t, s, 10*time.Second)
+		if (res.Err != nil) != (c.last == "stopped" || c.last == "dies") {
+			t.Errorf("%s: %v", c.last, res.Err)
+		}
+		if !slices.Equal(types, c.want) {
+			t.Errorf("%s: messages %v, want %v", c.last, types, c.want)
+		}
+	}
+}
+
 // Choosing the model is a start-up request, answered in time or the CLI is
 // broken.
 func TestACPSetModelTimeout(t *testing.T) {
@@ -522,6 +615,104 @@ func TestACPRunningTokens(t *testing.T) {
 	}
 }
 
+// Grok reports each prompt's tokens and cost in the answer's _meta.
+func TestGrokUsage(t *testing.T) {
+	meta := func(fields string) string {
+		return `{"stopReason":"end_turn","_meta":{"usage":{` + fields + `}}}`
+	}
+	const tokens = `"inputTokens":1000,"cachedReadTokens":600,"cacheCreationTokens":100,"outputTokens":50`
+	const ticks = tokens + `,"costUsdTicks":2500000000`
+	one := Usage{Model: "m1", InputTokens: 300, CacheReadTokens: 600, CacheWriteTokens: 100, OutputTokens: 50}
+	two := Usage{Model: "m1", InputTokens: 600, CacheReadTokens: 1200, CacheWriteTokens: 200, OutputTokens: 100}
+	priced := meta(ticks)
+	cases := []struct {
+		name  string
+		turns []string
+		want  Usage
+		cost  float64 // -1 for unknown
+	}{
+		{"one turn", []string{priced}, one, 0.25},
+		{"two turns", []string{priced, priced}, two, 0.5},
+		{"top-level wins", []string{`{"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":5},"_meta":{"usage":{` + ticks + `}}}`}, Usage{Model: "m1", InputTokens: 10, OutputTokens: 5}, -1},
+		{"error answer", []string{priced, "error"}, one, -1},
+		{"no usage", []string{priced, `{"stopReason":"end_turn"}`}, one, -1},
+		{"no usage first", []string{`{"stopReason":"cancelled"}`, priced}, one, -1},
+		{"negative counts", []string{meta(`"inputTokens":-5,"cachedReadTokens":-1,"cacheCreationTokens":-1,"outputTokens":-2,"costUsdTicks":0`)}, Usage{Model: "m1"}, 0},
+		{"cost reported too", []string{"0.75~" + priced}, one, 0.25},
+		{"cost reported too, two turns", []string{"0.75~" + priced, "1.25~" + priced}, two, 0.5},
+		{"cost reported alone", []string{"0.75~" + meta(tokens)}, one, 0.75},
+		{"cost reported alone, two turns", []string{"0.75~" + meta(tokens), "1.25~" + meta(tokens)}, two, 1.25},
+		{"cost reported, ticks in one turn", []string{"0.75~" + priced, "1.25~" + meta(tokens)}, two, -1},
+		{"cached over input", []string{meta(`"inputTokens":10,"cachedReadTokens":20`)}, Usage{Model: "m1", InputTokens: 10, CacheReadTokens: 20}, -1},
+	}
+	for name, unknown := range map[string]string{
+		"incomplete": ticks + `,"usageIsIncomplete":true`,
+		"partial":    ticks + `,"costIsPartial":true`,
+		"no ticks":   tokens,
+		"negative":   tokens + `,"costUsdTicks":-1`,
+	} {
+		for order, turns := range map[string][]string{" first": {meta(unknown), priced}, " last": {priced, meta(unknown)}} {
+			cases = append(cases, struct {
+				name  string
+				turns []string
+				want  Usage
+				cost  float64
+			}{name + order, turns, two, -1})
+		}
+	}
+	for _, c := range cases {
+		o, _ := acpOptions(t)
+		in := make(chan string, 1)
+		if len(c.turns) > 1 {
+			in <- "also check the appendix"
+		}
+		o.Input = in
+		a := acpFixtureProvider("opencode", "meta-usage:"+strings.Join(c.turns, "|"))
+		a.Provider.SessionCost = false // as Grok's
+		s, err := a.Execute(t.Context(), "p", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, res := collectWithin(t, s, 10*time.Second)
+		checkGrokUsage(t, c.name, res, c.want, c.cost)
+	}
+
+	// A run stopped mid-turn lost that turn's cost.
+	o, _ := acpOptions(t)
+	in := make(chan string, 1)
+	in <- "also check the appendix"
+	o.Input = in
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	o.OnMessage = func(m Message) error {
+		if m.Type == "tool_use" {
+			cancel()
+		}
+		return nil
+	}
+	s, err := acpFixtureProvider("opencode", "meta-usage:"+priced+"|hang").Execute(ctx, "p", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := collectWithin(t, s, 30*time.Second)
+	checkGrokUsage(t, "stopped", res, one, -1)
+}
+
+func checkGrokUsage(t *testing.T, name string, res Result, want Usage, cost float64) {
+	t.Helper()
+	if len(res.Usage) != 1 {
+		t.Errorf("%s: %+v", name, res)
+		return
+	}
+	got, charged := res.Usage[0], -1.0
+	if got.CostUSD != nil {
+		charged, got.CostUSD = *got.CostUSD, nil
+	}
+	if got != want || charged != cost {
+		t.Errorf("%s: %+v cost %v, want %+v cost %v", name, got, charged, want, cost)
+	}
+}
+
 func TestACPNewTokens(t *testing.T) {
 	r := &acpRun{}
 	for i, c := range []struct {
@@ -537,6 +728,43 @@ func TestACPNewTokens(t *testing.T) {
 	} {
 		if got := r.newTokens(c.totals, c.total); got != c.want {
 			t.Errorf("%d: %+v, want %+v", i, got, c.want)
+		}
+	}
+}
+
+// Grok names its limit only in the error's data.
+func TestGrokWeeklyLimit(t *testing.T) {
+	const limit = `{"code": -32003, "message": "Rate limited", "data": {"message": "Weekly usage limit reached. It resets in 1 day.: Buy credits to keep going now, or upgrade your plan for more weekly usage.", "failure": "usage_pricing_required"}}`
+	const want = "Rate limited: Weekly usage limit reached. It resets in 1 day.: Buy credits to keep going now, or upgrade your plan for more weekly usage. (code -32003)"
+	t.Setenv("HOME", grokOwner(t, grokAuth("fake-key", time.Hour)))
+	for _, method := range []string{"session/new", "session/prompt"} {
+		o, _ := acpOptions(t)
+		_, res := runACPFixture(t, "grok", "error:"+method+":"+limit, o)
+		if res.Reason != ReasonProviderQuota || res.Err == nil || res.Err.Error() != want {
+			t.Errorf("%s: %s, %v", method, res.Reason, res.Err)
+		}
+	}
+}
+
+// An error's text holds what its data adds, when that is a message.
+func TestRPCErrorText(t *testing.T) {
+	for _, c := range []struct{ message, data, want string }{
+		{"boom", ``, "boom (code -1)"},
+		{"boom", `null`, "boom (code -1)"},
+		{"boom", `"why"`, "boom (code -1)"},
+		{"boom", `["why"]`, "boom (code -1)"},
+		{"boom", `{"message":7}`, "boom (code -1)"},
+		{"boom", `{"message":" "}`, "boom (code -1)"},
+		{"boom", `{"details":"why"}`, "boom (code -1)"},
+		{"boom: why", `{"message":"why"}`, "boom: why (code -1)"},
+		{"boom", `{"message":"why"}`, "boom: why (code -1)"},
+		{"", `{"message":"why"}`, "why (code -1)"},
+		// Cut between words, so never inside a key, which is blanked whole.
+		{"boom", `{"message":"` + strings.Repeat("a", 490) + ` sk-or-a-secret-key"}`, "boom: " + strings.Repeat("a", 490) + "… (code -1)"},
+		{"boom", `{"message":"` + strings.Repeat("a", 600) + `"}`, "boom (code -1)"},
+	} {
+		if got := (&rpcError{Code: -1, Message: c.message, Data: json.RawMessage(c.data)}).Error(); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.message, c.data, got, c.want)
 		}
 	}
 }

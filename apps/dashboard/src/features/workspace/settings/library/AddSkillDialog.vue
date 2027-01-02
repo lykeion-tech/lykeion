@@ -47,9 +47,11 @@ const archiveInput = ref<HTMLInputElement>(),
 const mutations = useLibraryMutations();
 let visit = 0;
 onUnmounted(() => visit++);
+const descriptionLength = computed(() => Array.from(description.value).length);
+const descriptionTooLong = computed(() => descriptionLength.value > 1024);
 const valid = computed(() =>
   method.value === 'manual'
-    ? !!name.value.trim()
+    ? !!name.value.trim() && !descriptionTooLong.value
     : method.value === 'url'
       ? !!url.value.trim()
       : method.value === 'local'
@@ -157,14 +159,24 @@ async function submit() {
             >Description<textarea
               v-model="description"
               aria-label="Description"
-              aria-describedby="skill-description-count"
-              maxlength="1024"
+              :aria-describedby="
+                descriptionTooLong
+                  ? 'skill-description-count skill-description-error'
+                  : 'skill-description-count'
+              "
+              :aria-invalid="descriptionTooLong"
               placeholder="One sentence on when an agent should use this skill."
               :disabled="busy"
             />
           </label>
-          <p id="skill-description-count" class="hint">
-            {{ Array.from(description).length }} / 1024 characters
+          <p id="skill-description-count" class="hint">{{ descriptionLength }} / 1024 characters</p>
+          <p
+            v-if="descriptionTooLong"
+            id="skill-description-error"
+            role="alert"
+            class="inline-error"
+          >
+            Description must be at most 1024 characters.
           </p></template
         ><template v-else-if="method === 'local'"
           ><div class="local-actions">

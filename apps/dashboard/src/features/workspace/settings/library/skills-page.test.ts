@@ -282,7 +282,7 @@ it('limits the manual skill description and counts Unicode characters', async ()
     'POST /api/skills': detail({ id: 's2' }),
     'GET /api/skills/s2': detail({ id: 's2' }),
   });
-  expect(field('Description').getAttribute('maxlength')).toBe('1024');
+  expect(field('Description').hasAttribute('maxlength')).toBe(false);
   expect(page()).toContain('0 / 1024 characters');
   await fill(one('dialog input', 'Name'), 'stats');
   const exact = '😀'.repeat(1024);
@@ -293,8 +293,39 @@ it('limits the manual skill description and counts Unicode characters', async ()
   expect(sent('POST', '/api/skills')[0]!.body).toEqual({ name: 'stats', description: exact });
 });
 
+it.each(['😀', '𠮷'])(
+  'blocks a manual skill description over 1024 astral characters (%s)',
+  async (char) => {
+    const exact = char.repeat(1024);
+    await add(/^Create manually/, {
+      'POST /api/skills': detail({ id: 's2' }),
+      'GET /api/skills/s2': detail({ id: 's2' }),
+    });
+    await fill(one('dialog input', 'Name'), 'stats');
+    await fill('Description', exact + char);
+    expect(field('Description').hasAttribute('maxlength')).toBe(false);
+    expect(field('Description').value).toBe(exact + char);
+    expect(page()).toContain('1025 / 1024 characters');
+    expect(one('[role="alert"]').textContent).toContain(
+      'Description must be at most 1024 characters.',
+    );
+    expect(field('Description').getAttribute('aria-invalid')).toBe('true');
+    expect(button('Create skill').disabled).toBe(true);
+    button('Create skill').click();
+    await settle();
+    expect(sent('POST', '/api/skills')).toHaveLength(0);
+
+    await fill('Description', exact);
+    expect(page()).toContain('1024 / 1024 characters');
+    expect(page()).not.toContain('Description must be at most 1024 characters.');
+    expect(field('Description').getAttribute('aria-invalid')).toBe('false');
+    expect(button('Create skill').disabled).toBe(false);
+    await press('Create skill');
+    expect(sent('POST', '/api/skills')[0]!.body).toEqual({ name: 'stats', description: exact });
+  },
+);
+
 it.each([
-  ['a'.repeat(1025), 'invalid skill: description must be at most 1024 characters'],
   [
     'hidden\u202etext',
     'invalid skill: description contains a Unicode format or bidirectional control character (U+202E)',

@@ -43,7 +43,7 @@ func TestRealResumeKeepsSchema(t *testing.T) {
 			must(t, err)
 			private, err := d.privatePaths()
 			must(t, err)
-			opts := agent.ExecOptions{Dir: run, CacheDir: d.runCacheDir(""), HermesSessions: d.hermesSessions(""), Env: []string{"PATH=" + path}, OutputSchema: resumeSchema,
+			opts := agent.ExecOptions{Dir: run, CacheDir: d.runCacheDir(""), HomeSessions: d.homeSessions(harness, ""), Env: []string{"PATH=" + path}, OutputSchema: resumeSchema,
 				OnMessage: func(agent.Message) error { return nil }}
 			opts.Sandbox = d.cliSandbox(run, nil, false)
 			if agent.IsACP(harness) {

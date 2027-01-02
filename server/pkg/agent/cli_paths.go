@@ -21,11 +21,11 @@ type CLIPaths struct {
 	ConfigHome string
 	// MCPConfig is the private, read-only Claude configuration file.
 	MCPConfig string
-	// HermesHome is a Hermes run's own home (/tmp/lyk-hermes-*), writable,
-	// where its gateway's socket lives.
-	HermesHome string
-	Write      []string
-	WriteData  []string
+	// RunHome is a Hermes or Grok run's own home (/tmp/lyk-hermes-* or
+	// lyk-grok-*), writable.
+	RunHome   string
+	Write     []string
+	WriteData []string
 	// WriteFiles permits creation and replacement of these exact filenames.
 	WriteFiles []string
 	// LockDirs are exact lock folders the CLI creates and removes.
@@ -39,6 +39,11 @@ type CLIPaths struct {
 	// this one, Coresearch chats included.
 	OtherSignIn []string
 	Keychain    bool
+	// ClosedRoot is the person's ~/.grok in a Grok run, unreadable but for
+	// Programs, whatever appears there later.
+	ClosedRoot string
+	// Programs are the folders in ClosedRoot the run may read.
+	Programs []string
 }
 
 // ClaudeProjectDir encodes a working folder as Claude's project store name.
@@ -226,6 +231,9 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 				}
 			}
 		}
+		if prov.Key == "grok" {
+			p.ClosedRoot, p.Programs = InHome(home, prov.ConfigDir), GrokPrograms(home)
+		}
 		for _, name := range prov.SignIn {
 			file := filepath.Join(signIn, name)
 			if slices.ContainsFunc(p.Write, func(dir string) bool { return strings.HasPrefix(file, dir+string(filepath.Separator)) }) {
@@ -243,13 +251,14 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			}
 		}
 		for _, rel := range hidden {
-			if err := p.hide(filepath.Join(home, rel)); err != nil {
+			if err := p.hide(InHome(home, rel)); err != nil {
 				return p, err
 			}
 		}
 		// A run reads no other CLI's sign-in. Absent files hold nothing.
+		// Grok's own is listed too: it may be a link out of the closed ~/.grok.
 		hermesRoot := sync.OnceValues(func() (string, error) { return hermesProfileRoot(home) })
-		others := []string{".claude/.credentials.json", ".codex/auth.json"}
+		others := []string{".claude/.credentials.json", ".codex/auth.json", ".grok/auth.json"}
 		for _, q := range Providers {
 			for _, name := range q.SignIn {
 				if q.Key != prov.Key {
@@ -266,7 +275,7 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 			}
 		}
 		for _, rel := range others {
-			if err := hideIn(&p.OtherSignIn, filepath.Join(home, rel)); err != nil {
+			if err := hideIn(&p.OtherSignIn, InHome(home, rel)); err != nil {
 				return p, err
 			}
 		}
@@ -277,6 +286,33 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 		}
 	}
 	return p, nil
+}
+
+// InHome is rel's path in home or, when it passes a link there, where that
+// leads: the sandbox refuses paths through links in the home. A path that
+// can't be resolved is returned as it is.
+func InHome(home, rel string) string {
+	path := filepath.Join(home, rel)
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return path
+	}
+	if base, err := filepath.EvalSymlinks(home); err == nil && real == filepath.Join(base, rel) {
+		return path
+	}
+	return real
+}
+
+// GrokPrograms are the folders of ~/.grok that hold Grok's code. One that is
+// a link isn't listed: it could lead to anything of the person's.
+func GrokPrograms(home string) []string {
+	var dirs []string
+	for _, name := range []string{"bin", "downloads", "runtime"} {
+		if dir := filepath.Join(InHome(home, ".grok"), name); isDir(dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 func isDir(path string) bool {

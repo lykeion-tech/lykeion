@@ -449,6 +449,77 @@ func TestSandboxPathsACPHidesOtherSignIns(t *testing.T) {
 	}
 }
 
+// A Grok run gets nothing of the person's ~/.grok but the program folders to
+// read. Everything else personal Grok would load is hidden where it exists.
+func TestGrokSandboxPaths(t *testing.T) {
+	grok, _ := ProviderByKey("grok")
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			home := t.TempDir()
+			writeFiles(t, home, ".grok/auth.json", ".grok/config.toml", ".grok/bin/grok", ".grok/downloads/grok-2", ".grok/skills/s", ".cursor/cli-config.json")
+			p, err := SandboxPaths("grok", home, t.TempDir(), "", goos)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(home, ".grok")
+			for _, grant := range slices.Concat(p.Write, p.WriteData, p.WriteFiles, p.WriteSQLite, p.LockDirs) {
+				if strings.HasPrefix(grant, home) {
+					t.Errorf("%s is writable", grant)
+				}
+			}
+			if want := []string{filepath.Join(root, "bin"), filepath.Join(root, "downloads")}; p.ClosedRoot != root || !slices.Equal(p.Programs, want) {
+				t.Errorf("closed %q, programs %v, want %q, %v", p.ClosedRoot, p.Programs, root, want)
+			}
+			if len(p.Hidden) != 0 {
+				t.Errorf("absent entries hidden: %v", p.Hidden)
+			}
+			for _, rel := range grok.Hidden {
+				if _, err := os.Lstat(filepath.Join(home, rel)); !os.IsNotExist(err) {
+					t.Errorf("%s was created", rel)
+				}
+				if filepath.Ext(filepath.Base(rel)[1:]) == "" {
+					rel += "/x"
+				}
+				writeFiles(t, home, rel)
+			}
+			if p, err = SandboxPaths("grok", home, t.TempDir(), "", goos); err != nil {
+				t.Fatal(err)
+			}
+			for _, rel := range grok.Hidden {
+				if !slices.Contains(p.Hidden, filepath.Join(home, rel)) {
+					t.Errorf("%s not hidden: %v", rel, p.Hidden)
+				}
+			}
+			if slices.Contains(p.Hidden, filepath.Join(home, ".cursor")) {
+				t.Error("~/.cursor is hidden whole, and Grok would refuse every write")
+			}
+		})
+	}
+}
+
+// Only real folders in ~/.grok hold the program: one that is a link could
+// lead to anything of the person's.
+func TestGrokPrograms(t *testing.T) {
+	home := t.TempDir()
+	if got := GrokPrograms(home); len(got) != 0 {
+		t.Fatalf("no install: %v", got)
+	}
+	writeFiles(t, home, "private/key", "dotfiles/grok/bin/grok", "dotfiles/grok/downloads")
+	root := filepath.Join(home, "dotfiles/grok")
+	for link, to := range map[string]string{filepath.Join(home, ".grok"): root, filepath.Join(root, "runtime"): filepath.Join(home, "private")} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real, err := filepath.EvalSymlinks(filepath.Join(root, "bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := GrokPrograms(home); !slices.Equal(got, []string{real}) {
+		t.Fatalf("programs %v, want only %s", got, real)
+	}
+}
+
 func TestSandboxPathsACPRefusesUnknown(t *testing.T) {
 	if _, err := SandboxPaths("nope", t.TempDir(), t.TempDir(), "", "linux"); err == nil {
 		t.Fatal("unknown CLI accepted")
@@ -501,7 +572,7 @@ func TestPrepareGuestHomeRejectsKeychainProvider(t *testing.T) {
 func TestGuestCapable(t *testing.T) {
 	withProvider(t, testKimi("credentials.json"))
 	withProvider(t, Provider{Key: "keyring", Protocol: ProtocolACP, ConfigDir: ".keyring"})
-	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "hermes": true, "qwen": false, "antigravity": false, "copilot": false} {
+	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "hermes": true, "grok": false, "qwen": false, "antigravity": false, "copilot": false} {
 		if GuestCapable(key) != want {
 			t.Errorf("GuestCapable(%q) = %v", key, !want)
 		}

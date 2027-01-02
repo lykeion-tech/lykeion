@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 )
 
@@ -36,7 +37,35 @@ type rpcError struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
-func (e *rpcError) Error() string { return fmt.Sprintf("%s (code %d)", e.Message, e.Code) }
+// rpcDetailMax is how much of data.message an error's text takes, in bytes.
+const rpcDetailMax = 500
+
+// Error adds data.message, where a CLI may put the cause: Grok's limit is only
+// "Rate limited" without it.
+func (e *rpcError) Error() string {
+	var data struct {
+		Message string `json:"message"`
+	}
+	text, detail := e.Message, ""
+	if json.Unmarshal(e.Data, &data) == nil { // data can have any shape
+		detail = strings.TrimSpace(data.Message)
+	}
+	if len(detail) > rpcDetailMax {
+		// Cut between words: half a key wouldn't be recognised and blanked.
+		detail = strings.TrimSpace(detail[:max(0, strings.LastIndexAny(detail[:rpcDetailMax], " \n\t"))])
+		if detail != "" {
+			detail += "…"
+		}
+	}
+	switch {
+	case detail == "" || strings.Contains(text, strings.TrimSuffix(detail, "…")):
+	case text == "":
+		text = detail
+	default:
+		text += ": " + detail
+	}
+	return fmt.Sprintf("%s (code %d)", text, e.Code)
+}
 
 type acpReply struct {
 	result json.RawMessage

@@ -25,6 +25,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"lykeion/server/internal/apiclient"
+	"lykeion/server/internal/daemon/envs"
 	"lykeion/server/internal/daemon/sandbox"
 	"lykeion/server/internal/science"
 	"lykeion/server/internal/toolroute"
@@ -586,6 +587,13 @@ func fakeHermesInstall(t *testing.T, home string) (string, string) {
 // else of ~/.hermes: not the sign-in, config, skills, memory or other
 // install state.
 func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("linked_%t", linked), func(t *testing.T) { testGuestHermesReadsOnlyInstall(t, linked) })
+	}
+}
+
+// With linked, ~/.hermes is a link to a folder elsewhere in the home.
+func testGuestHermesReadsOnlyInstall(t *testing.T, linked bool) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	must(t, err)
 	t.Setenv("HOME", home)
@@ -596,6 +604,11 @@ func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
 	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "hermes")
 	must(t, os.MkdirAll(config, 0o700))
 	root := filepath.Join(home, ".hermes")
+	if linked {
+		root = filepath.Join(home, "dotfiles", "hermes")
+		must(t, os.MkdirAll(root, 0o700))
+		must(t, os.Symlink(root, filepath.Join(home, ".hermes")))
+	}
 	// No install: the run can't start, and nothing is granted.
 	if _, err := d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest); !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("no install: %v", err)
@@ -666,5 +679,187 @@ func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
 	defer sandbox.CloseCommand(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("guest sandbox: %s %v", out, err)
+	}
+}
+
+// probeScript prints EXPOSED for each file it can read. A hidden one may show
+// as empty on Linux.
+const probeScript = `for path do if [ -n "$(cat "$path" 2>/dev/null)" ]; then echo "EXPOSED $path"; fi; done; echo DONE
+`
+
+// expectClosed runs cmd, which ends in probeScript.
+func expectClosed(t *testing.T, name string, cmd *exec.Cmd, err error) {
+	t.Helper()
+	must(t, err)
+	cmd.Dir = "/"
+	out, err := cmd.CombinedOutput()
+	if err != nil || string(out) != "DONE\n" {
+		t.Errorf("%s: %v\n%s", name, err, out)
+	}
+}
+
+// No other CLI's run, in a study or a Coresearch chat, and no script reads
+// the person's Grok sign-in, whatever happens to it during the run.
+func TestOtherCLIsCannotReadGrokSignIn(t *testing.T) {
+	d, home, run, _, root := grokFixture(t, "", false)
+	paths, err := agent.SandboxPaths("opencode", home, run, "", runtime.GOOS)
+	must(t, err)
+	p, err := d.cliPolicy(run, nil, false, paths)
+	must(t, err)
+	if !slices.Contains(p.Hidden, filepath.Join(root, "auth.json")) {
+		t.Errorf("OpenCode's hidden list: %v", p.Hidden)
+	}
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	for _, folder := range []string{"real", "linked", "absent", "leading nowhere"} {
+		for _, harness := range []string{"claude", "claude chat", "codex", "codex chat", "opencode", "hermes", "script"} {
+			linked := folder == "linked" || folder == "leading nowhere"
+			if folder == "leading nowhere" && harness == "script" {
+				continue // the sandbox refuses such a link, and no script runs
+			}
+			t.Run(harness+" "+folder, func(t *testing.T) {
+				d, home, run, _, root := grokFixture(t, "", linked)
+				// A sign-in kept elsewhere is as private as one in ~/.grok.
+				elsewhere := filepath.Join(home, "elsewhere.json")
+				if linked {
+					must(t, os.Rename(filepath.Join(root, "auth.json"), elsewhere))
+					must(t, os.Symlink(elsewhere, filepath.Join(root, "auth.json")))
+				} else {
+					elsewhere = filepath.Join(root, "auth.json.tmp")
+				}
+				if folder == "absent" || folder == "leading nowhere" {
+					must(t, os.RemoveAll(root))
+					must(t, os.RemoveAll(filepath.Join(home, "elsewhere.json")))
+				}
+				harness, chat := strings.CutSuffix(harness, " chat")
+				config := home
+				if !agent.IsACP(harness) {
+					config = filepath.Join(home, "."+harness)
+					must(t, os.MkdirAll(config, 0o700))
+				}
+				wait := `echo READY; read go; ` + probeScript
+				args := []string{"-c", wait, "sh", filepath.Join(root, "auth.json"), filepath.Join(home, ".grok", "auth.json"), elsewhere}
+				var cmd *exec.Cmd
+				var err error
+				if harness == "script" {
+					policy := codePolicy(home, run, grokStudy(t), t.TempDir(), nil, nil)
+					policy.Hidden = hideCLIHomes(policy.Hidden, home)
+					cmd, err = policy.Command(t.Context(), "/bin/sh", args...)
+				} else {
+					paths, e := agent.SandboxPaths(harness, config, run, "", runtime.GOOS)
+					must(t, e)
+					paths.Keychain = false
+					if chat {
+						paths.ManagedSkills, e = agent.SkillsDir(harness, run)
+						must(t, e)
+						must(t, os.MkdirAll(paths.ManagedSkills, 0o700))
+					}
+					if runtime.GOOS == "linux" {
+						must(t, agent.PlaceBlocked(paths))
+					}
+					cmd, err = d.cliSandbox(run, nil, false)(t.Context(), paths, "/bin/sh", args...)
+				}
+				must(t, err)
+				expectClosedLate(t, cmd, func() {
+					if linked {
+						return
+					}
+					if folder == "absent" {
+						// Mkdir also fails if the launch left a folder there.
+						must(t, os.Mkdir(root, 0o700))
+					}
+					must(t, os.WriteFile(elsewhere, []byte("secret-sign-in"), 0o600))
+					next := filepath.Join(root, "next")
+					must(t, os.WriteFile(next, []byte("secret-sign-in"), 0o600))
+					must(t, os.Rename(next, filepath.Join(root, "auth.json")))
+				})
+			})
+		}
+	}
+}
+
+func grokStudy(t *testing.T) *envs.Study {
+	t.Helper()
+	return &envs.Study{Dir: t.TempDir(), Bases: &envs.Bases{Dir: t.TempDir()}}
+}
+
+// expectClosedLate starts cmd, which says READY and waits, calls change, and
+// lets it go on to probeScript.
+func expectClosedLate(t *testing.T, cmd *exec.Cmd, change func()) {
+	t.Helper()
+	cmd.Dir = "/"
+	stdin, err := cmd.StdinPipe()
+	must(t, err)
+	stdout, err := cmd.StdoutPipe()
+	must(t, err)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	must(t, cmd.Start())
+	r := bufio.NewReader(stdout)
+	if line, err := r.ReadString('\n'); line != "READY\n" {
+		cmd.Process.Kill()
+		cmd.Wait()
+		t.Fatalf("not started: %q %v %s", line, err, stderr.String())
+	}
+	change()
+	_, err = io.WriteString(stdin, "go\n")
+	must(t, err)
+	out, err := io.ReadAll(r)
+	must(t, err)
+	if err := cmd.Wait(); err != nil || string(out) != "DONE\n" {
+		t.Errorf("%v\n%s%s", err, out, stderr.String())
+	}
+}
+
+// An owner's Grok run, a study's or a Coresearch chat's, starts from
+// ~/.grok/downloads and reads nothing else there, whatever appears later. It
+// writes its own home but not the settings in it.
+func TestGrokSandboxReads(t *testing.T) {
+	if err := sandbox.Check(t.Context()); err != nil {
+		t.Skipf("sandbox unavailable: %v", err)
+	}
+	for _, linked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("linked_%t", linked), func(t *testing.T) {
+			d, home, run, runHome, root := grokFixture(t, `h=$1; shift
+echo x > "$h/state" && cat "$h/auth.json" >/dev/null || exit 1
+for name in config.toml requirements.toml hooks/lykeion.json; do
+  if (echo x > "$h/$name") 2>/dev/null || rm -f "$h/$name" 2>/dev/null; then echo "CHANGED $name"; fi
+done
+if (echo x > "$h/hooks/new.json") 2>/dev/null; then echo ADDED; fi
+if mv "$h/hooks" "$h/old" 2>/dev/null; then echo MOVED; fi
+if (echo x > "$HOME/.grok/auth.json") 2>/dev/null || (echo x > "$HOME/.grok/downloads/grok-2") 2>/dev/null; then echo WROTE; fi
+cat "$HOME/.cursor/cli-config.json" >/dev/null || exit 2
+echo READY; read go
+`+probeScript, linked)
+			rule, skill := filepath.Join(home, ".cursor", "rules", "mine"), filepath.Join(home, ".agents", "skills", "mine")
+			for _, path := range []string{rule, skill, filepath.Join(home, ".cursor", "cli-config.json")} {
+				must(t, os.MkdirAll(filepath.Dir(path), 0o700))
+				must(t, os.WriteFile(path, []byte("personal"), 0o600))
+			}
+			elsewhere := filepath.Join(home, "elsewhere.json")
+			if linked {
+				must(t, os.Rename(filepath.Join(root, "auth.json"), elsewhere))
+				must(t, os.Symlink(elsewhere, filepath.Join(root, "auth.json")))
+			}
+			paths, err := agent.SandboxPaths("grok", home, run, "", runtime.GOOS)
+			must(t, err)
+			paths.Keychain, paths.RunHome = false, runHome
+			late := filepath.Join(root, "auth.json.tmp")
+			args := []string{runHome, filepath.Join(root, "auth.json"), filepath.Join(home, ".grok", "auth.json"), late, filepath.Join(home, ".grok", "auth.json.tmp"), filepath.Join(root, "skills", "mine"), rule, skill, elsewhere}
+			cmd, err := d.cliSandbox(run, nil, false)(t.Context(), paths, filepath.Join(home, ".local", "bin", "grok"), args...)
+			must(t, err)
+			expectClosedLate(t, cmd, func() {
+				must(t, os.WriteFile(late, []byte("secret-sign-in"), 0o600))
+				next := filepath.Join(root, "next")
+				must(t, os.WriteFile(next, []byte("secret-sign-in"), 0o600))
+				must(t, os.Rename(next, filepath.Join(root, "auth.json")))
+			})
+			for _, path := range append(grokSettings(runHome)[:2], filepath.Join(runHome, "hooks", "lykeion.json")) {
+				if b, err := os.ReadFile(path); err != nil || string(b) != "ours" {
+					t.Errorf("%s: %q, %v", path, b, err)
+				}
+			}
+		})
 	}
 }

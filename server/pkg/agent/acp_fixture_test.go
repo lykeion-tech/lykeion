@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,10 +30,11 @@ func init() {
 	if mode := os.Getenv("ACP_FIXTURE_GATEWAY"); mode != "" && len(args) > 1 && args[1] == "gateway" {
 		gatewayFixture(mode)
 	}
-	if len(args) < 3 || args[1] != "--acp-fixture" {
+	at := slices.Index(args, "--acp-fixture") // after a provider's own flags
+	if at < 1 || len(args) < at+2 {
 		return
 	}
-	acpFixture(args[2])
+	acpFixture(args[at+1])
 	os.Exit(0)
 }
 
@@ -71,10 +74,40 @@ type fixtureMsg struct {
 	Params json.RawMessage `json:"params,omitempty"`
 }
 
+// grokFixtureHome reports a Grok run's environment and what its home holds,
+// then leaves a session in it as Grok would.
+func grokFixtureHome() (env map[string]string, files []string) {
+	home := os.Getenv("GROK_HOME")
+	if home == "" {
+		return nil, nil
+	}
+	env = map[string]string{}
+	for _, kv := range os.Environ() {
+		if k, v, _ := strings.Cut(kv, "="); k == "HOME" || strings.HasPrefix(k, "GROK_") {
+			env[k] = v
+		}
+	}
+	filepath.WalkDir(home, func(path string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			rel, _ := filepath.Rel(home, path)
+			files = append(files, rel)
+		}
+		return nil
+	})
+
+	for _, name := range []string{"sessions/s", "agent-host/sessions/a"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(home, name)), 0o700)
+		os.WriteFile(filepath.Join(home, name), []byte(name), 0o600)
+	}
+	return env, files
+}
+
 func acpFixture(scenario string) {
 	out, _ := os.OpenFile(os.Getenv("ACP_FIXTURE_OUT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	record := func(b []byte) { out.Write(append(append([]byte(nil), b...), '\n')) }
-	record(raw(map[string]any{"argv": os.Args, "openrouter": os.Getenv("OPENROUTER_API_KEY"), "opencode_config": os.Getenv("OPENCODE_CONFIG_CONTENT"), "no_proxy": os.Getenv("no_proxy"), "no_proxy_upper": os.Getenv("NO_PROXY"), "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
+	grokAuth, _ := os.ReadFile(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"))
+	grok, grokFiles := grokFixtureHome()
+	record(raw(map[string]any{"grok": grok, "grok_auth": string(grokAuth), "grok_files": grokFiles, "argv": os.Args, "openrouter": os.Getenv("OPENROUTER_API_KEY"), "opencode_config": os.Getenv("OPENCODE_CONFIG_CONTENT"), "no_proxy": os.Getenv("no_proxy"), "no_proxy_upper": os.Getenv("NO_PROXY"), "hermes_home": os.Getenv("HERMES_HOME"), "hermes_runtime_dir": os.Getenv("HERMES_RUNTIME_DIR"), "hermes_config": hermesConfig(), "hermes_install_state": os.Getenv("HERMES_INSTALL_STATE_DIR")}))
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; enc.Encode(v) }
 	reply := func(id json.RawMessage, result any) { send(map[string]any{"id": id, "result": result}) }
@@ -118,6 +151,13 @@ func acpFixture(scenario string) {
 		if !ok {
 			return
 		}
+		// "error:<method>:<error>" answers that method with the error.
+		if failing, ok := strings.CutPrefix(scenario, "error:"); ok {
+			if answer, ok := strings.CutPrefix(failing, m.Method+":"); ok {
+				send(map[string]any{"id": m.ID, "error": json.RawMessage(answer)})
+				continue
+			}
+		}
 		switch m.Method {
 		case "initialize":
 			if scenario == "hang-init" {
@@ -157,6 +197,85 @@ func acpFixture(scenario string) {
 		case "session/prompt":
 			prompts++
 			report(turnCosts)
+			if c, ok := strings.CutPrefix(scenario, "late-status:"); ok {
+				call := func(kind string, fields map[string]any) {
+					fields["sessionUpdate"], fields["toolCallId"] = kind, "p1"
+					update(fields)
+				}
+				// "announced-…" cases report only the raw name, as Grok first
+				// does. The update that changes nothing flushes the text.
+				if last, ok := strings.CutPrefix(c, "announced-"); ok {
+					if prompts == 1 {
+						call("tool_call", map[string]any{"title": "write"})
+						if last == "failed" || last == "completed" {
+							call("tool_call_update", map[string]any{"status": last})
+						}
+					}
+					update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "done"}})
+					call("tool_call_update", map[string]any{})
+					switch {
+					case last == "dies":
+						os.Exit(3)
+					case prompts == 1 && (last == "steered" || last == "stopped"):
+						for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
+						}
+						reply(m.ID, map[string]string{"stopReason": "cancelled"})
+					default:
+						reply(m.ID, map[string]string{"stopReason": "end_turn"})
+					}
+					continue
+				}
+				if c == "hook-refused" {
+					call("tool_call_update", map[string]any{"kind": "other", "status": "failed"})
+				} else {
+					title := "other__submit_output"
+					if c == "door" {
+						title = "lyk_door__submit_output"
+					}
+					call("tool_call", map[string]any{"title": "use_tool"})
+					call("tool_call_update", map[string]any{"title": title, "kind": "other"})
+					if strings.HasPrefix(c, "rejected") {
+						ask("other", title, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+					}
+					switch c {
+					case "door", "other":
+						call("tool_call_update", map[string]any{"status": "completed"})
+					case "rejected":
+						call("tool_call_update", map[string]any{"status": "failed"})
+					}
+				}
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "done"}})
+				if c == "dies" {
+					os.Exit(3)
+				}
+				reply(m.ID, map[string]string{"stopReason": "end_turn"})
+				continue
+			}
+			// "meta-usage:<result>|<result>" answers each prompt with the next
+			// result; all but the last only once cancelled. "error" answers with
+			// an error and "hang" not at all. "0.7~<result>" first reports that
+			// cost in a usage_update.
+			if results, ok := strings.CutPrefix(scenario, "meta-usage:"); ok {
+				all := strings.Split(results, "|")
+				if prompts < len(all) {
+					for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
+					}
+				}
+				result := all[prompts-1]
+				if cost, rest, ok := strings.Cut(result, "~"); ok {
+					report(cost)
+					result = rest
+				}
+				switch result {
+				case "error":
+					send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
+				case "hang":
+					update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read a", "kind": "read"})
+				default:
+					reply(m.ID, json.RawMessage(result))
+				}
+				continue
+			}
 			switch scenario {
 			case "tokens":
 				if prompts == 1 {
@@ -185,6 +304,15 @@ func acpFixture(scenario string) {
 				continue // never answers, ignores session/cancel
 			case "perm-always-only":
 				ask("read", "Read notes.md", map[string]string{"optionId": "aa", "kind": "allow_always", "name": "Always"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})
+			case "wait-new-key":
+				// Ends once its Grok home holds the key "new", or dies.
+				for auth, end := "", time.Now().Add(20*time.Second); !strings.Contains(auth, `"key":"new"`); time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(end) {
+						os.Exit(3)
+					}
+					b, _ := os.ReadFile(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"))
+					auth = string(b)
+				}
 			case "tool-other":
 				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t9", "title": "mystery", "kind": "other", "status": "pending"})
 				ask("other", "mystery", map[string]string{"optionId": "ao", "kind": "allow_once", "name": "Yes"}, map[string]string{"optionId": "ro", "kind": "reject_once", "name": "No"})

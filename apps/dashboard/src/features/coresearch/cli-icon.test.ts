@@ -15,10 +15,11 @@ function render(cli: string) {
   app.unmount();
   return { label: svg.props['aria-label'], d };
 }
-it('renders a known icon with its provider name', () => {
-  const r = render('kimi');
-  expect(r.label).toBe('Kimi Code');
-  expect(r.d).toBe(cliIconPaths.kimi);
+it.each([
+  ['kimi', 'Kimi Code', cliIconPaths.kimi],
+  ['grok', 'Grok Build', cliIconPaths.grok],
+])('renders the %s icon with its provider name', (cli, label, d) => {
+  expect(render(cli)).toEqual({ label, d });
 });
 it('renders the generic icon named by the raw key for an unknown harness', () => {
   const r = render('future-cli');

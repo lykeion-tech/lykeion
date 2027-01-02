@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConfigHomeOverridesTheAccountHome(t *testing.T) {
@@ -105,6 +106,19 @@ func TestGuestHomeRefreshesTheSignIn(t *testing.T) {
 		}
 	}
 }
+
+// The owner's Grok sign-in never reaches a guest.
+func TestPrepareGuestHomeRefusesGrok(t *testing.T) {
+	owner, guest := grokOwner(t, grokAuth("fake-key", time.Hour)), filepath.Join(t.TempDir(), "guest")
+	t.Setenv("HOME", owner)
+	if err := PrepareGuestHome("grok", AccountHome("grok"), guest); err == nil || GuestCapable("grok") {
+		t.Errorf("Grok was lent to a guest: %v", err)
+	}
+	if _, err := os.Lstat(guest); !os.IsNotExist(err) {
+		t.Errorf("guest home: %v", err)
+	}
+}
+
 func TestConfigHomeSessionLookup(t *testing.T) {
 	owner, guest := t.TempDir(), t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", owner)

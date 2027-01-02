@@ -52,9 +52,9 @@ type ExecOptions struct {
 	Sandbox   SandboxCommand
 	CLIPaths  CLIPaths
 	CacheDir  string
-	// HermesSessions is a folder only the daemon reads, where a Hermes run's
-	// own session store is kept between runs so a later one can resume it.
-	HermesSessions string
+	// HomeSessions is a folder only the daemon reads, where the sessions of a
+	// run with a private home are kept so a later run can resume one.
+	HomeSessions string
 	// ConfigHome overrides the account config home for this run.
 	ConfigHome string
 	// SkillsFrom is a folder of skill folders Lykeion staged for this run.
@@ -172,7 +172,7 @@ func New(harness, bin string) (Backend, error) {
 func raw(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 func classify(text string) string {
 	s := strings.ToLower(text)
-	for _, h := range []string{"insufficient_quota", "insufficient_balance", "credit balance is too low", "provider quota exhausted", "you've hit your limit", "you’ve hit your limit", "you've hit your usage limit", "you’ve hit your usage limit", "hit your session limit", "hit your weekly limit", "reached your 5-hour usage limit", "reached your weekly usage limit", "exceeded your current quota"} {
+	for _, h := range []string{"insufficient_quota", "insufficient_balance", "credit balance is too low", "provider quota exhausted", "you've hit your limit", "you’ve hit your limit", "you've hit your usage limit", "you’ve hit your usage limit", "hit your session limit", "hit your weekly limit", "reached your 5-hour usage limit", "reached your weekly usage limit", "weekly usage limit reached", "exceeded your current quota"} {
 		if strings.Contains(s, h) {
 			return ReasonProviderQuota
 		}

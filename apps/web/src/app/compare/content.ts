@@ -50,7 +50,7 @@ const lykeionSourcesDec14: ComparisonSource[] = [
 ];
 
 const lykeionPrice = 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month ($390 a year) for up to 5 people, $79 a month ($790 a year) for up to 10, Enterprise custom';
-const lykeionAgents = 'The agent CLIs you have signed in to: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Hermes Agent or Qwen Code';
+const lykeionAgents = 'The agent CLIs you have signed in to: Claude Code, Codex, OpenCode, Kimi Code, Grok Build, Kiro, Devin, GitHub Copilot, Antigravity, Hermes Agent or Qwen Code';
 
 export const comparisons = {
   'claude-science': {
@@ -69,7 +69,7 @@ export const comparisons = {
       ['Price', 'Included in Claude Pro, Max, Ultra, Team and Enterprise plans; it runs on the Claude models in your plan', 'Open source: no licence fee to self-host; you pay for your agent CLI plans and your server. Hosted plans: $0 for one person, $39 a month ($390 a year) for up to 5 people, $79 a month ($790 a year) for up to 10, Enterprise custom'],
       ['Platforms', 'Used through Claude. Code can run on your computer, in Anthropic’s cloud, on a lab Linux box, an HPC login node or your own cluster', 'Web app, plus a desktop app for macOS and Linux. Agents run on macOS or Linux machines; Windows can’t run agents yet'],
       ['Maturity', 'Public beta since June 30, 2026; moved from a standalone desktop app into Claude (updated December 3, 2026)', 'Pre-1.0: v0.2.5, released December 8, 2026'],
-      ['Models and agents', 'Claude models: a coordinating agent plus specialist agents', 'The agent CLIs you have signed in to: Claude Code, Codex, OpenCode, Kimi Code, Kiro, Devin, GitHub Copilot, Antigravity, Hermes Agent or Qwen Code'],
+      ['Models and agents', 'Claude models: a coordinating agent plus specialist agents', 'The agent CLIs you have signed in to: Claude Code, Codex, OpenCode, Kimi Code, Grok Build, Kiro, Devin, GitHub Copilot, Antigravity, Hermes Agent or Qwen Code'],
       ['Research work', 'Literature, multi-step analysis, figures and manuscripts in one session', 'Studies on a shared board, alongside shared Experiment and Cowrite projects'],
       ['Review', 'A reviewer agent checks citations and calculations and flags untraceable numbers', 'Stage gates: server checks, then Jev’s review, or the owner’s approval'],
     ],

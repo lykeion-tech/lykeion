@@ -2,16 +2,12 @@ package agent
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 )
 
@@ -70,15 +66,6 @@ func hermesProfileRoot(owner string) (string, error) {
 	return dir, nil
 }
 
-// hermesTmp holds the runs' Hermes homes: the platform's /tmp, resolved.
-// A variable so a test can watch a private folder.
-var hermesTmp = func() string {
-	if runtime.GOOS == "darwin" {
-		return "/private/tmp"
-	}
-	return "/tmp"
-}
-
 // prepareHermesHome makes a fresh home, 0700, and links each hermesLinked
 // entry root has into it. An entry of root that leads to root itself or out
 // of it is refused: the run would load whatever it points at.
@@ -89,13 +76,13 @@ func prepareHermesHome(root string) (home string, err error) {
 	} else if err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp(hermesTmp(), "lyk-hermes-")
+	dir, err := newRunHome("lyk-hermes-")
 	if err != nil {
 		return "", err
 	}
 	defer func() {
 		if err != nil {
-			removeHermesHome(dir)
+			removeRunHome(dir)
 		}
 	}()
 	for _, name := range hermesLinked {
@@ -123,50 +110,14 @@ func prepareHermesHome(root string) (home string, err error) {
 	return dir, nil
 }
 
-// removeHermesHome removes a run's home through its parent as a root: the
-// run can write the home, so a link it planted there must not lead the
-// daemon's removal out of it.
-func removeHermesHome(home string) {
-	r, err := os.OpenRoot(filepath.Dir(home))
-	if err != nil {
-		return
-	}
-	defer r.Close()
-	r.RemoveAll(filepath.Base(home))
-}
-
 // hermesSessionFiles are a run home's session store: Hermes keeps every
 // session in state.db (hermes_state.py), with SQLite's write-ahead log
 // beside it.
 var hermesSessionFiles = []string{"state.db", "state.db-wal"}
 
-func hermesSessionDir(store, id string) string {
-	sum := sha256.Sum256([]byte(id))
-	return filepath.Join(store, hex.EncodeToString(sum[:8]))
-}
-
-// saveHermesSession keeps the session store of a run's home, after its
-// gateway stopped, so a later run can resume session id from it. Only this
-// run's own sessions are in it: the home never links the person's. The
-// home is read through a root and only regular files are taken, so a link
-// the run planted can't carry another file into the store.
-func saveHermesSession(home, store, id string) error {
-	if store == "" || id == "" {
-		return nil
-	}
-	src, err := os.OpenRoot(home)
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-	if err := os.MkdirAll(store, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp(store, ".save-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
+// copyHermesSession copies the session store files there are. Only regular
+// files are taken, so a link the run planted can't carry another file along.
+func copyHermesSession(src *os.Root, to string) error {
 	for _, name := range hermesSessionFiles {
 		fi, err := src.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -178,53 +129,22 @@ func saveHermesSession(home, store, id string) error {
 		if !fi.Mode().IsRegular() {
 			return fmt.Errorf("Hermes's %s is not a regular file", name)
 		}
-		if err := copyFromRoot(src, name, filepath.Join(tmp, name)); err != nil {
-			return err
-		}
-	}
-	dir := hermesSessionDir(store, id)
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-	return os.Rename(tmp, dir)
-}
-
-// restoreHermesSession puts session id's saved store into a fresh home
-// before its gateway starts. A session never saved leaves the home empty,
-// and Hermes then refuses to load it.
-func restoreHermesSession(store, id, home string) error {
-	if store == "" || id == "" {
-		return nil
-	}
-	src, err := os.OpenRoot(hermesSessionDir(store, id))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-	for _, name := range hermesSessionFiles {
-		if err := copyFromRoot(src, name, filepath.Join(home, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := copyFromRoot(src, name, filepath.Join(to, name)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func copyFromRoot(r *os.Root, name, to string) error {
-	in, err := r.Open(name)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+// saveHermesSession keeps the session store of a run's home, after its
+// gateway stopped, so a later run can resume session id from it. Only this
+// run's own sessions are in it: the home never links the person's.
+func saveHermesSession(home, store, id string) error {
+	return saveSession(home, store, id, copyHermesSession)
+}
+
+// restoreHermesSession puts session id's saved store into a fresh home
+// before its gateway starts.
+func restoreHermesSession(store, id, home string) error {
+	return restoreSession(store, id, home, copyHermesSession)
 }

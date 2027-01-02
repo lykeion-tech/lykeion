@@ -106,6 +106,23 @@ func TestOpenRouterPrices(t *testing.T) {
 	}
 }
 
+// Grok Build names each maker's models without the maker, and some with dashes
+// for dots. On a subscription it reports no cost.
+func TestGrokModelsUseTheirListPrice(t *testing.T) {
+	for name, id := range map[string]string{"grok-4.7": "x-ai/grok-4.7", "claude-opus-5-6": "anthropic/claude-opus-5.6", "gpt-6.2-sol": "openai/gpt-6.2-sol"} {
+		want, _ := CostFor("", "openrouter/"+id, 1e5, 1e4, 1e4, 0)
+		if got, est := CostFor("grok", name, 1e5, 1e4, 1e4, 0); est || got != want || got == 0 {
+			t.Errorf("%s: %v estimated=%v, want %v", name, got, est, want)
+		}
+	}
+	if _, est := CostFor("grok", "no-such-model", 1e5, 1e4, 0, 0); !est {
+		t.Error("a model without a list price isn't marked estimated")
+	}
+	if _, est := CostFor("openai", "grok-4.7", 1e5, 1e4, 0, 0); !est {
+		t.Error("another CLI's bare name was matched")
+	}
+}
+
 func TestShippedOpenRouterPrices(t *testing.T) {
 	if len(openRouter) < 200 || len(openRouter["z-ai/glm-5.3"]) == 0 {
 		t.Fatalf("%d models", len(openRouter))
@@ -125,6 +142,53 @@ func TestShippedOpenRouterPrices(t *testing.T) {
 				if usd < 0 || usd == 0 && !strings.HasSuffix(id, ":free") && id != "openrouter/free" {
 					t.Errorf("%s: price %v", id, b)
 				}
+			}
+		}
+	}
+}
+
+func TestGrokDuplicateBareModelNames(t *testing.T) {
+	oldPrices, oldModels := openRouter, grokModels
+	prev := slog.Default()
+	t.Cleanup(func() {
+		openRouter, grokModels = oldPrices, oldModels
+		slog.SetDefault(prev)
+	})
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+
+	openRouter = map[string][][]float64{
+		"first/shared.1":  {{1, 2, 0, 0}},
+		"second/shared-1": {{3, 4, 0, 0}},
+		"third/shared-1":  {{5, 6, 0, 0}},
+		"first/unique.1":  {{7, 8, 0, 0}},
+		"first/gpt-5":     {{1, 1, 0, 0}},
+		"second/gpt-5":    {{2, 2, 0, 0}},
+	}
+	fallback, _ := CostFor("grok", "no-such-model", 1e6, 0, 0, 0)
+	for range 20 {
+		grokModels = indexGrokModels(openRouter)
+		for _, name := range []string{"shared.1", "shared-1", "gpt-5"} {
+			if id, found := grokModels[strings.ReplaceAll(name, ".", "-")]; !found || id != "" {
+				t.Fatalf("%s: indexed as %q, found=%v; want ambiguous", name, id, found)
+			}
+			got, estimated := CostFor("grok", name, 1e6, 0, 0, 0)
+			if !estimated || got != fallback {
+				t.Errorf("%s: cost %v estimated=%v, want fallback %v", name, got, estimated, fallback)
+			}
+		}
+		for _, tc := range []struct {
+			name string
+			want float64
+		}{
+			{"first/shared.1", 1},
+			{"first/shared-1", 1},
+			{"second/shared-1", 3},
+			{"third/shared-1", 5},
+			{"unique.1", 7},
+			{"first/unique-1", 7},
+		} {
+			if got, estimated := CostFor("grok", tc.name, 1e6, 0, 0, 0); estimated || got != tc.want {
+				t.Errorf("%s: cost %v estimated=%v, want %v", tc.name, got, estimated, tc.want)
 			}
 		}
 	}

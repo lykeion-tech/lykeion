@@ -50,7 +50,11 @@ func fetchError(ctx context.Context, err error) error {
 		var source *sourceHTTPError
 		if errors.As(err, &source) && source.Status == http.StatusNotFound {
 			status = http.StatusNotFound
-			err = fmt.Errorf("skill not found at source")
+			if source.File != "" {
+				err = fmt.Errorf("file %q not found at source", source.File)
+			} else {
+				err = fmt.Errorf("skill not found at source")
+			}
 		}
 	}
 	return &FetchError{Status: status, Err: err}
@@ -104,9 +108,13 @@ func parsePublishedSource(raw string) (publishedSource, error) {
 			return publishedSource{}, fmt.Errorf("unsupported source: supported sources are clawhub.ai, skills.sh and github.com")
 		}
 	}
-	normalized := raw
-	if !strings.HasPrefix(raw, "https://") && !strings.HasPrefix(raw, "http://") {
-		normalized = "https://" + raw
+	// URL schemes are case-insensitive; keep the rest of the URL as given.
+	normalized := "https://" + raw
+	for _, prefix := range []string{"https://", "http://"} {
+		if len(raw) >= len(prefix) && strings.EqualFold(raw[:len(prefix)], prefix) {
+			normalized = prefix + raw[len(prefix):]
+			break
+		}
 	}
 	u, err := url.Parse(normalized)
 	if err != nil {
@@ -213,7 +221,10 @@ func sourceGet(ctx context.Context, client *http.Client, target string) (*http.R
 	return resp, nil
 }
 
-type sourceHTTPError struct{ Status int }
+type sourceHTTPError struct {
+	Status int
+	File   string
+}
 
 func (e *sourceHTTPError) Error() string { return fmt.Sprintf("source returned HTTP %d", e.Status) }
 func sourceJSON(ctx context.Context, client *http.Client, target string, out any) error {
@@ -237,7 +248,7 @@ func sourceFile(ctx context.Context, client *http.Client, target, p string) ([]b
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("file %q: %w", p, &sourceHTTPError{Status: resp.StatusCode})
+		return nil, fmt.Errorf("file %q: %w", p, &sourceHTTPError{Status: resp.StatusCode, File: p})
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, FileBytes+1))
 	if err != nil {

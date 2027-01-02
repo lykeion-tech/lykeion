@@ -367,16 +367,43 @@ func TestPreflightRechecksSoonWhileASelfClearingCauseHolds(t *testing.T) {
 	}
 }
 
-// Claude Code hands a run its role with --append-system-prompt-file, which
-// it has from 2.1.69 on.
-func TestClaudeTooOld(t *testing.T) {
-	for v, old := range map[string]bool{
-		"2.1.68 (Claude Code)": true, "2.0.99": true, "1.9.100 (Claude Code)": true,
-		"2.1.69 (Claude Code)": false, "2.1.70": false, "2.2.0": false, "2.10.1 (Claude Code)": false, "3.0.0": false,
-		"v2.1.317 (Claude Code)": false, "Claude Code": false,
+func TestCLITooOld(t *testing.T) {
+	for _, tc := range []struct {
+		version, min string
+		old          bool
+	}{
+		{"grok 1.0.122 (abc1234)", "2.0.0", true},
+		{"grok 2.0.0 (abc1234)", "2.0.0", false},
+		{"grok 2.0.31 (6601fc1d2a9d, public 1.0.122) [unified]", "2.0.0", false},
+		{"grok 2.10.0", "2.9.0", false},
+		{"2.1.68 (Claude Code)", "2.1.69", true},
+		{"2.0.99", "2.1.69", true},
+		{"1.9.100 (Claude Code)", "2.1.69", true},
+		{"2.1.69 (Claude Code)", "2.1.69", false},
+		{"2.1.70", "2.1.69", false},
+		{"2.2.0", "2.1.69", false},
+		{"2.10.1 (Claude Code)", "2.1.69", false},
+		{"3.0.0", "2.1.69", false},
+		{"v2.1.317 (Claude Code)", "2.1.69", false},
+		{"Claude Code", "2.1.69", false},
+		{"grok 1.0.122", "", false},
 	} {
-		if got := claudeTooOld(v); got != old {
-			t.Errorf("claudeTooOld(%q) = %v, want %v", v, got, old)
+		if got := cliTooOld(tc.version, tc.min); got != tc.old {
+			t.Errorf("cliTooOld(%q, %q) = %v, want %v", tc.version, tc.min, got, tc.old)
+		}
+	}
+}
+
+// The detail names the CLI once, whether or not its version line does.
+func TestPreflightTooOldDetail(t *testing.T) {
+	for _, tc := range []struct{ harness, version, want string }{
+		{"grok", "grok 1.0.122 (abc1234)", "grok 1.0.122 (abc1234) is older than 2.0.0"},
+		{"claude", "2.1.68 (Claude Code)", "claude 2.1.68 (Claude Code) is older than 2.1.69"},
+	} {
+		bin := fakeCLI(t, tc.harness, "echo '"+tc.version+"'\n")
+		d := &daemon{cfg: Config{Harnesses: map[string]string{tc.harness: bin}}}
+		if reason, detail := d.preflight(t.Context(), tc.harness); reason != agent.ReasonCLITooOld || detail != tc.want {
+			t.Errorf("%s: %q %q, want %q", tc.harness, reason, detail, tc.want)
 		}
 	}
 }

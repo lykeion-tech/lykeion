@@ -14,7 +14,8 @@ const me = useMe(),
   runtimes = useRuntimes(),
   mutations = useLibraryMutations();
 // Hermes keeps no agent files: its agents already run with the person's own profile.
-const importable = backends.filter((b) => b.id !== 'hermes');
+// Lykeion can't read Grok Build's agent files.
+const importable = backends.filter((b) => b.id !== 'hermes' && b.id !== 'grok');
 const computers = computed(() =>
   (runtimes.data.value ?? []).filter(
     (r) => r.owner_id === me.data.value?.id && importable.some((b) => b.id === r.harness),

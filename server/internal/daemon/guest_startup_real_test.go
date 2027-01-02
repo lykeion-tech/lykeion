@@ -344,7 +344,7 @@ func TestRealGuestHermesRunResumes(t *testing.T) {
 		must(t, agent.PrepareGuestHome("hermes", agent.AccountHome("hermes"), config))
 		auth, err := agent.GuestAuthEnv(ctx, "hermes")
 		must(t, err)
-		opts := agent.ExecOptions{Guest: true, Dir: run, ConfigHome: config, CacheDir: d.runCacheDir(guest), HermesSessions: d.hermesSessions(guest),
+		opts := agent.ExecOptions{Guest: true, Dir: run, ConfigHome: config, CacheDir: d.runCacheDir(guest), HomeSessions: d.homeSessions("hermes", guest),
 			Env: auth, Resume: resume, Sandbox: d.cliSandbox(run, nil, false, guest),
 			OnMessage: func(m agent.Message) error {
 				if m.Type == "text" {
@@ -370,7 +370,7 @@ func TestRealGuestHermesRunResumes(t *testing.T) {
 	if !strings.Contains(transcript.String(), marker) {
 		t.Fatalf("resumed guest turn lost the marker: %q", transcript.String())
 	}
-	if _, err := os.Stat(d.hermesSessions("")); err == nil {
+	if _, err := os.Stat(d.homeSessions("hermes", "")); err == nil {
 		t.Fatal("a guest's session was kept among the owner's")
 	}
 }

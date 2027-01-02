@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -92,11 +93,26 @@ func readRegular(path string) ([]byte, error) {
 
 // writePrivate replaces path with data in a private (0600) file.
 func writePrivate(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".signin-")
+	r, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer r.Close()
+	return writePrivateIn(r, filepath.Base(path), data)
+}
+
+// signInTmp starts the name of a sign-in being written.
+const signInTmp = ".signin-"
+
+// writePrivateIn is writePrivate for the file name in r. It follows no link
+// at name and never leaves r.
+func writePrivateIn(r *os.Root, name string, data []byte) error {
+	tmp := signInTmp + rand.Text()
+	f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer r.Remove(tmp)
 	if _, err = f.Write(data); err != nil {
 		f.Close()
 		return err
@@ -104,5 +120,5 @@ func writePrivate(path string, data []byte) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return r.Rename(tmp, name)
 }

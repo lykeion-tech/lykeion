@@ -282,6 +282,9 @@ func Run(ctx context.Context, cfg Config) error {
 	if err = d.recoverAttempts(ctx); err != nil {
 		return err
 	}
+	// A daemon that died mid-run may have left a sign-in in /tmp. Its agents
+	// are stopped by now, so none still writes there.
+	agent.SweepRunHomes()
 	d.versions = map[string]string{}
 	for h, bin := range cfg.Harnesses {
 		d.versions[h] = agent.DetectVersion(ctx, bin)
