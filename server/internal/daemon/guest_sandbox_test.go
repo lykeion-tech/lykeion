@@ -143,6 +143,7 @@ func TestTheOwnersOwnRunsAreUnchanged(t *testing.T) {
 	for _, name := range []string{".ssh", ".aws", ".gnupg", ".config/gh", ".netrc", ".docker/config.json", ".kube", ".npmrc", ".pypirc", ".git-credentials"} {
 		hidden = append(hidden, filepath.Join(home, name))
 	}
+	hidden = append(hidden, filepath.Join(home, ".grok"))
 	hidden = append(hidden, filepath.Join(d.cfg.StateDir, "services"), filepath.Join(filepath.Dir(d.cfg.StateDir), "daemon.log"), d.cfg.StateDir)
 	personal, err := configpath.Private()
 	must(t, err)

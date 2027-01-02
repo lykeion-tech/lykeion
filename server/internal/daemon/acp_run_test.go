@@ -587,6 +587,13 @@ func fakeHermesInstall(t *testing.T, home string) (string, string) {
 // else of ~/.hermes: not the sign-in, config, skills, memory or other
 // install state.
 func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("linked_%t", linked), func(t *testing.T) { testGuestHermesReadsOnlyInstall(t, linked) })
+	}
+}
+
+// With linked, ~/.hermes is a link to a folder elsewhere in the home.
+func testGuestHermesReadsOnlyInstall(t *testing.T, linked bool) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	must(t, err)
 	t.Setenv("HOME", home)
@@ -597,6 +604,11 @@ func TestGuestPolicyHermesReadsOnlyInstall(t *testing.T) {
 	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "hermes")
 	must(t, os.MkdirAll(config, 0o700))
 	root := filepath.Join(home, ".hermes")
+	if linked {
+		root = filepath.Join(home, "dotfiles", "hermes")
+		must(t, os.MkdirAll(root, 0o700))
+		must(t, os.Symlink(root, filepath.Join(home, ".hermes")))
+	}
 	// No install: the run can't start, and nothing is granted.
 	if _, err := d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest); !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("no install: %v", err)
@@ -747,9 +759,13 @@ func TestOtherCLIsCannotReadGrokSignIn(t *testing.T) {
 	if err := sandbox.Check(t.Context()); err != nil {
 		t.Skipf("sandbox unavailable: %v", err)
 	}
-	for _, linked := range []bool{false, true} {
+	for _, folder := range []string{"real", "linked", "absent", "leading nowhere"} {
 		for _, harness := range []string{"claude", "claude chat", "codex", "codex chat", "opencode", "hermes", "script"} {
-			t.Run(fmt.Sprintf("%s_linked_%t", harness, linked), func(t *testing.T) {
+			linked := folder == "linked" || folder == "leading nowhere"
+			if folder == "leading nowhere" && harness == "script" {
+				continue // the sandbox refuses such a link, and no script runs
+			}
+			t.Run(harness+" "+folder, func(t *testing.T) {
 				d, home, run, _, root := grokFixture(t, "", linked)
 				// A sign-in kept elsewhere is as private as one in ~/.grok.
 				elsewhere := filepath.Join(home, "elsewhere.json")
@@ -758,6 +774,10 @@ func TestOtherCLIsCannotReadGrokSignIn(t *testing.T) {
 					must(t, os.Symlink(elsewhere, filepath.Join(root, "auth.json")))
 				} else {
 					elsewhere = filepath.Join(root, "auth.json.tmp")
+				}
+				if folder == "absent" || folder == "leading nowhere" {
+					must(t, os.RemoveAll(root))
+					must(t, os.RemoveAll(filepath.Join(home, "elsewhere.json")))
 				}
 				harness, chat := strings.CutSuffix(harness, " chat")
 				config := home
@@ -791,6 +811,10 @@ func TestOtherCLIsCannotReadGrokSignIn(t *testing.T) {
 				expectClosedLate(t, cmd, func() {
 					if linked {
 						return
+					}
+					if folder == "absent" {
+						// Mkdir also fails if the launch left a folder there.
+						must(t, os.Mkdir(root, 0o700))
 					}
 					must(t, os.WriteFile(elsewhere, []byte("secret-sign-in"), 0o600))
 					next := filepath.Join(root, "next")

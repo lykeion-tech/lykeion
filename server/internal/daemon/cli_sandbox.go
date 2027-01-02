@@ -144,13 +144,20 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		roots = append(roots, cli.ClosedRoot)
 		p.Read = append(p.Read, cli.Programs...)
 	} else if guest == "" {
-		// No other CLI's run reads anything of Grok's. The whole
-		// folder is hidden. auth.json may be a link out of it.
-		for _, rel := range []string{".grok", ".grok/auth.json"} {
-			path := agent.InHome(home, rel)
-			if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
-				p.Hidden = append(p.Hidden, path)
-			}
+		// No other CLI's run reads anything of Grok's, so the whole folder is
+		// hidden. An absent folder is hidden as well: the person may sign in
+		// during the run. Only a link that leads nowhere is left out, which
+		// the sandbox would refuse.
+		absent := func(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+		root := agent.InHome(home, ".grok")
+		_, linkErr := os.Lstat(root)
+		if _, err := os.Stat(root); !absent(err) || absent(linkErr) {
+			p.Hidden = append(p.Hidden, root)
+		}
+		// auth.json may be a link out of the folder.
+		signIn := agent.InHome(home, ".grok/auth.json")
+		if _, err := os.Stat(signIn); !absent(err) {
+			p.Hidden = append(p.Hidden, signIn)
 		}
 	}
 	p.Hidden = append(p.Hidden, private...)
@@ -640,7 +647,7 @@ func guestHermesInstall(hidden, read []string, home string) ([]string, []string,
 	if err != nil {
 		return hidden, read, err
 	}
-	root := filepath.Join(home, ".hermes")
+	root := agent.InHome(home, ".hermes") // as hideCLIHomes lists it
 	hidden = slices.DeleteFunc(hidden, func(path string) bool { return path == root })
 	// Hidden only when present: an absent one would show as an unreadable
 	// placeholder, which Hermes fails to load.
