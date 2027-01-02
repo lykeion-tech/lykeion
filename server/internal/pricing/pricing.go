@@ -39,6 +39,18 @@ var openRouter = func() map[string][][]float64 {
 	return m
 }()
 
+// grokModels maps the bare name Grok Build gives a model, dots as dashes, to
+// its OpenRouter id. Grok runs several makers' models and reports no cost on a
+// subscription.
+var grokModels = func() map[string]string {
+	m := make(map[string]string, len(openRouter))
+	for id := range openRouter {
+		_, name, _ := strings.Cut(id, "/")
+		m[strings.ReplaceAll(name, ".", "-")] = id
+	}
+	return m
+}()
+
 // openRouterPrice is OpenRouter's price for a model a CLI names with that
 // provider, "openrouter:maker/model" (Hermes) or "openrouter/maker/model".
 // Above a model's long-prompt band the band's price applies to all of a run's
@@ -77,6 +89,9 @@ func ConservativeUpperBound(model string, input, cacheRead, cacheWrite int64) bo
 // long-prompt price is applied to a whole run.
 func CostFor(provider, model string, input, output, cacheRead, cacheWrite int64) (usd float64, estimated bool) {
 	p, ok := Prices[model]
+	if id := grokModels[strings.ReplaceAll(model, ".", "-")]; provider == "grok" && id != "" {
+		model, ok = "openrouter/"+id, false
+	}
 	if !ok {
 		p, estimated, ok = openRouterPrice(model, input+cacheRead+cacheWrite)
 		if estimated {

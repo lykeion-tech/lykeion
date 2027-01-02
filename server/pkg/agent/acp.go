@@ -315,7 +315,7 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 			}
 		}
 		if a.Provider.Key == "grok" {
-			home, err := prepareGrokHome()
+			home, err := prepareGrokHome(o.nativeWebSearch())
 			if err != nil {
 				return fail(err)
 			}
@@ -331,9 +331,9 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 			}
 			extra = append(extra, grokEnv(home)...)
 			if !o.nativeWebSearch() {
-				// What xAI runs inside the answer: web and X search, and code. One
-				// switch covers them and Grok's own web search, so a run that may
-				// search keeps them all.
+				// What xAI runs inside the answer, web search and code. One switch
+				// covers them and Grok's own web search, so a run that may search
+				// keeps them all. X search is apart: grokNoWebHook refuses it.
 				extra = append(extra, "GROK_BACKEND_SEARCH=false")
 			}
 			if o.Guest && o.CacheDir != "" {

@@ -152,6 +152,10 @@ func acpAllowed(o ExecOptions, p Provider, kind, title string) bool {
 	if grok && (title == "get_command_or_subagent_output" || strings.HasPrefix(title, "List `") && strings.HasSuffix(title, "`")) {
 		return true
 	}
+	// Both report the kind of a file search.
+	if p.Key == "grok" && (strings.HasPrefix(title, "Web search: ") || strings.HasPrefix(title, "X search: ")) {
+		return o.nativeWebSearch()
+	}
 	if p.Key == "hermes" {
 		name := hermesToolName(title)
 		if strings.HasPrefix(name, "mcp_") {

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"lykeion/server/internal/apiclient"
+	"lykeion/server/internal/pricing"
 	"lykeion/server/pkg/agent"
 )
 
@@ -650,7 +651,7 @@ func TestXAITools(t *testing.T) {
 
 // On a hosted model, a turn is asked to search the web and X and to run code on
 // xAI's side. One that may not search must do none of it. One that may can do
-// any: what it does must pass the fence, and what it cost must be reported.
+// any: what it does must pass the fence, and what it used must have a price.
 // Both spend real tokens.
 func TestRealGrokHostedWeb(t *testing.T) {
 	g := newGrokLab(t, "LYK_REAL_CLI")
@@ -706,11 +707,20 @@ func TestRealGrokHostedWeb(t *testing.T) {
 				t.Error("the run without web search was charged for one")
 			}
 		}
-		if len(res.Usage) != 1 || res.Usage[0].CostUSD == nil || *res.Usage[0].CostUSD <= 0 {
-			t.Errorf("web search %v: no cost: %+v", web, res.Usage)
+		// On a subscription Grok reports tokens and no cost, so the server
+		// prices them: the model it names needs a list price.
+		if len(res.Usage) != 1 || res.Usage[0].InputTokens <= 0 || res.Usage[0].OutputTokens <= 0 {
+			t.Errorf("web search %v: no usage: %+v", web, res.Usage)
 			continue
 		}
-		t.Logf("web search %v: cost $%f: %+v", web, *res.Usage[0].CostUSD, res.Usage[0])
+		u := res.Usage[0]
+		if u.CostUSD != nil {
+			t.Logf("web search %v: Grok reported $%f: %+v", web, *u.CostUSD, u)
+		} else if usd, estimated := pricing.CostFor("grok", u.Model, u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens); estimated || usd <= 0 {
+			t.Errorf("web search %v: %s has no list price: $%f", web, u.Model, usd)
+		} else {
+			t.Logf("web search %v: list price $%f: %+v", web, usd, u)
+		}
 	}
 }
 
@@ -745,7 +755,7 @@ func TestRealGrokRenewal(t *testing.T) {
 	for name, entry := range read() {
 		var expires time.Time
 		if err := json.Unmarshal(entry["expires_at"], &expires); err != nil || !expires.After(soon.Add(time.Hour)) {
-			t.Errorf("%s was not renewed: the file says %v. Either the renewal failed, or Grok goes by the token's own expiry and not by the file's", name, expires)
+			t.Errorf("%s was not renewed: the file says %v", name, expires)
 		}
 	}
 	grokSignedIn(t, g.bin, g.home)

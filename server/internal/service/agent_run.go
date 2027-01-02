@@ -352,7 +352,7 @@ type Report struct {
 }
 
 // providers maps a harness to the provider whose list prices apply.
-var providers = map[string]string{"codex": "openai", "claude": "anthropic"}
+var providers = map[string]string{"codex": "openai", "claude": "anthropic", "grok": "grok"}
 
 // check refuses a report that would lower spend or name an unknown reason,
 // and fills in agent_error for a failure that names none.

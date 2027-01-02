@@ -143,6 +143,17 @@ func TestGrokFence(t *testing.T) {
 			}
 		}
 	}
+	// A hosted model's searches report the kind of a file search.
+	for _, title := range []string{`Web search: "x"`, `X search: "x"`} {
+		for _, c := range []struct {
+			o    ExecOptions
+			want bool
+		}{{ExecOptions{WebSearch: true}, true}, {ExecOptions{}, false}, {ExecOptions{WebSearch: true, Guest: true}, false}, {ExecOptions{WebSearch: true, NoTools: true}, false}} {
+			if got := acpAllowed(c.o, grok, "search", title); got != c.want {
+				t.Errorf("%+v %q: got %v, want %v", c.o, title, got, c.want)
+			}
+		}
+	}
 	other, _ := ProviderByKey("opencode")
 	for _, title := range []string{"Search tools *", "Plan: Enter"} {
 		if acpAllowed(ExecOptions{}, other, "other", title) {

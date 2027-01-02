@@ -83,11 +83,23 @@ func TestGrokHomeHoldsOnlyOurs(t *testing.T) {
 	owner := t.TempDir()
 	writeFiles(t, owner, ".grok/auth.json", ".grok/config.toml", ".grok/hooks/mine.json", ".grok/skills/s/SKILL.md", ".grok/sessions/s1")
 	t.Setenv("HOME", owner)
-	home, err := prepareGrokHome()
+	home, err := prepareGrokHome(true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { removeRunHome(home) })
+	noWeb, err := prepareGrokHome(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { removeRunHome(noWeb) })
+	wantHook := `{"hooks":{"PreToolUse":[{"matcher":"x_search|XSearch|web_search|WebSearch","hooks":[{"type":"command","command":"echo Web and X search are off in this run >&2; exit 2"}]}]}}` + "\n"
+	if b, err := os.ReadFile(filepath.Join(noWeb, "hooks", "no-web.json")); err != nil || string(b) != wantHook {
+		t.Errorf("no-web hook: %q, %v", b, err)
+	}
+	if got := homeFiles(t, noWeb); !slices.Equal(got, []string{"config.toml", "hooks/lykeion.json", "hooks/no-web.json", "requirements.toml"}) {
+		t.Errorf("home without web search holds %v", got)
+	}
 	if fi, err := os.Lstat(home); err != nil || fi.Mode().Perm() != 0700 || filepath.Dir(home) != runTmp() || !strings.HasPrefix(filepath.Base(home), "lyk-grok-") {
 		t.Fatalf("home %s: %v, %v", home, fi, err)
 	}
@@ -152,6 +164,9 @@ func TestGrokWebSearchFlag(t *testing.T) {
 			}
 			if got := rs[0].Grok["GROK_BACKEND_SEARCH"]; got != want {
 				t.Errorf("GROK_BACKEND_SEARCH=%q, want %q", got, want)
+			}
+			if got := slices.Contains(rs[0].GrokFiles, "hooks/no-web.json"); got != (want == "false") {
+				t.Errorf("hook that refuses X search there: %v, files %v", got, rs[0].GrokFiles)
 			}
 		})
 	}

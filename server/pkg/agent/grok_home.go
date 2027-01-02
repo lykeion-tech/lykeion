@@ -57,7 +57,7 @@ hooks = false
 skills = false
 `
 
-// grokFiles are a new home's whole content.
+// grokFiles are what every new home holds.
 var grokFiles = map[string]string{
 	"config.toml": grokConfig,
 	// Keeps study content from being synced to Grok's servers. The switch
@@ -67,9 +67,14 @@ var grokFiles = map[string]string{
 	"hooks/lykeion.json": `{"hooks":{"PreToolUse":[{"matcher":"enter_plan_mode|SwitchMode","hooks":[{"type":"command","command":"echo Plan mode is off in Lykeion >&2; exit 2"}]}]}}` + "\n",
 }
 
+// grokNoWebHook refuses X search in a run that may not search the web. It is a
+// tool apart: --disable-web-search, GROK_BACKEND_SEARCH, --disallowed-tools and
+// a permission rule all leave it on over ACP (2.0.31, on a hosted model).
+const grokNoWebHook = `{"hooks":{"PreToolUse":[{"matcher":"x_search|XSearch|web_search|WebSearch","hooks":[{"type":"command","command":"echo Web and X search are off in this run >&2; exit 2"}]}]}}` + "\n"
+
 // prepareGrokHome makes a fresh home. Its name carries the daemon's pid for
 // SweepRunHomes.
-func prepareGrokHome() (home string, err error) {
+func prepareGrokHome(webSearch bool) (home string, err error) {
 	dir, err := newRunHome(fmt.Sprintf("lyk-grok-%d-", os.Getpid()))
 	if err != nil {
 		return "", err
@@ -84,6 +89,11 @@ func prepareGrokHome() (home string, err error) {
 	}
 	for name, text := range grokFiles {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			return "", err
+		}
+	}
+	if !webSearch {
+		if err := os.WriteFile(filepath.Join(dir, "hooks", "no-web.json"), []byte(grokNoWebHook), 0o600); err != nil {
 			return "", err
 		}
 	}

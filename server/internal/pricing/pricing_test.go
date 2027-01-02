@@ -106,6 +106,23 @@ func TestOpenRouterPrices(t *testing.T) {
 	}
 }
 
+// Grok Build names each maker's models without the maker, and some with dashes
+// for dots. On a subscription it reports no cost.
+func TestGrokModelsUseTheirListPrice(t *testing.T) {
+	for name, id := range map[string]string{"grok-4.7": "x-ai/grok-4.7", "claude-opus-5-6": "anthropic/claude-opus-5.6", "gpt-6.2-sol": "openai/gpt-6.2-sol"} {
+		want, _ := CostFor("", "openrouter/"+id, 1e5, 1e4, 1e4, 0)
+		if got, est := CostFor("grok", name, 1e5, 1e4, 1e4, 0); est || got != want || got == 0 {
+			t.Errorf("%s: %v estimated=%v, want %v", name, got, est, want)
+		}
+	}
+	if _, est := CostFor("grok", "no-such-model", 1e5, 1e4, 0, 0); !est {
+		t.Error("a model without a list price isn't marked estimated")
+	}
+	if _, est := CostFor("openai", "grok-4.7", 1e5, 1e4, 0, 0); !est {
+		t.Error("another CLI's bare name was matched")
+	}
+}
+
 func TestShippedOpenRouterPrices(t *testing.T) {
 	if len(openRouter) < 200 || len(openRouter["z-ai/glm-5.3"]) == 0 {
 		t.Fatalf("%d models", len(openRouter))
