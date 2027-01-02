@@ -312,14 +312,7 @@ func TestRealGuestHermesRunResumes(t *testing.T) { testRealGuestRunResumes(t, "h
 
 // A guest's Grok run does the same on a copy of the owner's sign-in, which
 // still works for the owner afterwards.
-func TestRealGuestGrokRunResumes(t *testing.T) {
-	testRealGuestRunResumes(t, "grok")
-	bin, err := exec.LookPath("grok")
-	must(t, err)
-	home, err := os.UserHomeDir()
-	must(t, err)
-	grokSignedIn(t, bin, home)
-}
+func TestRealGuestGrokRunResumes(t *testing.T) { testRealGuestRunResumes(t, "grok") }
 
 func testRealGuestRunResumes(t *testing.T, harness string) {
 	t.Helper()
@@ -335,6 +328,10 @@ func testRealGuestRunResumes(t *testing.T, harness string) {
 	}
 	base, err := os.UserHomeDir()
 	must(t, err)
+	if harness == "grok" {
+		clearGrokEnv(t)
+		t.Cleanup(func() { grokSignedIn(t, bin, base) }) // also when a turn fails
+	}
 	// Not under /tmp, which Linux's sandbox replaces with an empty one.
 	root, err := os.MkdirTemp(base, ".lyk-guest-"+harness+"-")
 	must(t, err)

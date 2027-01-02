@@ -43,6 +43,7 @@ func newGrokLab(t *testing.T, gate string) *grokLab {
 	if os.Getenv(gate) != "1" {
 		t.Skip("set " + gate + "=1 to run the Grok Build that is installed and signed in")
 	}
+	clearGrokEnv(t)
 	owner, err := os.UserHomeDir()
 	must(t, err)
 	// Not under /tmp, which Linux's sandbox replaces with an empty one.
@@ -50,6 +51,7 @@ func newGrokLab(t *testing.T, gate string) *grokLab {
 	must(t, err)
 	g := &grokLab{home: home, bin: filepath.Join(home, ".grok", "bin", "grok")}
 	t.Cleanup(func() { must(t, os.RemoveAll(home)) })
+	g.processes(t) // fails now, not after a prompt, where ps doesn't work
 	t.Cleanup(func() { g.noProcesses(t) })
 	must(t, os.Mkdir(filepath.Join(home, ".grok"), 0o700))
 	// A clone where the disk can make one: the programs are 700 MB.
@@ -73,6 +75,27 @@ func newGrokLab(t *testing.T, gate string) *grokLab {
 	return g
 }
 
+// clearGrokEnv drops what would lead a grok the test starts itself to another
+// home or account than the one it is given.
+func clearGrokEnv(t *testing.T) {
+	t.Helper()
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "GROK_") || name == "XAI_API_KEY" {
+			t.Setenv(name, "") // puts it back after the test
+			must(t, os.Unsetenv(name))
+		}
+	}
+}
+
+// wrap puts a script in front of grok that runs setup first, in the run's own
+// environment.
+func (g *grokLab) wrap(t *testing.T, setup string) {
+	t.Helper()
+	g.bin = filepath.Join(g.home, "bin", "grok")
+	must(t, os.MkdirAll(filepath.Dir(g.bin), 0o700))
+	must(t, os.WriteFile(g.bin, fmt.Appendf(nil, "#!/bin/sh\n%s\nexec '%s/.grok/bin/grok' \"$@\"\n", setup, g.home), 0o700))
+}
+
 // script has Grok use a local model that makes calls (scriptedModel), and
 // keeps what the model is sent. Lykeion writes the run's config.toml, so a
 // wrapper around grok adds the model in managed_config.toml, a layer below it.
@@ -93,9 +116,7 @@ func (g *grokLab) script(t *testing.T, calls ...scriptedCall) {
 	t.Cleanup(srv.Close)
 	config := filepath.Join(g.home, "model.toml")
 	must(t, os.WriteFile(config, fmt.Appendf(nil, "[models]\ndefault = \"scripted\"\n[model.scripted]\nmodel = \"scripted\"\nbase_url = \"%s/v1\"\napi_key = \"x\"\ncontext_window = 128000\n", srv.URL), 0o600))
-	g.bin = filepath.Join(g.home, "bin", "grok")
-	must(t, os.MkdirAll(filepath.Dir(g.bin), 0o700))
-	must(t, os.WriteFile(g.bin, fmt.Appendf(nil, "#!/bin/sh\n[ -z \"$GROK_HOME\" ] || cp '%s' \"$GROK_HOME/managed_config.toml\" || exit 1\nexec '%s/.grok/bin/grok' \"$@\"\n", config, g.home), 0o700))
+	g.wrap(t, fmt.Sprintf(`[ -z "$GROK_HOME" ] || cp '%s' "$GROK_HOME/managed_config.toml" || exit 1`, config))
 }
 
 func (g *grokLab) sent() string {
@@ -122,14 +143,49 @@ func (g *grokLab) study(t *testing.T) agent.ExecOptions {
 	return opts
 }
 
+// grokCall is one tool call. Its arguments and Grok's own name for the tool
+// come with its result, so a call that never ended has none.
+type grokCall struct {
+	Kind, Title, Name string
+	Args              json.RawMessage
+	uses              []agent.Message // as the fence judges it, again when it changes
+}
+
 // start runs one prompt. wait returns its result and its tool calls, once the
 // fence has judged them and the run's private home is gone.
-func (g *grokLab) start(ctx context.Context, t *testing.T, prompt string, opts agent.ExecOptions) (wait func() (agent.Result, []agent.Message)) {
+func (g *grokLab) start(ctx context.Context, t *testing.T, prompt string, opts agent.ExecOptions) (wait func() (agent.Result, []*grokCall)) {
 	t.Helper()
-	var calls []agent.Message
+	var calls []*grokCall
+	byID := map[string]*grokCall{}
 	opts.OnMessage = func(m agent.Message) error {
-		if m.Type == "tool_use" {
-			calls = append(calls, m)
+		switch m.Type {
+		case "tool_use":
+			var use struct{ ToolCallID, Kind, Title string }
+			if err := json.Unmarshal(m.Content, &use); err != nil {
+				return err
+			}
+			c := byID[use.ToolCallID]
+			if c == nil {
+				c = &grokCall{}
+				byID[use.ToolCallID], calls = c, append(calls, c)
+			}
+			c.Kind, c.Title, c.uses = use.Kind, use.Title, append(c.uses, m)
+		case "tool_result":
+			var end struct {
+				Update struct {
+					ToolCallID string
+					RawInput   json.RawMessage
+					Meta       struct {
+						Tool struct{ Name string } `json:"x.ai/tool"`
+					} `json:"_meta"`
+				}
+			}
+			if err := json.Unmarshal(m.Content, &end); err != nil {
+				return err
+			}
+			if c := byID[end.Update.ToolCallID]; c != nil {
+				c.Args, c.Name = end.Update.RawInput, end.Update.Meta.Tool.Name
+			}
 		}
 		return nil
 	}
@@ -137,49 +193,68 @@ func (g *grokLab) start(ctx context.Context, t *testing.T, prompt string, opts a
 	must(t, err)
 	sess, err := backend.Execute(ctx, prompt, opts)
 	must(t, err)
-	return func() (agent.Result, []agent.Message) {
+	return func() (agent.Result, []*grokCall) {
 		t.Helper()
 		res := <-sess.Done
-		for _, m := range calls {
-			t.Logf("tool call: %s", m.Content)
-			if breach, what := agent.FencedRun("grok", m, opts); breach && !opts.Coresearch {
-				t.Errorf("fence breach: %s", what)
+		for _, c := range calls {
+			t.Logf("tool call: kind %q, title %q, name %q, arguments %s", c.Kind, c.Title, c.Name, c.Args)
+			for _, m := range c.uses {
+				if breach, what := agent.FencedRun("grok", m, opts); breach && !opts.Coresearch {
+					t.Errorf("fence breach: %s", what)
+				}
 			}
 		}
-		left, err := filepath.Glob(fmt.Sprintf("/tmp/lyk-grok-%d-*", os.Getpid()))
-		if err != nil || len(left) > 0 {
-			t.Errorf("the run left its private home: %v %v", left, err)
+		if left := g.runHomes(t); len(left) > 0 {
+			t.Errorf("the run left its private home: %v", left)
 		}
 		return res, calls
 	}
 }
 
-// noProcesses checks that no process naming the test's home, and no scripted
-// sleep, is left. They get a moment, as the system reaps them on its own time.
-func (g *grokLab) noProcesses(t *testing.T) {
+// runHomes are the private homes of this process's runs.
+func (g *grokLab) runHomes(t *testing.T) []string {
 	t.Helper()
-	var left []string
-	for range 50 {
-		out, err := exec.Command("ps", "-Ao", "pid=,command=").Output()
-		must(t, err)
-		left = nil
-		for line := range strings.Lines(string(out)) {
-			_, command, _ := strings.Cut(strings.TrimSpace(line), " ")
-			if strings.Contains(command, filepath.Base(g.home)) || command == "sleep "+sleepMark {
-				left = append(left, fmt.Sprintf("%.300s", strings.TrimSpace(line)))
-			}
-		}
-		if len(left) == 0 {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Errorf("processes left running:\n%s", strings.Join(left, "\n"))
+	homes, err := filepath.Glob(fmt.Sprintf("/tmp/lyk-grok-%d-*", os.Getpid()))
+	must(t, err)
+	return homes
 }
 
 // sleepMark is how long a scripted shell command sleeps: a number no other
 // process is likely to name.
 const sleepMark = "31457"
+
+// processes are the commands of those that name the test's home, and of any
+// scripted sleep.
+func (g *grokLab) processes(t *testing.T) (found []string) {
+	t.Helper()
+	out, err := exec.Command("ps", "-A", "-o", "command=").Output()
+	if err != nil {
+		t.Fatalf("this test needs a ps that lists every process's command: %v", err)
+	}
+	for command := range strings.Lines(string(out)) {
+		command = strings.TrimSpace(command)
+		if strings.Contains(command, filepath.Base(g.home)) || command == "sleep "+sleepMark {
+			found = append(found, command)
+		}
+	}
+	return found
+}
+
+// noProcesses checks that none is left. They get a moment, as the system reaps
+// them on its own time.
+func (g *grokLab) noProcesses(t *testing.T) {
+	t.Helper()
+	var left []string
+	for range 50 {
+		if left = g.processes(t); len(left) == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	for _, command := range left {
+		t.Errorf("left running: %.300s", command)
+	}
+}
 
 // until waits for fn, at most for d.
 func until(t *testing.T, d time.Duration, what string, fn func() bool) {
@@ -232,8 +307,8 @@ func TestRealGrokStudy(t *testing.T) {
 			t.Fatalf("%q failed: %v", prompt, res.Err)
 		}
 		door := 0
-		for _, m := range calls {
-			if m.Server == "lyk_door" {
+		for _, c := range calls {
+			if c.uses[0].Server == "lyk_door" {
 				door++
 			}
 		}
@@ -270,6 +345,11 @@ func TestRealGrokCancel(t *testing.T) {
 	defer cancel()
 	wait := g.start(ctx, t, "Run the command.", opts)
 	until(t, time.Minute, "the command did not start", func() bool { _, err := os.Stat(started); return err == nil })
+	// Or "nothing is left" would also pass on checks that find nothing.
+	running, grok := g.processes(t), filepath.Join(g.home, ".grok", "bin", "grok")+" "
+	if !slices.ContainsFunc(running, func(c string) bool { return strings.HasPrefix(c, grok) }) || !slices.Contains(running, "sleep "+sleepMark) || len(g.runHomes(t)) != 1 {
+		t.Errorf("the checks don't see the run: processes %.300q, homes %v", running, g.runHomes(t))
+	}
 	cancel()
 	asked := time.Now()
 	res, _ := wait()
@@ -458,35 +538,49 @@ func TestRealGrokLoadsNothingPersonal(t *testing.T) {
 // search and fetch only in a run that may use the web. It spends real tokens.
 func TestRealGrokHostedWeb(t *testing.T) {
 	g := newGrokLab(t, "LYK_REAL_CLI")
+	// Grok's docs say its fetch is off by default, and Lykeion leaves it so. It
+	// is on here to see how Grok reports one.
+	g.wrap(t, "export GROK_WEB_FETCH=1")
 	opts := g.study(t)
 	opts.WebSearch = true
-	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
-	defer cancel()
-	res, calls := g.start(ctx, t, `Search the web once for "IANA example domains", then fetch https://example.com. Use no other tools for that. Hand in field a set to the page's heading and field b set to 1.`, opts)()
-	if res.Err != nil || res.Output == "" {
-		t.Fatalf("the run ended with %v, output %q", res.Err, res.Output)
-	}
 	offline := opts
 	offline.WebSearch = false
-	web := 0
-	for _, m := range calls {
-		var call struct{ Kind string }
-		must(t, json.Unmarshal(m.Content, &call))
-		if call.Kind != "search" && call.Kind != "fetch" {
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
+	defer cancel()
+	res, calls := g.start(ctx, t, `Do these three steps with your own tools, never with shell commands or the lyk_door search tools.
+1. Use your web search tool once, with exactly this query: IANA reserved domains
+2. Use your web fetch tool once, on https://example.com/
+3. Hand in field a set to the fetched page's heading and field b set to 1. If a step fails, hand in anyway.`, opts)()
+	if res.Err != nil || res.Output == "" {
+		t.Errorf("the run ended with %v, output %q", res.Err, res.Output)
+	}
+	searched, fetched := false, false
+	for _, c := range calls {
+		text := strings.ToLower(c.Title + " " + string(c.Args))
+		search := strings.Contains(text, "iana reserved domains") && !strings.Contains(text, "://")
+		fetch := !search && strings.Contains(text, "example.com")
+		// The same words in a file search, a shell command, a door call or a
+		// search of the tool list are not the web.
+		if !search && !fetch || c.Name == "grep" || c.Kind == "execute" || c.uses[0].Server != "" || strings.HasPrefix(c.Title, "Search tools ") {
 			continue
 		}
-		web++
-		if breach, _ := agent.FencedRun("grok", m, offline); !breach {
-			t.Errorf("a run without web search would be allowed this: %s", m.Content)
+		searched, fetched = searched || search, fetched || fetch
+		if !slices.ContainsFunc(c.uses, func(m agent.Message) bool { breach, _ := agent.FencedRun("grok", m, offline); return breach }) {
+			t.Errorf("a run without web search would be allowed this: kind %q, title %q", c.Kind, c.Title)
 		}
 	}
-	if web < 2 {
-		t.Errorf("saw %d web calls, not a search and a fetch", web)
+	if !searched || !fetched {
+		t.Errorf("web search seen: %v, web fetch seen: %v; the calls are logged above", searched, fetched)
 	}
-	if len(res.Usage) != 1 || res.Usage[0].CostUSD == nil || *res.Usage[0].CostUSD <= 0 || res.Usage[0].OutputTokens == 0 {
-		t.Fatalf("usage has no tokens or cost: %+v", res.Usage)
+	if len(res.Usage) != 1 {
+		t.Fatalf("usage: %+v", res.Usage)
 	}
-	t.Logf("%s cost $%f: %+v", res.Model, *res.Usage[0].CostUSD, res.Usage[0])
+	u := res.Usage[0]
+	if u.CostUSD == nil || *u.CostUSD <= 0 || u.OutputTokens == 0 {
+		t.Errorf("no cost or no tokens: cost %v, %+v", u.CostUSD, u)
+	} else {
+		t.Logf("%s cost $%f: %+v", u.Model, *u.CostUSD, u)
+	}
 }
 
 // A sign-in about to expire is renewed for a run, which finishes on a hosted
@@ -520,7 +614,7 @@ func TestRealGrokRenewal(t *testing.T) {
 	for name, entry := range read() {
 		var expires time.Time
 		if err := json.Unmarshal(entry["expires_at"], &expires); err != nil || !expires.After(soon.Add(time.Hour)) {
-			t.Errorf("%s was not renewed: it expires at %v", name, expires)
+			t.Errorf("%s was not renewed: the file says %v. Either the renewal failed, or Grok goes by the token's own expiry and not by the file's", name, expires)
 		}
 	}
 	grokSignedIn(t, g.bin, g.home)
