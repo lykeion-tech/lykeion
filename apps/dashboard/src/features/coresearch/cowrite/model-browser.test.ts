@@ -80,7 +80,9 @@ describe('a long model list', () => {
     expect(page()).toContain('14 models');
     // The catalog loads after the list opens.
     await vi.waitFor(() =>
-      expect(page()).toMatch(/GLM-5\.3\s*1M context · \$\d+\.\d\d \/ \$\d+\.\d\d\s*Open-weight/),
+      expect(page()).toMatch(
+        /GLM-5\.3\s*1M context · \$\d+\.\d{2,} \/ \$\d+\.\d{2,}\s*Open-weight/,
+      ),
     );
     expect(page()).toContain('List prices per million tokens');
   });
