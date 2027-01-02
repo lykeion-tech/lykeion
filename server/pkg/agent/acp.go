@@ -141,16 +141,17 @@ type acpRun struct {
 	mu     sync.Mutex
 	replay bool // a session/load is replaying history
 	text   strings.Builder
-	cost   *float64 // what this run is charged
+	cost   *float64 // what usage_update messages say this run cost
+	ticks  *float64 // what Grok's ticks add up to, which wins over cost
 	total  float64  // with SessionCost, the session's cost as last known
 	usage  Usage
 	// counted is, with RunningTokens, the agent's totals already in usage. It
 	// starts at zero because each Hermes run starts its own gateway, which
 	// holds the totals (TestHermesRunsShareNoGateway).
 	counted Usage
-	// ticked says part of cost came from Grok's ticks, and unpriced that a
-	// turn had none: the sum would then be too low, so the cost is unknown.
-	ticked, unpriced                       bool
+	// unpriced says a turn had no ticks: where others had some, their sum is
+	// too low, so the cost is unknown.
+	unpriced                               bool
 	sessionID                              string
 	pending                                []string
 	inflight, cancelled, closed, usageSeen bool
@@ -386,8 +387,11 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 				res.ClaudeSnapshot, _ = json.Marshal(acpBaseline{CostUSD: r.total})
 			}
 		}
-		if r.ticked && r.unpriced {
-			cost = nil
+		if r.ticks != nil {
+			cost = r.ticks
+			if r.unpriced {
+				cost = nil
+			}
 		}
 		u := r.usage
 		u.CostUSD = cost
@@ -724,10 +728,10 @@ func (r *acpRun) turn(ctx context.Context, text string) (string, error) {
 		r.unpriced = true
 	} else {
 		cost := float64(*ticks) / 1e10 // Grok's ticks per dollar
-		if r.cost != nil {
-			cost += *r.cost
+		if r.ticks != nil {
+			cost += *r.ticks
 		}
-		r.cost, r.ticked = &cost, true
+		r.ticks = &cost
 	}
 	if seen {
 		t.InputTokens, t.OutputTokens = max(0, t.InputTokens), max(0, t.OutputTokens)

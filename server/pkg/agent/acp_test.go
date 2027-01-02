@@ -638,6 +638,11 @@ func TestGrokUsage(t *testing.T) {
 		{"no usage", []string{priced, `{"stopReason":"end_turn"}`}, one, -1},
 		{"no usage first", []string{`{"stopReason":"cancelled"}`, priced}, one, -1},
 		{"negative counts", []string{meta(`"inputTokens":-5,"cachedReadTokens":-1,"cacheCreationTokens":-1,"outputTokens":-2,"costUsdTicks":0`)}, Usage{Model: "m1"}, 0},
+		{"cost reported too", []string{"0.75~" + priced}, one, 0.25},
+		{"cost reported too, two turns", []string{"0.75~" + priced, "1.25~" + priced}, two, 0.5},
+		{"cost reported alone", []string{"0.75~" + meta(tokens)}, one, 0.75},
+		{"cost reported alone, two turns", []string{"0.75~" + meta(tokens), "1.25~" + meta(tokens)}, two, 1.25},
+		{"cost reported, ticks in one turn", []string{"0.75~" + priced, "1.25~" + meta(tokens)}, two, -1},
 		{"cached over input", []string{meta(`"inputTokens":10,"cachedReadTokens":20`)}, Usage{Model: "m1", InputTokens: 10, CacheReadTokens: 20}, -1},
 	}
 	for name, unknown := range map[string]string{
@@ -662,7 +667,13 @@ func TestGrokUsage(t *testing.T) {
 			in <- "also check the appendix"
 		}
 		o.Input = in
-		_, res := runACPFixture(t, "opencode", "meta-usage:"+strings.Join(c.turns, "|"), o)
+		a := acpFixtureProvider("opencode", "meta-usage:"+strings.Join(c.turns, "|"))
+		a.Provider.SessionCost = false // as Grok's
+		s, err := a.Execute(t.Context(), "p", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, res := collectWithin(t, s, 10*time.Second)
 		checkGrokUsage(t, c.name, res, c.want, c.cost)
 	}
 

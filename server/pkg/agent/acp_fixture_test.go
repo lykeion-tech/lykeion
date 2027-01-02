@@ -245,14 +245,20 @@ func acpFixture(scenario string) {
 			}
 			// "meta-usage:<result>|<result>" answers each prompt with the next
 			// result; all but the last only once cancelled. "error" answers with
-			// an error and "hang" not at all.
+			// an error and "hang" not at all. "0.7~<result>" first reports that
+			// cost in a usage_update.
 			if results, ok := strings.CutPrefix(scenario, "meta-usage:"); ok {
 				all := strings.Split(results, "|")
 				if prompts < len(all) {
 					for c, ok := next(); ok && c.Method != "session/cancel"; c, ok = next() {
 					}
 				}
-				switch result := all[prompts-1]; result {
+				result := all[prompts-1]
+				if cost, rest, ok := strings.Cut(result, "~"); ok {
+					report(cost)
+					result = rest
+				}
+				switch result {
 				case "error":
 					send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
 				case "hang":
