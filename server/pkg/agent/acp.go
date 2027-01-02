@@ -329,6 +329,12 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 				slog.Warn("lend Grok sign-in", "path", home, "err", err)
 			}
 			extra = append(extra, grokEnv(home)...)
+			if !o.nativeWebSearch() {
+				// What xAI runs inside the answer: web and X search, and code. One
+				// switch covers them and Grok's own web search, so a run that may
+				// search keeps them all.
+				extra = append(extra, "GROK_BACKEND_SEARCH=false")
+			}
 			if o.Guest && o.CacheDir != "" {
 				// A guest can't read the owner's unpacked runtime, and Grok would
 				// unpack its 356 MB again for every run.

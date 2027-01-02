@@ -106,12 +106,13 @@ func TestGrokHomeHoldsOnlyOurs(t *testing.T) {
 	}
 }
 
-// A run that may not search the web starts Grok without its web tools, and so
-// does the preflight. The flag is grok's own, so it comes before "agent".
+// A run that may not search the web starts Grok without its web tools and
+// without xAI's own, and so does the preflight. The flag is grok's own, so it comes before "agent".
 func TestGrokWebSearchFlag(t *testing.T) {
 	p, _ := ProviderByKey("grok")
 	p.Args = append(slices.Clone(p.Args), "--acp-fixture", "ok")
 	off := append([]string{"--disable-web-search"}, p.Args...)
+	t.Setenv("GROK_BACKEND_SEARCH", "true") // the person's own, never passed on
 	t.Setenv("HOME", grokOwner(t, grokAuth("fake-key", time.Hour)))
 	for _, c := range []struct {
 		name string
@@ -127,7 +128,7 @@ func TestGrokWebSearchFlag(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			o, out := acpOptions(t)
-			c.o.Sandbox, c.o.Dir, c.o.Env = o.Sandbox, o.Dir, o.Env
+			c.o.Sandbox, c.o.Dir, c.o.Env = o.Sandbox, o.Dir, append(o.Env, "GROK_BACKEND_SEARCH=true")
 			if c.name == "preflight" {
 				if _, _, err := ACPProbe(t.Context(), p, os.Args[0], c.o); err != nil {
 					t.Fatal(err)
@@ -141,8 +142,16 @@ func TestGrokWebSearchFlag(t *testing.T) {
 					t.Fatal(res.Err)
 				}
 			}
-			if got := acpArgv(acpRecords(t, out)); len(got) == 0 || !slices.Equal(got[1:], c.want) {
+			rs := acpRecords(t, out)
+			if got := acpArgv(rs); len(got) == 0 || !slices.Equal(got[1:], c.want) {
 				t.Errorf("started with %q, want %q", got, c.want)
+			}
+			want := ""
+			if slices.Equal(c.want, off) {
+				want = "false"
+			}
+			if got := rs[0].Grok["GROK_BACKEND_SEARCH"]; got != want {
+				t.Errorf("GROK_BACKEND_SEARCH=%q, want %q", got, want)
 			}
 		})
 	}
