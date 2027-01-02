@@ -189,6 +189,11 @@ func (a ACP) args(o ExecOptions) []string {
 	if o.DoorURL != "" && a.alwaysHTTPDoor() {
 		args = append(args, "--process-per-session")
 	}
+	// xAI runs Grok's web search inside the model's answer, so it asks no
+	// permission the fence could refuse. The flag is grok's own, so it goes first.
+	if a.Provider.Key == "grok" && !o.nativeWebSearch() {
+		args = append([]string{"--disable-web-search"}, args...)
+	}
 	return args
 }
 

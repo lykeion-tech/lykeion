@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,10 +30,11 @@ func init() {
 	if mode := os.Getenv("ACP_FIXTURE_GATEWAY"); mode != "" && len(args) > 1 && args[1] == "gateway" {
 		gatewayFixture(mode)
 	}
-	if len(args) < 3 || args[1] != "--acp-fixture" {
+	at := slices.Index(args, "--acp-fixture") // after a provider's own flags
+	if at < 1 || len(args) < at+2 {
 		return
 	}
-	acpFixture(args[2])
+	acpFixture(args[at+1])
 	os.Exit(0)
 }
 

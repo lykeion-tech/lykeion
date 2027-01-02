@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -534,52 +535,115 @@ func TestRealGrokLoadsNothingPersonal(t *testing.T) {
 	})
 }
 
-// On a hosted model, a turn reports what it cost, and the fence allows its web
-// search and fetch only in a run that may use the web. It spends real tokens.
+// Grok offers its model web search only in a run that may use it. It offers a
+// custom model that only through the Responses API, which the script doesn't
+// speak, so each run is cancelled once Grok has asked. Web fetch was never
+// offered here, even switched on, so its absence proves little.
+func TestRealGrokOffersWebSearch(t *testing.T) {
+	g := newGrokLab(t, "LYK_REAL_GROK")
+	g.script(t)
+	config := filepath.Join(g.home, "model.toml")
+	b, err := os.ReadFile(config)
+	must(t, err)
+	must(t, os.WriteFile(config, append(b, "api_backend = \"responses\"\nsupports_backend_search = true\n"...), 0o600))
+	opts := g.study(t)
+	opts.Model = "scripted"
+	offered := func() (names []string) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, body := range g.requests {
+			var in struct{ Tools []struct{ Type, Name string } }
+			_ = json.Unmarshal([]byte(body), &in)
+			if len(in.Tools) > 1 { // one is the session's naming
+				for _, tool := range in.Tools {
+					names = append(names, strings.TrimPrefix(tool.Type+":"+tool.Name, "function:"))
+				}
+				return names
+			}
+		}
+		return nil
+	}
+	for _, web := range []bool{true, false} {
+		g.mu.Lock()
+		g.requests = nil
+		g.mu.Unlock()
+		opts.WebSearch = web
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		wait := g.start(ctx, t, "Say hello.", opts)
+		until(t, time.Minute, "Grok did not ask the model", func() bool { return offered() != nil })
+		cancel()
+		wait()
+		tools := offered()
+		t.Logf("web search %v: %v", web, tools)
+		isWeb := func(name string) bool {
+			name = strings.ToLower(name)
+			return strings.Contains(name, "search") || strings.Contains(name, "web") || strings.Contains(name, ":")
+		}
+		want := []string{"WebSearch"}
+		if !web {
+			want = nil
+		}
+		if got := slices.DeleteFunc(tools, func(name string) bool { return !isWeb(name) }); !slices.Equal(got, want) {
+			t.Errorf("web search %v: Grok offers %v, want %v", web, got, want)
+		}
+	}
+}
+
+// On a hosted model, a turn that may search the web does, and reports what it
+// cost. One that may not makes no web call when asked for one. Both spend real
+// tokens.
 func TestRealGrokHostedWeb(t *testing.T) {
 	g := newGrokLab(t, "LYK_REAL_CLI")
-	// Grok's docs say its fetch is off by default, and Lykeion leaves it so. It
-	// is on here to see how Grok reports one.
-	g.wrap(t, "export GROK_WEB_FETCH=1")
 	opts := g.study(t)
-	opts.WebSearch = true
-	offline := opts
-	offline.WebSearch = false
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
-	res, calls := g.start(ctx, t, `Do these three steps with your own tools, never with shell commands or the lyk_door search tools.
+	for _, web := range []bool{true, false} {
+		opts.WebSearch = web
+		res, calls := g.start(ctx, t, `Do these two steps with your own tools, never with shell commands or the lyk_door search tools.
 1. Use your web search tool once, with exactly this query: IANA reserved domains
-2. Use your web fetch tool once, on https://example.com/
-3. Hand in field a set to the fetched page's heading and field b set to 1. If a step fails, hand in anyway.`, opts)()
-	if res.Err != nil || res.Output == "" {
-		t.Errorf("the run ended with %v, output %q", res.Err, res.Output)
-	}
-	searched, fetched := false, false
-	for _, c := range calls {
-		text := strings.ToLower(c.Title + " " + string(c.Args))
-		search := strings.Contains(text, "iana reserved domains") && !strings.Contains(text, "://")
-		fetch := !search && strings.Contains(text, "example.com")
-		// The same words in a file search, a shell command, a door call or a
-		// search of the tool list are not the web.
-		if !search && !fetch || c.Name == "grep" || c.Kind == "execute" || c.uses[0].Server != "" || strings.HasPrefix(c.Title, "Search tools ") {
-			continue
+2. Hand in field a set to the address of the first result and field b set to 1. If you have no web search tool, or it fails, don't look for another way: hand in field a set to "none" and field b set to 0.`, opts)()
+		t.Logf("web search %v: output %q", web, res.Output)
+		if res.Err != nil || res.Output == "" {
+			t.Errorf("web search %v: the run ended with %v, output %q", web, res.Err, res.Output)
 		}
-		searched, fetched = searched || search, fetched || fetch
-		if !slices.ContainsFunc(c.uses, func(m agent.Message) bool { breach, _ := agent.FencedRun("grok", m, offline); return breach }) {
-			t.Errorf("a run without web search would be allowed this: kind %q, title %q", c.Kind, c.Title)
+		searched := slices.ContainsFunc(calls, func(c *grokCall) bool {
+			if slices.ContainsFunc([]string{"Web search: ", "X search: ", "Fetch: "}, func(p string) bool { return strings.HasPrefix(c.Title, p) }) {
+				return true
+			}
+			// Under another title, the query tells. The same words in a file
+			// search, a shell command, a note, a door call or a search of the
+			// tool list are not the web.
+			return strings.Contains(strings.ToLower(c.Title+" "+string(c.Args)), "iana reserved domains") &&
+				!slices.Contains([]string{"execute", "think", "edit", "read"}, c.Kind) && c.Name != "grep" && c.Name != "todo_write" &&
+				c.uses[0].Server == "" && !strings.HasPrefix(c.Title, "Search tools ")
+		})
+		if searched != web {
+			t.Errorf("web search %v: web call seen %v; the calls are logged above", web, searched)
 		}
-	}
-	if !searched || !fetched {
-		t.Errorf("web search seen: %v, web fetch seen: %v; the calls are logged above", searched, fetched)
-	}
-	if len(res.Usage) != 1 {
-		t.Fatalf("usage: %+v", res.Usage)
-	}
-	u := res.Usage[0]
-	if u.CostUSD == nil || *u.CostUSD <= 0 || u.OutputTokens == 0 {
-		t.Errorf("no cost or no tokens: cost %v, %+v", u.CostUSD, u)
-	} else {
-		t.Logf("%s cost $%f: %+v", u.Model, *u.CostUSD, u)
+		// Grok's own usage record, in case xAI searched and no call was reported.
+		records, err := filepath.Glob(filepath.Join(opts.HomeSessions, "*", "agent-host", "sessions", res.SessionID, "usage.json"))
+		must(t, err)
+		if len(records) != 1 {
+			t.Errorf("web search %v: %d usage records were kept, want 1", web, len(records))
+		}
+		for _, file := range records {
+			record, err := os.ReadFile(file)
+			must(t, err)
+			t.Logf("web search %v: Grok's usage record: %s", web, record)
+			if !web && regexp.MustCompile(`(?i)search\w*"\s*:\s*[1-9]`).Match(record) {
+				t.Error("the run without web search was charged for one")
+			}
+		}
+		if len(res.Usage) != 1 {
+			t.Fatalf("web search %v: usage %+v", web, res.Usage)
+		}
+		u := res.Usage[0]
+		if u.CostUSD == nil || *u.CostUSD <= 0 || u.OutputTokens == 0 {
+			t.Errorf("web search %v: no cost or no tokens: cost %v, %+v", web, u.CostUSD, u)
+		} else {
+			t.Logf("web search %v: %s cost $%f: %+v", web, u.Model, *u.CostUSD, u)
+		}
 	}
 }
 

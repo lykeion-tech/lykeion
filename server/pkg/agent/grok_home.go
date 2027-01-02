@@ -39,6 +39,7 @@ image_gen = false
 session_search = false
 telemetry = false
 video_gen = false
+web_fetch = false
 [compat.claude]
 agents = false
 hooks = false

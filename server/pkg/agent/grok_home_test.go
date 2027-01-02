@@ -40,6 +40,7 @@ image_gen = false
 session_search = false
 telemetry = false
 video_gen = false
+web_fetch = false
 [compat.claude]
 agents = false
 hooks = false
@@ -101,6 +102,48 @@ func TestGrokHomeHoldsOnlyOurs(t *testing.T) {
 		if b, err := os.ReadFile(filepath.Join(home, name)); err != nil || string(b) != text {
 			t.Errorf("%s: %q, %v", name, b, err)
 		}
+	}
+}
+
+// A run that may not search the web starts Grok without its web tools, and so
+// does the preflight. The flag is grok's own, so it comes before "agent".
+func TestGrokWebSearchFlag(t *testing.T) {
+	p, _ := ProviderByKey("grok")
+	p.Args = append(slices.Clone(p.Args), "--acp-fixture", "ok")
+	off := append([]string{"--disable-web-search"}, p.Args...)
+	t.Setenv("HOME", grokOwner(t, grokAuth("fake-key", time.Hour)))
+	for _, c := range []struct {
+		name string
+		o    ExecOptions
+		want []string
+	}{
+		{"web search", ExecOptions{WebSearch: true}, p.Args},
+		{"Coresearch chat", ExecOptions{WebSearch: true, Coresearch: true}, p.Args},
+		{"no web search", ExecOptions{}, off},
+		{"guest", ExecOptions{WebSearch: true, Guest: true, ConfigHome: t.TempDir()}, off},
+		{"report", ExecOptions{WebSearch: true, ReadOnly: true, NoTools: true}, off},
+		{"preflight", ExecOptions{}, off},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o, out := acpOptions(t)
+			c.o.Sandbox, c.o.Dir, c.o.Env = o.Sandbox, o.Dir, o.Env
+			if c.name == "preflight" {
+				if _, _, err := ACPProbe(t.Context(), p, os.Args[0], c.o); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				s, err := (ACP{Provider: p, Bin: os.Args[0]}).Execute(t.Context(), "do the thing", c.o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, res := collectWithin(t, s, 15*time.Second); res.Err != nil {
+					t.Fatal(res.Err)
+				}
+			}
+			if got := acpArgv(acpRecords(t, out)); len(got) == 0 || !slices.Equal(got[1:], c.want) {
+				t.Errorf("started with %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 
