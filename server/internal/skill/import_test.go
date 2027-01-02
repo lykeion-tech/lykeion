@@ -225,8 +225,14 @@ func TestURLImportSourceStatus(t *testing.T) {
 				if !errors.As(err, &fetch) || fetch.Status != tc.want {
 					t.Fatalf("%q: %+v %v; want status %d", raw, fetch, err, tc.want)
 				}
-				if tc.want == 404 && err.Error() != "skill not found at source" {
-					t.Fatalf("unexpected missing skill message: %v", err)
+				if tc.want == 404 {
+					want := "skill not found at source"
+					if tc.file {
+						want = "file \"SKILL.md\" not found at source"
+					}
+					if err.Error() != want {
+						t.Fatalf("unexpected missing source message: %v; want %s", err, want)
+					}
 				}
 			})
 		}
