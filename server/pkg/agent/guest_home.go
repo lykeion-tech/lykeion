@@ -10,26 +10,24 @@ import (
 )
 
 // PrepareGuestHome makes dir, a guest run's home. It holds nothing of the
-// owner's but, for Hermes, the model settings and API key the run works with,
-// from ownerHome, the owner's ~/.hermes.
-func PrepareGuestHome(harness, ownerHome, dir string) error {
+// owner's but, for Hermes, the model settings from ownerHome, the owner's
+// ~/.hermes. modelURL is the run's address for model calls and modelKey its
+// key there, which Hermes reads from its home.
+func PrepareGuestHome(harness, ownerHome, dir, modelURL, modelKey string) error {
 	if !TakesAPIKey(harness) {
 		return errNotLendable
 	}
+	if harness == "hermes" {
+		return stageHermesGuest(ownerHome, dir, modelURL, modelKey)
+	}
+	return makeGuestHome(dir)
+}
+
+func makeGuestHome(dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
 		return err
 	}
-	if err := privateDir(dir); err != nil {
-		return err
-	}
-	if harness != "hermes" {
-		return nil
-	}
-	root, err := hermesProfileRoot(filepath.Dir(ownerHome))
-	if err != nil {
-		return err
-	}
-	return stageHermesGuest(root, dir)
+	return privateDir(dir)
 }
 
 // DropGuestSignIns removes the guests' homes under stateDir that Lykeion before

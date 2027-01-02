@@ -65,7 +65,7 @@ func TestPrepareGuestHomeIsEmpty(t *testing.T) {
 	for _, key := range []string{"claude", "codex"} {
 		guest := filepath.Join(t.TempDir(), "guests", "a", key)
 		for range 2 { // the next run finds what this one left
-			if err := PrepareGuestHome(key, AccountHome(key), guest); err != nil {
+			if err := PrepareGuestHome(key, AccountHome(key), guest, "", ""); err != nil {
 				t.Fatal(err)
 			}
 			if got := files(t, guest); len(got) != 0 {
@@ -98,7 +98,7 @@ func TestPrepareGuestHomeRefusesSignIns(t *testing.T) {
 	t.Setenv("CODEX_HOME", filepath.Join(owner, ".codex"))
 	for _, key := range []string{"devin", "grok", "nope"} {
 		guest := filepath.Join(t.TempDir(), "guest")
-		if err := PrepareGuestHome(key, AccountHome(key), guest); err == nil {
+		if err := PrepareGuestHome(key, AccountHome(key), guest, "", ""); err == nil {
 			t.Errorf("%s was lent to a guest", key)
 		}
 		if _, err := os.Lstat(guest); !os.IsNotExist(err) {

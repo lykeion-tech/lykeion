@@ -59,15 +59,15 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 	cache := d.runCacheDir(guest)
 	if guest != "" {
 		harness := guestCLI(cli)
-		_, key, err := d.guestKey(harness)
-		if err != nil {
-			return p, err
+		want := guestACPHome(d.cfg.StateDir, guest, filepath.Base(runDir), harness)
+		if !agent.IsACP(harness) {
+			_, key, err := d.guestKey(harness)
+			if err != nil {
+				return p, err
+			}
+			want = guestKeyHome(d.cfg.StateDir, guest, harness, key)
 		}
-		want := guestKeyHome(d.cfg.StateDir, guest, harness, key)
-		if agent.IsACP(harness) {
-			want = guestACPHome(d.cfg.StateDir, guest, filepath.Base(runDir), harness)
-		}
-		if d.cfg.StateDir == "" || cli.ConfigHome != want {
+		if d.cfg.StateDir == "" || !agent.TakesAPIKey(harness) || cli.ConfigHome != want {
 			return p, errors.New("guest CLI home does not match responsible user")
 		}
 		p = sandbox.Policy{StrictRead: true, Home: home, Write: []string{cache, cli.ConfigHome}, Blocked: cli.Blocked}

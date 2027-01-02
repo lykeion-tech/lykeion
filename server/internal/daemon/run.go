@@ -385,23 +385,21 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			os.RemoveAll(filepath.Dir(opts.ConfigHome))
 			defer os.RemoveAll(filepath.Dir(opts.ConfigHome))
 		}
-		if err = agent.PrepareGuestHome(c.AgentRun.Harness, agent.AccountHome(c.AgentRun.Harness), opts.ConfigHome); err != nil {
+		proxy, err := agent.StartKeyProxy(provider, func() string {
+			if _, now, err := d.guestKey(c.AgentRun.Harness); err != nil || now != savedKey {
+				return ""
+			}
+			return savedKey
+		})
+		if err != nil {
 			fail(err)
 			return nil
 		}
-		if savedKey != "" {
-			proxy, err := agent.StartKeyProxy(provider, func() string {
-				if _, now, err := d.guestKey(c.AgentRun.Harness); err != nil || now != savedKey {
-					return ""
-				}
-				return savedKey
-			})
-			if err != nil {
-				fail(err)
-				return nil
-			}
-			defer proxy.Close()
-			opts.ModelURL, opts.ModelKey = proxy.URL(), proxy.Key()
+		defer proxy.Close()
+		opts.ModelURL, opts.ModelKey = proxy.URL(), proxy.Key()
+		if err = agent.PrepareGuestHome(c.AgentRun.Harness, agent.AccountHome(c.AgentRun.Harness), opts.ConfigHome, opts.ModelURL, opts.ModelKey); err != nil {
+			fail(err)
+			return nil
 		}
 	}
 	// A colleague's run on this machine never gets the owner's key.

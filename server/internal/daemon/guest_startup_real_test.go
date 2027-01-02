@@ -134,7 +134,12 @@ func TestRealGuestHermesRunResumes(t *testing.T) {
 		config := guestACPHome(d.cfg.StateDir, guest, filepath.Base(run), "hermes")
 		os.RemoveAll(filepath.Dir(config))
 		defer os.RemoveAll(filepath.Dir(config))
-		must(t, agent.PrepareGuestHome("hermes", agent.AccountHome("hermes"), config))
+		provider, key, err := d.guestKey("hermes")
+		must(t, err)
+		proxy, err := agent.StartKeyProxy(provider, func() string { return key })
+		must(t, err)
+		defer proxy.Close()
+		must(t, agent.PrepareGuestHome("hermes", agent.AccountHome("hermes"), config, proxy.URL(), proxy.Key()))
 		opts := agent.ExecOptions{Guest: true, Dir: run, ConfigHome: config, CacheDir: d.runCacheDir(guest), HomeSessions: d.homeSessions("hermes", guest),
 			Resume: resume, Sandbox: d.cliSandbox(run, nil, false, guest),
 			OnMessage: func(m agent.Message) error {

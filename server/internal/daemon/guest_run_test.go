@@ -132,7 +132,10 @@ func TestAGuestRunGetsItsOwnHomeAndCache(t *testing.T) {
 	if !got.Guest || got.ConfigHome != guestACPHome(state, guest.String(), filepath.Base(got.Dir), "hermes") || got.CacheDir != filepath.Join(d.cacheDir(), "guests", guest.String()) || got.HomeSessions != filepath.Join(state, "hermes-sessions", "guests", guest.String()) {
 		t.Fatalf("guest launch: report=%+v options=%+v", report, got)
 	}
-	want := map[string]string{".env": "OPENROUTER_API_KEY=key-fixture\n", "config.yaml": "model:\n    default: x\n    provider: openrouter\n"}
+	if !strings.HasPrefix(got.ModelURL, "http://127.0.0.1:") || !strings.HasPrefix(got.ModelKey, "sk-lyk-") {
+		t.Fatalf("address %q, key %q", got.ModelURL, got.ModelKey)
+	}
+	want := map[string]string{".env": "OPENROUTER_API_KEY=" + got.ModelKey + "\n", "config.yaml": "model:\n    base_url: " + got.ModelURL + "/api/v1\n    default: x\n    provider: openrouter\n"}
 	if !maps.Equal(lent, want) {
 		t.Fatalf("lent %v, want %v", lent, want)
 	}
@@ -372,6 +375,7 @@ func TestGuestRunWithoutAKey(t *testing.T) {
 	for harness, want := range map[string]string{
 		"claude": "This machine has no API key for Claude Code, so it runs it only on its owner's studies.",
 		"codex":  "This machine has no API key for Codex, so it runs it only on its owner's studies.",
+		"hermes": "This machine has no API key for Hermes Agent, so it runs it only on its owner's studies.",
 	} {
 		d, rt, _, _ := keyDaemon(t)
 		path, err := configpath.Keys()
