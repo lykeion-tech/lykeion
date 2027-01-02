@@ -595,7 +595,7 @@ func TestRealGrokOffersWebSearch(t *testing.T) {
 }
 
 // xaiTools says which of the tools xAI runs on its side a turn's calls used:
-// web search or fetch, X search and code. No hosted call has been seen yet, so
+// web search or fetch, X search and code. Its code tool has never been seen, so
 // a title nobody knows is told by what only that step asks for, its marker.
 func xaiTools(calls []*grokCall, webMark, xMark, codeMark string) (web, x, code bool) {
 	for _, c := range calls {
