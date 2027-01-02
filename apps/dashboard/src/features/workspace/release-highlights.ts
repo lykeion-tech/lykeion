@@ -23,7 +23,7 @@ const releases: Record<string, readonly Highlight[]> = {
     {
       title: 'Run on Grok Build',
       description:
-        'A machine with Grok Build 2.0 or later can now run studies on it. Install it there, sign in with grok login, then look for it in Machines. A run uses only your Grok sign-in, not your MCP servers, rules, skills or memory. Shared Linux machines can offer it too.',
+        'A machine with Grok Build 2.0 or later can now run studies on it. Install it there, sign in with grok login, then look for it in Machines. A run uses only your Grok sign-in, not your MCP servers, rules, skills or memory. Grok Build runs only your own studies, even on a shared machine.',
       icon: 'plug',
       color: 'green',
       details: ['Install Grok Build', 'Sign in to Grok', 'Pick its runtime'],

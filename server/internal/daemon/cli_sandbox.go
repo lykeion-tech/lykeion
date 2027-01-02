@@ -139,7 +139,7 @@ func (d *daemon) cliPolicy(runDir string, study *envs.Study, readOnly bool, cli 
 		}
 	}
 	if cli.ClosedRoot != "" {
-		// Closed, not hidden: a hidden folder's program couldn't be read.
+		// Closed, not hidden: a hidden folder's programs couldn't be read.
 		p.Hidden = slices.DeleteFunc(p.Hidden, func(path string) bool { return path == cli.ClosedRoot })
 		roots = append(roots, cli.ClosedRoot)
 		p.Read = append(p.Read, cli.Programs...)

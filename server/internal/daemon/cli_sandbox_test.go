@@ -918,8 +918,8 @@ func TestPreflightSandboxRejectsUnsafeRetention(t *testing.T) {
 	}
 }
 
-// A Hermes or Grok run's own home, owner's or guest's, is writable; nothing
-// else passes as one.
+// A Hermes run's own home, owner's or guest's, and a Grok run's are writable;
+// nothing else passes as one.
 func TestCLIPolicyGrantsHermesHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -1087,14 +1087,13 @@ func TestCLIPolicyGrokLinkedFolders(t *testing.T) {
 	_, err = p.Command(t.Context(), "/bin/true")
 	must(t, err)
 
+	// A guest gets no Grok run at all.
 	guest := uuid.NewString()
-	p, err = d.cliPolicy(run, nil, false, grokGuestPaths(t, d, guest, root), guest)
-	must(t, err)
-	if !slices.Contains(p.RestrictedRoots, root) || !slices.Contains(p.Hidden, claude) {
-		t.Errorf("guest: closed %v, hidden %v", p.RestrictedRoots, p.Hidden)
+	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "grok")
+	must(t, os.MkdirAll(config, 0o700))
+	if _, err := d.cliPolicy(run, nil, false, agent.CLIPaths{ConfigHome: config, Write: []string{config}}, guest); err == nil {
+		t.Error("a guest's Grok run got a policy")
 	}
-	_, err = p.Command(t.Context(), "/bin/true")
-	must(t, err)
 	// The scripts a door runs, in any CLI's run.
 	scripts := sandbox.Policy{Home: home, Write: []string{run}, Hidden: hideCLIHomes(nil, home)}
 	if !slices.Contains(scripts.Hidden, root) {
@@ -1112,14 +1111,6 @@ func TestCLIPolicyGrokLinkedFolders(t *testing.T) {
 	if err == nil {
 		t.Error("a run started with ~/.grok leading nowhere")
 	}
-}
-
-// grokGuestPaths are the paths launch gives a guest's Grok run.
-func grokGuestPaths(t *testing.T, d *daemon, guest, root string) agent.CLIPaths {
-	t.Helper()
-	config := guestACPHome(d.cfg.StateDir, guest, "run-1", "grok")
-	must(t, os.MkdirAll(config, 0o700))
-	return agent.CLIPaths{ConfigHome: config, Write: []string{config}, ClosedRoot: root}
 }
 
 // Codex's npm launcher needs its platform package. A guest is given those two

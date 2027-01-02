@@ -146,16 +146,13 @@ func prepareScratch(o *ExecOptions, harness string) (home string, cleanup scratc
 // shared machine the guest's home, which PrepareGuestHome filled with only
 // the lent sign-in.
 func prepareACPHome(o *ExecOptions, p Provider, dir string) error {
+	if o.ConfigHome != "" {
+		o.CLIPaths = CLIPaths{ConfigHome: o.ConfigHome, Write: []string{o.ConfigHome}}
+		return nil
+	}
 	owner, err := os.UserHomeDir()
 	if err != nil {
 		return err
-	}
-	if o.ConfigHome != "" {
-		o.CLIPaths = CLIPaths{ConfigHome: o.ConfigHome, Write: []string{o.ConfigHome}}
-		if p.Key == "grok" {
-			o.CLIPaths.ClosedRoot = InHome(owner, p.ConfigDir)
-		}
-		return nil
 	}
 	if p.Key == "opencode" {
 		if err := prepareOpenCodeState(p, owner); err != nil {

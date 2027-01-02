@@ -252,8 +252,8 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 		}
 		removeRunHome(home)
 	}
-	// Hermes and Grok have a private home for a guest's run too.
-	if !o.Guest || a.Provider.Key == "hermes" || a.Provider.Key == "grok" {
+	// Hermes has a private home for a guest's run too.
+	if !o.Guest || a.Provider.Key == "hermes" {
 		owner, err := os.UserHomeDir()
 		if err == nil && !o.Guest {
 			extra, err = acpEnv(a.Provider, owner, o, startMeter)
@@ -335,16 +335,6 @@ func (a ACP) launch(ctx context.Context, o ExecOptions, args []string, metered b
 				// covers them and Grok's own web search, so a run that may search
 				// keeps them all. X search is apart: grokNoWebHook refuses it.
 				extra = append(extra, "GROK_BACKEND_SEARCH=false")
-			}
-			if o.Guest && o.CacheDir != "" {
-				// A guest can't read the owner's unpacked runtime, so Grok unpacks
-				// its own, 356 MB, for every run. It is code a run can change, so
-				// it is never kept for another.
-				dir, err := makeGrokRuntime(o)
-				if err != nil {
-					return fail(err)
-				}
-				extra = append(extra, "GROK_AGENT_HOST_RUNTIME_DIR="+dir)
 			}
 			ready = func() error {
 				keepCtx, stop := context.WithCancel(ctx)
@@ -1212,29 +1202,6 @@ func acpRunCache(cache, key, dir string) string {
 func acpRunCacheRel(key, dir string) string {
 	sum := sha256.Sum256([]byte(dir))
 	return filepath.Join("xdg", key, hex.EncodeToString(sum[:8]))
-}
-
-// makeGrokRuntime makes the empty folder in the run's cache where a guest's
-// Grok unpacks its runtime. A run in the same folder may have left one there
-// if the daemon was killed.
-func makeGrokRuntime(o ExecOptions) (string, error) {
-	removeRunCache(o.CacheDir, "grok", o.Dir)
-	if err := os.MkdirAll(o.CacheDir, 0o700); err != nil {
-		return "", err
-	}
-	// As in removeRunCache, a planted link must not lead out of the cache.
-	r, err := openRealDir(o.CacheDir)
-	if err != nil {
-		return "", err
-	}
-	defer r.Close()
-	own := acpRunCacheRel("grok", o.Dir)
-	if err := r.MkdirAll(own, 0o700); err != nil {
-		return "", err
-	}
-	// Fails if there still is one.
-	rel := filepath.Join(own, "grok-runtime")
-	return filepath.Join(o.CacheDir, rel), r.Mkdir(rel, 0o700)
 }
 
 // removeRunCache removes a run's cache through the cache folder as a root:

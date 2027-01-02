@@ -79,10 +79,13 @@ var Providers = []Provider{
 		State:  []string{".kimi-code/sessions", ".kimi-code/logs", ".kimi-code/locks"},
 		Hidden: []string{".kimi-code/mcp.json", ".kimi-code/AGENTS.md", ".kimi-code/skills", ".kimi-code/plugins", ".kimi-code/credentials/mcp", ".kimi-code/user-history", ".agents/skills"},
 	},
-	// Grok's ~/.cursor isn't hidden whole: Grok reads its permission settings
+	// Grok's sign-in isn't lent to colleagues' runs: a run could send it out,
+	// it works for up to 60 days, and Grok takes no other backend that could
+	// add it outside the sandbox.
+	// Its ~/.cursor isn't hidden whole: Grok reads its permission settings
 	// there and refuses every write when it can't.
 	{
-		Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, ConfigDir: ".grok", SignIn: []string{"auth.json"},
+		Key: "grok", Name: "Grok Build", Bin: "grok", Protocol: ProtocolACP, ConfigDir: ".grok",
 		Args:      []string{"--no-plan", "--no-subagents", "--no-memory", "agent", "--no-leader", "stdio"},
 		DoorTitle: grokDoorTitle(), MinVersion: "2.0.0", LateStatus: true,
 		Hidden: []string{".claude", ".claude.json", ".agents", ".cursor/rules", ".cursor/skills", ".cursor/skills-cursor", ".cursor/commands", ".cursor/agents", ".cursor/plugins", ".cursor/projects", ".cursor/chats", ".cursor/mcp.json", ".cursor/hooks.json", ".cursor/AGENTS.md"},

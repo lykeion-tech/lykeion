@@ -801,7 +801,7 @@ Grok Build needs version 2.0 or later, on macOS or Linux. Sign in with \`grok lo
 
 Use the macOS / Linux instructions on the [download page](/download/). Linux also needs bubblewrap; macOS uses its built-in sandbox. Install and sign in to a supported agent CLI on that machine first.
 
-On a shared Linux machine, only Claude Code, Codex, Grok Build, Devin and Hermes Agent are offered. The first four have a sign-in that can be lent to a run as plain files; for Hermes Agent only your model provider's API key and its model and provider settings are lent, so providers signed in with OAuth, and the default \`provider: auto\`, can't be lent and the owner must set a specific provider. OpenCode, Kimi Code, Kiro, GitHub Copilot, Antigravity and Qwen Code keep their sign-in in a keychain or database, so they run only on a machine you own.
+On a shared Linux machine, only Claude Code, Codex, Devin and Hermes Agent are offered. The first three have a sign-in that can be lent to a run as plain files; for Hermes Agent only your model provider's API key and its model and provider settings are lent, so providers signed in with OAuth, and the default \`provider: auto\`, can't be lent and the owner must set a specific provider. OpenCode, Kimi Code, Kiro, GitHub Copilot, Antigravity and Qwen Code keep their sign-in in a keychain or database, so they run only on a machine you own. Grok Build also runs only your own studies: your Grok sign-in isn't lent to colleagues' runs.
 
 Run the published installer, sign in to Lykeion, select your workspace and start the daemon:
 

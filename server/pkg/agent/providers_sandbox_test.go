@@ -572,7 +572,7 @@ func TestPrepareGuestHomeRejectsKeychainProvider(t *testing.T) {
 func TestGuestCapable(t *testing.T) {
 	withProvider(t, testKimi("credentials.json"))
 	withProvider(t, Provider{Key: "keyring", Protocol: ProtocolACP, ConfigDir: ".keyring"})
-	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "hermes": true, "grok": true, "qwen": false, "antigravity": false, "copilot": false} {
+	for key, want := range map[string]bool{"claude": true, "codex": true, "kimi": true, "keyring": false, "nope": false, "devin": true, "hermes": true, "grok": false, "qwen": false, "antigravity": false, "copilot": false} {
 		if GuestCapable(key) != want {
 			t.Errorf("GuestCapable(%q) = %v", key, !want)
 		}

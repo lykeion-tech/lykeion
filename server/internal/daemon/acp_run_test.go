@@ -698,56 +698,6 @@ func expectClosed(t *testing.T, name string, cmd *exec.Cmd, err error) {
 	}
 }
 
-// A guest's Grok run reads the program's own file and nothing else in the
-// owner's ~/.grok, nor another guest's unpacked runtime.
-func TestCLIPolicyGrokGuest(t *testing.T) {
-	if err := sandbox.Check(t.Context()); err != nil {
-		t.Skipf("sandbox unavailable: %v", err)
-	}
-	for _, linked := range []bool{false, true} {
-		t.Run(fmt.Sprintf("linked_%t", linked), func(t *testing.T) {
-			d, home, run, runHome, root := grokFixture(t, `echo kept > "$GROK_AGENT_HOST_RUNTIME_DIR" || exit 1
-`+probeScript, linked)
-			program := filepath.Join(root, "downloads", "grok-2")
-			other := filepath.Join(root, "downloads", "grok-1")
-			must(t, os.WriteFile(other, []byte("old"), 0o700))
-			a, b := uuid.NewString(), uuid.NewString()
-			// As launch names it: a folder of the run's own in the guest's cache.
-			unpacked := filepath.Join("xdg", "grok", "run", "grok-runtime")
-			theirs, ours := filepath.Join(d.runCacheDir(b), unpacked), filepath.Join(d.runCacheDir(a), unpacked)
-			must(t, os.MkdirAll(filepath.Dir(ours), 0o700))
-			must(t, os.MkdirAll(theirs, 0o700))
-			must(t, os.WriteFile(filepath.Join(theirs, "node"), []byte("b"), 0o600))
-
-			paths := grokGuestPaths(t, d, a, root)
-			paths.RunHome = runHome
-			p, err := d.cliPolicy(run, nil, false, paths, a)
-			must(t, err)
-			for _, grant := range slices.Concat(p.Read, p.Write) {
-				if insideStorage(root, grant) || insideStorage(grant, theirs) {
-					t.Errorf("granted %s", grant)
-				}
-			}
-			if p.HomeRead || !slices.Contains(p.RestrictedRoots, root) || !slices.Equal(p.ReadOnly, grokSettings(runHome)) {
-				t.Errorf("home read %v, closed %v, read-only %v", p.HomeRead, p.RestrictedRoots, p.ReadOnly)
-			}
-			cmd, err := d.cliSandbox(run, nil, false, a)(t.Context(), paths, filepath.Join(home, ".local", "bin", "grok"),
-				filepath.Join(root, "auth.json"), filepath.Join(home, ".grok", "auth.json"), filepath.Join(root, "skills", "mine"), other, filepath.Join(theirs, "node"))
-			if err == nil {
-				cmd.Env = append(os.Environ(), "GROK_AGENT_HOST_RUNTIME_DIR="+ours)
-			}
-			expectClosed(t, program, cmd, err)
-
-			// Without the closed folder the owner's stays hidden whole.
-			paths.ClosedRoot = ""
-			p, err = d.cliPolicy(run, nil, false, paths, a)
-			if err != nil || !slices.Contains(p.Hidden, root) {
-				t.Errorf("no closed folder: %v, hidden %v", err, p.Hidden)
-			}
-		})
-	}
-}
-
 // No other CLI's run, in a study or a Coresearch chat, and no script reads
 // the person's Grok sign-in, whatever happens to it during the run.
 func TestOtherCLIsCannotReadGrokSignIn(t *testing.T) {

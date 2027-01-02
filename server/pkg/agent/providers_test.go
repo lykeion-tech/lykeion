@@ -99,7 +99,7 @@ func TestGrokEntry(t *testing.T) {
 		hidden = append(hidden, ".cursor/"+name)
 	}
 	if !ok || p.Name != "Grok Build" || p.MinVersion != "2.0.0" || !slices.Equal(p.Hidden, hidden) || p.Bin != "grok" || !slices.Equal(p.Args, []string{"--no-plan", "--no-subagents", "--no-memory", "agent", "--no-leader", "stdio"}) ||
-		p.ConfigDir != ".grok" || !slices.Equal(p.SignIn, []string{"auth.json"}) || !p.LateStatus || len(p.State) != 0 {
+		p.ConfigDir != ".grok" || len(p.SignIn) != 0 || !p.LateStatus || len(p.State) != 0 {
 		t.Fatalf("grok entry: %+v", p)
 	}
 	if _, err := New("cursor", "x"); !errors.Is(err, ErrHarnessRemoved) {

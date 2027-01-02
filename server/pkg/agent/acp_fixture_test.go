@@ -3,7 +3,6 @@ package agent
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -95,16 +94,7 @@ func grokFixtureHome() (env map[string]string, files []string) {
 		}
 		return nil
 	})
-	// Its runtime folder, as found; then the run leaves something locked there.
-	if dir := os.Getenv("GROK_AGENT_HOST_RUNTIME_DIR"); dir != "" {
-		env["runtime"] = "missing"
-		if entries, err := os.ReadDir(dir); err == nil {
-			env["runtime"] = fmt.Sprintf("%d entries", len(entries))
-		}
-		os.MkdirAll(filepath.Join(dir, "planted"), 0o700)
-		os.WriteFile(filepath.Join(dir, "planted", "node"), nil, 0o600)
-		os.Chmod(filepath.Join(dir, "planted"), 0o500)
-	}
+
 	for _, name := range []string{"sessions/s", "agent-host/sessions/a"} {
 		os.MkdirAll(filepath.Dir(filepath.Join(home, name)), 0o700)
 		os.WriteFile(filepath.Join(home, name), []byte(name), 0o600)

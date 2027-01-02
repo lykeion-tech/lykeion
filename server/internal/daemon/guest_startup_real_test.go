@@ -308,32 +308,21 @@ func TestGuestPathHelperCommandEvidence(t *testing.T) {
 
 // A guest's Hermes run starts on the lent model settings and key, and a
 // resumed run finds the guest's own session again.
-func TestRealGuestHermesRunResumes(t *testing.T) { testRealGuestRunResumes(t, "hermes") }
-
-// A guest's Grok run does the same on a copy of the owner's sign-in, which
-// still works for the owner afterwards.
-func TestRealGuestGrokRunResumes(t *testing.T) { testRealGuestRunResumes(t, "grok") }
-
-func testRealGuestRunResumes(t *testing.T, harness string) {
-	t.Helper()
+func TestRealGuestHermesRunResumes(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("shared CLI execution requires Linux")
 	}
 	if os.Getenv("LYK_REAL_CLI") != "1" {
 		t.Skip("set LYK_REAL_CLI=1 to run signed-in CLIs")
 	}
-	bin, err := exec.LookPath(harness)
+	bin, err := exec.LookPath("hermes")
 	if err != nil {
-		t.Skip(harness + " not installed")
+		t.Skip("Hermes not installed")
 	}
 	base, err := os.UserHomeDir()
 	must(t, err)
-	if harness == "grok" {
-		clearGrokEnv(t)
-		t.Cleanup(func() { grokSignedIn(t, bin, base) }) // also when a turn fails
-	}
 	// Not under /tmp, which Linux's sandbox replaces with an empty one.
-	root, err := os.MkdirTemp(base, ".lyk-guest-"+harness+"-")
+	root, err := os.MkdirTemp(base, ".lyk-guest-hermes-")
 	must(t, err)
 	t.Cleanup(func() { os.RemoveAll(root) })
 	d := &daemon{cfg: Config{Home: filepath.Join(root, "home"), StateDir: filepath.Join(root, "state")}}
@@ -344,18 +333,18 @@ func testRealGuestRunResumes(t *testing.T, harness string) {
 	must(t, os.Mkdir(run, 0o700))
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
-	backend, err := agent.New(harness, bin)
+	backend, err := agent.New("hermes", bin)
 	must(t, err)
 	var transcript strings.Builder
 	turn := func(prompt, resume string) agent.Result {
 		t.Helper()
-		config := guestACPHome(d.cfg.StateDir, guest, filepath.Base(run), harness)
+		config := guestACPHome(d.cfg.StateDir, guest, filepath.Base(run), "hermes")
 		os.RemoveAll(filepath.Dir(config))
 		defer os.RemoveAll(filepath.Dir(config))
-		must(t, agent.PrepareGuestHome(harness, agent.AccountHome(harness), config))
-		auth, err := agent.GuestAuthEnv(ctx, harness)
+		must(t, agent.PrepareGuestHome("hermes", agent.AccountHome("hermes"), config))
+		auth, err := agent.GuestAuthEnv(ctx, "hermes")
 		must(t, err)
-		opts := agent.ExecOptions{Guest: true, Dir: run, ConfigHome: config, CacheDir: d.runCacheDir(guest), HomeSessions: d.homeSessions(harness, guest),
+		opts := agent.ExecOptions{Guest: true, Dir: run, ConfigHome: config, CacheDir: d.runCacheDir(guest), HomeSessions: d.homeSessions("hermes", guest),
 			Env: auth, Resume: resume, Sandbox: d.cliSandbox(run, nil, false, guest),
 			OnMessage: func(m agent.Message) error {
 				if m.Type == "text" {
@@ -381,7 +370,7 @@ func testRealGuestRunResumes(t *testing.T, harness string) {
 	if !strings.Contains(transcript.String(), marker) {
 		t.Fatalf("resumed guest turn lost the marker: %q", transcript.String())
 	}
-	if _, err := os.Stat(d.homeSessions(harness, "")); err == nil {
+	if _, err := os.Stat(d.homeSessions("hermes", "")); err == nil {
 		t.Fatal("a guest's session was kept among the owner's")
 	}
 }

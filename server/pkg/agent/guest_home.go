@@ -45,10 +45,6 @@ func PrepareGuestHome(harness, ownerHome, dir string) error {
 		}
 		return stageHermesGuest(root, dir)
 	}
-	if harness == "grok" {
-		// launch lends it in the run's private home (grok_signin.go).
-		return nil
-	}
 	if p, ok := ProviderByKey(harness); ok && p.Protocol == ProtocolACP {
 		return stageSignIn(p, ownerHome, dir)
 	}

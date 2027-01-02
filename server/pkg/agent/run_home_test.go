@@ -247,45 +247,20 @@ func within(t *testing.T, what string, f func()) {
 }
 
 // A run can put a pipe in the place of any folder of its cache, or of the
-// cache itself. Neither the removal nor the next guest's Grok waits on it.
+// cache itself. The removal doesn't wait on it.
 func TestRunCachePipe(t *testing.T) {
-	t.Setenv("HOME", grokOwner(t, grokAuth("fake-key", time.Hour)))
-	dir, err := filepath.EvalSymlinks(t.TempDir()) // as the run resolves it
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		at       string
-		recovers bool
-	}{{".", false}, {"xdg", false}, {"xdg/grok", false}, {acpRunCacheRel("grok", dir), true}} {
-		t.Run(c.at, func(t *testing.T) {
+	dir := t.TempDir()
+	for _, at := range []string{".", "xdg", "xdg/kimi", acpRunCacheRel("kimi", dir)} {
+		t.Run(at, func(t *testing.T) {
 			cache := filepath.Join(t.TempDir(), "guests", "g")
-			pipe := filepath.Join(cache, c.at)
-			plant := func() {
-				t.Helper()
-				if err := os.MkdirAll(filepath.Dir(pipe), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := syscall.Mkfifo(pipe, 0o600); err != nil && !os.IsExist(err) {
-					t.Fatal(err)
-				}
+			pipe := filepath.Join(cache, at)
+			if err := os.MkdirAll(filepath.Dir(pipe), 0o700); err != nil {
+				t.Fatal(err)
 			}
-			plant()
-			within(t, "the removal", func() { removeRunCache(cache, "grok", dir) })
-			plant()
-			o, _ := acpOptions(t)
-			o.Guest, o.ConfigHome, o.CacheDir, o.Dir = true, t.TempDir(), cache, dir
-			var s *Session
-			var err error
-			within(t, "the launch", func() { s, err = acpFixtureProvider("grok", "ok").Execute(t.Context(), "p", o) })
-			if (err == nil) != c.recovers {
-				t.Errorf("launch: %v", err)
+			if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+				t.Fatal(err)
 			}
-			if err == nil {
-				if _, res := collectWithin(t, s, 10*time.Second); res.Err != nil {
-					t.Error(res.Err)
-				}
-			}
+			within(t, "the removal", func() { removeRunCache(cache, "kimi", dir) })
 		})
 	}
 }

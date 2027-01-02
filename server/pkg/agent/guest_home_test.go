@@ -107,34 +107,18 @@ func TestGuestHomeRefreshesTheSignIn(t *testing.T) {
 	}
 }
 
-// A guest's Grok signs in from its run's private home, so the guest's own
-// home holds no sign-in.
-func TestPrepareGuestHomeGrok(t *testing.T) {
-	owner := grokOwner(t, grokAuth("fake-key", time.Hour))
+// The owner's Grok sign-in never reaches a guest.
+func TestPrepareGuestHomeRefusesGrok(t *testing.T) {
+	owner, guest := grokOwner(t, grokAuth("fake-key", time.Hour)), filepath.Join(t.TempDir(), "guest")
 	t.Setenv("HOME", owner)
-	guest := filepath.Join(t.TempDir(), "guest")
-	if err := PrepareGuestHome("grok", AccountHome("grok"), guest); err != nil {
-		t.Fatal(err)
+	if err := PrepareGuestHome("grok", AccountHome("grok"), guest); err == nil || GuestCapable("grok") {
+		t.Errorf("Grok was lent to a guest: %v", err)
 	}
-	if fi, err := os.Stat(guest); err != nil || fi.Mode().Perm() != 0700 {
-		t.Fatalf("guest home: %v, %v", fi, err)
-	}
-	o, out := acpOptions(t)
-	o.Guest, o.ConfigHome, o.CacheDir, o.HomeSessions = true, guest, t.TempDir(), t.TempDir()
-	if _, res := runACPFixture(t, "grok", "ok", o); res.Err != nil {
-		t.Fatal(res.Err)
-	}
-	if auth := acpRecords(t, out)[0].GrokAuth; !strings.Contains(auth, `"key":"fake-key"`) || strings.Contains(auth, "refresh_token") {
-		t.Errorf("the run's sign-in: %q", auth)
-	}
-	for _, dir := range []string{guest, o.Dir, o.CacheDir, o.HomeSessions} {
-		for _, name := range files(t, dir) {
-			if b, _ := os.ReadFile(filepath.Join(dir, name)); filepath.Base(name) == "auth.json" || strings.Contains(string(b), "fake-key") {
-				t.Errorf("%s holds the sign-in in %s", dir, name)
-			}
-		}
+	if _, err := os.Lstat(guest); !os.IsNotExist(err) {
+		t.Errorf("guest home: %v", err)
 	}
 }
+
 func TestConfigHomeSessionLookup(t *testing.T) {
 	owner, guest := t.TempDir(), t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", owner)

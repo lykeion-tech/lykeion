@@ -42,7 +42,7 @@ type CLIPaths struct {
 	// ClosedRoot is the person's ~/.grok in a Grok run, unreadable but for
 	// Programs, whatever appears there later.
 	ClosedRoot string
-	// Programs are the folders in ClosedRoot an owner's run may read.
+	// Programs are the folders in ClosedRoot the run may read.
 	Programs []string
 }
 
@@ -231,13 +231,10 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 				}
 			}
 		}
-		lent := prov.SignIn
 		if prov.Key == "grok" {
-			// The run has a copy of the sign-in in its own home.
-			lent = nil
 			p.ClosedRoot, p.Programs = InHome(home, prov.ConfigDir), GrokPrograms(home)
 		}
-		for _, name := range lent {
+		for _, name := range prov.SignIn {
 			file := filepath.Join(signIn, name)
 			if slices.ContainsFunc(p.Write, func(dir string) bool { return strings.HasPrefix(file, dir+string(filepath.Separator)) }) {
 				continue
@@ -261,10 +258,10 @@ func SandboxPaths(harness, home, runDir, resume, goos string) (CLIPaths, error) 
 		// A run reads no other CLI's sign-in. Absent files hold nothing.
 		// Grok's own is listed too: it may be a link out of the closed ~/.grok.
 		hermesRoot := sync.OnceValues(func() (string, error) { return hermesProfileRoot(home) })
-		others := []string{".claude/.credentials.json", ".codex/auth.json"}
+		others := []string{".claude/.credentials.json", ".codex/auth.json", ".grok/auth.json"}
 		for _, q := range Providers {
 			for _, name := range q.SignIn {
-				if q.Key != prov.Key || q.Key == "grok" {
+				if q.Key != prov.Key {
 					others = append(others, filepath.Join(q.ConfigDir, name))
 					// Hermes's active profile signs in too; one that can't be
 					// resolved holds no sign-in Hermes would use.
