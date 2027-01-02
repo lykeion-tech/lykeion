@@ -380,6 +380,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			return nil
 		}
 	}
+	var proxy *agent.KeyProxy // a colleague's run's
 	if guest != "" {
 		opts.ConfigHome = guestKeyHome(d.cfg.StateDir, guest, c.AgentRun.Harness, savedKey)
 		if acp {
@@ -389,7 +390,7 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			os.RemoveAll(filepath.Dir(opts.ConfigHome))
 			defer os.RemoveAll(filepath.Dir(opts.ConfigHome))
 		}
-		proxy, err := agent.StartKeyProxy(provider, func() string {
+		proxy, err = agent.StartKeyProxy(provider, func() string {
 			if _, now, err := d.guestKey(c.AgentRun.Harness); err != nil || now != savedKey {
 				return ""
 			}
@@ -699,6 +700,9 @@ func (d *daemon) runAgentRun(ctx context.Context, c claimed) (localErr error) {
 			return next
 		}
 		res, handInProblems, handInErr = d.handIn(runCtx, c, res, reask, sink, door, opts.OpenRouterKey)
+	}
+	if proxy != nil {
+		proxy.Explain(&res)
 	}
 	final = res
 	if final.Err == nil && streamErr != nil {

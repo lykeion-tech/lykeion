@@ -880,6 +880,26 @@ func TestACPModelShapes(t *testing.T) {
 	}
 }
 
+// A colleague's session stored the address of the run that made it, which is
+// gone. Setting its model again gives it this run's; where that is refused, a
+// fresh session has the right one.
+func TestACPResumeOnAnotherPassThrough(t *testing.T) {
+	for _, c := range []struct {
+		scenario, resume, url string
+		want                  int
+	}{{"load-models", "s-1", "http://127.0.0.1:9", 1}, {"no-such-model", "s-1", "http://127.0.0.1:9", 1}, {"load-models", "s-1", "", 0}, {"load-models", "", "http://127.0.0.1:9", 0}} {
+		o, out := acpOptions(t)
+		o.Resume, o.ModelURL = c.resume, c.url
+		_, res := runACPFixture(t, "opencode", c.scenario, o)
+		if refused := c.scenario == "no-such-model"; res.ResumeRefused != refused || (res.Err != nil) != refused {
+			t.Fatalf("%+v: %+v", c, res)
+		}
+		if set := acpFind(acpRecords(t, out), "session/set_model"); len(set) != c.want || c.want == 1 && !strings.Contains(string(set[0].Params), `"modelId":"m1"`) {
+			t.Errorf("%+v: set_model calls %+v", c, set)
+		}
+	}
+}
+
 func TestACPInstructionsPrepended(t *testing.T) {
 	o, out := acpOptions(t)
 	o.Instructions = "You are the reviewer."

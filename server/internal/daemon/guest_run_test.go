@@ -351,6 +351,36 @@ func TestGuestRunReachesTheProvider(t *testing.T) {
 	}
 }
 
+// A CLI that only says it failed leaves the provider's refusal as the reason.
+func TestGuestRunSaysWhyTheProviderRefused(t *testing.T) {
+	needsGuests(t)
+	d, rt, _, _ := keyDaemon(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer provider.Close()
+	real := agent.AnthropicKeys
+	agent.AnthropicKeys.Base = provider.URL
+	t.Cleanup(func() { agent.AnthropicKeys = real })
+	d.cfg.NewBackend = func(string, string) (agent.Backend, error) {
+		return backendFunc(func(_ context.Context, _ string, o agent.ExecOptions) (*agent.Session, error) {
+			req, err := http.NewRequest("POST", o.ModelURL+"/v1/messages", strings.NewReader("{}"))
+			must(t, err)
+			req.Header.Set("X-Api-Key", o.ModelKey)
+			res, err := http.DefaultClient.Do(req)
+			must(t, err)
+			res.Body.Close()
+			done := make(chan agent.Result, 1)
+			done <- agent.Result{Err: errors.New("Internal error"), Reason: agent.ReasonAgentError}
+			messages := make(chan agent.Message)
+			close(messages)
+			return &agent.Session{Messages: messages, Done: done}, nil
+		}), nil
+	}
+	report := guestRun(t, d, rt, uuid.New(), "claude", "")
+	if report.FailureReason != agent.ReasonSignIn || report.Error != "Anthropic refused the API key saved on this machine. Its owner must replace it." {
+		t.Fatalf("%+v", report)
+	}
+}
+
 // A study's next run goes on with its session, until the key changes.
 func TestGuestRunStartsFreshOnAnotherKey(t *testing.T) {
 	needsGuests(t)

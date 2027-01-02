@@ -88,6 +88,7 @@ func (g *realGuest) turn(t *testing.T, prompt string, set func(*agent.ExecOption
 	session, err := backend.Execute(ctx, prompt, opts)
 	must(t, err)
 	res := <-session.Done
+	proxy.Explain(&res)
 	if with != nil {
 		with(opts)
 	}
@@ -163,7 +164,7 @@ func (s *standIn) serve(w http.ResponseWriter, r *http.Request) {
 	type obj = map[string]any
 	switch {
 	case r.Method == "GET":
-		fmt.Fprint(w, `{"object":"list","data":[{"id":"fixture","object":"model"}]}`)
+		fmt.Fprint(w, `{"object":"list","data":[{"id":"fixture/model","object":"model"}]}`)
 	case strings.HasSuffix(route, "count_tokens"):
 		fmt.Fprint(w, `{"input_tokens":9}`)
 	case messages:

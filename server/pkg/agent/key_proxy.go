@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // KeyUpstream is a provider a colleague's run may call on the key the
@@ -31,19 +35,23 @@ var (
 // the address isn't secret, as Codex takes it on its command line.
 type KeyProxy struct {
 	*localProxy
-	key string
+	name, key string
+	last      atomic.Pointer[keyAnswer] // to the latest model call
 }
 
 // StartKeyProxy serves until Close. key is asked at every request, so that
 // removing the key cuts off open runs; "" means it was removed or replaced.
 func StartKeyProxy(u KeyUpstream, key func() string) (*KeyProxy, error) {
-	p := &KeyProxy{key: "sk-lyk-" + rand.Text()}
+	p := &KeyProxy{name: u.Name, key: "sk-lyk-" + rand.Text()}
 	guard := func(pass http.Handler) http.Handler {
 		routes := http.StripPrefix(u.Strip, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// The whole path must match, so ".." leads nowhere, encoded or not.
 			if !slices.Contains(u.Routes, r.Method+" "+r.URL.Path) {
 				http.NotFound(w, r)
 				return
+			}
+			if r.Method == http.MethodPost {
+				w = &keyAnswerWriter{ResponseWriter: w, last: &p.last}
 			}
 			saved := key()
 			if saved == "" {
@@ -79,7 +87,7 @@ func StartKeyProxy(u KeyUpstream, key func() string) (*KeyProxy, error) {
 		return nil
 	}
 	var err error
-	p.localProxy, err = startLocalProxy(u.Name, u.Base, func(*http.Request) {}, read, guard)
+	p.localProxy, err = startLocalProxy(u.Name, u.Base, func(r *http.Request) { r.Header.Set("Accept-Encoding", "identity") }, read, guard)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +104,61 @@ func (p *KeyProxy) URL() string { return "http://" + p.ln.Addr().String() }
 func (p *KeyProxy) Key() string { return p.key }
 
 func (p *KeyProxy) Close() { p.close() }
+
+// keyAnswer is how a provider answered: the status and, of an error, the start.
+type keyAnswer struct {
+	status int
+	body   []byte
+}
+
+// keyAnswerWriter notes an answer before it passes it on.
+type keyAnswerWriter struct {
+	http.ResponseWriter
+	last *atomic.Pointer[keyAnswer]
+	keyAnswer
+}
+
+func (w *keyAnswerWriter) WriteHeader(status int) {
+	w.status = status
+	w.last.Store(&keyAnswer{status: status})
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *keyAnswerWriter) Write(b []byte) (int, error) {
+	if w.status >= 400 {
+		w.body = append(w.body, b[:min(len(b), 4096-len(w.body))]...)
+		w.last.Store(&keyAnswer{w.status, slices.Clone(w.body)})
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap lets the proxy flush a streamed answer.
+func (w *keyAnswerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Explain gives a run that failed without a clear reason the one its last
+// model call was refused for: Hermes says only "Internal error".
+func (p *KeyProxy) Explain(res *Result) {
+	a := p.last.Load()
+	if res.Err == nil || res.Reason != "" && res.Reason != ReasonAgentError || a == nil || a.status < 400 {
+		return
+	}
+	reason := classify(string(a.body))
+	switch {
+	case a.status == http.StatusUnauthorized:
+		reason = ReasonSignIn
+	case a.status == http.StatusPaymentRequired:
+		reason = ReasonProviderQuota
+	case reason == ReasonAgentError && (a.status == http.StatusTooManyRequests || a.status >= 500):
+		reason = ReasonProviderNetwork
+	case reason == ReasonAgentError:
+		return
+	}
+	var said struct{ Error struct{ Message string } }
+	if json.Unmarshal(a.body, &said); said.Error.Message == "" {
+		said.Error.Message = fmt.Sprintf("%s answered HTTP %d", p.name, a.status)
+	}
+	res.Reason, res.Err = reason, errors.New(said.Error.Message)
+}
 
 // keyRefusal is an error as both Anthropic's and OpenAI's clients read it.
 func keyRefusal(message string) []byte {

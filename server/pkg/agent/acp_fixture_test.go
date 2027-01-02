@@ -188,8 +188,16 @@ func acpFixture(scenario string) {
 			}
 			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "replayed"}})
 			report(loadCosts)
+			if scenario == "load-models" || scenario == "no-such-model" {
+				reply(m.ID, map[string]any{"models": map[string]any{"currentModelId": "m1", "availableModels": []map[string]string{}}})
+				continue
+			}
 			reply(m.ID, nil)
 		case "session/set_model", "session/set_config_option":
+			if scenario == "no-such-model" {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "Internal error"}})
+				continue
+			}
 			if scenario == "hang-model" {
 				continue
 			}

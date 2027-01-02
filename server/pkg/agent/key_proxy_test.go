@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -194,6 +195,67 @@ func TestKeyProxyOutage(t *testing.T) {
 	code, body := askKeyProxy(t, p, "POST", "/v1/messages", "x-api-key", p.Key())
 	if code != 502 || !strings.Contains(body, "connection error: could not reach Anthropic") || classify(body) != ReasonProviderNetwork {
 		t.Fatalf("%d %s", code, body)
+	}
+}
+
+// Hermes fails with "Internal error" whatever its provider said, so the
+// pass-through says it. What a CLI explains itself stays.
+func TestKeyProxyExplainsAFailedRun(t *testing.T) {
+	quota := `{"error":{"message":"You exceeded your current quota.","code":"insufficient_quota"}}`
+	for _, tc := range []struct {
+		name        string
+		status      int
+		body        string
+		was         string
+		want, words string
+	}{
+		{"refused key", 401, `{}`, ReasonAgentError, ReasonSignIn, "OpenAI refused the API key saved on this machine. Its owner must replace it."},
+		{"no credit", 429, quota, ReasonAgentError, ReasonProviderQuota, "You exceeded your current quota."},
+		{"payment required", 402, `{"error":{"message":"Insufficient Balance"}}`, "", ReasonProviderQuota, "Insufficient Balance"},
+		{"busy", 429, `slow down`, ReasonAgentError, ReasonProviderNetwork, "OpenAI answered HTTP 429"},
+		{"down", 503, `{}`, ReasonAgentError, ReasonProviderNetwork, "OpenAI answered HTTP 503"},
+		{"bad request", 400, `{"error":{"message":"no such model"}}`, ReasonAgentError, ReasonAgentError, "Internal error"},
+		{"answered", 200, `ok`, ReasonAgentError, ReasonAgentError, "Internal error"},
+		{"explained by the CLI", 401, `{}`, ReasonContextExhausted, ReasonContextExhausted, "Internal error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := testKeyProxy(t, OpenAIKeys, realKey, func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Accept-Encoding"); got != "identity" {
+					t.Errorf("asked for %q, which can't be read here", got)
+				}
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			})
+			req, _ := http.NewRequest("POST", p.URL()+"/v1/responses", strings.NewReader("{}"))
+			req.Header.Set("Authorization", "Bearer "+p.Key())
+			req.Header.Set("Accept-Encoding", "gzip, br")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			res := Result{Err: errors.New("Internal error"), Reason: tc.was}
+			p.Explain(&res)
+			if res.Reason != tc.want || res.Err.Error() != tc.words {
+				t.Errorf("%q, %v", res.Reason, res.Err)
+			}
+		})
+	}
+	p := testKeyProxy(t, OpenAIKeys, func() string { return "" }, nil)
+	askKeyProxy(t, p, "POST", "/v1/responses", "Authorization", "Bearer "+p.Key())
+	res := Result{Err: errors.New("Internal error"), Reason: ReasonAgentError}
+	if p.Explain(&res); res.Reason != ReasonSignIn || !strings.Contains(res.Err.Error(), "removed or replaced during this run") {
+		t.Errorf("a removed key: %q, %v", res.Reason, res.Err)
+	}
+	p = testKeyProxy(t, OpenAIKeys, realKey, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	askKeyProxy(t, p, "POST", "/v1/responses", "Authorization", "Bearer "+p.Key())
+	res = Result{Err: errors.New("Internal error"), Reason: ReasonAgentError}
+	if p.Explain(&res); res.Reason != ReasonProviderNetwork {
+		t.Errorf("an outage: %q, %v", res.Reason, res.Err)
+	}
+	res = Result{}
+	if p.Explain(&res); res.Err != nil || res.Reason != "" {
+		t.Errorf("a clean run: %+v", res)
 	}
 }
 
