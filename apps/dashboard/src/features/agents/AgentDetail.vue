@@ -28,6 +28,7 @@ import { backends, backendLabel, reportedBackends } from '../../lib/backends';
 import { matchesQuery } from '../../lib/search';
 import {
   boardColumnOf,
+  isStudyDone,
   boardColumns,
   columnName,
   teamStages,
@@ -263,7 +264,7 @@ const assigned = computed(() =>
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
 );
 const active = computed(() =>
-  assigned.value.filter((c) => !c.ending && c.board_column !== 'done' && activeRole(c)),
+  assigned.value.filter((c) => !c.ending && !isStudyDone(c) && activeRole(c)),
 );
 const groups = computed(() =>
   boardColumns.map((col) => ({
@@ -538,7 +539,7 @@ function toggle(id: string) {
                   ><small>blocked</small>
                 </div>
                 <div>
-                  <b>{{ assigned.filter((c) => c.board_column === 'done').length }}</b
+                  <b>{{ assigned.filter(isStudyDone).length }}</b
                   ><small>done</small>
                 </div>
               </div>
